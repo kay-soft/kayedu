@@ -6,9 +6,11 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   changeEmailAction,
   changePasswordAction,
+  signOutOtherDevicesAction,
   updateAccountProfileAction,
   type AccountFormState,
 } from "@/app/[locale]/account/actions";
+import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
@@ -232,9 +234,6 @@ export function AccountPasswordForm() {
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signOutOthers" value={signOutOthers ? "true" : "false"} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
-          {state.status === "passwordChangedOthersKept" ? (
-            <FormMessage tone="warning">{t("changedOthersKept")}</FormMessage>
-          ) : null}
 
           <Field
             id="account-currentPassword"
@@ -294,6 +293,43 @@ export function AccountPasswordForm() {
             {t("submit")}
           </SubmitButton>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * "Sign out of all other devices" (Y2, D-Y02) — asks first. Every other
+ * session of this account is signed out on its next click; this one stays.
+ */
+export function AccountSessionsCard() {
+  const t = useTranslations("Account.sessions");
+  const errorText = useErrorText();
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(signOutOtherDevicesAction, IDLE);
+  useActionFeedback(state, {
+    success: (status) => (status === "otherSessionsEnded" ? t("done") : null),
+    error: (key) => errorText(key) ?? null,
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ConfirmAction
+          label={t("button")}
+          variant="outline"
+          triggerClassName="h-11 w-full px-4 sm:w-fit"
+          title={t("confirmTitle")}
+          description={t("confirmBody")}
+          confirmLabel={t("confirm")}
+          action={formAction}
+          fields={{ locale }}
+          disabled={pending}
+        />
       </CardContent>
     </Card>
   );

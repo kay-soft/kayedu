@@ -1062,6 +1062,8 @@ async function main() {
   check("The database CHECK refuses a name in a payload", databaseRefused);
   // A hand-written list, not a count: adding a kind must be a deliberate edit here too.
   const EXPECTED_KINDS = [
+    // Y2 (D-Y02): a change to the reader's own access.
+    "ACCESS_CHANGED",
     "ASSESSMENT_DUE_SOON",
     "ASSESSMENT_EXTENDED",
     "ASSESSMENT_OPENS_SOON",
@@ -1075,7 +1077,7 @@ async function main() {
     "WORKSPACE_INVITATION",
   ];
   check(
-    "Every kind declares its ids (the catalogue is exactly the eleven expected kinds)",
+    "Every kind declares its ids (the catalogue is exactly the twelve expected kinds)",
     [...NOTIFICATION_KIND_LIST].sort().join() === EXPECTED_KINDS.join(),
     NOTIFICATION_KIND_LIST.join(),
   );

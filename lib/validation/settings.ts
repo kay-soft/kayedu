@@ -435,3 +435,9 @@ export const memberActiveSchema = z.object({
   membershipId: recordId,
   active: checkbox,
 });
+
+/** Y2 (D-Y02): Remove a deactivated staff member from Users & Roles. */
+export const memberRemoveSchema = z.object({
+  ...base,
+  membershipId: recordId,
+});

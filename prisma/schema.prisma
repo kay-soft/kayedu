@@ -250,6 +250,9 @@ enum NotificationKind {
   // W8b (D-W39): a premium teacher's workspace invited this account to link
   // a student profile. Payload {invitationId}; deep link the hub.
   WORKSPACE_INVITATION
+  // Y2 (D-Y02): this person's access at a branch changed. Payload {centerId,
+  // access}: access is their role there now, or "removed".
+  ACCESS_CHANGED
 }
 
 // W8b (D-W39): a workspace student invitation's state. At most one PENDING
@@ -318,6 +321,12 @@ model User {
   // lib/auth/premium.ts's `isPremium` — no stored boolean, no cron. Only a
   // platform admin writes it (lib/db/premium.ts, audited `platform.premium.*`).
   premiumUntil    DateTime?
+  // Y2 (D-Y02): the session cut-off. A session whose sign-in time (the JWT's
+  // `amr`) is earlier than this is signed out on its next request, unless its
+  // `session_id` is `sessionCutoffKeepId` (the device that asked). Written only
+  // by lib/auth/session-cutoff.ts, with an audited `user.sessions.cutoff` row.
+  sessionCutoffAt     DateTime?
+  sessionCutoffKeepId String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -638,6 +647,13 @@ model Membership {
   isTrustedTeacher Boolean   @default(true)
   invitedAt        DateTime  @default(now())
   joinedAt         DateTime?
+  // Y2 (D-Y02): an OWNER removed this (already deactivated) staff member from
+  // Users & Roles. The row stays — history still names them — but it leaves
+  // every staff read and picker. Accepting a new invitation for the same role
+  // clears both. CHECK: a removed row is never active. `removedBy` is a User
+  // id, unlinked like `MembershipBranchGrant.grantedBy`.
+  removedAt        DateTime?
+  removedBy        String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 

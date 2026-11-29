@@ -16,6 +16,7 @@
 | `manager.downtown@example.com` | Hala Mostafa | Manager | Center 60 — Downtown |
 | `receptionist.downtown@example.com` | Mina Gerges | Receptionist | Center 60 — Downtown |
 | `accountant.downtown@example.com` | Ehab Lotfy | Accountant | Center 60 — Downtown |
+| `receptionist.former@example.com` | Sameh Adly | Receptionist (deactivated — try Remove on Users & roles) | Center 60 — Downtown |
 | `manager.nasrcity@example.com` | Wael Shaker | Manager | Center 60 — Nasr City |
 | `receptionist.nasrcity@example.com` | Noha Fouad | Receptionist | Center 60 — Nasr City |
 | `accountant.nasrcity@example.com` | Samar Khalil | Accountant | Center 60 — Nasr City |

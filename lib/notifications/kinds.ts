@@ -27,17 +27,31 @@ import { ROUTES } from "../routes.ts";
  *    account: visible only while the reader holds a PENDING invitation from
  *    that live workspace (`NotificationReach.invitationCenterIds`). Accepted,
  *    declined or cancelled, it is hidden, never deleted.
+ *  - `self` (Y2, D-Y02) — a notice about the reader's own access
+ *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
+ *    reach the branch — "you no longer have access" is exactly the notice a
+ *    relation re-check would hide. It names the branch and a role, nothing else.
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self";
+
+/**
+ * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
+ * role at the branch now, or "removed". A closed list (the migration's CHECK
+ * holds the same one), never a name or text.
+ */
+export const ACCESS_CHANGE_VALUES = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "removed"] as const;
+export type AccessChangeValue = (typeof ACCESS_CHANGE_VALUES)[number];
 
 type KindSpec = {
   /** The payload's keys — every value an id (a uuid). */
   ids: readonly string[];
+  /** Y2: keys whose value is one of a closed list instead of an id. */
+  values?: Readonly<Record<string, readonly string[]>>;
   audience: NotificationAudience;
   /** Locale-less deep link (ROUTES). W1's links name a page; an assessment notice names its row. */
   href: (payload: Record<string, string>) => string;
@@ -105,9 +119,21 @@ export const NOTIFICATION_KINDS = {
     audience: "invitation",
     href: () => ROUTES.selectCenter,
   },
+  // Y2 (D-Y02): written with a role change, a (de)activation, a branch grant or
+  // its revocation, and a teacher's membership ending — to the person whose
+  // access changed. Opens the hub: their experiences as they are now.
+  ACCESS_CHANGED: {
+    ids: ["centerId"],
+    values: { access: ACCESS_CHANGE_VALUES },
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
+
+/** Y2: the kinds about the reader's own access — always theirs to see. */
+export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");
 
 /** The kinds a reader keeps seeing while the branch is accessible, relation or not. */
 export const REQUESTER_KINDS = NOTIFICATION_KIND_LIST.filter(
@@ -175,15 +201,23 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * A payload is exactly the kind's ids, each a uuid — the rule the migration's
- * CHECK (`Notification_payload_ids_only_check`) backs up in the database.
+ * CHECK (`Notification_payload_ids_only_check`) backs up in the database. Y2:
+ * a kind may also declare `values` — a key whose value is one of a closed list
+ * (`ACCESS_CHANGED`'s `access`); the CHECK allows that one key for that kind.
  */
 export function isIdsOnlyPayload(kind: NotificationKind, payload: unknown): payload is Record<string, string> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
-  const expected: readonly string[] = NOTIFICATION_KINDS[kind].ids;
+  const spec: KindSpec = NOTIFICATION_KINDS[kind];
+  const expected: readonly string[] = spec.ids;
+  const values = spec.values ?? {};
   const entries = Object.entries(payload);
   return (
-    entries.length === expected.length &&
-    entries.every(([key, value]) => expected.includes(key) && typeof value === "string" && ID.test(value))
+    entries.length === expected.length + Object.keys(values).length &&
+    entries.every(([key, value]) => {
+      if (typeof value !== "string") return false;
+      if (expected.includes(key)) return ID.test(value);
+      return values[key]?.includes(value) ?? false;
+    })
   );
 }
 
@@ -210,6 +244,8 @@ export const dedupeKeys = {
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
   // W8b: one notice per invitation row ("Invite again" writes a new row).
   workspaceInvitation: (invitationId: string) => `workspace-invitation:${invitationId}`,
+  // Y2: one notice per change — the branch, what access is now, and when.
+  accessChanged: (centerId: string, access: string, at: Date) => `access-changed:${centerId}:${access}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

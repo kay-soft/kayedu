@@ -1,19 +1,62 @@
 import { cache } from "react";
+import { getLocale } from "next-intl/server";
 import type { User as AuthUser } from "@supabase/supabase-js";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { resolveAppIdentity, type AppIdentity } from "@/lib/auth/identity-link";
+import { isSessionCutOff, readSessionClaims, type SessionClaims } from "@/lib/auth/session-cutoff";
+import { redirect } from "@/lib/i18n/navigation";
+import { ROUTES } from "@/lib/routes";
+
+type VerifiedAuth = {
+  user: AuthUser | null;
+  /** The claims of the token the auth server just verified (Y2) — read locally, no second call. */
+  claims: SessionClaims;
+};
+
+const NO_CLAIMS: SessionClaims = { sessionId: null, signedInAt: null };
+
+/**
+ * Leaves a cut-off session (Y2, D-Y02): the session-ended route signs it out
+ * (scope "local"), clears its cookies and lands on `/login?reason=<key>`. A
+ * Server Component cannot clear a cookie, so this is always a redirect there.
+ */
+async function leaveCutOffSession(): Promise<never> {
+  redirect({ href: ROUTES.sessionEnded, locale: await getLocale() });
+  throw new Error("redirect failed");
+}
+
+/**
+ * The request's login, verified by the auth server (`getUser(token)`), and the
+ * claims of that very token. The session is read first (refreshed once if it
+ * has expired) and that one token is what is verified, so the claims are the
+ * verified token's own.
+ *
+ * Y2: a session the auth server refuses (Supabase already revoked it) is the
+ * proxy's to label — it still has the cookie (`endedByCutoff`).
+ */
+const getVerifiedAuth = cache(async (): Promise<VerifiedAuth> => {
+  if (!supabaseEnv()) return { user: null, claims: NO_CLAIMS };
+  const supabase = await createSupabaseServerClient();
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) return { user: null, claims: NO_CLAIMS };
+
+  const claims = readSessionClaims(token);
+  const { data, error } = await supabase.auth.getUser(token);
+  // A session Supabase already ended never reaches here with its reason: the
+  // proxy answered that request (`endedByCutoff`, lib/supabase/proxy.ts).
+  if (!error && data.user) return { user: data.user, claims };
+  return { user: null, claims: NO_CLAIMS };
+});
 
 /** The Supabase auth user for this request, or null when signed out. */
-export const getAuthUser = cache(async (): Promise<AuthUser | null> => {
-  if (!supabaseEnv()) return null;
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return null;
-  return data.user;
-});
+export const getAuthUser = cache(async (): Promise<AuthUser | null> => (await getVerifiedAuth()).user);
+
+/** The verified session's id and sign-in time (Y2) — what a cut-off keeps or compares. */
+export const getSessionClaims = cache(async (): Promise<SessionClaims> => (await getVerifiedAuth()).claims);
 
 /**
  * Mirrors a Supabase login into our `User` table (docs/02 §3). The linking
@@ -25,11 +68,22 @@ export function syncUserFromAuth(authUser: AuthUser): Promise<AppIdentity> {
   return resolveAppIdentity(prisma, authUser);
 }
 
-/** What this request's login resolves to — see `AppIdentity`. Null when signed out. */
+/**
+ * What this request's login resolves to — see `AppIdentity`. Null when signed out.
+ *
+ * **The session cut-off lives here (Y2, D-Y02)** — the one path every
+ * experience, gate, Server Action and route handler resolves its user through
+ * (`getCurrentUser`, `getTenantContext`, the `require*User` gates). The `User`
+ * row is already loaded, so an account with no cut-off pays nothing; one with
+ * a cut-off compares it with the verified token's claims, and a session past
+ * it never reaches a page.
+ */
 export const getAppIdentity = cache(async (): Promise<AppIdentity | null> => {
-  const authUser = await getAuthUser();
+  const { user: authUser, claims } = await getVerifiedAuth();
   if (!authUser) return null;
-  return syncUserFromAuth(authUser);
+  const identity = await syncUserFromAuth(authUser);
+  if (identity.kind === "user" && isSessionCutOff(identity.user, claims)) await leaveCutOffSession();
+  return identity;
 });
 
 /**

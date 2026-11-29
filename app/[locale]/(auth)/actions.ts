@@ -45,6 +45,7 @@ import {
 } from "@/lib/validation/auth";
 import type { User } from "@prisma/client";
 import { logBestEffort } from "@/lib/log";
+import { acceptInvitationMembership } from "@/lib/db/staff-membership";
 
 export type AuthFormState = {
   /** Message key under `Auth.errors`. */
@@ -462,27 +463,13 @@ export async function acceptInvitationAction(
       });
       if (claimed.count !== 1) throw new InvitationNoLongerPending();
 
-      const existing = await tx.membership.findFirst({
-        where: {
-          userId: user.id,
-          centerId: invitation.centerId,
-          role: invitation.role,
-        },
+      // Y2 (D-Y02): the same row when the person held this role here —
+      // reactivated and, if an Owner had removed them, no longer removed.
+      return acceptInvitationMembership(tx.membership, {
+        userId: user.id,
+        centerId: invitation.centerId,
+        role: invitation.role,
       });
-
-      return existing
-        ? tx.membership.update({
-            where: { id: existing.id },
-            data: { active: true, joinedAt: new Date() },
-          })
-        : tx.membership.create({
-            data: {
-              userId: user.id,
-              centerId: invitation.centerId,
-              role: invitation.role,
-              joinedAt: new Date(),
-            },
-          });
     });
   } catch (error) {
     if (error instanceof InvitationNoLongerPending) return { error: "inviteNotFound" };

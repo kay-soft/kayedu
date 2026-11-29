@@ -18,6 +18,7 @@ import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
   REQUESTER_KINDS,
+  SELF_KINDS,
   assessmentSoonBounds,
   assessmentSoonNotice,
   WORKSPACE_SESSION_KINDS,
@@ -562,6 +563,8 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
       { kind: { in: REQUESTER_KINDS }, center: ACCESSIBLE_CENTER },
       { centerId: { in: reach.workspaceCenterIds ?? [] }, kind: { in: [...WORKSPACE_SESSION_KINDS] } },
       { centerId: { in: reach.invitationCenterIds ?? [] }, kind: WORKSPACE_INVITATION },
+      // Y2 (D-Y02): a notice about the reader's own access is always theirs.
+      { kind: { in: SELF_KINDS } },
     ],
   };
 }

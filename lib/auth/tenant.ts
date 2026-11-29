@@ -239,7 +239,10 @@ export const getTenantContext = cache(
       if (experience === "teacher") {
         return redirectTo((await ownsAnyWorkspace(prisma, user.id)) ? ROUTES.teacherWorkspaces : ROUTES.teacherCenters);
       }
-      return redirectTo(ROUTES.selectCenter);
+      // Y2 (D-Y02): their own home without a branch — a parent's children, a
+      // workspace owner's workspaces — else the hub (as before). This is where
+      // someone whose only branch was taken away lands, never an error page.
+      return redirectTo(await homeWithoutBranch(user));
     }
 
     const selectionId = await getActiveCenterId();
@@ -265,6 +268,22 @@ export const getTenantContext = cache(
         relation = relations.find((item) => item.center.id === group.branches[0].id);
         rollupOrganizationId = selectionId;
       }
+    }
+
+    // Y2 (D-Y02): the branch this browser was using is no longer theirs — the
+    // membership was deactivated or removed, the branch grant revoked, the
+    // teacher membership ended. Never an error page: they land where sign-in
+    // would land them (`singleExperienceHome`: their one experience, else the
+    // hub), and the shell's toast says why (`AccessNoticeToasts`). When that
+    // landing is one staff branch, this request simply resolves at it — a
+    // redirect could not change the stale cookie and would loop.
+    if (!relation && selectionId) {
+      const landing = await singleExperienceHome(user);
+      const landingRelation = landing?.centerId
+        ? relations.find((item) => item.center.id === landing.centerId)
+        : undefined;
+      if (!landingRelation) return redirectTo(landing?.href ?? ROUTES.selectCenter);
+      relation = landingRelation;
     }
 
     if (!relation) {

@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { AccountEmailForm, AccountPasswordForm, AccountProfileForm } from "@/app/[locale]/account/account-forms";
+import {
+  AccountEmailForm,
+  AccountPasswordForm,
+  AccountProfileForm,
+  AccountSessionsCard,
+} from "@/app/[locale]/account/account-forms";
 import {
   AssistantSection,
   FamilySection,
@@ -115,6 +120,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               mode={emailChangeMode()}
             />
             <AccountPasswordForm />
+            {/* Y2 (D-Y02): every other session ends on its next click; this one stays. */}
+            <AccountSessionsCard />
           </div>
         </PageSection>
       </div>

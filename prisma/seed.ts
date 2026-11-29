@@ -65,6 +65,7 @@ import {
 } from "../lib/db/class-sessions.ts";
 import { createPaymentMethod, listActivePaymentMethods } from "../lib/db/payment-methods.ts";
 import { createTeacherMembership } from "../lib/db/teacher-membership.ts";
+import { setStaffMembershipActive } from "../lib/db/staff-membership.ts";
 import { createPerson } from "../lib/db/identity.ts";
 import {
   acceptFamilyCode,
@@ -499,12 +500,28 @@ async function seedCentre(
     }
   }
   const byRole = (role: StaffDef["role"]) => {
-    const found = branch.staff.find((staff) => staff.role === role);
+    // A former (deactivated) member is never the branch's acting staff.
+    const found = branch.staff.find((staff) => staff.role === role && !staff.deactivated);
     return found ? staffIds[found.key] : null;
   };
   // Center 60's one Owner lives on Downtown (the org-level widening reaches Nasr City).
   const ownerId =
     byRole("OWNER") ?? (branch.orgKey === "center60" ? await orgOwnerId() : null);
+  // Y2 (D-Y02): a former member is deactivated through the real writer (its
+  // audit row and the person's ACCESS_CHANGED notice with it) — once: a
+  // resumed run finds the row inactive and leaves it.
+  for (const staff of branch.staff.filter((item) => item.deactivated)) {
+    const membership = await prisma.membership.findUnique({
+      where: { userId_centerId_role: { userId: staffIds[staff.key], centerId: center.id, role: staff.role as Role } },
+    });
+    if (membership?.active && ownerId) {
+      await prisma.$transaction((tx) =>
+        setStaffMembershipActive(tx, { centerId: center.id, membership, active: false, actorUserId: ownerId }),
+        WRITE_TRANSACTION_OPTIONS,
+      );
+      line(`  - deactivated (former staff): ${staff.email}`);
+    }
+  }
   const managerId = byRole("MANAGER");
   const receptionistId = byRole("RECEPTIONIST");
   const actorId = managerId ?? ownerId ?? receptionistId ?? Object.values(staffIds)[0];

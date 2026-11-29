@@ -12,11 +12,15 @@ import type { Prisma } from "@prisma/client";
 
 import { CENTER_STAFF_ROLES } from "../auth/permissions.ts";
 
-/** Memberships the staff screen may list. */
+/**
+ * Memberships the staff screen may list. Y2 (D-Y02): never a removed one —
+ * an Owner took that former member off Users & Roles (`removedAt`), and the
+ * row stays only so history keeps naming them.
+ */
 export function staffMembershipFilter(
   where?: Prisma.MembershipWhereInput,
 ): Prisma.MembershipWhereInput {
-  return { ...where, role: { in: [...CENTER_STAFF_ROLES] } };
+  return { ...where, role: { in: [...CENTER_STAFF_ROLES] }, removedAt: null };
 }
 
 /** Invitations the staff screen may list. A pending TEACHER invitation is not staff. */

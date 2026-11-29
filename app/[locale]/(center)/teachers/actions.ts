@@ -9,8 +9,11 @@ import {
   getTenantContextForBranch,
   type TenantContext,
 } from "@/lib/auth/tenant";
+import { withAccessNotices } from "@/lib/db/access-notices";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
+import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { scopedWhere } from "@/lib/db/tenant-scope";
 import {
   deletePersonIfOrphaned,
   describeMatch,
@@ -302,20 +305,33 @@ export async function setTeacherActiveAction(
   if (!teacher) return NOT_FOUND;
   if (teacher.active === active) return { status: "saved" };
 
-  await scope.db.teachers.update(teacher.id, {
-    active,
-    ...(active && !teacher.joinedAt ? { joinedAt: new Date() } : {}),
-  });
-
-  await writeAuditLog({
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    action: active ? "membership.activate" : "membership.deactivate",
-    entityType: "Membership",
-    entityId: teacher.id,
-    before: { active: teacher.active },
-    after: { active },
-  });
+  // Y2 (D-Y02): the teacher hears about it — an ACCESS_CHANGED notice with
+  // the change and its audit row, wherever what they reach changed.
+  const centerId = scope.ctx.center.id;
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, teacher.userId, async () => {
+      await tx.membership.updateMany({
+        where: scopedWhere(centerId, { id: teacher.id, role: "TEACHER" as const }),
+        data: {
+          active,
+          ...(active && !teacher.joinedAt ? { joinedAt: new Date() } : {}),
+        },
+      });
+      await writeAuditLog(
+        {
+          centerId,
+          actorUserId: scope.ctx.user.id,
+          action: active ? "membership.activate" : "membership.deactivate",
+          entityType: "Membership",
+          entityId: teacher.id,
+          before: { active: teacher.active },
+          after: { active },
+        },
+        tx,
+      );
+    }),
+    WRITE_TRANSACTION_OPTIONS,
+  );
 
   // Active/inactive shows on the list row and the detail header only.
   revalidateTeacherList(locale);
@@ -349,7 +365,14 @@ export async function deleteTeacherAction(
     return { error: "teacherInUse" };
   }
 
-  await db.teachers.remove(teacher.id);
+  // Y2 (D-Y02): a teacher who loses the branch this way is told too (a
+  // person deleted below takes the notice with them).
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, teacher.userId, () =>
+      tx.membership.deleteMany({ where: scopedWhere(ctx.center.id, { id: teacher.id, role: "TEACHER" as const }) }),
+    ),
+    WRITE_TRANSACTION_OPTIONS,
+  );
   // Their block-list here goes with the relationship.
   const blocks = await db.studentBlocks.list({
     scope: "TEACHER",

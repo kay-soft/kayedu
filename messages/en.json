@@ -336,6 +336,11 @@
         "body": "This email address is already in use by another account.",
         "next": "Sign in with your existing account, or contact your branch for help."
       }
+    },
+    "sessionEnded": {
+      "signedOutEverywhere": "You were signed out because this account was signed out of all other devices.",
+      "passwordChanged": "You were signed out because this account's password was changed.",
+      "removedByAdmin": "You were signed out by the platform administrator."
     }
   },
   "Staff": {
@@ -411,7 +416,12 @@
       "branchRevoked": "Access to {branch} removed."
     },
     "copyFailed": "Couldn't copy. Select the link and copy it.",
-    "inviteCreatedForBranch": "Invitation created for {branch}. Share the link below — it appears in {branch}'s pending invitations."
+    "inviteCreatedForBranch": "Invitation created for {branch}. Share the link below — it appears in {branch}'s pending invitations.",
+    "remove": "Remove",
+    "removeConfirm": {
+      "title": "Remove {name} from {branch}?",
+      "body": "{name} leaves Users & roles at {branch} and every staff list. Their history stays: audit entries, payments and settlements still show their name. To bring them back, invite the same email again."
+    }
   },
   "People": {
     "fields": {
@@ -1878,7 +1888,8 @@
       "teacherViaTeachersPage": "Teachers are added and managed from the Teachers page.",
       "invitationGone": "That invitation was already accepted, revoked or has expired.",
       "branchNotGrantable": "This role works at one branch only, so it can't be given another.",
-      "invalidBranch": "Choose one of this center's branches."
+      "invalidBranch": "Choose one of this center's branches.",
+      "removeActive": "Deactivate this member first, then remove them."
     },
     "general": {
       "title": "General",
@@ -3629,7 +3640,8 @@
     "assistantRemoved": "Assistant removed.",
     "assistantPermissionsSaved": "Permissions saved.",
     "assistantPermissionsUnchanged": "Nothing changed.",
-    "assistantLeft": "You're no longer this teacher's assistant."
+    "assistantLeft": "You're no longer this teacher's assistant.",
+    "memberRemoved": "Removed from Users & roles."
   },
   "Account": {
     "title": "Account settings",
@@ -3683,8 +3695,7 @@
       "signOutOthersHint": "This device stays signed in.",
       "submit": "Change password",
       "submitting": "Changing…",
-      "changed": "Your password is changed.",
-      "changedOthersKept": "Your password is changed, but other devices could not be signed out. Try again later."
+      "changed": "Your password is changed."
     },
     "errors": {
       "required": "This field is required.",
@@ -3777,6 +3788,15 @@
       "joinTitle": "Join a private class",
       "joinDescription": "Have a code from a teacher? You'll see who it's from before anything is linked.",
       "open": "Enter a code"
+    },
+    "sessions": {
+      "title": "Other devices",
+      "description": "Signed in on a phone or computer you no longer use? End every other session. This device stays signed in.",
+      "button": "Sign out of all other devices",
+      "confirmTitle": "Sign out of all other devices?",
+      "confirmBody": "Every other browser or device signed in to this account is signed out on its next click. This device stays signed in.",
+      "confirm": "Sign out other devices",
+      "done": "Your other devices are signed out."
     }
   },
   "AdminOrganizations": {
@@ -4267,7 +4287,8 @@
       "ASSESSMENT_EXTENDED": "{type, select, EXAM {More time on the exam “{title}” for {className} at {branch}. It now closes {end}.} other {More time on the homework “{title}” for {className} at {branch}. It is now due {end}.}}",
       "ASSESSMENT_OPENS_SOON": "The exam “{title}” for {className} at {branch} opens soon: {start}. It closes {end}.",
       "ASSESSMENT_DUE_SOON": "The homework “{title}” for {className} at {branch} is due soon: {end}.",
-      "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel."
+      "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel.",
+      "ACCESS_CHANGED": "{access, select, role {Your role at {branch} is now {role}.} other {You no longer have access to {branch}.}}"
     }
   },
   "StudentAssessments": {

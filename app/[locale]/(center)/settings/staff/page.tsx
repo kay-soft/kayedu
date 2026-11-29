@@ -31,6 +31,7 @@ import { prisma } from "@/lib/db/client";
 import { organizationBranches } from "@/lib/db/organizations";
 import { membershipBranchGrantsFor } from "@/lib/db/permissions";
 import { scoped } from "@/lib/db/scoped";
+import { branchName } from "@/lib/branch-name";
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/shared/empty-state";
 
@@ -47,6 +48,7 @@ export default async function StaffSettingsPage() {
 
   // Inactive memberships are listed too — deactivation is reversible, and a
   // hidden former member is how a center loses track of who has access.
+  // Y2 (D-Y02): one an Owner *removed* is not (`staffMembershipFilter`).
   // Centre staff only (R9): teachers — members or pending invitations — are
   // managed on the Teachers page and filtered out here in the data layer.
   const [members, invitations, inviteBranches] = await Promise.all([
@@ -77,7 +79,17 @@ export default async function StaffSettingsPage() {
       (member.role !== "OWNER" || canManageOwners) &&
       // D-09 (a): reactivating is OWNER-only; a manager may only deactivate.
       (member.active || canAssignRole),
+    // Y2 (D-Y02): Remove — a deactivated member, OWNER only; an Owner row
+    // only for someone who manages ownership (the action re-checks it all).
+    canRemove:
+      canAssignRole &&
+      !member.active &&
+      member.role !== "TEACHER" &&
+      member.userId !== ctx.user.id &&
+      (member.role !== "OWNER" || canManageOwners),
   }));
+  // Activate + Remove is two buttons; the column is sized for the widest row.
+  const actionsSize = rows.some((row) => row.canRemove) ? "default" : "narrow";
 
   // Cross-branch grants (M12) — OWNER only, and only meaningful when this
   // organization actually has a second branch to grant.
@@ -142,12 +154,17 @@ export default async function StaffSettingsPage() {
                 ]}
                 statusLabel={tCommon("status")}
                 actionsLabel={tCommon("actions")}
-                actionsSize="narrow"
+                actionsSize={actionsSize}
               />
 
               {/* Stacked cards below md, table rows from md up (docs/04 §6). */}
               {rows.map((member) => (
-                <MemberRow key={member.membershipId} member={member} />
+                <MemberRow
+                  key={member.membershipId}
+                  member={member}
+                  branchName={branchName(locale, ctx.center)}
+                  actionsSize={actionsSize}
+                />
               ))}
             </SettingsList>
           )}

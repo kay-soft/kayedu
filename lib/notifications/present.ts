@@ -5,7 +5,7 @@ import { branchName } from "@/lib/branch-name";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
-import { isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { sessionDisplayName } from "@/lib/session-label";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
@@ -19,6 +19,10 @@ export type PresentedNotification = {
   createdAt: string;
   unread: boolean;
 };
+
+type AccessRole = Exclude<(typeof ACCESS_CHANGE_VALUES)[number], "removed">;
+const isAccessRole = (value: string): value is AccessRole =>
+  value !== "removed" && (ACCESS_CHANGE_VALUES as readonly string[]).includes(value);
 
 /** A teacher's title in a sentence of the other script: isolated, so it cannot reorder what surrounds it. */
 const isolate = (text: string) => `${String.fromCodePoint(0x2068)}${text}${String.fromCodePoint(0x2069)}`;
@@ -36,9 +40,10 @@ export async function presentNotifications(
   now: Date = new Date(),
 ): Promise<PresentedNotification[]> {
   if (rows.length === 0) return [];
-  const [t, subjects] = await Promise.all([
+  const [t, tRoles, subjects] = await Promise.all([
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
+    getTranslations({ locale, namespace: "Roles" }),
     loadNotificationSubjects(prisma, rows),
   ]);
   const fallback = t("fallback");
@@ -110,6 +115,18 @@ export async function presentNotifications(
         text = t("kinds.WORKSPACE_INVITATION", {
           teacher: teacher ? isolate(teacher) : fallback,
           workspace: branchRow ? isolate(branchRow.name) : fallback,
+        });
+        break;
+      }
+      // Y2 (D-Y02): "You no longer have access to <branch>" or "Your role at
+      // <branch> is now <role>" — the same sentence the toast shows.
+      case "ACCESS_CHANGED": {
+        const access = payload.access;
+        const role = access && isAccessRole(access) ? access : null;
+        text = t("kinds.ACCESS_CHANGED", {
+          access: role ? "role" : "removed",
+          branch,
+          role: role ? tRoles(role) : fallback,
         });
         break;
       }

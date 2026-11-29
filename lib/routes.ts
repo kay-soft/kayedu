@@ -18,6 +18,12 @@ export const ROUTES = {
   notifications: "/notifications",
   /** Where Supabase's confirmation link lands (SEC-66). */
   authConfirm: "/auth/confirm",
+  /**
+   * Y2 (D-Y02): where a session past its cut-off is sent — a route handler
+   * that signs it out (scope "local"), clears its cookies and lands on
+   * `/login?reason=<key>`.
+   */
+  sessionEnded: "/auth/session-ended",
   selectCenter: "/select-center",
   /**
    * F3: a parent accepts a code here. The code travels in the URL fragment

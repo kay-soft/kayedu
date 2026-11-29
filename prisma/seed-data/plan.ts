@@ -25,7 +25,14 @@ export type PersonDef = {
 
 export type StaffRole = "OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT";
 
-export type StaffDef = PersonDef & { role: StaffRole };
+export type StaffDef = PersonDef & {
+  role: StaffRole;
+  /**
+   * Y2 (D-Y02): a former member — created, then deactivated through the real
+   * writer (`setStaffMembershipActive`), so Users & roles offers Remove.
+   */
+  deactivated?: true;
+};
 
 export type TermKey = "T1" | "T2" | "FULL";
 
@@ -194,6 +201,16 @@ const DOWNTOWN: BranchDef = {
     { key: "mgr-dt", role: "MANAGER", first: "Hala", last: "Mostafa", email: mail("manager.downtown"), locale: "en" },
     { key: "rec-dt", role: "RECEPTIONIST", first: "Mina", last: "Gerges", email: mail("receptionist.downtown"), locale: "en" },
     { key: "acc-dt", role: "ACCOUNTANT", first: "Ehab", last: "Lotfy", email: mail("accountant.downtown"), locale: "en" },
+    // Y2 (D-Y02): a former receptionist, deactivated — the one to try Remove on.
+    {
+      key: "rec-dt-former",
+      role: "RECEPTIONIST",
+      first: "Sameh",
+      last: "Adly",
+      email: mail("receptionist.former"),
+      locale: "en",
+      deactivated: true,
+    },
   ],
   teachers: ["hesham", "mona", "karim", "yasser", "dina", "tamer"],
   rooms: [
@@ -550,7 +567,9 @@ export function seedAccounts(): SeedAccount[] {
       const label =
         staff.role === "OWNER" && branch.orgKey === "center60"
           ? "Owner (organization level — both branches)"
-          : staff.role[0] + staff.role.slice(1).toLowerCase();
+          : staff.deactivated
+            ? `${staff.role[0] + staff.role.slice(1).toLowerCase()} (deactivated — try Remove on Users & roles)`
+            : staff.role[0] + staff.role.slice(1).toLowerCase();
       add(staff, label, branch.name + (branch.lifecycle === "ACTIVE" ? "" : ` (${branch.lifecycle})`));
     }
   }

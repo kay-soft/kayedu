@@ -213,6 +213,19 @@ async function main() {
         check(`${staff.email}: a SUSPENDED centre's member resolves no centre (sign-in refused)`, relations.length === 0, `${relations.length} relation(s)`);
         continue;
       }
+      // Y2 (D-Y02): the former receptionist — deactivated, still listed, so Remove can be tried.
+      if (staff.deactivated) {
+        const row = await prisma.membership.findFirst({
+          where: { userId: user.id, role: staff.role, center: { slug: branch.slug } },
+        });
+        const notices = await prisma.notification.count({ where: { userId: user.id, kind: "ACCESS_CHANGED" } });
+        check(
+          `${staff.email}: a deactivated ${staff.role} at ${branch.slug} — listed (not removed), resolves no centre, told by one ACCESS_CHANGED notice`,
+          relations.length === 0 && row !== null && !row.active && row.removedAt === null && notices === 1,
+          `${relations.length} relation(s), row ${row ? `active=${row.active} removed=${row.removedAt !== null}` : "missing"}, ${notices} notice(s)`,
+        );
+        continue;
+      }
       const own = relations.filter((relation) => relation.roles.includes(staff.role));
       check(`${staff.email}: resolves at least one centre as ${staff.role}`, own.length > 0);
       for (const relation of own) {

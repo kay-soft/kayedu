@@ -38,6 +38,12 @@
  *     manager, receptionist, accountant and teacher exactly their expected nav
  *     items, computed through the shell's own functions; and every nav item
  *     shows on the permission its page asserts.
+ *  9. (Y2, D-Y02) Removing a former staff member: refused for a non-owner,
+ *     for an active member, for one's own row and for the last Owner; a
+ *     removed member reads nothing and is in no staff read (the CHECK refuses
+ *     an active removed row); their branch grants go; a re-invite reactivates
+ *     the same row; and every access change writes an ACCESS_CHANGED notice
+ *     per branch whose reach changed (ids and a closed list only).
  *  8. (U5, replacing F1's owner self-serve) No centre role can create a
  *     branch: `organization.branch.create` is gone from the catalogue, no
  *     permission any role can hold (every matrix cell open) is a branch
@@ -47,6 +53,10 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
+import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { withAccessNotices } from "../lib/db/access-notices.ts";
+import { acceptInvitationMembership, removeStaffMembership } from "../lib/db/staff-membership.ts";
+import { staffMembershipFilter } from "../lib/db/staff-filter.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Role } from "@prisma/client";
@@ -109,6 +119,9 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y2: part 9 writes audit rows (append-only — the maintenance opt-in).
+  const centres = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B] } }, select: { id: true } });
+  if (centres.length > 0) await deleteAuditRows(prisma, { centerId: { in: centres.map((centre) => centre.id) } });
   await prisma.center.deleteMany({
     where: { slug: { in: [SLUG_A, SLUG_B, SLUG_P1_ADMIN, SLUG_P1_SEED, SLUG_P1_BARE] } },
   });
@@ -321,8 +334,139 @@ async function main() {
     (afterRevoke.get(managerHome.id) ?? []).length === 0,
   );
 
+  await checkStaffRemoval(centerA.id, centerB.id);
+
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
+}
+
+// ── 9. Y2: removing a former staff member, and the access notices ─────────
+
+/** A staff member for part 9 — the user and the membership row. */
+async function y2Member(centerId: string, tag: string, role: Role) {
+  const user = await prisma.user.create({
+    data: { firstName: tag, lastName: role, email: `permissions-check-${tag}@kayedu.test`, locale: "en" },
+  });
+  const membership = await prisma.membership.create({
+    data: scopedData(centerId, { userId: user.id, role, joinedAt: new Date(), firstName: tag, lastName: role }),
+  });
+  return { user, membership };
+}
+
+async function checkStaffRemoval(centerAId: string, centerBId: string) {
+  console.log("\n9. Remove a staff member, and ACCESS_CHANGED (Y2)");
+  const owner = await y2Member(centerAId, "y2-owner", "OWNER");
+  const manager = await y2Member(centerAId, "y2-manager", "MANAGER");
+  const target = await y2Member(centerAId, "y2-target", "RECEPTIONIST");
+  await grantMembershipBranch(prisma, target.membership.id, centerBId, owner.user.id);
+
+  // The actor's own resolution, as the app's `ctxCan` would answer it.
+  const actorCan = async (centerId: string, role: Role) => {
+    const grants = await loadPermissionGrants(prisma, centerId, role);
+    return (permission: Permission) => can(role, permission, grants);
+  };
+  const ownerCan = await actorCan(centerAId, "OWNER");
+  const managerCan = await actorCan(centerAId, "MANAGER");
+  const remove = (membershipId: string, actorUserId: string, permit: (permission: Permission) => boolean, centerId = centerAId) =>
+    removeStaffMembership(prisma, { centerId, membershipId, actorUserId, can: permit });
+
+  const byManager = await remove(target.membership.id, manager.user.id, managerCan);
+  check("Remove is refused for a non-owner (membership.role.assign is OWNER-only)", !byManager.ok && byManager.error === "forbidden");
+  const whileActive = await remove(target.membership.id, owner.user.id, ownerCan);
+  check("Remove is refused for an active member — deactivate first", !whileActive.ok && whileActive.error === "removeActive");
+  const self = await remove(owner.membership.id, owner.user.id, ownerCan);
+  check("Nobody removes their own row", !self.ok && self.error === "selfEdit");
+
+  // Deactivating through the notice writer: the person hears it, for both branches they reached.
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, target.user.id, () =>
+      tx.membership.updateMany({ where: scopedWhere(centerAId, { id: target.membership.id }), data: { active: false } }),
+    ),
+  );
+  const offNotices = await prisma.notification.findMany({ where: { userId: target.user.id, kind: "ACCESS_CHANGED" } });
+  check(
+    "Deactivating writes ACCESS_CHANGED 'removed' for every branch they reached (home + granted)",
+    offNotices.length === 2 &&
+      offNotices.every((row) => (row.payload as { access?: string }).access === "removed") &&
+      new Set(offNotices.map((row) => row.centerId)).size === 2 &&
+      offNotices.every((row) => (row.payload as { centerId?: string }).centerId === row.centerId),
+    JSON.stringify(offNotices.map((row) => row.payload)),
+  );
+
+  const removed = await remove(target.membership.id, owner.user.id, ownerCan);
+  const removedRow = await prisma.membership.findUniqueOrThrow({ where: { id: target.membership.id } });
+  const grantsLeft = await prisma.membershipBranchGrant.count({ where: { membershipId: target.membership.id } });
+  const removeAudit = await prisma.auditLog.findMany({ where: { action: "membership.remove", entityId: target.membership.id } });
+  check(
+    "An Owner removes a deactivated member: removedAt/removedBy set, the row kept, its branch grants gone",
+    removed.ok && removedRow.removedAt !== null && removedRow.removedBy === owner.user.id && !removedRow.active && grantsLeft === 0,
+  );
+  check(
+    "membership.remove is audited once, with ids only",
+    removeAudit.length === 1 && removeAudit[0].actorUserId === owner.user.id && !JSON.stringify(removeAudit[0]).includes("@"),
+  );
+  const again = await remove(target.membership.id, owner.user.id, ownerCan);
+  check("A removed row is not found to a second Remove", !again.ok && again.error === "notFound");
+
+  const staffRead = await prisma.membership.findMany({ where: scopedWhere(centerAId, staffMembershipFilter()) });
+  const staffCount = await prisma.membership.count({ where: scopedWhere(centerAId, staffMembershipFilter()) });
+  check(
+    "The staff list (Users & roles) no longer lists the removed member; the others stay",
+    !staffRead.some((row) => row.id === target.membership.id) &&
+      staffRead.some((row) => row.id === owner.membership.id) &&
+      staffRead.some((row) => row.id === manager.membership.id) &&
+      staffCount === staffRead.length,
+  );
+  const removedRelations = await resolveCenterRelations(prisma, target.user.id);
+  check("A removed member reads nothing: no relation at the branch or the one it was granted", removedRelations.length === 0);
+  const reactivateRefused = await prisma.membership
+    .update({ where: { id: target.membership.id }, data: { active: true } })
+    .then(() => false, () => true);
+  check("The database refuses an active removed row (Membership_removed_inactive_check)", reactivateRefused);
+
+  // The last Owner: branch B's only Owner row is inactive; the actor reaches B as A's Owner.
+  const lastOwner = await y2Member(centerBId, "y2-last-owner", "OWNER");
+  await prisma.membership.update({ where: { id: lastOwner.membership.id }, data: { active: false } });
+  const lastRefused = await remove(lastOwner.membership.id, owner.user.id, await actorCan(centerBId, "OWNER"), centerBId);
+  check("Remove is refused for the branch's last Owner", !lastRefused.ok && lastRefused.error === "lastOwner");
+  const otherOwner = await y2Member(centerAId, "y2-other-owner", "OWNER");
+  await prisma.membership.update({ where: { id: otherOwner.membership.id }, data: { active: false } });
+  const ownerByOwner = await remove(otherOwner.membership.id, owner.user.id, ownerCan);
+  check("An Owner removes another (deactivated) Owner while an active Owner remains", ownerByOwner.ok);
+
+  // A re-invite: accepting reuses the same row — reactivated, no longer removed.
+  const back = await prisma.$transaction((tx) =>
+    acceptInvitationMembership(tx.membership, { userId: target.user.id, centerId: centerAId, role: "RECEPTIONIST" }),
+  );
+  const listedAgain = await prisma.membership.findMany({ where: scopedWhere(centerAId, staffMembershipFilter({ id: back.id })) });
+  const backRelations = await resolveCenterRelations(prisma, target.user.id);
+  check(
+    "A re-invite reactivates the same row: active, removedAt and removedBy cleared, listed again (the unique stays)",
+    back.id === target.membership.id &&
+      back.active &&
+      back.removedAt === null &&
+      back.removedBy === null &&
+      listedAgain.length === 1 &&
+      backRelations.some((relation) => relation.center.id === centerAId) &&
+      !backRelations.some((relation) => relation.center.id === centerBId),
+  );
+
+  // A role change writes the new role, and a change that alters no reach writes nothing.
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, manager.user.id, () =>
+      tx.membership.updateMany({ where: scopedWhere(centerAId, { id: manager.membership.id }), data: { role: "RECEPTIONIST" } }),
+    ),
+  );
+  const demoted = await prisma.notification.findMany({ where: { userId: manager.user.id, kind: "ACCESS_CHANGED" } });
+  await prisma.$transaction((tx) => withAccessNotices(tx, manager.user.id, async () => undefined));
+  const unchanged = await prisma.notification.count({ where: { userId: manager.user.id, kind: "ACCESS_CHANGED" } });
+  check(
+    "A demotion writes one ACCESS_CHANGED with the new role; no change, no notice",
+    demoted.length === 1 &&
+      demoted[0].centerId === centerAId &&
+      (demoted[0].payload as { access?: string }).access === "RECEPTIONIST" &&
+      unchanged === 1,
+  );
 }
 
 // ── 8. U5: no centre role holds any branch action (replaces F1's owner self-serve) ──

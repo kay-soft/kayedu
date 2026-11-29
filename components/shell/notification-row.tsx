@@ -1,5 +1,15 @@
 import type { NotificationKind } from "@prisma/client";
-import { CalendarClock, CalendarX2, CircleCheck, CircleX, Clock, FileQuestion, UserPlus, type LucideIcon } from "lucide-react";
+import {
+  CalendarClock,
+  CalendarX2,
+  CircleCheck,
+  CircleX,
+  Clock,
+  FileQuestion,
+  KeyRound,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
 
 import { openNotificationAction } from "@/app/[locale]/notifications/actions";
 import type { PresentedNotification } from "@/lib/notifications/present";
@@ -25,6 +35,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   ASSESSMENT_DUE_SOON: { icon: Clock, tone: "bg-warning-bg text-warning-fg" },
   // W8b: an invitation waits for the student's answer — pending, amber.
   WORKSPACE_INVITATION: { icon: UserPlus, tone: "bg-warning-bg text-warning-fg" },
+  // Y2: a change to the reader's own access — information, blue.
+  ACCESS_CHANGED: { icon: KeyRound, tone: "bg-info-bg text-info-fg" },
 };
 
 /**

@@ -5,6 +5,7 @@ import { NextIntlClientProvider, hasLocale } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
+import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
 import { noIndexDemo } from "@/lib/auth/auth-config";
 import { FORMATS } from "@/lib/i18n/formats";
 import { routing } from "@/lib/i18n/routing";
@@ -66,6 +67,8 @@ export default async function RootLayout({
             {children}
             {/* One toast layer for every experience (docs/04 §14.2). */}
             <Toaster />
+            {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
+            <AccessNoticeToasts />
           </UiDirection>
         </NextIntlClientProvider>
       </body>

@@ -28,7 +28,14 @@ import { PrismaClient } from "@prisma/client";
 
 import { AuthMisconfiguredError, productionAuthProblems } from "../lib/auth/auth-config.ts";
 import { profileFromMetadata, resolveAppIdentity } from "../lib/auth/identity-link.ts";
-import { changeEmail, changePassword, type AccountAuthPort } from "../lib/auth/account.ts";
+import { changeEmail, changePassword, signOutOtherDevices, type AccountAuthPort } from "../lib/auth/account.ts";
+import {
+  SESSION_CUTOFF_ACTION,
+  endEverySession,
+  isSessionCutOff,
+  latestSessionEndReason,
+  readSessionClaims,
+} from "../lib/auth/session-cutoff.ts";
 import { updateAccountProfile } from "../lib/db/account.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
@@ -460,9 +467,11 @@ async function main() {
     const ip = `seccheck-acct-${randomUUID()}`;
     for (const key of [self.id, second.id]) rateLimitKeys.add(`accountVerifyPerUser:${key}`);
     rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    // Y2: the request's verified session id — the one a cut-off keeps.
+    const keptSession = randomUUID();
     const callerFor = async (userId: string) => {
       const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-      return { user, authEmail: user.email, ip };
+      return { user, authEmail: user.email, ip, sessionId: keptSession };
     };
     const direct = { ALLOW_UNVERIFIED_EMAIL_CHANGE: "yes", REQUIRE_EMAIL_CONFIRMATION: "false" };
     const selfPort = port(self.authId ?? "");
@@ -502,6 +511,9 @@ async function main() {
       signOutOthers: true,
     });
     const pwAudit = await prisma.auditLog.findMany({ where: { action: "account.password.change", entityId: second.id } });
+    // Y2 (D-Y02): the box ticked also sets the cut-off, keeping this session.
+    const secondCut = await prisma.user.findUniqueOrThrow({ where: { id: second.id } });
+    const pwCutAudit = await prisma.auditLog.findMany({ where: { action: SESSION_CUTOFF_ACTION, entityId: second.id } });
     const requested = await changeEmail(
       prisma,
       secondPort,
@@ -546,6 +558,16 @@ async function main() {
         pwChanged.ok && calls.includes("signOutOthers") && pwAudit.length === 1 && pwAudit[0].centerId === null,
       ],
       [
+        "Y2: a password change with the box ticked sets the cut-off, keeps this session, and audits it (ids and an enum)",
+        pwChanged.ok &&
+          secondCut.sessionCutoffAt !== null &&
+          secondCut.sessionCutoffKeepId === keptSession &&
+          pwCutAudit.length === 1 &&
+          pwCutAudit[0].centerId === null &&
+          forbiddenAuditKey(pwCutAudit[0].after) === null &&
+          (pwCutAudit[0].after as { trigger?: string } | null)?.trigger === "passwordChanged",
+      ],
+      [
         "REQUIRE_EMAIL_CONFIRMATION: a link is requested; User.email waits for the confirmed sync",
         requested.ok && requested.status === "emailChangeRequested" && calls.includes("requestEmailChange") && secondAfter.email === second.email,
       ],
@@ -557,6 +579,94 @@ async function main() {
           profileAfter.lastName === profile.lastName,
       ],
       ["contactPhone is normalized by lib/phone.ts and User.phone is untouched", renamed.contactPhone === "+201012345678" && renamed.phone === self.phone],
+    ];
+  });
+
+  await assertSec("Y2", "the session cut-off: sessions signed in before it are refused, the kept one survives (D-Y02)", async () => {
+    // A token is three base64url parts; only the claims matter to the rule.
+    const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const token = (claims: object) => `${b64({ alg: "none" })}.${b64(claims)}.sig`;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const parsedClaims = readSessionClaims(
+      token({ session_id: "s-1", amr: [{ method: "password", timestamp: nowSec - 100 }, { method: "otp", timestamp: nowSec - 10 }] }),
+    );
+    const brokenClaims = readSessionClaims("not-a-token");
+
+    const person = await makeUser("cutoff-person", { authId: randomUUID() });
+    const ip = `seccheck-cutoff-${randomUUID()}`;
+    rateLimitKeys.add(`accountVerifyPerUser:${person.id}`);
+    rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    const kept = randomUUID();
+    const calls: string[] = [];
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const noCutoffYet = !isSessionCutOff(before, { sessionId: randomUUID(), signedInAt: 1 });
+
+    // "Sign out of all other devices": the cut-off, this session kept, then Supabase's "others".
+    const ended = await signOutOtherDevices(
+      prisma,
+      {
+        signOutOthers: async () => {
+          calls.push("signOutOthers");
+          return true;
+        },
+      },
+      { user: before, authEmail: before.email, ip, sessionId: kept },
+    );
+    const cut = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const cutSec = Math.floor((cut.sessionCutoffAt?.getTime() ?? 0) / 1000);
+    const earlier = { sessionId: randomUUID(), signedInAt: cutSec - 60 };
+    const keptOld = { sessionId: kept, signedInAt: cutSec - 3600 };
+    const later = { sessionId: randomUUID(), signedInAt: cutSec + 5 };
+    const noTime = { sessionId: randomUUID(), signedInAt: null };
+    const everywhereReason = await latestSessionEndReason(prisma, person.id);
+    const noSession = await signOutOtherDevices(
+      prisma,
+      { signOutOthers: async () => true },
+      { user: cut, authEmail: cut.email, ip, sessionId: null },
+    );
+
+    // Y19's writer: every session ends, none is kept.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await prisma.$transaction((tx) => endEverySession(tx, { userId: person.id, actorUserId: person.id }));
+    const banned = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const adminReason = await latestSessionEndReason(prisma, person.id);
+    const audits = await prisma.auditLog.findMany({ where: { action: SESSION_CUTOFF_ACTION, entityId: person.id } });
+
+    // One place on the shared auth path (static): getAppIdentity asks, nothing per page.
+    const sessionSource = read("lib/auth/session.ts");
+    const identityBody = sessionSource.slice(sessionSource.indexOf("export const getAppIdentity"));
+    const askers = [...walk("app"), ...walk("lib"), ...walk("components")]
+      .filter((file) => /\bisSessionCutOff\(/.test(read(file)))
+      .filter((file) => !file.endsWith("lib/auth/session-cutoff.ts"))
+      .sort();
+
+    return [
+      ["claims: session_id and the earliest amr timestamp are read off the token", parsedClaims.sessionId === "s-1" && parsedClaims.signedInAt === nowSec - 100],
+      ["claims: a malformed token reads as no claims", brokenClaims.sessionId === null && brokenClaims.signedInAt === null],
+      ["no cut-off, no refusal", noCutoffYet],
+      [
+        "'Sign out of all other devices' sets the cut-off and keeps this session",
+        ended.ok && ended.status === "otherSessionsEnded" && cut.sessionCutoffAt !== null && cut.sessionCutoffKeepId === kept && calls.includes("signOutOthers"),
+      ],
+      ["a session signed in before the cut-off is refused", isSessionCutOff(cut, earlier)],
+      ["the kept session survives, however old", !isSessionCutOff(cut, keptOld)],
+      ["a session signed in after the cut-off is untouched", !isSessionCutOff(cut, later)],
+      ["a token with no readable sign-in time is refused once a cut-off exists (fail closed)", isSessionCutOff(cut, noTime)],
+      ["the login notice for it is signedOutEverywhere", everywhereReason === "signedOutEverywhere"],
+      ["without a readable session id nothing is cut (this device would go too)", !noSession.ok],
+      [
+        "Y19's writer keeps no session: even the formerly kept one is refused, and the notice is removedByAdmin",
+        banned.sessionCutoffKeepId === null && isSessionCutOff(banned, keptOld) && adminReason === "removedByAdmin",
+      ],
+      [
+        "every cut-off is audited centre-less with ids and enums only",
+        audits.length === 2 && audits.every((row) => row.centerId === null && forbiddenAuditKey(row.after) === null),
+      ],
+      [
+        "the check lives in one place: getAppIdentity cuts a live session (the route re-checks; the proxy only labels one Supabase already ended), never a page",
+        /isSessionCutOff\(identity\.user, claims\)/.test(identityBody) &&
+          askers.join() === ["app/[locale]/auth/session-ended/route.ts", "lib/auth/session.ts", "lib/supabase/proxy.ts"].join(),
+      ],
     ];
   });
 

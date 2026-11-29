@@ -1,15 +1,18 @@
 "use client";
 
+import { useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { Role } from "@prisma/client";
 
 import {
   changeMemberRoleAction,
+  removeMemberAction,
   setMemberActiveAction,
 } from "@/app/[locale]/(center)/settings/staff/member-actions";
 import {
   SETTINGS_ACTION_BUTTON,
   SettingsListRow,
+  type SettingsActionsSize,
 } from "@/components/settings/settings-list";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
@@ -17,6 +20,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { notify } from "@/components/ui/toast";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -38,9 +42,24 @@ export type MemberRowData = {
   canChangeRole: boolean;
   /** False for a manager looking at an owner: activate/deactivate is disabled. */
   canToggleActive: boolean;
+  /**
+   * Y2 (D-Y02): a deactivated member an Owner may take off this list — OWNER
+   * only (`membership.role.assign`), an Owner row only with
+   * `center.ownership.manage`, never one's own. The action re-checks all of it.
+   */
+  canRemove: boolean;
 };
 
-export function MemberRow({ member }: { member: MemberRowData }) {
+export function MemberRow({
+  member,
+  branchName,
+  actionsSize = "narrow",
+}: {
+  member: MemberRowData;
+  /** For Remove's confirmation: it names the person and the branch. */
+  branchName: string;
+  actionsSize?: SettingsActionsSize;
+}) {
   const t = useTranslations("Staff");
   const tCommon = useTranslations("Settings.common");
   const tErrors = useTranslations("Settings.errors");
@@ -55,6 +74,18 @@ export function MemberRow({ member }: { member: MemberRowData }) {
     setMemberActiveAction,
     IDLE_ACTION_STATE,
   );
+  // Y2: Remove answers from its own callback, not a hook — a removed row
+  // leaves the list in the same re-render that delivers the result, so a hook
+  // inside it would unmount before it could say anything. The toast layer is
+  // global, so the answer outlives the row (docs/04 §14.2).
+  const [removePending, startRemove] = useTransition();
+  const removeFormAction = (formData: FormData) => {
+    startRemove(async () => {
+      const result = await removeMemberAction(IDLE_ACTION_STATE, formData);
+      if (result.error) notify("error", tErrors(result.error));
+      else notify("success", tToast("memberRemoved"));
+    });
+  };
   const tToast = useTranslations("Toasts");
   useActionFeedback(roleState, { success: tToast("memberRoleChanged") });
   useActionFeedback(activeState, {
@@ -93,7 +124,7 @@ export function MemberRow({ member }: { member: MemberRowData }) {
 
   return (
     <SettingsListRow
-      actionsSize="narrow"
+      actionsSize={actionsSize}
       cells={[
         {
           key: "name",
@@ -144,14 +175,29 @@ export function MemberRow({ member }: { member: MemberRowData }) {
             fields={{ locale, membershipId: member.membershipId }}
           />
         ) : (
-          <form action={activeFormAction}>
-            <input type="hidden" name="locale" value={locale} />
-            <input type="hidden" name="membershipId" value={member.membershipId} />
-            <input type="hidden" name="active" value="true" />
-            <Button type="submit" variant="outline" className={SETTINGS_ACTION_BUTTON}>
-              {tCommon("activate")}
-            </Button>
-          </form>
+          <>
+            <form action={activeFormAction}>
+              <input type="hidden" name="locale" value={locale} />
+              <input type="hidden" name="membershipId" value={member.membershipId} />
+              <input type="hidden" name="active" value="true" />
+              <Button type="submit" variant="outline" className={SETTINGS_ACTION_BUTTON}>
+                {tCommon("activate")}
+              </Button>
+            </form>
+            {/* Y2 (D-Y02): only a deactivated member, only an Owner. */}
+            {member.canRemove ? (
+              <ConfirmAction
+                label={t("remove")}
+                variant="destructive"
+                triggerClassName={SETTINGS_ACTION_BUTTON}
+                title={t("removeConfirm.title", { name: member.name, branch: branchName })}
+                description={t("removeConfirm.body", { name: member.name, branch: branchName })}
+                action={removeFormAction}
+                disabled={removePending}
+                fields={{ locale, membershipId: member.membershipId }}
+              />
+            ) : null}
+          </>
         )
       }
       notice={error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
