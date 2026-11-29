@@ -1,10 +1,12 @@
-import type { Membership, Prisma, PrismaClient, Role } from "@prisma/client";
+import { randomBytes } from "node:crypto";
+import type { Center, Invitation, Membership, Prisma, PrismaClient, Role } from "@prisma/client";
 
 // Relative imports only: `npm run check:permissions` runs these writers
 // outside the Next.js runtime (the lib/db/permissions.ts pattern).
 import type { Permission } from "../auth/permissions.ts";
 import { withAccessNotices } from "./access-notices.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { isAccessibleCenter } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
@@ -170,4 +172,162 @@ export async function acceptInvitationMembership(
   return memberships.create({
     data: { userId: input.userId, centerId: input.centerId, role: input.role, joinedAt: now },
   });
+}
+
+// ── Staff invitations (Y3, D-Y03) ────────────────────────────────────────────
+
+/** How long a staff invitation stays open (Users & Roles and the seed). */
+export const STAFF_INVITE_TTL_DAYS = 7;
+
+/**
+ * **The one writer of a staff invitation** — Users & Roles' Invite and the
+ * seed's waiting Owner invitation. Supersedes (REVOKED) any pending invitation
+ * for the same email and role at that branch, creates the new one with an
+ * unguessable token, and audits `invitation.create` ids-only on the same
+ * transaction (the address stays on the invitation row, D-20). The rules —
+ * `membership.role.assign`, an existing member — are the caller's. `token` is
+ * for the seed's fixed dev-only link; every other caller lets it be random.
+ */
+export async function issueStaffInvitation(
+  tx: Prisma.TransactionClient,
+  input: {
+    centerId: string;
+    email: string;
+    role: Role;
+    invitedBy: string;
+    now?: Date;
+    token?: string;
+  },
+): Promise<Invitation> {
+  const now = input.now ?? new Date();
+  await tx.invitation.updateMany({
+    where: scopedWhere(input.centerId, { email: input.email, role: input.role, status: "PENDING" as const }),
+    data: { status: "REVOKED" },
+  });
+  const expiresAt = new Date(now.getTime() + STAFF_INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const invitation = await tx.invitation.create({
+    data: {
+      centerId: input.centerId,
+      email: input.email,
+      role: input.role,
+      token: input.token ?? randomBytes(32).toString("base64url"),
+      invitedBy: input.invitedBy,
+      expiresAt,
+    },
+  });
+  await writeAuditRow(tx, {
+    centerId: input.centerId,
+    actorUserId: input.invitedBy,
+    action: "invitation.create",
+    entityType: "Invitation",
+    entityId: invitation.id,
+    after: { role: input.role, expiresAt: expiresAt.toISOString() },
+  });
+  return invitation;
+}
+
+/** Why an invitation link no longer works (message keys under `Auth.errors`). */
+export type InvitationProblem = "inviteNotFound" | "inviteAlreadyAccepted" | "centerInactive" | "inviteExpired";
+
+/**
+ * What the invite page, the register page and the accept writer all say about
+ * one invitation: null while it can be accepted. A revoked one reads as not
+ * found (nothing about it is told).
+ */
+export function invitationProblem(
+  invitation: (Pick<Invitation, "status" | "expiresAt"> & { center: Pick<Center, "lifecycleState" | "deletedAt" | "kind"> }) | null,
+  now: Date = new Date(),
+): InvitationProblem | null {
+  if (!invitation || invitation.status === "REVOKED") return "inviteNotFound";
+  if (invitation.status === "ACCEPTED") return "inviteAlreadyAccepted";
+  if (!isAccessibleCenter(invitation.center)) return "centerInactive";
+  if (invitation.status === "EXPIRED" || invitation.expiresAt < now) return "inviteExpired";
+  return null;
+}
+
+export type AcceptInvitationError = InvitationProblem | "inviteEmailMismatch" | "emailNotConfirmed";
+
+export type AcceptInvitationResult =
+  | { ok: true; centerId: string; centerName: string; role: Role; membershipId: string }
+  | { ok: false; error: AcceptInvitationError };
+
+class InvitationNoLongerPending extends Error {}
+
+/**
+ * **Accepting a staff invitation — the one path** (SEC-42, D-01; Y3). Both
+ * the invite page's accept (a signed-in account, posted from the client after
+ * the page has loaded — never on the GET) and a sign-up that started from the
+ * link call this. Refused, in order: no such (or a revoked) invitation, used,
+ * a branch that is not accessible, expired (marked EXPIRED); a login whose
+ * email is not the invited one; and, under REQUIRE_EMAIL_CONFIRMATION, an
+ * email Supabase has not confirmed. Then the invitation is **claimed
+ * conditionally inside the transaction, before the membership** — a revoke or
+ * a second accept that lands in between leaves no membership behind, so each
+ * link is used once. The membership write is a permission change: audited
+ * `membership.create`, ids only, on the same transaction.
+ */
+export async function acceptInvitationFor(
+  prisma: PrismaClient,
+  user: { id: string; email: string | null; emailVerifiedAt: Date | null },
+  token: string,
+  options: { requireEmailConfirmation: boolean; now?: Date },
+): Promise<AcceptInvitationResult> {
+  const now = options.now ?? new Date();
+  const invitation = await prisma.invitation.findUnique({ where: { token }, include: { center: true } });
+  const problem = invitationProblem(invitation, now);
+  if (!invitation || problem) {
+    if (invitation && problem === "inviteExpired" && invitation.status === "PENDING") {
+      await prisma.invitation.updateMany({ where: { id: invitation.id, status: "PENDING" }, data: { status: "EXPIRED" } });
+    }
+    return { ok: false, error: problem ?? "inviteNotFound" };
+  }
+  // The token is bound to the invited email (D-01): only the login holding
+  // that email may use it — and, under REQUIRE_EMAIL_CONFIRMATION, only once
+  // Supabase has confirmed that the login controls it.
+  if (!user.email || user.email.toLowerCase() !== invitation.email.toLowerCase()) {
+    return { ok: false, error: "inviteEmailMismatch" };
+  }
+  if (options.requireEmailConfirmation && !user.emailVerifiedAt) {
+    return { ok: false, error: "emailNotConfirmed" };
+  }
+
+  let membership: Membership;
+  try {
+    membership = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.invitation.updateMany({
+        where: { id: invitation.id, status: "PENDING", expiresAt: { gt: now } },
+        data: { status: "ACCEPTED" },
+      });
+      if (claimed.count !== 1) throw new InvitationNoLongerPending();
+
+      // Y2 (D-Y02): the same row when the person held this role here —
+      // reactivated and, if an Owner had removed them, no longer removed.
+      const accepted = await acceptInvitationMembership(tx.membership, {
+        userId: user.id,
+        centerId: invitation.centerId,
+        role: invitation.role,
+        now,
+      });
+      await writeAuditRow(tx, {
+        centerId: invitation.centerId,
+        actorUserId: user.id,
+        action: "membership.create",
+        entityType: "Membership",
+        entityId: accepted.id,
+        after: { userId: user.id, role: invitation.role, via: "invitation", invitationId: invitation.id },
+      });
+      return accepted;
+    }, WRITE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    if (error instanceof InvitationNoLongerPending) return { ok: false, error: "inviteNotFound" };
+    throw error;
+  }
+
+  return {
+    ok: true,
+    centerId: invitation.centerId,
+    centerName: invitation.center.name,
+    role: invitation.role,
+    membershipId: membership.id,
+  };
 }

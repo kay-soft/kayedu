@@ -218,9 +218,12 @@ export function surfaceFields(surface: AssessmentSurface): Record<string, string
  * Account settings' email change (F2) alike. Undefined without
  * NEXT_PUBLIC_APP_URL: Supabase then falls back to its Site URL.
  */
-export function authConfirmUrl(locale: "ar" | "en"): string | undefined {
+export function authConfirmUrl(locale: "ar" | "en", next?: string): string | undefined {
   const origin = process.env.NEXT_PUBLIC_APP_URL;
-  return origin ? `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.authConfirm}` : undefined;
+  if (!origin) return undefined;
+  const url = `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.authConfirm}`;
+  // Y3: a sign-up from an invitation link comes back to it once confirmed.
+  return next ? `${url}?next=${encodeURIComponent(next)}` : url;
 }
 
 /**

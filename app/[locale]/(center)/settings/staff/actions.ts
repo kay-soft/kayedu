@@ -1,10 +1,12 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 
 import { writeAuditLog } from "@/lib/db/audit";
+import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { issueStaffInvitation } from "@/lib/db/staff-membership";
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, getTenantContextForBranch } from "@/lib/auth/tenant";
 import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
@@ -23,8 +25,6 @@ export type InviteFormState = {
   /** F1: set when the invitation is for a branch other than the active one. */
   branchName?: string;
 };
-
-const INVITE_TTL_DAYS = 7;
 
 function staffPath(locale: string) {
   return `/${locale}${ROUTES.centerStaff}`;
@@ -73,34 +73,13 @@ export async function createInvitationAction(
   });
   if (existingMember.length > 0) return { error: "alreadyMember" };
 
-  // Supersede any outstanding invite for the same email + role.
-  await db.invitations.updateMany(
-    { email, role, status: "PENDING" },
-    { status: "REVOKED" },
+  // Y3: the one invitation writer — supersedes an outstanding invite for the
+  // same email + role, creates the new one, audits it on the same transaction.
+  const invitation = await prisma.$transaction(
+    (tx) => issueStaffInvitation(tx, { centerId: target.center.id, email, role, invitedBy: ctx.user.id }),
+    WRITE_TRANSACTION_OPTIONS,
   );
-
-  const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(
-    Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000,
-  );
-
-  const invitation = await db.invitations.create({
-    email,
-    role,
-    token,
-    invitedBy: ctx.user.id,
-    expiresAt,
-  });
-
-  await writeAuditLog({
-    centerId: target.center.id,
-    actorUserId: ctx.user.id,
-    action: "invitation.create",
-    entityType: "Invitation",
-    entityId: invitation.id,
-    // D-20: the invited address stays on the invitation row.
-    after: { role, expiresAt: expiresAt.toISOString() },
-  });
+  const token = invitation.token;
 
   revalidatePath(staffPath(locale));
   return {

@@ -49,21 +49,34 @@ export const signupIntentSchema = z.enum(["STUDENT", "PARENT", "TEACHER"], {
   error: "intentRequired",
 });
 
+const signUpFields = {
+  firstName: personName,
+  lastName: personName,
+  email,
+  password,
+  confirmPassword: z.string().max(72, "tooLong"),
+  locale: localeSchema,
+  next: z.string().max(512).optional(),
+};
+
+const passwordsMatch = {
+  check: (value: { password: string; confirmPassword: string }) => value.password === value.confirmPassword,
+  params: { path: ["confirmPassword"], message: "passwordMismatch" },
+};
+
 export const signUpSchema = z
-  .object({
-    signupIntent: signupIntentSchema,
-    firstName: personName,
-    lastName: personName,
-    email,
-    password,
-    confirmPassword: z.string().max(72, "tooLong"),
-    locale: localeSchema,
-    next: z.string().max(512).optional(),
-  })
-  .refine((value) => value.password === value.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "passwordMismatch",
-  });
+  .object({ signupIntent: signupIntentSchema, ...signUpFields })
+  .refine(passwordsMatch.check, passwordsMatch.params);
+
+/**
+ * Y3 (D-Y03): a sign-up that started from a staff invitation link. No "I'm
+ * joining as" — the invitation is what they are joining as, and `signupIntent`
+ * stays null. The token is untrusted: the action looks it up, and the
+ * invitation's own rules (email-bound, single use) decide.
+ */
+export const inviteSignUpSchema = z
+  .object({ invite: z.string().min(16, "invalidToken").max(128, "invalidToken"), ...signUpFields })
+  .refine(passwordsMatch.check, passwordsMatch.params);
 
 /**
  * A Center id for almost every submission — or, for an Owner picking "Whole
@@ -77,6 +90,12 @@ export const switchExperienceSchema = z.object({
   key: z.string().min(1).max(120),
   locale: localeSchema,
 });
+
+/** Y3 (D-Y03): "Set as default" / "Remove default" in the role switcher. */
+export const setDefaultExperienceSchema = z.discriminatedUnion("intent", [
+  z.object({ intent: z.literal("set"), key: z.string().min(1).max(120) }),
+  z.object({ intent: z.literal("clear") }),
+]);
 
 export const selectCenterSchema = z.object({
   selectionId: z.string().uuid("invalidCenter"),

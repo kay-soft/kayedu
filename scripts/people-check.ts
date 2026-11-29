@@ -31,6 +31,7 @@ import {
   scopedWhere,
 } from "../lib/db/tenant-scope.ts";
 import { loadExperiences, resolveLastExperience } from "../lib/auth/experiences.ts";
+import { clearStaleDefaultExperience, resolveDefaultExperience } from "../lib/auth/default-experience.ts";
 import { fullName, localName } from "../lib/identity.ts";
 import {
   createPerson,
@@ -471,6 +472,45 @@ async function checkExperiences(): Promise<void> {
   check(
     "The list reads the person's rows only: another Owner's list holds none of these branches",
     (await keys(soloOwner.id)).every((key) => !ownerList.some((entry) => entry.key === key)),
+  );
+
+  // Y3 (D-Y03): the default view — a switcher key on the person's own row. It
+  // only ever picks an entry of the current list; a key that no longer
+  // resolves is ignored and cleared, and today's landing rules decide.
+  const defaulted = await person("default-view");
+  const defaultedMembership = await member(defaulted.id, one.id, "RECEPTIONIST");
+  await member(defaulted.id, two.id, "RECEPTIONIST");
+  const defaultKey = `staff:${one.id}`;
+  await prisma.user.update({ where: { id: defaulted.id }, data: { defaultExperienceKey: defaultKey } });
+  const heldList = await loadExperiences(prisma, defaulted.id);
+  check("A default view that resolves picks its own entry and branch", resolveDefaultExperience(defaultKey, heldList)?.centerId === one.id);
+  check(
+    "A default naming an experience this person does not hold resolves to nothing",
+    resolveDefaultExperience(`org:${orgTwo.id}`, heldList) === null && resolveDefaultExperience("admin", heldList) === null && resolveDefaultExperience(null, heldList) === null,
+  );
+  await prisma.membership.update({ where: { id: defaultedMembership.id }, data: { active: false } });
+  const lostList = await loadExperiences(prisma, defaulted.id);
+  check("Access lost: the stale default is ignored (no entry)", resolveDefaultExperience(defaultKey, lostList) === null);
+  const clearedStale = await clearStaleDefaultExperience(prisma, defaulted.id, defaultKey);
+  check(
+    "Access lost: the stale default is cleared from the person's row",
+    clearedStale && (await prisma.user.findUniqueOrThrow({ where: { id: defaulted.id } })).defaultExperienceKey === null,
+  );
+  await prisma.user.update({ where: { id: defaulted.id }, data: { defaultExperienceKey: `staff:${two.id}` } });
+  check(
+    "Clearing a stale key never clears a default set again meanwhile",
+    !(await clearStaleDefaultExperience(prisma, defaulted.id, defaultKey)) &&
+      (await prisma.user.findUniqueOrThrow({ where: { id: defaulted.id } })).defaultExperienceKey === `staff:${two.id}`,
+  );
+  const signIn = readSource("app/[locale]/(auth)/actions.ts");
+  check(
+    "Sign-in lands in the default only through the current list, and clears a stale one",
+    /resolveDefaultExperience\(user\.defaultExperienceKey, await listExperiences\(user\.id\)\)/.test(signIn) &&
+      /clearStaleDefaultExperience\(prisma, user\.id, user\.defaultExperienceKey\)/.test(signIn),
+  );
+  check(
+    "Setting a default looks the key up in the current list first",
+    /listExperiences\(user\.id\)\)\.find\(\(item\) => item\.key === choice\.key\)[\s\S]*defaultExperienceKey: entry\.key/.test(signIn),
   );
 }
 

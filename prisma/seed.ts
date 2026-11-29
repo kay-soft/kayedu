@@ -65,7 +65,7 @@ import {
 } from "../lib/db/class-sessions.ts";
 import { createPaymentMethod, listActivePaymentMethods } from "../lib/db/payment-methods.ts";
 import { createTeacherMembership } from "../lib/db/teacher-membership.ts";
-import { setStaffMembershipActive } from "../lib/db/staff-membership.ts";
+import { STAFF_INVITE_TTL_DAYS, issueStaffInvitation, setStaffMembershipActive } from "../lib/db/staff-membership.ts";
 import { createPerson } from "../lib/db/identity.ts";
 import {
   acceptFamilyCode,
@@ -116,6 +116,7 @@ import { seedWWorld } from "./seed-data/w-world.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
+  DEV_Y_OWNER_INVITE,
   DISCOVER_STUDENT,
   ORGANIZATIONS,
   PARENTS,
@@ -1579,6 +1580,45 @@ async function seedParents(centres: Centre[]) {
 
 // ── Main ─────────────────────────────────────────────────────────────────────
 
+/**
+ * Y3 (D-Y03): one waiting OWNER invitation at Al Amal Learning Hub for
+ * `owner.invited@`, an address with no Auth account — through the real writer
+ * (`issueStaffInvitation`, audited), with the fixed dev-only token printed in
+ * docs/dev-accounts.md. Resumable like the dev codes: a waiting one gets a
+ * fresh 7-day expiry (its `expiresAt` only); an accepted, revoked or expired
+ * one is left as it is.
+ */
+async function seedOwnerInvite(centres: Centre[], adminId: string) {
+  const ctx = centres.find((item) => item.branch.key === DEV_Y_OWNER_INVITE.branch);
+  if (!ctx) throw new Error(`The ${DEV_Y_OWNER_INVITE.branch} branch must exist before its Owner invitation`);
+  line(`\n■ ${ctx.branch.name} — Owner invitation (Y3)`);
+  const existing = await prisma.invitation.findUnique({ where: { token: DEV_Y_OWNER_INVITE.token } });
+  if (!existing) {
+    await prisma.$transaction(
+      (tx) =>
+        issueStaffInvitation(tx, {
+          centerId: ctx.center.id,
+          email: DEV_Y_OWNER_INVITE.email.toLowerCase(),
+          role: "OWNER",
+          invitedBy: adminId,
+          token: DEV_Y_OWNER_INVITE.token,
+        }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    line(`  + OWNER invitation for ${DEV_Y_OWNER_INVITE.email} (waiting)`);
+    return;
+  }
+  if (existing.status === "PENDING" && existing.expiresAt > new Date()) {
+    await prisma.invitation.update({
+      where: { id: existing.id },
+      data: { expiresAt: new Date(Date.now() + STAFF_INVITE_TTL_DAYS * 24 * 60 * 60 * 1000) },
+    });
+    line(`  OWNER invitation for ${DEV_Y_OWNER_INVITE.email}: waiting, expiry renewed`);
+    return;
+  }
+  line(`  OWNER invitation for ${DEV_Y_OWNER_INVITE.email}: ${existing.status}${existing.status === "PENDING" ? " (expired)" : ""} — left as it is`);
+}
+
 async function main() {
   const mode = guardEnvironment();
 
@@ -1642,6 +1682,9 @@ async function main() {
 
   // Parents once their children exist.
   await seedParents(centres);
+
+  // Y3: the waiting Owner invitation at the onboarding branch.
+  await seedOwnerInvite(centres, admin.id);
 
   // X1 — premium, assistants and workspaces (W6–W10), once the branches, their
   // history and the families exist (prisma/seed-data/w-world.ts).

@@ -18,6 +18,8 @@ import {
 import { Ltr } from "@/components/shared/ltr";
 import { AppShell } from "@/components/shell/app-shell";
 import { shellFrameFor } from "@/components/shell/experience-frame";
+import { shellExperiences } from "@/components/shell/experience-switcher-data";
+import { OpenRoleSwitcherButton } from "@/components/shell/open-role-switcher-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,12 +58,17 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
     recordsOnFile(prisma, user.id),
+    // Y3 (D-Y03): the switcher's own list — present only with two or more experiences.
+    shellExperiences(user.id, null),
   ]);
+  const defaultRow = experiences?.defaultKey
+    ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
+    : undefined;
   const pendingEmail = authUser?.new_email && authUser.new_email !== authUser.email ? authUser.new_email : null;
 
   const body = (
@@ -75,6 +82,21 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             contactPhone={user.contactPhone ?? ""}
             preferredLocale={user.locale === "en" ? "en" : "ar"}
           />
+
+          {/* Y3 (D-Y03): where sign-in lands. Changed in the role switcher, which "Change" opens. */}
+          {experiences ? (
+            <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+              <div className="min-w-0">
+                <p className="text-sm">
+                  <span className="font-medium">{t("defaultView.label")}</span>{" "}
+                  <span>{defaultRow ? defaultRow.title : t("defaultView.none")}</span>
+                  {defaultRow?.subtitle ? <span className="text-text-muted"> · {defaultRow.subtitle}</span> : null}
+                </p>
+                <p className="text-xs text-text-muted">{t("defaultView.hint")}</p>
+              </div>
+              <OpenRoleSwitcherButton className="self-start sm:self-auto">{t("defaultView.change")}</OpenRoleSwitcherButton>
+            </div>
+          ) : null}
 
           {records.length === 0 ? (
             <p className="text-sm text-text-muted">{tOnFile("empty")}</p>

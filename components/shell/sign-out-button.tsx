@@ -15,10 +15,16 @@ export function SignOutButton({
   collapsed,
   variant = "sidebar",
   className,
+  next,
+  label,
 }: {
   collapsed?: boolean;
   variant?: "sidebar" | "light";
   className?: string;
+  /** Y3: where the next sign-in returns to (the invitation being continued). */
+  next?: string;
+  /** Overrides "Sign out" (Y3: "Sign out and continue"). */
+  label?: string;
 }) {
   const t = useTranslations("Shell");
   const locale = useLocale();
@@ -26,6 +32,7 @@ export function SignOutButton({
   return (
     <form action={signOutAction} className={className}>
       <input type="hidden" name="locale" value={locale} />
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       <button
         type="submit"
         title={collapsed ? t("signOut") : undefined}
@@ -40,7 +47,7 @@ export function SignOutButton({
       >
         {/* Points out of the app — a direction, so it mirrors (docs/04 §7). */}
         <LogOut className="size-4 shrink-0 rtl:-scale-x-100" aria-hidden />
-        {collapsed ? null : <span>{t("signOut")}</span>}
+        {collapsed ? null : <span>{label ?? t("signOut")}</span>}
       </button>
     </form>
   );

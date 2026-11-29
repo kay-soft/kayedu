@@ -81,6 +81,7 @@ import {
   PREMIUM_SEED_DAYS,
   PREMIUM_WORKSPACE,
   W_PEOPLE,
+  MULTI_DEFAULT_EXPERIENCE,
   type PersonDef,
   type WorkspaceClassDef,
 } from "./plan.ts";
@@ -930,6 +931,14 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     await prisma.familyLink.create({ data: { parentUserId: multiId, studentUserId: child.id, status: "ACTIVE", source: "STUDENT_INVITE" } });
   }
   line(`  multi.experience: TEACHER + student at Downtown, parent of student.new (${link ? `link ${link.status}` : "link created"})`);
+  // Y3 (D-Y03): a default view (Teacher), so it can be seen and removed. The
+  // person's own preference column (its writer is a Server Action); set only
+  // while none is stored, so a tester's choice survives a re-run.
+  const defaulted = await prisma.user.updateMany({
+    where: { id: multiId, defaultExperienceKey: null },
+    data: { defaultExperienceKey: MULTI_DEFAULT_EXPERIENCE },
+  });
+  line(`  multi.experience: default view ${defaulted.count ? `set to ${MULTI_DEFAULT_EXPERIENCE}` : "already set — left"}`);
 
   // ── teacher.premium's workspace ───────────────────────────────────────────
   const wsId = await ensureWorkspace(ctx, premiumId, PREMIUM_WORKSPACE.name, ctx.now);

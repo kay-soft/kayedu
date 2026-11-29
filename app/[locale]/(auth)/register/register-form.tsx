@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import type { Role } from "@prisma/client";
+
 import { signUpAction, type AuthFormState } from "@/app/[locale]/(auth)/actions";
+import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { IntentCards, type SignupIntentValue } from "@/app/[locale]/(auth)/register/intent-cards";
 import { Field } from "@/components/shared/field";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
@@ -16,7 +19,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
-import { signUpSchema } from "@/lib/validation/auth";
+import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
 
 const initialState: AuthFormState = {};
@@ -25,20 +28,35 @@ export function RegisterForm({
   next,
   defaultEmail,
   defaultIntent = null,
+  invite,
 }: {
   next?: string;
   defaultEmail?: string;
   /** Pre-ticked only (a parent arriving from a join link) — still the person's choice to confirm. */
   defaultIntent?: SignupIntentValue | null;
+  /**
+   * Y3 (D-Y03): a sign-up from a staff invitation — the invitation replaces
+   * "I'm joining as", and its email is fixed (the invitation is bound to it).
+   */
+  invite?: { token: string; email: string; branch: string; role: Role };
 }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
+  const tRoles = useTranslations("Roles");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
   const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
-  const form = useKeptForm({ schema: signUpSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
+  const form = useKeptForm({
+    schema: invite ? inviteSignUpSchema : signUpSchema,
+    dispatch: formAction,
+    serverFieldErrors: state.fieldErrors,
+  });
+  useAcceptedInvitation(state.accepted);
+  const email = invite?.email ?? defaultEmail;
+  // From an invitation, "I already have an account" signs in and comes back to it.
+  const loginNext = invite ? ROUTES.invite(invite.token) : next;
   const fieldError = (name: string) => {
     const key = form.error(name);
     return key ? tErrors(key) : undefined;
@@ -52,14 +70,22 @@ export function RegisterForm({
     <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
+      {invite ? <input type="hidden" name="invite" value={invite.token} /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 
-      <IntentCards
-        value={intent}
-        onChange={setIntent}
-        error={fieldError("signupIntent")}
-      />
+      {invite ? (
+        // The invitation is what they are joining as: no Student/Parent/Teacher choice.
+        <p className="rounded-lg border border-border bg-surface-subtle p-3 text-sm font-medium">
+          {t("register.joining", { branch: invite.branch, role: tRoles(invite.role) })}
+        </p>
+      ) : (
+        <IntentCards
+          value={intent}
+          onChange={setIntent}
+          error={fieldError("signupIntent")}
+        />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -96,6 +122,7 @@ export function RegisterForm({
       <Field
         id="email"
         label={t("fields.email")}
+        hint={invite ? t("register.inviteEmailHint") : undefined}
         error={fieldError("email")}
       >
         <Input
@@ -108,8 +135,8 @@ export function RegisterForm({
           autoComplete="email"
           dir="ltr"
           placeholder="name@example.com"
-          defaultValue={defaultEmail}
-          readOnly={Boolean(defaultEmail)}
+          defaultValue={email}
+          readOnly={Boolean(email)}
           required
           aria-invalid={form.error("email") ? true : undefined}
         />
@@ -152,7 +179,7 @@ export function RegisterForm({
         {t("register.haveAccount")}{" "}
         <Link
           href={
-            next ? `${ROUTES.login}?next=${encodeURIComponent(next)}` : ROUTES.login
+            loginNext ? `${ROUTES.login}?next=${encodeURIComponent(loginNext)}` : ROUTES.login
           }
           className="font-medium text-brand hover:underline"
         >

@@ -139,7 +139,15 @@
     "adminPlace": "The whole platform",
     "assistant": "Assistant",
     "assistantOf": "Assistant of {teacher}",
-    "assistantPlace": "Acting for this teacher"
+    "assistantPlace": "Acting for this teacher",
+    "default": "Default",
+    "setDefault": "Set as default",
+    "removeDefault": "Remove default",
+    "setDefaultFor": "Set as default: {name}",
+    "removeDefaultFor": "Remove default: {name}",
+    "defaultSet": "{name} is now your default view",
+    "defaultRemoved": "Default view removed",
+    "defaultUnavailable": "That view isn't available any more."
   },
   "NavGroups": {
     "frontDesk": "Front desk",
@@ -238,7 +246,10 @@
           "label": "Teacher",
           "hint": "Teach at one or more branches."
         }
-      }
+      },
+      "joining": "You're joining {branch} as {role}",
+      "inviteSubtitle": "Create your account to accept the invitation.",
+      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -283,7 +294,11 @@
       "signIn": "I already have an account",
       "signedInAs": "You are signed in as {email}.",
       "expiresAt": "This invitation expires on {date}.",
-      "goToLogin": "Go to sign in"
+      "goToLogin": "Go to sign in",
+      "accepting": "Accepting your invitation…",
+      "accepted": "Invitation accepted. Opening your branch…",
+      "acceptedToast": "You're now {role} at {branch}",
+      "signOutAndContinue": "Sign out and continue"
     },
     "errors": {
       "required": "This field is required.",
@@ -3797,6 +3812,12 @@
       "confirmBody": "Every other browser or device signed in to this account is signed out on its next click. This device stays signed in.",
       "confirm": "Sign out other devices",
       "done": "Your other devices are signed out."
+    },
+    "defaultView": {
+      "label": "Default view:",
+      "none": "Not set",
+      "hint": "Where you land after signing in.",
+      "change": "Change"
     }
   },
   "AdminOrganizations": {

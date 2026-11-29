@@ -304,6 +304,12 @@ model User {
   // F4: what the person said they were joining as at sign-up — onboarding
   // routing only (see `SignupIntent`). Never a role; nothing authorises on it.
   signupIntent    SignupIntent?
+  // Y3 (D-Y03): the person's default view — a role-switcher key
+  // (`staff:<centerId>`, `org:<organizationId>`, `student`, `teacher`, …).
+  // A preference and a hint only: sign-in lands there while the key still
+  // resolves through `listExperiences`, and clears it when it does not. It
+  // grants nothing; the target route's own gate re-checks access.
+  defaultExperienceKey String?
   // F4: the student's own statement of their current grade (a platform
   // catalog grade, so no `centerId`). Editable any time on Account → Study
   // details; pre-selects Discover's grade filter and seeds a *new* branch's

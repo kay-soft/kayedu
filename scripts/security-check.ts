@@ -72,6 +72,7 @@ import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { reserveOrEnroll, SELF_SERVICE_CAPS } from "../lib/db/reservations.ts";
 import { addTeacherMembership } from "../lib/db/teacher-membership.ts";
+import { acceptInvitationFor, issueStaffInvitation } from "../lib/db/staff-membership.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import { checkRateLimit, checkRateLimits, pruneRateLimitBuckets, RATE_LIMITS } from "../lib/rate-limit.ts";
 import { safeNextPath } from "../lib/routes.ts";
@@ -360,8 +361,15 @@ async function main() {
     const parentAfter = await resolveAppIdentity(prisma, parentAuth, devEnv);
     if (parentAfter.kind === "user") createdUserIds.add(parentAfter.user.id);
 
-    const invite = exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction");
-    const inviteCreate = read("app/[locale]/(center)/settings/staff/actions.ts");
+    // Y3: accepting is one writer (`acceptInvitationFor`) — the invite page's
+    // accept and a sign-up from the link both call it; creating is one writer
+    // (`issueStaffInvitation`).
+    const invite = exportedBody("lib/db/staff-membership.ts", "acceptInvitationFor");
+    const inviteCreate = exportedBody("lib/db/staff-membership.ts", "issueStaffInvitation");
+    const inviteCallers = [
+      exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction"),
+      exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction"),
+    ];
     return [
       ["sign-up with a staff-created person's email opens a PENDING claim", first.kind === "claimPending"],
       ["the person's record stays unlinked (authId null)", victimAfter.authId === null],
@@ -381,8 +389,9 @@ async function main() {
       ["approval in person links exactly that login", approved.ok && afterApproval.kind === "user" && afterApproval.user.id === victim.id],
       ["approval is audited", (await prisma.auditLog.count({ where: { action: "account.claim.approve", entityId: claimId } })) === 1],
       ["rejection detaches the email; the claimant becomes a new person", Boolean(rejected?.ok) && parentAfter.kind === "user" && parentAfter.user.id !== other.id],
-      ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: new Date\(\) \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
-      ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /requireEmailConfirmation\(\) && !user\.emailVerifiedAt/.test(invite)],
+      ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: now \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
+      ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /options\.requireEmailConfirmation && !user\.emailVerifiedAt/.test(invite) &&
+        inviteCallers.every((body) => /acceptInvitationFor\([\s\S]*requireEmailConfirmation: requireEmailConfirmation\(\)/.test(body))],
     ];
   });
 
@@ -871,8 +880,58 @@ async function main() {
     ];
   });
 
+  await assertSec("Y3", "a staff invitation is accepted once, by its own email, through the one writer (D-Y03)", async () => {
+    const owner = await makeUser("y3-owner");
+    const invited = await makeUser("y3-invited");
+    const stranger = await makeUser("y3-stranger");
+    const invitation = await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: invited.email!, role: "MANAGER", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    const asUser = (user: { id: string; email: string | null }, verified = true) => ({
+      id: user.id,
+      email: user.email,
+      emailVerifiedAt: verified ? new Date() : null,
+    });
+
+    const wrongEmail = await acceptInvitationFor(prisma, asUser(stranger), invitation.token, { requireEmailConfirmation: false });
+    const unconfirmed = await acceptInvitationFor(prisma, asUser(invited, false), invitation.token, { requireEmailConfirmation: true });
+    const pendingAfterRefusals = (await prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } })).status;
+    const accepted = await acceptInvitationFor(prisma, asUser(invited), invitation.token, { requireEmailConfirmation: true });
+    const again = await acceptInvitationFor(prisma, asUser(invited), invitation.token, { requireEmailConfirmation: true });
+    const memberships = await prisma.membership.count({ where: { userId: invited.id, centerId: orgCenter.id, role: "MANAGER" } });
+    const strangerMemberships = await prisma.membership.count({ where: { userId: stranger.id } });
+    const audited = accepted.ok
+      ? await prisma.auditLog.count({ where: { action: "membership.create", entityId: accepted.membershipId, actorUserId: invited.id } })
+      : 0;
+
+    // A second invite for the same email + role supersedes the first.
+    const first = await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: stranger.email!, role: "RECEPTIONIST", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: stranger.email!, role: "RECEPTIONIST", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    const superseded = await acceptInvitationFor(prisma, asUser(stranger), first.token, { requireEmailConfirmation: false });
+
+    const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
+    const invitePage = read("app/[locale]/(auth)/invite/[token]/page.tsx");
+    return [
+      ["another login's email is refused, and the invitation stays pending", !wrongEmail.ok && wrongEmail.error === "inviteEmailMismatch" && pendingAfterRefusals === "PENDING"],
+      ["an unconfirmed email is refused under REQUIRE_EMAIL_CONFIRMATION", !unconfirmed.ok && unconfirmed.error === "emailNotConfirmed"],
+      ["the invited email is accepted, with the invitation's role and branch", accepted.ok && accepted.role === "MANAGER" && accepted.centerId === orgCenter.id],
+      ["single use: a second accept is refused and makes no second membership", !again.ok && again.error === "inviteAlreadyAccepted" && memberships === 1 && strangerMemberships === 0],
+      ["the membership is audited on the accept's transaction", audited === 1],
+      ["a superseded invitation's link no longer works", !superseded.ok && superseded.error === "inviteNotFound"],
+      ["a sign-up from the link checks the invitation's email and stores no intent", /invitationProblem\(invitation\)/.test(signUp) && /invitation\.email\.toLowerCase\(\) !== email/.test(signUp) && /"signupIntent" in parsed\.data/.test(signUp)],
+      ["the invite page never accepts while rendering (only the client posts the accept)", !/acceptInvitationFor|acceptInvitationAction/.test(invitePage)],
+    ];
+  });
+
   await assertSec("SEC-42", "invitation acceptance is race-safe; revoke is OWNER-only; a departing owner's invites die", () => {
-    const accept = exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction");
+    const accept = exportedBody("lib/db/staff-membership.ts", "acceptInvitationFor");
     const revoke = exportedBody("app/[locale]/(center)/settings/staff/actions.ts", "revokeInvitationAction");
     const members = read("app/[locale]/(center)/settings/staff/member-actions.ts");
     return [

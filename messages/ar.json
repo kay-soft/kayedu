@@ -139,7 +139,15 @@
     "adminPlace": "المنصة بالكامل",
     "assistant": "مساعد",
     "assistantOf": "مساعد {teacher}",
-    "assistantPlace": "تعمل نيابةً عن هذا المدرس"
+    "assistantPlace": "تعمل نيابةً عن هذا المدرس",
+    "default": "افتراضي",
+    "setDefault": "تعيين كافتراضي",
+    "removeDefault": "إزالة الافتراضي",
+    "setDefaultFor": "تعيين كافتراضي: {name}",
+    "removeDefaultFor": "إزالة الافتراضي: {name}",
+    "defaultSet": "أصبح {name} عرضك الافتراضي",
+    "defaultRemoved": "تمت إزالة العرض الافتراضي",
+    "defaultUnavailable": "هذا العرض لم يعد متاحًا."
   },
   "NavGroups": {
     "frontDesk": "المكتب الأمامي",
@@ -238,7 +246,10 @@
           "label": "مدرّس",
           "hint": "درّس في فرع أو أكثر."
         }
-      }
+      },
+      "joining": "أنت تنضم إلى {branch} بصفة {role}",
+      "inviteSubtitle": "أنشئ حسابك لقبول الدعوة.",
+      "inviteEmailHint": "أُرسلت الدعوة إلى هذا العنوان، لذا لا يمكن تغييره هنا."
     },
     "selectCenter": {
       "title": "اختر الفرع",
@@ -283,7 +294,11 @@
       "signIn": "لدي حساب بالفعل",
       "signedInAs": "أنت مسجّل الدخول باسم {email}.",
       "expiresAt": "تنتهي صلاحية هذه الدعوة في {date}.",
-      "goToLogin": "الذهاب إلى تسجيل الدخول"
+      "goToLogin": "الذهاب إلى تسجيل الدخول",
+      "accepting": "جارٍ قبول دعوتك…",
+      "accepted": "تم قبول الدعوة. جارٍ فتح فرعك…",
+      "acceptedToast": "أصبحت الآن {role} في {branch}",
+      "signOutAndContinue": "تسجيل الخروج والمتابعة"
     },
     "errors": {
       "required": "هذا الحقل مطلوب.",
@@ -3797,6 +3812,12 @@
       "confirmBody": "سيُسجَّل خروج كل متصفح أو جهاز آخر مسجّل الدخول إلى هذا الحساب عند نقرته التالية. يبقى هذا الجهاز مسجّل الدخول.",
       "confirm": "تسجيل الخروج من الأجهزة الأخرى",
       "done": "تم تسجيل الخروج من أجهزتك الأخرى."
+    },
+    "defaultView": {
+      "label": "العرض الافتراضي:",
+      "none": "غير محدد",
+      "hint": "المكان الذي تصل إليه بعد تسجيل الدخول.",
+      "change": "تغيير"
     }
   },
   "AdminOrganizations": {

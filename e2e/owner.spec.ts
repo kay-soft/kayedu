@@ -1,7 +1,12 @@
 import type { Page } from "@playwright/test";
 
-import { uniqueTag } from "./support/accounts";
+import { assertSafeToWrite } from "../scripts/lib/env";
+import { e2eEmail } from "../scripts/lib/e2e-users";
+
+import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { t, type AppLocale } from "./support/i18n";
+import { E2E_PASSWORD, signUp, signUpProjectOnly } from "./support/signup";
 import { dayFromToday, field, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
@@ -138,6 +143,87 @@ test("@write room: add one, then delete it", async ({ as, appLocale, msg }) => {
   await rowWith(page, name).getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
   await openDialog(page).getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
   await expect(page.getByText(name)).toHaveCount(0);
+});
+
+/** Users & roles → invite `email` as a Receptionist at the active branch; returns the accept link. */
+async function inviteReceptionist(page: Page, appLocale: AppLocale, email: string): Promise<string> {
+  const msg = (key: string) => t(appLocale, key);
+  await page.goto(`/${appLocale}/settings/staff`);
+  await page.getByLabel(field(msg("Staff.fields.email"))).first().fill(email);
+  await page.getByRole("combobox", { name: field(msg("Staff.fields.role")) }).first().click();
+  await page.getByRole("option", { name: msg("Roles.RECEPTIONIST"), exact: true }).click();
+  await page.getByRole("button", { name: msg("Staff.sendInvite"), exact: true }).click();
+  await expect(page.getByText(msg("Staff.inviteCreated"))).toBeVisible();
+  const link = page.getByLabel(msg("Staff.inviteLinkLabel"));
+  await expect(link).toHaveValue(/\/invite\//);
+  return link.inputValue();
+}
+
+// Y3 (D-Y03): the invite journey — a guest registers straight into the role
+// (no "I'm joining as"), and an already-signed-in invitee is accepted on load.
+test("@write invite journey: a guest registers from the link with no intent cards and lands in the branch as its role", async ({ as, appLocale, msg, browser, e2eTag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  assertSafeToWrite("e2e: invite journey");
+  const owner = await as("owner");
+  await selectBranch(owner, appLocale, SEED.downtown);
+  const email = e2eEmail(e2eTag, "invited");
+  const link = await inviteReceptionist(owner, appLocale, email);
+
+  const guestContext = await browser.newContext({ ...testInfo.project.use });
+  try {
+    const guest = await guestContext.newPage();
+    await guest.goto(link);
+    await guest.getByRole("link", { name: msg("Auth.invite.createAccount"), exact: true }).click();
+    await guest.waitForURL(/\/register\?invite=/);
+
+    // The invitation replaces "I'm joining as"; its email is fixed.
+    await expect(guest.locator('input[name="signupIntent"]')).toHaveCount(0);
+    await expect(guest.getByText(msg("Auth.register.joining", { branch: SEED.downtown, role: msg("Roles.RECEPTIONIST") }))).toBeVisible();
+    const emailField = guest.getByLabel(msg("Auth.fields.email"), { exact: true });
+    await expect(emailField).toHaveValue(email);
+    await expect(emailField).toHaveAttribute("readonly", "");
+
+    await guest.getByLabel(msg("Auth.fields.firstName"), { exact: true }).fill("Invited");
+    await guest.getByLabel(msg("Auth.fields.lastName"), { exact: true }).fill(`Receptionist ${e2eTag}`);
+    await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
+    await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+    const toast = guest
+      .getByText(msg("Auth.invite.acceptedToast", { role: msg("Roles.RECEPTIONIST"), branch: SEED.downtown }), { exact: true })
+      .first()
+      .waitFor({ state: "visible", timeout: 120_000 });
+    await guest.getByRole("button", { name: msg("Auth.register.submit"), exact: true }).click();
+    await toast;
+    await guest.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
+    await expectHealthy(guest, appLocale);
+
+    // Single use: the link now says it was accepted.
+    await guest.goto(link);
+    await expect(guest.getByText(msg("Auth.errors.inviteAlreadyAccepted"))).toBeVisible();
+  } finally {
+    await guestContext.close();
+  }
+});
+
+test("@write invite journey: an invitee already signed in with the invited email is accepted on load", async ({ as, page, appLocale, msg, e2eTag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  assertSafeToWrite("e2e: invite journey (signed in)");
+  const email = e2eEmail(e2eTag, "joiner");
+  await signUp(page, appLocale, { firstName: "Signed", lastName: `In ${e2eTag}`, email });
+
+  const owner = await as("owner");
+  await selectBranch(owner, appLocale, SEED.downtown);
+  const link = await inviteReceptionist(owner, appLocale, email);
+
+  // Opening the link is all it takes: the page posts the accept once loaded.
+  const toast = page
+    .getByText(msg("Auth.invite.acceptedToast", { role: msg("Roles.RECEPTIONIST"), branch: SEED.downtown }), { exact: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 120_000 });
+  await page.goto(link);
+  await toast;
+  await page.waitForURL(new RegExp(`/${appLocale}/dashboard$`), { timeout: 120_000 });
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("button", { name: msg("Auth.invite.accept"), exact: true })).toHaveCount(0);
 });
 
 test("@write staff: invite a receptionist by email, then revoke the invitation", async ({ as, appLocale, msg }) => {

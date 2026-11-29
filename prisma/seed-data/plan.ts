@@ -454,6 +454,22 @@ export const DEV_W_CODES = {
   shareCode: "SEEDSHREKEYS",
 } as const;
 
+/**
+ * Y3 (D-Y03): one waiting OWNER invitation at Al Amal Learning Hub (ONBOARDING)
+ * for an address with **no Auth account**, so registering from an invitation
+ * can be tried. Its token is a fixed, **dev-only** value printed in
+ * docs/dev-accounts.md like the codes above (the seed refuses production).
+ * Not in `seedAccounts()`: nobody signs in as it until they register.
+ */
+export const DEV_Y_OWNER_INVITE = {
+  branch: "onboarding" as BranchKey,
+  email: mail("owner.invited"),
+  token: "seed-owner-invite-al-amal-dev-only",
+} as const;
+
+/** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
+export const MULTI_DEFAULT_EXPERIENCE = "teacher";
+
 /** How long a seeded premium lasts from the seed run (D-W14 allows at most 400 days). */
 export const PREMIUM_SEED_DAYS = 365;
 

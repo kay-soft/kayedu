@@ -62,7 +62,9 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
+  DEV_Y_OWNER_INVITE,
   EXPIRED_WORKSPACE,
+  MULTI_DEFAULT_EXPERIENCE,
   PREMIUM_WORKSPACE,
   seedAccounts,
   type StaffRole,
@@ -835,6 +837,29 @@ async function verifyWWorld(input: {
     "multi.experience: a TEACHER membership and a student profile at Downtown",
     (await prisma.membership.count({ where: { userId: multi.id, role: "TEACHER", active: true, center: { slug: "center-60-downtown" } } })) === 1 &&
       (await prisma.studentProfile.count({ where: { userId: multi.id, active: true, center: { slug: "center-60-downtown" } } })) === 1,
+  );
+  // Y3 (D-Y03): the default view, and the waiting Owner invitation.
+  const multiDefault = (await prisma.user.findUniqueOrThrow({ where: { id: multi.id }, select: { defaultExperienceKey: true } })).defaultExperienceKey;
+  check(
+    `multi.experience: default view is ${MULTI_DEFAULT_EXPERIENCE}, and it resolves through the list`,
+    multiDefault === MULTI_DEFAULT_EXPERIENCE &&
+      (await loadExperiences(prisma, multi.id)).some((entry) => entry.key === MULTI_DEFAULT_EXPERIENCE),
+    String(multiDefault),
+  );
+  const ownerInvite = await prisma.invitation.findUnique({ where: { token: DEV_Y_OWNER_INVITE.token }, include: { center: true } });
+  check(
+    "Al Amal Learning Hub has the waiting dev Owner invitation (PENDING, unexpired, OWNER, owner.invited@)",
+    ownerInvite !== null &&
+      ownerInvite.status === "PENDING" &&
+      ownerInvite.expiresAt > new Date() &&
+      ownerInvite.role === "OWNER" &&
+      ownerInvite.email === DEV_Y_OWNER_INVITE.email.toLowerCase() &&
+      ownerInvite.center.slug === "al-amal-learning-hub",
+    ownerInvite ? `${ownerInvite.status}, expires ${ownerInvite.expiresAt.toISOString()}` : "missing",
+  );
+  check(
+    "owner.invited@ has no account yet (the invitation is there to register from)",
+    (await prisma.user.count({ where: { email: DEV_Y_OWNER_INVITE.email.toLowerCase() } })) === 0,
   );
 
   // Assistants: links, grants, effective experiences, nav and the three-way intersection.

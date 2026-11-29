@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
-import { invitationByToken, isAccessibleCenter } from "@/lib/db/platform";
+import { invitationByToken } from "@/lib/db/platform";
+import { invitationProblem } from "@/lib/db/staff-membership";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,12 @@ import { formatDate } from "@/lib/format";
  * Staff invite acceptance (docs/02 §3). The unguessable token is the entry
  * point, so this lookup is intentionally not center-scoped — the invitation
  * itself carries the centerId that every later query is scoped to.
+ *
+ * Y3 (D-Y03): rendering never accepts. A guest's "Create an account" opens
+ * the register page **for this invitation** (no "I'm joining as", the email
+ * fixed); signed in with the invited email, the client posts the accept once
+ * the page has loaded; signed in as another email, the refusal offers "Sign
+ * out and continue", which comes back here after the next sign-in.
  */
 export default async function InvitePage({
   params,
@@ -33,17 +40,7 @@ export default async function InvitePage({
 
   const invitation = await invitationByToken(prisma, token);
 
-  const invalidReason = !invitation
-    ? "inviteNotFound"
-    : invitation.status === "REVOKED"
-      ? "inviteNotFound"
-      : invitation.status === "ACCEPTED"
-        ? "inviteAlreadyAccepted"
-        : !isAccessibleCenter(invitation.center)
-          ? "centerInactive"
-          : invitation.status === "EXPIRED" || invitation.expiresAt < new Date()
-            ? "inviteExpired"
-            : null;
+  const invalidReason = invitationProblem(invitation);
 
   if (!invitation || invalidReason) {
     return (
@@ -73,7 +70,8 @@ export default async function InvitePage({
   const user = await getCurrentUser();
   const emailMatches =
     user?.email?.toLowerCase() === invitation.email.toLowerCase();
-  const nextPath = encodeURIComponent(ROUTES.invite(token));
+  const invitePath = ROUTES.invite(token);
+  const nextPath = encodeURIComponent(invitePath);
 
   return (
     <AuthCard
@@ -104,7 +102,7 @@ export default async function InvitePage({
           <div className="flex flex-col gap-2">
             <FormMessage tone="info">{t("signInToAccept")}</FormMessage>
             <Link
-              href={`${ROUTES.register}?next=${nextPath}&email=${encodeURIComponent(invitation.email)}`}
+              href={`${ROUTES.register}?invite=${encodeURIComponent(token)}`}
               className={cn(buttonVariants(), "h-11 w-full")}
             >
               {t("createAccount")}
@@ -126,7 +124,12 @@ export default async function InvitePage({
             <p className="text-sm text-text-secondary">
               {t("signedInAs", { email: user.email ?? "" })}
             </p>
-            <SignOutButton variant="light" className="rounded-lg border border-border-control" />
+            <SignOutButton
+              variant="light"
+              next={invitePath}
+              label={t("signOutAndContinue")}
+              className="rounded-lg border border-border-control"
+            />
           </div>
         )}
 
