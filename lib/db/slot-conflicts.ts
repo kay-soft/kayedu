@@ -6,6 +6,7 @@ import { fullName, localName } from "../identity.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import { sessionDisplayName } from "../session-label.ts";
 import {
+  type BusySession,
   type ExistingSession,
   type ScheduleConflict,
   type SlotConflictInfo,
@@ -160,8 +161,29 @@ export async function describeConflicts(
 ): Promise<SlotConflictInfo[]> {
   if (conflicts.length === 0) return [];
 
-  const roomIds = [...new Set(conflicts.flatMap((c) => (c.roomId ? [c.roomId] : [])))];
-  const teacherIds = [...new Set(conflicts.flatMap((c) => (c.teacherId ? [c.teacherId] : [])))];
+  const sessionIds = [...new Set(conflicts.flatMap((c) => (c.sessionId ? [c.sessionId] : [])))];
+  // Y5: the clashing session's own teacher, so a room line names who holds it.
+  const sessions =
+    sessionIds.length > 0
+      ? await db.session.findMany({
+          where: scopedWhere(centerId, { id: { in: sessionIds } }),
+          select: { id: true, teacherId: true, roomId: true },
+        })
+      : [];
+  const sessionTeacher = new Map(sessions.map((session) => [session.id, session.teacherId]));
+  const sessionRoom = new Map(sessions.map((session) => [session.id, session.roomId]));
+  const roomIds = [
+    ...new Set([
+      ...conflicts.flatMap((c) => (c.roomId ? [c.roomId] : [])),
+      ...sessions.flatMap((session) => (session.roomId ? [session.roomId] : [])),
+    ]),
+  ];
+  const teacherIds = [
+    ...new Set([
+      ...conflicts.flatMap((c) => (c.teacherId ? [c.teacherId] : [])),
+      ...sessions.map((session) => session.teacherId),
+    ]),
+  ];
 
   const [rooms, memberships] = await Promise.all([
     roomIds.length > 0
@@ -208,9 +230,75 @@ export async function describeConflicts(
       dayOfWeek: conflict.dayOfWeek ?? null,
       startTime: conflict.startTime ?? null,
       endTime: conflict.endTime ?? null,
+      // A session id only when it resolved inside this centre — never a link out.
+      sessionId: conflict.sessionId && sessionTeacher.has(conflict.sessionId) ? conflict.sessionId : null,
+      classGroupId: conflict.classGroupId,
+      bookedTeacherName: (() => {
+        const bookedBy = conflict.sessionId ? sessionTeacher.get(conflict.sessionId) : conflict.teacherId;
+        return bookedBy ? (teacherName.get(bookedBy) ?? null) : null;
+      })(),
+      bookedRoomName: (() => {
+        const room = conflict.sessionId ? sessionRoom.get(conflict.sessionId) : null;
+        return room ? (roomName.get(room) ?? null) : null;
+      })(),
     });
   }
   return described;
+}
+
+/**
+ * Y5 (docs/02 §11 "Busy times") — the sessions in `[from, to]` that occupy
+ * any room of `roomIds` (primary or extra, either side) or the teacher: what
+ * the time picker marks as taken. The same occupancy rule as
+ * `loadSessionOccupancy` (CANCELLED, rescheduled originals and a deactivated
+ * class's open sessions occupy nothing), `centerId`-scoped like every read
+ * here — never another branch. Read-only; returns times, never names.
+ */
+export async function loadBusySessions(
+  db: Db,
+  centerId: string,
+  input: {
+    from: Date;
+    to: Date;
+    roomIds: readonly string[];
+    teacherId: string | null;
+    /** A class's own sessions never clash with it (the schedule builder, a class session's reschedule). */
+    excludeClassGroupId?: string | null;
+    /** The session being moved. */
+    excludeSessionId?: string | null;
+  },
+): Promise<BusySession[]> {
+  const roomIds = [...new Set(input.roomIds)];
+  const who: Prisma.SessionWhereInput[] = [];
+  if (roomIds.length > 0) {
+    who.push({ roomId: { in: roomIds } }, { extraRooms: { some: { roomId: { in: roomIds } } } });
+  }
+  if (input.teacherId) who.push({ teacherId: input.teacherId });
+  if (who.length === 0 || input.from > input.to) return [];
+
+  const rows = await db.session.findMany({
+    where: scopedWhere(centerId, {
+      date: { gte: input.from, lte: input.to },
+      status: { not: CANCELLED },
+      rescheduledToId: null,
+      AND: [
+        OPEN_CLASS_SESSION,
+        { OR: who },
+        // Spelled with the null branch: `<> id` alone would drop every one-time session (NULL class).
+        ...(input.excludeClassGroupId
+          ? [{ OR: [{ classGroupId: null }, { classGroupId: { not: input.excludeClassGroupId } }] }]
+          : []),
+        ...(input.excludeSessionId ? [{ NOT: { id: input.excludeSessionId } }] : []),
+      ],
+    }),
+    select: { date: true, startTime: true, endTime: true, isManual: true, classGroupId: true },
+  });
+  return rows.map((row) => ({
+    date: row.date,
+    startTime: row.startTime,
+    endTime: row.endTime,
+    individual: row.isManual || row.classGroupId === null,
+  }));
 }
 
 /**

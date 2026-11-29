@@ -132,7 +132,24 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   const end = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
   await end.fill("06:30");
   await end.press("Tab");
+
+  // Y5: the compact picker — hour, minute (5-minute steps) and AM/PM; opening
+  // and leaving it (Escape) keeps what was typed. The 00/15/30/45 quick row
+  // and the Done button are gone (old assertions on them removed).
+  await dialog.getByRole("button", { name: msg("Shared.timePicker.open"), exact: true }).first().click();
+  const minutes = page.getByRole("group", { name: msg("Shared.timePicker.minutes"), exact: true });
+  await expect(minutes.getByRole("button")).toHaveCount(12);
+  await expect(page.getByRole("group", { name: msg("Shared.timePicker.hours"), exact: true }).getByRole("button")).toHaveCount(12);
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator('input[type="hidden"][name="class-create-slot-start-0"]')).toHaveValue("06:00");
+
   await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("120");
+
+  // Y5: a conflict line, when there is one, links to what clashes in a new tab.
+  const conflictLinks = dialog.locator('a[target="_blank"][href*="/sessions/"], a[target="_blank"][href*="/classes/"]');
+  if ((await conflictLinks.count()) > 0) {
+    await expect(conflictLinks.first()).toHaveAttribute("rel", /noopener/);
+  }
 
   // Under WARN a double-booking is saved only after the explicit tick (R3).
   await submitConfirmingConflicts(dialog, appLocale, msg("Classes.add"));

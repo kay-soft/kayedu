@@ -191,10 +191,10 @@ export const generalSettingsSchema = z
     teacherTimeoutDays: z.string().trim().optional(),
     defaultLateThreshold: wholeNumber(MAX_LATE_THRESHOLD),
     timezone: z.string().trim().min(1, "required").max(64, "tooLong"),
-    // Whether a teacher/room double-booking is denied outright or merely
-    // saved-and-flagged (docs/02-architecture.md §11). Off (WARN) by default —
-    // the same "widen carefully" spirit as the permission grants.
-    denyScheduleConflicts: checkbox,
+    // Whether a teacher/room double-booking is refused (DENY, "Block") or
+    // saved after an explicit confirmation (WARN, "Warn") — docs/02 §11.
+    // Y5: two labelled options; a missing value is WARN, the default.
+    scheduleConflictPolicy: z.enum(["WARN", "DENY"], { error: "required" }).default("WARN"),
     // A teacher's deadline to edit their own session description, in hours
     // after the session date (M10, closing the gap flagged at M5/M7). Off by
     // default — editable any time, the M7 behavior.
@@ -204,8 +204,8 @@ export const generalSettingsSchema = z
     teacherDataVisibilityDays: visibilityWindowField(DEFAULT_TEACHER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS),
     // F5: whether this branch appears on the public Explore pages.
     publicListing: checkbox,
-    // W7b (D-W19, D-W37): whether a premium teacher's assistants may work at this branch.
-    allowTeacherAssistants: checkbox,
+    // Y5 (D-Y05): `allowTeacherAssistants` is not here — only a platform admin
+    // changes it (`setTeacherAssistantsAllowed`, /admin/centers/[id]).
   })
   .transform((value, ctx) => {
     // The share value means two different things depending on the mode, so it
@@ -273,14 +273,11 @@ export const generalSettingsSchema = z
       teacherTimeoutDays,
       defaultLateThreshold: value.defaultLateThreshold,
       timezone: value.timezone,
-      scheduleConflictPolicy: value.denyScheduleConflicts
-        ? ("DENY" as const)
-        : ("WARN" as const),
+      scheduleConflictPolicy: value.scheduleConflictPolicy,
       teacherEditDeadlineHours,
       centerDataVisibilityDays: value.centerDataVisibilityDays,
       teacherDataVisibilityDays: value.teacherDataVisibilityDays,
       publicListing: value.publicListing,
-      allowTeacherAssistants: value.allowTeacherAssistants,
     };
   });
 

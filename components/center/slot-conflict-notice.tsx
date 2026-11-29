@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Ban } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertTriangle, Ban, ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -10,6 +10,8 @@ import {
 } from "@/app/[locale]/(center)/conflicts/actions";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatDate, formatTimeRange } from "@/lib/format";
+import { Link } from "@/lib/i18n/navigation";
+import { ROUTES } from "@/lib/routes";
 import type { SlotConflictInfo } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 
@@ -21,10 +23,16 @@ import { cn } from "@/lib/utils";
  * `--warning-bg`, the "attention" pair) listing each clash in full — "Room 1
  * is already booked by Maths · Grade 5, 4:00–6:00 PM on 12 Nov" — and an "I
  * understand, create anyway" checkbox posted as `confirmConflicts`; the form
- * keeps its submit disabled until it is ticked. Under DENY: a red notice
- * (`--danger`) with no override at all. Purely presentational — the server
- * re-checks on submit and refuses an unconfirmed conflict whatever this
- * showed.
+ * keeps its submit disabled until it is ticked. Under DENY ("Block" in
+ * Settings): a red notice (`--danger`) with no override at all. Purely
+ * presentational — the server re-checks on submit and refuses an unconfirmed
+ * conflict whatever this showed.
+ *
+ * Y5 (D-Y05): each line names the other booking — its class or session, its
+ * teacher (a room line) or room (a teacher line), date and time — and the
+ * name links to it: the clashing session's page, else the class's page, in
+ * a **new tab** so the dialog keeps what was typed. `workspaceId` points the
+ * links at a PERSONAL workspace's own pages instead of the branch's.
  */
 export function SlotConflictNotice({
   conflicts,
@@ -33,6 +41,7 @@ export function SlotConflictNotice({
   onConfirmedChange,
   idPrefix,
   className,
+  workspaceId,
 }: {
   conflicts: SlotConflictInfo[];
   policy: "WARN" | "DENY";
@@ -40,6 +49,8 @@ export function SlotConflictNotice({
   onConfirmedChange: (confirmed: boolean) => void;
   idPrefix: string;
   className?: string;
+  /** A PERSONAL workspace's form: link to the workspace's class and session pages. */
+  workspaceId?: string;
 }) {
   const t = useTranslations("RoomSets.conflicts");
   const tDays = useTranslations("Classes");
@@ -49,27 +60,61 @@ export function SlotConflictNotice({
   const denied = policy === "DENY";
   const dayNames = tDays.raw("dayNames") as string[];
 
+  const hrefFor = (conflict: SlotConflictInfo): string | null => {
+    if (conflict.sessionId) {
+      return workspaceId
+        ? ROUTES.teacherWorkspaceSession(workspaceId, conflict.sessionId)
+        : ROUTES.centerSession(conflict.sessionId);
+    }
+    if (conflict.classGroupId) {
+      return workspaceId
+        ? ROUTES.teacherWorkspaceClass(workspaceId, conflict.classGroupId)
+        : ROUTES.centerClass(conflict.classGroupId);
+    }
+    return null;
+  };
+
   const line = (conflict: SlotConflictInfo) => {
     const time =
       conflict.startTime && conflict.endTime
         ? formatTimeRange(conflict.startTime, conflict.endTime, locale)
         : "";
+    const href = hrefFor(conflict);
     const values = {
       room: conflict.roomName ?? t("unknownRoom"),
       teacher: conflict.teacherName ?? t("unknownTeacher"),
       className: conflict.className,
+      bookedTeacher: conflict.bookedTeacherName ?? "",
+      withTeacher: conflict.bookedTeacherName ? "yes" : "no",
+      bookedRoom: conflict.bookedRoomName ?? "",
+      withRoom: conflict.bookedRoomName ? "yes" : "no",
       time,
+      link: (chunks: ReactNode) =>
+        href ? (
+          <Link
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-baseline gap-0.5 font-medium text-text-primary underline underline-offset-2 hover:text-brand focus-ring rounded-sm"
+          >
+            {chunks}
+            <ExternalLink className="size-3 shrink-0 self-center" aria-hidden />
+            <span className="sr-only">{t("opensInNewTab")}</span>
+          </Link>
+        ) : (
+          <span className="font-medium text-text-primary">{chunks}</span>
+        ),
     };
     const kind = conflict.type === "room" ? "room" : "teacher";
     if (conflict.date) {
       // Noon UTC so the calendar day never shifts in any viewer's timezone.
       const date = formatDate(new Date(`${conflict.date}T12:00:00.000Z`), locale);
-      return t(`${kind}OnDate`, { ...values, date });
+      return t.rich(`${kind}OnDate`, { ...values, date });
     }
     if (conflict.dayOfWeek !== null) {
-      return t(`${kind}Weekly`, { ...values, day: dayNames[conflict.dayOfWeek] ?? "" });
+      return t.rich(`${kind}Weekly`, { ...values, day: dayNames[conflict.dayOfWeek] ?? "" });
     }
-    return t(`${kind}Plain`, values);
+    return t.rich(`${kind}Plain`, values);
   };
 
   return (

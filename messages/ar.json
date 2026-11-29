@@ -66,14 +66,18 @@
       "open": "اختيار الوقت",
       "hours": "الساعة",
       "minutes": "الدقيقة",
-      "quickMinutes": "دقائق سريعة",
       "period": "ص / م",
       "am": "ص",
       "pm": "م",
-      "done": "تم",
       "invalid": "اكتب وقتًا مثل ٤:٣٠ م أو ١٦:٣٠.",
       "outOfRange": "هذا ليس وقتًا صحيحًا — استخدم ١–١٢ مع ص/م، أو ٠٠–٢٣.",
-      "endAfterStart": "يجب أن يكون وقت النهاية بعد وقت البداية."
+      "endAfterStart": "يجب أن يكون وقت النهاية بعد وقت البداية.",
+      "taken": "محجوز",
+      "someDates": "يتعارض في {count, plural, one {تاريخ واحد} two {تاريخين} few {# تواريخ} many {# تاريخًا} other {# تاريخ}}",
+      "chosenTaken": "{time} محجوز",
+      "chosenSomeDates": "{time} يتعارض في {count, plural, one {تاريخ واحد} two {تاريخين} few {# تواريخ} many {# تاريخًا} other {# تاريخ}}",
+      "legendTaken": "الأحمر: محجوز في هذه القاعة أو لهذا المدرّس",
+      "legendSomeDates": "الكهرماني: يتعارض مع حصص منفردة في بعض التواريخ"
     },
     "toast": {
       "close": "إغلاق الإشعار",
@@ -1064,16 +1068,17 @@
       "warnTitle": "هذا الموعد يحجز قاعة أو مدرّسًا مرتين",
       "denyTitle": "هذا الفرع لا يسمح بالحجز المزدوج",
       "denyHint": "اختر يومًا أو وقتًا أو قاعة أو مدرّسًا آخر.",
-      "roomOnDate": "{room} محجوزة بالفعل لـ {className}، {time} يوم {date}",
-      "roomWeekly": "{room} محجوزة بالفعل لـ {className}، {time} كل {day}",
-      "roomPlain": "{room} محجوزة بالفعل لـ {className}",
-      "teacherOnDate": "{teacher} يُدرّس بالفعل {className}، {time} يوم {date}",
-      "teacherWeekly": "{teacher} يُدرّس بالفعل {className}، {time} كل {day}",
-      "teacherPlain": "{teacher} يُدرّس بالفعل {className}",
+      "roomOnDate": "{room} محجوزة بالفعل لـ <link>{className}</link>{withTeacher, select, yes { مع {bookedTeacher}} other {}}، {time} يوم {date}",
+      "roomWeekly": "{room} محجوزة بالفعل لـ <link>{className}</link>{withTeacher, select, yes { مع {bookedTeacher}} other {}}، {time} كل {day}",
+      "roomPlain": "{room} محجوزة بالفعل لـ <link>{className}</link>{withTeacher, select, yes { مع {bookedTeacher}} other {}}",
+      "teacherOnDate": "{teacher} يُدرّس بالفعل <link>{className}</link>{withRoom, select, yes { في {bookedRoom}} other {}}، {time} يوم {date}",
+      "teacherWeekly": "{teacher} يُدرّس بالفعل <link>{className}</link>{withRoom, select, yes { في {bookedRoom}} other {}}، {time} كل {day}",
+      "teacherPlain": "{teacher} يُدرّس بالفعل <link>{className}</link>{withRoom, select, yes { في {bookedRoom}} other {}}",
       "unknownRoom": "قاعة",
       "unknownTeacher": "المدرّس",
       "confirm": "أفهم ذلك، أنشئه على أي حال",
-      "confirmHint": "يُحفظ الحجز المزدوج ويُسجَّل في سجل التدقيق."
+      "confirmHint": "يُحفظ الحجز المزدوج ويُسجَّل في سجل التدقيق.",
+      "opensInNewTab": "(يفتح في علامة تبويب جديدة)"
     }
   },
   "Sessions": {
@@ -1947,17 +1952,15 @@
       },
       "visibilityHint": "قيد قراءة فقط — لا يُحذف شيء أبدًا، فتوسيع أي نافذة يعيد الرؤية فورًا. التسويات وسجل النشاط لا يُقيَّدان أبدًا. يمكن لمشرف المنصة أيضًا تعديل هاتين النافذتين.",
       "schedulingTitle": "تعارضات الجدولة",
-      "schedulingDescription": "ما الذي يحدث عندما تزدوج حصص فصل، أو حصة واحدة، في حجز مدرّس أو غرفة.",
-      "denyConflictsLabel": "رفض الحصص والمواعيد المزدوجة الحجز",
-      "denyConflictsDescription": "افتراضيًا مغلق: لا يُحفظ الحجز المزدوج لقاعة أو مدرّس إلا بعد أن يحدّد فريق العمل «أفهم ذلك، أنشئه على أي حال»، ويُسجَّل التأكيد في سجل التدقيق. عند التفعيل: يُرفض الموعد أو الحصة المتعارضة دون استثناء.",
+      "schedulingDescription": "ما الذي يحدث عندما تزدوج حصص فصل، أو حصة واحدة، في حجز مدرّس أو قاعة.",
       "publicListingTitle": "الظهور للعامة",
       "publicListingDescription": "هل يمكن لمن ليس لديه حساب أن يجد هذا الفرع في «استكشف»: اسمه وشعاره والمجموعات المفتوحة لطلاب جدد وأسعارها ومدرّسيها. لا تُعرض بيانات التواصل ولا الطلاب أبدًا.",
       "publicListingLabel": "إظهار هذا الفرع في «استكشف»",
       "publicListingHint": "مفعَّل افتراضيًا. عند إيقافه تختفي صفحات الفرع العامة فورًا، ويظل بإمكان الطلاب المسجّلين الدخول إيجاد مجموعاته في «اكتشف».",
-      "assistantsTitle": "مساعدو المدرّسين",
-      "assistantsDescription": "يمكن للمدرّس المميز أن يمنح مساعدًا الوصول إلى امتحاناته وواجباته ومجموعاته وطلباته هنا نيابةً عنه. كل ما يفعله المساعد يُسجَّل باسم المدرّس مع علامة «عبر مساعد».",
-      "assistantsLabel": "السماح بمساعدي المدرّسين",
-      "assistantsHint": "مفعّل افتراضيًا. عند إيقافه يفقد المساعدون هذا الفرع فورًا، ولا يتأثر المدرّسون أنفسهم."
+      "conflictPolicyLabel": "عند وجود تعارض",
+      "policyWarn": "تنبيه",
+      "policyBlock": "منع",
+      "policyExplanation": "ينطبق عندما يستخدم فصل أو حصة جديدة قاعة أو مدرّسًا محجوزًا بالفعل في ذلك الوقت. تنبيه: ترى التعارض ويمكنك الحفظ بعد التأكيد — مثلًا مجموعتان صغيرتان تتشاركان القاعة ٣. منع: لا يمكن حفظ التعارض."
     },
     "catalog": {
       "title": "الكتالوج الأكاديمي",
@@ -3232,7 +3235,13 @@
       "auditDescription": "كل زيارة لهذه الصفحة — وكل إجراء إدارة تُتخذ هنا — تُسجَّل في سجل التدقيق (وصول دعم مُراقَب، البند ٤.٤).",
       "auditEmpty": "لا يوجد نشاط مسجَّل بعد.",
       "unknownActor": "غير معروف",
-      "auditEmptyHint": "ستُدرج هنا تغييرات دورة الحياة وتعديلات نافذة البيانات لهذا المركز."
+      "auditEmptyHint": "ستُدرج هنا تغييرات دورة الحياة وتعديلات نافذة البيانات لهذا المركز.",
+      "settingsTitle": "الإعدادات",
+      "settingsDescription": "إعدادات الفرع التي يغيّرها مسؤول المنصة فقط.",
+      "assistantsLabel": "السماح بمساعدي المدرّسين",
+      "assistantsHint": "يمكن للمدرّس المميز أن يمنح مساعدًا الوصول إلى امتحاناته وواجباته ومجموعاته وطلباته في هذا الفرع نيابةً عنه. مفعّل افتراضيًا. عند إيقافه يفقد المساعدون هذا الفرع فورًا، ولا يتأثر المدرّسون أنفسهم.",
+      "saveSettings": "حفظ الإعدادات",
+      "settingsSaved": "تم حفظ الإعدادات."
     },
     "errors": {
       "forbidden": "غير مسموح لك بهذا الإجراء.",

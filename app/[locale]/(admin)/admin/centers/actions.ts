@@ -9,6 +9,7 @@ import { prisma } from "@/lib/db/client";
 import {
   addBranchToOrganization,
   createCenterWithSettings,
+  setTeacherAssistantsAllowed,
   transitionCenterLifecycle,
   type AddBranchResult,
   type CenterInvite,
@@ -19,6 +20,7 @@ import { MAX_LOGO_BYTES } from "@/lib/storage-paths";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
+  branchAssistantsSettingSchema,
   centerLifecycleTransitionSchema,
   centerVisibilityWindowSchema,
   copyKeysFrom,
@@ -227,6 +229,33 @@ export async function updateCenterVisibilityWindowAction(
     },
     after: { centerDataVisibilityDays, teacherDataVisibilityDays },
   });
+
+  revalidatePath(centerPath(locale, id));
+  return { status: "saved" };
+}
+
+/**
+ * Y5 (D-Y05) — a branch's "Allow teacher assistants" (W7b, D-W19/D-W37),
+ * which left the branch's own Settings → General: platform admin only
+ * (`requirePlatformAdmin`), written and audited in one transaction by
+ * `setTeacherAssistantsAllowed`.
+ */
+export async function updateBranchAssistantsSettingAction(
+  _prevState: AdminActionState,
+  formData: FormData,
+): Promise<AdminActionState> {
+  const admin = await requirePlatformAdmin();
+
+  const parsed = branchAssistantsSettingSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, id, allowTeacherAssistants } = parsed.data;
+
+  const result = await setTeacherAssistantsAllowed(prisma, {
+    centerId: id,
+    allow: allowTeacherAssistants,
+    actorUserId: admin.id,
+  });
+  if (!result.ok) return { error: result.error };
 
   revalidatePath(centerPath(locale, id));
   return { status: "saved" };

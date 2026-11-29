@@ -8,7 +8,7 @@ import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { Field } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
+import { weeklySlotsError, type BusyInterval, type WeeklySlotRow } from "@/lib/scheduling";
 import { MAX_WEEKLY_SLOT_ROWS } from "@/lib/validation/classes";
 
 type Row = { key: number; dayOfWeek: number; startTime: string; endTime: string };
@@ -32,12 +32,15 @@ export function WeeklyScheduleRows({
   defaultRows,
   onChange,
   error,
+  busyByDay,
 }: {
   idPrefix: string;
   defaultRows?: WeeklySlotRow[];
   onChange?: (rows: WeeklySlotRow[]) => void;
   /** Already-translated server error for the whole list. */
   error?: string;
+  /** Y5 — busy windows per weekday (index = `dayOfWeek`), marked in each row's picker. */
+  busyByDay?: readonly (readonly BusyInterval[])[];
 }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
@@ -113,6 +116,7 @@ export function WeeklyScheduleRows({
                 start={row.startTime}
                 end={row.endTime}
                 onChange={({ start, end }) => patch(row.key, { startTime: start, endTime: end })}
+                busy={busyByDay?.[row.dayOfWeek]}
                 className="min-w-0 flex-1"
               />
               <Button

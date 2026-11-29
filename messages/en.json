@@ -66,14 +66,18 @@
       "open": "Pick a time",
       "hours": "Hour",
       "minutes": "Minute",
-      "quickMinutes": "Quick minutes",
       "period": "AM / PM",
       "am": "AM",
       "pm": "PM",
-      "done": "Done",
       "invalid": "Enter a time like 4:30 PM or 16:30.",
       "outOfRange": "That isn't a valid time — use 1–12 with AM/PM, or 00–23.",
-      "endAfterStart": "The end time must be after the start time."
+      "endAfterStart": "The end time must be after the start time.",
+      "taken": "taken",
+      "someDates": "clashes on {count, plural, one {# date} other {# dates}}",
+      "chosenTaken": "{time} is taken",
+      "chosenSomeDates": "{time} clashes on {count, plural, one {# date} other {# dates}}",
+      "legendTaken": "Red: taken in this room or by this teacher",
+      "legendSomeDates": "Amber: clashes with single sessions on some dates"
     },
     "toast": {
       "close": "Dismiss notification",
@@ -1064,16 +1068,17 @@
       "warnTitle": "This double-books a room or a teacher",
       "denyTitle": "This branch does not allow double-booking",
       "denyHint": "Choose another day, time, room or teacher.",
-      "roomOnDate": "{room} is already booked by {className}, {time} on {date}",
-      "roomWeekly": "{room} is already booked by {className}, {time} every {day}",
-      "roomPlain": "{room} is already booked by {className}",
-      "teacherOnDate": "{teacher} is already teaching {className}, {time} on {date}",
-      "teacherWeekly": "{teacher} is already teaching {className}, {time} every {day}",
-      "teacherPlain": "{teacher} is already teaching {className}",
+      "roomOnDate": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} on {date}",
+      "roomWeekly": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} every {day}",
+      "roomPlain": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}",
+      "teacherOnDate": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}, {time} on {date}",
+      "teacherWeekly": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}, {time} every {day}",
+      "teacherPlain": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}",
       "unknownRoom": "A room",
       "unknownTeacher": "The teacher",
       "confirm": "I understand, create anyway",
-      "confirmHint": "The double-booking is saved and recorded in the audit log."
+      "confirmHint": "The double-booking is saved and recorded in the audit log.",
+      "opensInNewTab": "(opens in a new tab)"
     }
   },
   "Sessions": {
@@ -1948,16 +1953,14 @@
       "visibilityHint": "A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly. Settlements and the activity log are never limited. A platform admin can also override these.",
       "schedulingTitle": "Scheduling conflicts",
       "schedulingDescription": "What happens when a class's sessions, or a single session, would double-book a teacher or a room.",
-      "denyConflictsLabel": "Deny double-booked slots and sessions",
-      "denyConflictsDescription": "Off by default: a double-booked room or teacher can be saved only after staff tick “I understand, create anyway”, and the confirmation is recorded in the audit log. On: the conflicting slot or session is refused, with no override.",
       "publicListingTitle": "Public listing",
       "publicListingDescription": "Whether people without an account can find this branch on Explore — its name, logo, classes open to new students, their prices and teachers. Contact details and students are never shown.",
       "publicListingLabel": "List this branch on Explore",
       "publicListingHint": "On by default. Turn it off and the branch's public pages disappear at once; signed-in students can still find its classes in Discover.",
-      "assistantsTitle": "Teacher assistants",
-      "assistantsDescription": "A premium teacher can give an assistant access to their exams, homework, classes and requests here, on the teacher's behalf. Everything an assistant does is recorded as the teacher's, marked \"via assistant\".",
-      "assistantsLabel": "Allow teacher assistants",
-      "assistantsHint": "On by default. Turn it off and assistants lose this branch at once; the teachers themselves are not affected."
+      "conflictPolicyLabel": "When there is a clash",
+      "policyWarn": "Warn",
+      "policyBlock": "Block",
+      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved."
     },
     "catalog": {
       "title": "Academic catalog",
@@ -3232,7 +3235,13 @@
       "auditDescription": "Every visit to this page — and every tenant-management action taken here — writes an audit row (privileged support access, spec §4.4).",
       "auditEmpty": "No activity recorded yet.",
       "unknownActor": "Unknown",
-      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here."
+      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here.",
+      "settingsTitle": "Settings",
+      "settingsDescription": "Branch settings only a platform admin changes.",
+      "assistantsLabel": "Allow teacher assistants",
+      "assistantsHint": "A premium teacher can give an assistant access to their exams, homework, classes and requests at this branch, on the teacher's behalf. On by default. Turn it off and assistants lose this branch at once; the teachers themselves are not affected.",
+      "saveSettings": "Save settings",
+      "settingsSaved": "Settings saved."
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",

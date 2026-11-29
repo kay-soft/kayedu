@@ -27,6 +27,7 @@ import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalS
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { cn } from "@/lib/utils";
 
 /** The session price the cut preview is worked out against: 120.00 EGP. */
 const PREVIEW_AMOUNT = 12_000;
@@ -45,7 +46,6 @@ export type GeneralSettingsValues = {
   centerDataVisibilityDays: number;
   teacherDataVisibilityDays: number;
   publicListing: boolean;
-  allowTeacherAssistants: boolean;
 };
 
 export function GeneralSettingsForm({
@@ -347,12 +347,38 @@ export function GeneralSettingsForm({
           <CardDescription>{t("schedulingDescription")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <ToggleRow
-            name="denyScheduleConflicts"
-            label={t("denyConflictsLabel")}
-            description={t("denyConflictsDescription")}
-            defaultChecked={values.scheduleConflictPolicy === "DENY"}
-          />
+          {/* Y5 (D-Y05): Warn / Block — the stored values stay WARN and DENY. */}
+          <fieldset className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-2 text-sm font-medium text-text-primary">{t("conflictPolicyLabel")}</legend>
+            <div className="flex h-11 w-full items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:w-72">
+              {(
+                [
+                  ["WARN", t("policyWarn")],
+                  ["DENY", t("policyBlock")],
+                ] as const
+              ).map(([value, label]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex h-full min-w-11 flex-1 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap transition-ui",
+                    "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
+                    "has-checked:bg-surface has-checked:text-text-primary has-checked:shadow-card",
+                    "has-focus-visible:ring-3 has-focus-visible:ring-brand/25",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="scheduleConflictPolicy"
+                    value={value}
+                    defaultChecked={values.scheduleConflictPolicy === value}
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-text-muted">{t("policyExplanation")}</p>
+          </fieldset>
         </CardContent>
       </Card>
 
@@ -371,21 +397,8 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      {/* W7b (D-W19, D-W37): off removes this branch from every assistant page and read. */}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("assistantsTitle")}</CardTitle>
-          <CardDescription>{t("assistantsDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ToggleRow
-            name="allowTeacherAssistants"
-            label={t("assistantsLabel")}
-            description={t("assistantsHint")}
-            defaultChecked={values.allowTeacherAssistants}
-          />
-        </CardContent>
-      </Card>
+      {/* Y5 (D-Y05): "Allow teacher assistants" is a platform-admin setting now —
+          /admin/centers/[id] → Settings. This form never posts it. */}
 
       {/* The save bar stays at the foot of the screen on a long page and says
           what happened where the press was (the success is also a toast). */}

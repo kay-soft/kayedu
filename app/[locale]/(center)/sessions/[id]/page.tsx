@@ -401,6 +401,8 @@ export default async function SessionDetailPage({
                 date={dateKey(session.date)}
                 startTime={session.startTime}
                 endTime={session.endTime}
+                teacherId={session.teacherId}
+                classGroupId={session.classGroupId}
                 locked={rosterReadOnly}
                 canCancel={canCancelSession}
                 canReschedule={canReschedule}

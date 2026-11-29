@@ -500,7 +500,116 @@ export type SlotConflictInfo = {
   dayOfWeek: number | null;
   startTime: string | null;
   endTime: string | null;
+  /**
+   * Y5 (D-Y05) — what the line links to: the clashing session (its page) or,
+   * when there is none, the other booking's class (its page). Ids only,
+   * resolved inside the same centre.
+   */
+  sessionId: string | null;
+  classGroupId: string | null;
+  /** Y5 — the other booking's teacher (local name), shown on a room line. */
+  bookedTeacherName: string | null;
+  /** Y5 — the other booking's primary room, shown on a teacher line. */
+  bookedRoomName: string | null;
 };
+
+// ── Busy times in the time picker (Y5, docs/04 §11.15) ────────────────────
+
+/**
+ * One window the picker marks as taken. `taken` (red): a session on the
+ * chosen date, or a class's own weekly session somewhere in the period.
+ * `someDates` (amber): only individual sessions (an extra or one-time
+ * session) clash, on `dates` days of the period. Times only — never a name:
+ * the conflict notice is what names the booking.
+ */
+export type BusyInterval = {
+  startTime: string;
+  endTime: string;
+  tone: "taken" | "someDates";
+  dates: number;
+};
+
+/** A session that occupies the room set or the teacher (`lib/db/slot-conflicts.ts`'s `loadBusySessions`). */
+export type BusySession = {
+  date: Date;
+  startTime: string;
+  endTime: string;
+  /** An extra (manual) or one-time session — not one of a class's weekly sessions. */
+  individual: boolean;
+};
+
+function busyFrom(groups: Map<string, { startTime: string; endTime: string; dates: Set<string>; regular: boolean }>) {
+  return [...groups.values()]
+    .map((group) => ({
+      startTime: group.startTime,
+      endTime: group.endTime,
+      tone: group.regular ? ("taken" as const) : ("someDates" as const),
+      dates: group.dates.size,
+    }))
+    .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.endTime.localeCompare(b.endTime));
+}
+
+/** A session form (one date): every occupying session is a red window. */
+export function busyOnDate(sessions: readonly BusySession[]): BusyInterval[] {
+  const groups = new Map<string, { startTime: string; endTime: string; dates: Set<string>; regular: boolean }>();
+  for (const session of sessions) {
+    const key = `${session.startTime}|${session.endTime}`;
+    const group = groups.get(key) ?? { startTime: session.startTime, endTime: session.endTime, dates: new Set(), regular: true };
+    group.dates.add(dateKey(session.date));
+    groups.set(key, group);
+  }
+  return busyFrom(groups);
+}
+
+/**
+ * A class row (a weekday across a period): the period's occupying sessions
+ * grouped by weekday (0 = Sunday, the `ClassSchedule.dayOfWeek` convention)
+ * and window. A window any class's own weekly session holds is red; one only
+ * individual sessions hold is amber, with the number of dates it clashes on.
+ */
+export function busyByWeekday(sessions: readonly BusySession[]): BusyInterval[][] {
+  const days = Array.from({ length: 7 }, () => new Map<string, { startTime: string; endTime: string; dates: Set<string>; regular: boolean }>());
+  for (const session of sessions) {
+    const groups = days[session.date.getUTCDay()]!;
+    const key = `${session.startTime}|${session.endTime}`;
+    const group = groups.get(key) ?? { startTime: session.startTime, endTime: session.endTime, dates: new Set(), regular: false };
+    group.dates.add(dateKey(session.date));
+    if (!session.individual) group.regular = true;
+    groups.set(key, group);
+  }
+  return days.map(busyFrom);
+}
+
+/**
+ * Whether choosing `minute` (minutes since midnight) would clash, and how.
+ * A **start** clashes inside `[start, end)`. An **end** clashes when the
+ * range `(from, minute)` overlaps a window — or, with no valid start yet,
+ * inside `(start, end]`. Half-open like `timeRangesOverlap`: a range ending
+ * exactly when a booking starts is free. Red wins over amber; for amber the
+ * largest date count is reported.
+ */
+export function busyToneAt(
+  intervals: readonly BusyInterval[],
+  minute: number,
+  edge: "start" | "end",
+  from?: number | null,
+): { tone: "taken" | "someDates"; dates: number } | null {
+  let found: { tone: "taken" | "someDates"; dates: number } | null = null;
+  for (const interval of intervals) {
+    const s = parseTimeToMinutes(interval.startTime);
+    const e = parseTimeToMinutes(interval.endTime);
+    const hit =
+      edge === "start"
+        ? s <= minute && minute < e
+        : from !== null && from !== undefined && from < minute
+          ? from < e && s < minute
+          : s < minute && minute <= e;
+    if (!hit) continue;
+    if (interval.tone === "taken") return { tone: "taken", dates: interval.dates };
+    if (!found || interval.dates > found.dates) found = { tone: "someDates", dates: interval.dates };
+  }
+  return found;
+}
 
 // ── Centre-timezone clock (R2, docs/02-architecture.md §11 "Session lifecycle") ─
 // A `Session` stores its calendar day as a UTC-midnight marker (`date`) and

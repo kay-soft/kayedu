@@ -128,6 +128,7 @@ import { assistantReadFloor } from "../lib/db/visibility.ts";
 import { todayInTimezone } from "../lib/scheduling.ts";
 import { assistantCan } from "../lib/db/assistant-acting.ts";
 import { createWorkspace } from "../lib/db/workspaces.ts";
+import { setTeacherAssistantsAllowed } from "../lib/db/platform.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -557,6 +558,36 @@ function workspaceStatics(assistantSurface: string[], scopeSource: string, loade
     "The assistant's session lists are read-only (writable={false}) and link to the assistant's own session page",
     listCallers.length === 2 &&
       listCallers.every((file) => /writable=\{false\}/.test(readSource(file)) && /sessionHref=\{\(sessionId\) => ROUTES\.assistantWorkspaceSession\(/.test(readSource(file))),
+  );
+  // Y5 (D-Y05) old → new (allowed by the prompt): the General form no longer carries the switch.
+  const generalForm = stripComments(read("app/[locale]/(center)/settings/general-form.tsx"));
+  const generalSchema = read("lib/validation/settings.ts");
+  const generalSchemaBody = generalSchema.slice(generalSchema.indexOf("export const generalSettingsSchema"), generalSchema.indexOf("// ── ID-card customization"));
+  const generalAction = read("app/[locale]/(center)/settings/actions.ts");
+  const generalActionBody = generalAction.slice(generalAction.indexOf("export async function saveGeneralSettingsAction"), generalAction.indexOf("// ── ID-card customization"));
+  check(
+    "Y5: Settings → General neither shows nor posts nor writes allowTeacherAssistants",
+    !/allowTeacherAssistants/.test(generalForm) &&
+      !/allowTeacherAssistants:/.test(stripComments(generalSchemaBody)) &&
+      !/allowTeacherAssistants/.test(stripComments(generalActionBody)),
+  );
+  const adminActions = read("app/[locale]/(admin)/admin/centers/actions.ts");
+  const adminWriter = adminActions.slice(adminActions.indexOf("export async function updateBranchAssistantsSettingAction"));
+  const platformSource = read("lib/db/platform.ts");
+  const writerBody = platformSource.slice(platformSource.indexOf("export async function setTeacherAssistantsAllowed"));
+  check(
+    "Y5: the platform admin's action is the only app writer — requirePlatformAdmin, then setTeacherAssistantsAllowed (branches only, audited in its transaction)",
+    /requirePlatformAdmin\(\)[\s\S]*setTeacherAssistantsAllowed\(/.test(adminWriter) &&
+      /\.\.\.PLATFORM_CENTER/.test(writerBody.slice(0, 1500)) &&
+      /runInTransaction\(db, async \(tx\)[\s\S]*writeAuditRow\(tx,/.test(writerBody.slice(0, 1500)),
+  );
+  const settingWriters = [...walk(join(ROOT, "app")), ...walk(join(ROOT, "lib"))].filter((file) =>
+    /data:\s*\{[^}]*allowTeacherAssistants/.test(stripComments(readSource(file))),
+  );
+  check(
+    "Y5: allowTeacherAssistants is written only by lib/db/platform.ts",
+    settingWriters.every((file) => /lib[\\/]db[\\/]platform\.ts$/.test(file)),
+    settingWriters.map((file) => relative(ROOT, file)).join(", "),
   );
   check(
     "assistantCan decides workspaces too: the workspace equivalents live beside the branch table, the teacher's capability through workspaceCan",
@@ -1061,7 +1092,7 @@ async function main() {
     (await effectiveAssistantLinks(prisma, helper.id, now)).every((item) => Object.keys(item).sort().join() === "linkId,permissions,preset,since,teacherName,teacherUserId"),
   );
 
-  await checkActingOnBehalf({ centerA: center.id, now, premiumTeacher, link });
+  await checkActingOnBehalf({ centerA: center.id, now, premiumTeacher, link, adminId: admin.id });
 
   /** A premium account with no branch membership (W8d). */
   async function premiumAccount(tag: string) {
@@ -1173,6 +1204,8 @@ async function checkActingOnBehalf(input: {
   now: Date;
   premiumTeacher: (tag: string) => Promise<{ id: string; firstName: string; lastName: string; email: string | null }>;
   link: (teacherId: string, preset?: string) => Promise<{ assistant: { id: string; firstName: string; lastName: string; email: string | null }; linkId: string }>;
+  /** Y5: the platform admin who flips the branch setting. */
+  adminId: string;
 }) {
   const { now } = input;
   const org = await prisma.organization.create({ data: { name: `${ORG_NAME} W7b ${RUN}` } });
@@ -1479,6 +1512,32 @@ async function checkActingOnBehalf(input: {
     noBranches !== null && noBranches.branches.length === 0 && (await navOf(full.assistant.id)) === "home",
   );
   await prisma.centerSettings.updateMany({ where: { centerId: { in: [b1.id, b2.id] } }, data: { allowTeacherAssistants: true } });
+
+  // ── 19b. Y5 (D-Y05): the switch is the platform admin's, audited ──────
+  console.log("\n19b. Y5 — \"Allow teacher assistants\" is set by the platform admin's writer, audited in the same write");
+  const auditBefore = await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } });
+  const off = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: false, actorUserId: input.adminId });
+  const offRow = await prisma.auditLog.findFirst({
+    where: { centerId: b1.id, action: "center.settings.update", actorUserId: input.adminId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  check(
+    "Off: the column flips and one center.settings.update row records before/after, ids and the boolean only",
+    off.ok && off.changed &&
+      (await prisma.centerSettings.findUniqueOrThrow({ where: { centerId: b1.id } })).allowTeacherAssistants === false &&
+      offRow !== null &&
+      JSON.stringify(offRow.before) === JSON.stringify({ allowTeacherAssistants: true }) &&
+      JSON.stringify(offRow.after) === JSON.stringify({ allowTeacherAssistants: false }) &&
+      forbiddenAuditKey(offRow.after) === null,
+    JSON.stringify(offRow),
+  );
+  check("…and the assistant loses B1 at once (B2 unaffected)", !(await can(co.id, "assessments.manage", b1.id)) && (await can(co.id, "assessments.manage", b2.id)));
+  const again = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: false, actorUserId: input.adminId });
+  check("Saving the same value writes nothing (no second audit row)", again.ok && !again.changed && (await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } })) === auditBefore + 1);
+  const on = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: true, actorUserId: input.adminId });
+  check("On again: restored, audited, and the assistant acts at B1 again", on.ok && on.changed && (await can(co.id, "assessments.manage", b1.id)) && (await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } })) === auditBefore + 2);
+  const unknown = await setTeacherAssistantsAllowed(prisma, { centerId: randomUUID(), allow: false, actorUserId: input.adminId });
+  check("An unknown centre id is notFound", !unknown.ok && unknown.error === "notFound");
 
   // ── 20. Removal, premium and the swapped id cut access at once ────────
   console.log("\n20. Removing the link, lapsing premium or swapping the teacher cuts access immediately");

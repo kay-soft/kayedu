@@ -26,6 +26,8 @@
 
 **Why deferred.** Every conflict check in Phase 1 is deliberately **within one center** (`00-master-product-spec.md` §5 "Scheduling", `02-architecture.md` §11). Detecting a cross-center clash means one center learning that a teacher works somewhere else, when, and with which class — precisely the leak M12's teacher-detail fix closes on purpose. The feature is not hard to build; it is hard to build *without* breaking the isolation guarantee the product is sold on.
 
+*(Y5: the time picker's busy times, `checkBusyTimesAction`, are `centerId`-scoped like every other conflict read — they mark only the active branch's bookings.)*
+
 **Depends on.** A teacher-consented disclosure model: the teacher, not the center, opting in to publish busy/free intervals (never class, student or center identity) across their own centers. That is a new consent entity plus a free/busy read path that is not `centerId`-scoped — a category of query this codebase currently has exactly one of (`lib/db/discover.ts`) and treats as an explicit exception.
 
 ---
@@ -548,11 +550,11 @@
 
 ## 54. A live conflict preview in workspace forms
 
-**What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms.
+**What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms — and, since Y5, the time picker's **busy times** those branch forms mark (`checkBusyTimesAction`). The workspace forms' refusal list already links each clash to the workspace's class or session page (Y5).
 
 **Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
 
-**Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts`.
+**Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts` — and of the busy-times read (`loadBusySessions` with the workspace's `centerId`, teacher only).
 
 ---
 

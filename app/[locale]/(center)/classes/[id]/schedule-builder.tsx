@@ -10,6 +10,7 @@ import {
   updateScheduleAction,
 } from "@/app/[locale]/(center)/classes/actions";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import { SessionSyncNotice } from "@/components/center/session-sync-notice";
 import {
   SlotConflictNotice,
@@ -19,7 +20,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { isValidTimeRange } from "@/lib/scheduling";
+import { isValidTimeRange, type BusyInterval } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -103,11 +104,22 @@ function useSlotDraft(
 export function ScheduleBuilder({
   classGroupId,
   slots,
+  busyContext,
 }: {
   classGroupId: string;
   slots: ScheduleSlotRow[];
+  /**
+   * Y5 — what the rows' pickers check against: the class's room set, teacher
+   * and period (its own sessions excluded). Omitted = nothing is marked.
+   */
+  busyContext?: { roomIds: string[]; teacherId: string; startDate: string; endDate: string };
 }) {
   const t = useTranslations("Classes.schedule");
+  const busy = useBusyTimes(
+    busyContext && busyContext.startDate <= busyContext.endDate
+      ? { kind: "weekly", ...busyContext, excludeClassGroupId: classGroupId }
+      : null,
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -121,12 +133,12 @@ export function ScheduleBuilder({
       ) : (
         <ul className="flex flex-col gap-3">
           {slots.map((slot) => (
-            <ScheduleRow key={slot.id} classGroupId={classGroupId} slot={slot} />
+            <ScheduleRow key={slot.id} classGroupId={classGroupId} slot={slot} busyByDay={busy.byDay} />
           ))}
         </ul>
       )}
 
-      <AddSlotForm classGroupId={classGroupId} />
+      <AddSlotForm classGroupId={classGroupId} busyByDay={busy.byDay} />
     </div>
   );
 }
@@ -134,9 +146,11 @@ export function ScheduleBuilder({
 function ScheduleRow({
   classGroupId,
   slot,
+  busyByDay,
 }: {
   classGroupId: string;
   slot: ScheduleSlotRow;
+  busyByDay: BusyInterval[][];
 }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
@@ -191,6 +205,7 @@ function ScheduleRow({
             start={draft.startTime}
             end={draft.endTime}
             onChange={({ start, end }) => setDraft({ ...draft, startTime: start, endTime: end })}
+            busy={busyByDay[Number(draft.dayOfWeek)]}
             required
             className="min-w-0"
           />
@@ -260,7 +275,7 @@ function ScheduleRow({
   );
 }
 
-function AddSlotForm({ classGroupId }: { classGroupId: string }) {
+function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyByDay: BusyInterval[][] }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
   const tErrors = useTranslations("Classes.errors");
@@ -318,6 +333,7 @@ function AddSlotForm({ classGroupId }: { classGroupId: string }) {
             start={draft.startTime}
             end={draft.endTime}
             onChange={({ start, end }) => setDraft({ ...draft, startTime: start, endTime: end })}
+            busy={busyByDay[Number(draft.dayOfWeek)]}
             required
             className="min-w-0"
           />

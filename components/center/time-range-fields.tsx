@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
 import { TimePicker } from "@/components/ui/time-picker";
-import { isValidTimeRange } from "@/lib/scheduling";
+import { isValidTimeRange, type BusyInterval } from "@/lib/scheduling";
 import { minutesBetween, suggestEndTime } from "@/lib/time-input";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +40,7 @@ export function TimeRangeFields({
   required,
   disabled,
   className,
+  busy,
 }: {
   idPrefix: string;
   startName?: string;
@@ -56,6 +57,12 @@ export function TimeRangeFields({
   required?: boolean;
   disabled?: boolean;
   className?: string;
+  /**
+   * Y5 — busy windows for this slot (`useBusyTimes`): the start picker marks
+   * a time inside one, the end picker a range from the chosen start that
+   * would overlap one.
+   */
+  busy?: readonly BusyInterval[];
 }) {
   const t = useTranslations("Shared.timePicker");
   const [inner, setInner] = useState({ start: defaultStart, end: defaultEnd });
@@ -85,6 +92,8 @@ export function TimeRangeFields({
             name={startName}
             value={start}
             onValueChange={changeStart}
+            busy={busy}
+            busyEdge="start"
             required={required}
             disabled={disabled}
             aria-invalid={message ? true : undefined}
@@ -96,6 +105,9 @@ export function TimeRangeFields({
             name={endName}
             value={end}
             onValueChange={(nextEnd) => update({ start, end: nextEnd })}
+            busy={busy}
+            busyEdge="end"
+            busyFrom={start}
             required={required}
             disabled={disabled}
             aria-invalid={message ? true : undefined}

@@ -794,6 +794,51 @@ export function centerSettingsFor(db: Db, centerId: string) {
   return db.centerSettings.findUnique({ where: { centerId } });
 }
 
+export type TeacherAssistantsSettingResult =
+  | { ok: true; changed: boolean }
+  | { ok: false; error: "notFound" };
+
+/**
+ * Y5 (D-Y05) — the one writer of `CenterSettings.allowTeacherAssistants`
+ * (W7b, D-W19/D-W37). It left the branch's Settings → General: only a
+ * platform admin changes it, on `/admin/centers/[id]` → Settings. A branch
+ * only (a PERSONAL workspace has no admin page and no branch setting);
+ * the value and its `center.settings.update` audit row — the same action,
+ * entity and before/after field the General form wrote before — commit in
+ * one transaction. Ids and the boolean only. Nothing else about assistants
+ * changes: the read in `lib/db/assistant-acting.ts` is unchanged, so off
+ * still removes the branch from every assistant page and read at once.
+ */
+export async function setTeacherAssistantsAllowed(
+  db: Db,
+  input: { centerId: string; allow: boolean; actorUserId: string },
+): Promise<TeacherAssistantsSettingResult> {
+  return runInTransaction(db, async (tx) => {
+    const center = await tx.center.findFirst({ where: { id: input.centerId, ...PLATFORM_CENTER }, select: { id: true } });
+    if (!center) return { ok: false, error: "notFound" } as const;
+    const before = await tx.centerSettings.findUnique({
+      where: { centerId: center.id },
+      select: { allowTeacherAssistants: true },
+    });
+    if (!before) return { ok: false, error: "notFound" } as const;
+    if (before.allowTeacherAssistants === input.allow) return { ok: true, changed: false } as const;
+    await tx.centerSettings.update({
+      where: { centerId: center.id },
+      data: { allowTeacherAssistants: input.allow },
+    });
+    await writeAuditRow(tx, {
+      centerId: center.id,
+      actorUserId: input.actorUserId,
+      action: "center.settings.update",
+      entityType: "CenterSettings",
+      entityId: center.id,
+      before: { allowTeacherAssistants: before.allowTeacherAssistants },
+      after: { allowTeacherAssistants: input.allow },
+    });
+    return { ok: true, changed: true } as const;
+  });
+}
+
 /** Every centre that may operate (ONBOARDING/ACTIVE/GRACE, not deleted), for the directories. */
 export function listAccessibleCenters(db: Db) {
   return db.center.findMany({

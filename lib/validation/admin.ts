@@ -229,6 +229,20 @@ export const centerVisibilityWindowSchema = z.object({
 /** A branch id from an admin form — opaque, like an organization's (the seeded branches predate uuids). */
 const branchId = z.string().trim().min(1, "notFound").max(64, "notFound");
 
+/**
+ * Y5 (D-Y05): the branch's "Allow teacher assistants" switch, a platform-admin
+ * setting since it left Settings → General. An unchecked switch is absent
+ * from FormData, which means off.
+ */
+export const branchAssistantsSettingSchema = z.object({
+  locale: localeSchema,
+  id: branchId,
+  allowTeacherAssistants: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
+});
+
 /** Edit a branch: names and theme colour — never the slug or the timezone. */
 export const branchEditSchema = z.object({
   locale: localeSchema,

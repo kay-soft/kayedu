@@ -168,6 +168,7 @@ function NewSessionDialog({
         />
         </FieldGrid>
         <SlotConflictNotice
+          workspaceId={workspaceId}
           idPrefix="ws-session"
           conflicts={conflicts.conflicts}
           policy={conflicts.policy}
@@ -271,6 +272,7 @@ function RescheduleDialog({
           required
         />
         <SlotConflictNotice
+          workspaceId={workspaceId}
           idPrefix={`ws-reschedule-${sessionId}`}
           conflicts={conflicts.conflicts}
           policy={conflicts.policy}

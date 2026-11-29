@@ -206,6 +206,7 @@ function WorkspaceClassDialog({
         </p>
 
         <SlotConflictNotice
+          workspaceId={workspaceId}
           idPrefix="ws-class"
           conflicts={conflicts.conflicts}
           policy={conflicts.policy}

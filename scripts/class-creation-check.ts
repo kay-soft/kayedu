@@ -26,11 +26,15 @@ import { PrismaClient } from "@prisma/client";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import {
   addDays,
+  busyByWeekday,
+  busyOnDate,
+  busyToneAt,
   dateKey,
   dayMarker,
   weeklySlotsError,
   zonedDateTimeToUtc,
 } from "../lib/scheduling.ts";
+import { describeConflicts, loadBusySessions } from "../lib/db/slot-conflicts.ts";
 import {
   createClassWithNewTeacher,
   createClassWithSessions,
@@ -127,6 +131,12 @@ function staticChecks() {
     "The shared TimePicker and the paired TimeRangeFields exist",
     existsSync("components/ui/time-picker.tsx") && existsSync("components/center/time-range-fields.tsx"),
   );
+  const picker = read("components/ui/time-picker.tsx");
+  check(
+    "Y5: the picker has 5-minute minute rows and no 00/15/30/45 quick row or Done button",
+    /index \* 5/.test(picker) && !/QUICK_MINUTES|quickMinutes|t\("done"\)/.test(picker),
+  );
+  check("Y5: TimeRangeFields passes busy windows to both pickers", (read("components/center/time-range-fields.tsx").match(/busy=\{busy\}/g) ?? []).length === 2);
   const timePickerUsers = uiFiles.filter((file) => /<TimePicker\b|<TimeRangeFields\b/.test(read(file)));
   check(
     "Every start/end form uses it (class rows, New session, Reschedule, schedule builder, teacher requests)",
@@ -352,6 +362,22 @@ function pureChecks() {
   check("timeParts(16:30) is 4:30 PM", parts("16:30") === '{"hour12":4,"minute":30,"meridiem":"PM"}', parts("16:30"));
   check("timeParts(23:59) is 11:59 PM", parts("23:59") === '{"hour12":11,"minute":59,"meridiem":"PM"}', parts("23:59"));
   check("timeParts refuses a non-time", timeParts("4pm") === null && timeParts("24:00") === null);
+
+  console.log("\nBusy times (Y5, lib/scheduling.ts)");
+  const mon = (day: string) => dayMarker(day); // 2026-10-12 and -19 are Mondays
+  const weekly = busyByWeekday([
+    { date: mon("2026-10-12"), startTime: "16:00", endTime: "18:00", individual: false },
+    { date: mon("2026-10-19"), startTime: "16:00", endTime: "18:00", individual: false },
+    { date: mon("2026-10-12"), startTime: "19:00", endTime: "20:00", individual: true },
+    { date: mon("2026-10-19"), startTime: "19:00", endTime: "20:00", individual: true },
+  ]);
+  const monday = weekly[1] ?? [];
+  check("A class's weekly sessions are one red window", monday.some((w) => w.startTime === "16:00" && w.tone === "taken" && w.dates === 2));
+  check("Individual sessions only are amber, with their date count", monday.some((w) => w.startTime === "19:00" && w.tone === "someDates" && w.dates === 2));
+  check("Other weekdays have nothing", weekly.every((day, index) => index === 1 || day.length === 0));
+  const amber = busyToneAt(monday, 19 * 60 + 30, "start");
+  check("busyToneAt reports amber with 'clashes on 2 dates'", amber?.tone === "someDates" && amber.dates === 2);
+  check("Red wins where windows overlap", busyToneAt([...monday, { startTime: "19:00", endTime: "19:30", tone: "taken", dates: 1 }], 19 * 60 + 10, "start")?.tone === "taken");
   check(
     "fromTimeParts round-trips every minute of the day",
     Array.from({ length: 24 * 60 }, (_, minute) => minute).every((minute) => {
@@ -788,6 +814,56 @@ async function main() {
   check("…and flags an existing teacher who is already teaching then", previewTeacher.conflicts.some((c) => c.type === "teacher"));
   const previewIncomplete = await previewNewClassSessions(prisma, A, { teacherId: null, roomId: null, extraRoomIds: [], startDate: START, endDate: END, slots: clash }, { now: NOW, locale: "en" });
   check("…and previews nothing while a required part (the room) is missing", previewIncomplete.conflicts.length === 0 && previewIncomplete.created === 0);
+
+  // ── 8b. Y5: conflict lines link to what clashes; busy times for the picker ─
+  console.log("\n8b. Y5 — conflict lines carry the clashing session/class; the picker's busy times");
+  const described = await describeConflicts(prisma, A, preview.conflicts);
+  const createdId = created.ok ? created.classGroupId : null;
+  check(
+    "Every described line carries the clashing session (in this centre) and its class — what the link opens",
+    described.length > 0 &&
+      described.every((line) => line.sessionId !== null && line.classGroupId === createdId),
+    JSON.stringify(described[0] ?? null),
+  );
+  const linkedSessions = await prisma.session.count({
+    where: { centerId: A, id: { in: described.flatMap((line) => (line.sessionId ? [line.sessionId] : [])) } },
+  });
+  check("…every linked session id is one of this centre's sessions", linkedSessions === new Set(described.map((line) => line.sessionId)).size);
+  check("…and a room line names the other booking's teacher", described.every((line) => line.type !== "room" || line.bookedTeacherName !== null));
+  const describedInB = await describeConflicts(prisma, B, preview.conflicts);
+  check(
+    "Described from another centre, no session id resolves — a line never links out of its branch",
+    describedInB.every((line) => line.sessionId === null && line.bookedTeacherName === null),
+  );
+
+  const busySessions = await loadBusySessions(prisma, A, { from: START, to: END, roomIds: [roomA1.id], teacherId: null });
+  const busyMonday = busyByWeekday(busySessions)[1] ?? [];
+  check(
+    "Busy times: Room 1's Monday 16:00–18:00 class is a red (taken) window for a class row",
+    busyMonday.some((w) => w.startTime === "16:00" && w.endTime === "18:00" && w.tone === "taken"),
+    JSON.stringify(busyMonday),
+  );
+  check(
+    "…a start inside it is taken, a start at its end is free (half-open)",
+    busyToneAt(busyMonday, 17 * 60, "start")?.tone === "taken" && busyToneAt(busyMonday, 18 * 60, "start") === null,
+  );
+  check(
+    "…an end checks the whole range from the start: 15:00→16:00 is free, 15:00→16:05 is taken",
+    busyToneAt(busyMonday, 16 * 60, "end", 15 * 60) === null && busyToneAt(busyMonday, 16 * 60 + 5, "end", 15 * 60)?.tone === "taken",
+  );
+  const busyOwn = createdId
+    ? await loadBusySessions(prisma, A, { from: START, to: END, roomIds: [roomA1.id], teacherId: null, excludeClassGroupId: createdId })
+    : [];
+  check("…the class's own sessions are left out when editing that class (the schedule builder)", busyOwn.length === 0, `${busyOwn.length}`);
+  const busyTeacher = await loadBusySessions(prisma, A, { from: START, to: END, roomIds: [], teacherId: existingTeacher.id });
+  check("…a teacher alone (no room chosen yet) finds the teacher's sessions", busyTeacher.length > 0);
+  const busyDay = busySessions.find((session) => session.date.getUTCDay() === 1)?.date ?? null;
+  const onDate = busyDay
+    ? busyOnDate(await loadBusySessions(prisma, A, { from: busyDay, to: busyDay, roomIds: [roomA1.id], teacherId: null }))
+    : [];
+  check("…a session form's date: that day's booking is one red window", onDate.length === 1 && onDate[0]!.tone === "taken");
+  const busyCross = await loadBusySessions(prisma, B, { from: START, to: END, roomIds: [roomA1.id], teacherId: existingTeacher.id });
+  check("…Centre B reads nothing of Centre A's rooms or teacher (centerId-scoped)", busyCross.length === 0);
 
   await prisma.centerSettings.update({ where: { centerId: A }, data: { scheduleConflictPolicy: "DENY" } });
   const beforeDeny = await snapshot(A);

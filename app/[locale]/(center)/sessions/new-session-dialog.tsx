@@ -14,6 +14,7 @@ import {
 } from "@/components/center/slot-conflict-notice";
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import {
   DialogLauncher,
   DialogSections,
@@ -33,7 +34,7 @@ import { useRouter } from "@/lib/i18n/navigation";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
-import type { RoomLinkPair } from "@/lib/rooms";
+import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
@@ -205,6 +206,15 @@ function NewSessionDialogContent({
     state.error ? state : undefined,
   );
 
+  // Y5: the chosen date's bookings of the teacher and the room set — an
+  // extra session is checked against its own class's sessions too (R5).
+  const busyRoomIds = effectiveRoomIds(roomSet.roomId, roomSet.extraRoomIds);
+  const busy = useBusyTimes(
+    /^\d{4}-\d{2}-\d{2}$/.test(date) && (busyRoomIds.length > 0 || teacherId !== "")
+      ? { kind: "date", date, roomIds: busyRoomIds, teacherId: teacherId || null }
+      : null,
+  );
+
   const error = (name: string) =>
     state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
 
@@ -365,6 +375,7 @@ function NewSessionDialogContent({
               end={time.end}
               onChange={setTime}
               error={error("startTime") ?? error("endTime")}
+              busy={busy.intervals}
               required
               className="@lg:col-span-2"
             />

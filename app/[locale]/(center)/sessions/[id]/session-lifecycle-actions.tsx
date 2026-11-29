@@ -15,6 +15,7 @@ import {
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
@@ -22,7 +23,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import type { RoomLinkPair } from "@/lib/rooms";
+import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -73,6 +74,8 @@ export function SessionLifecycleActions({
   canCancel,
   canReschedule,
   roomSet,
+  teacherId,
+  classGroupId,
 }: {
   sessionId: string;
   date: string;
@@ -82,6 +85,10 @@ export function SessionLifecycleActions({
   canCancel: boolean;
   canReschedule: boolean;
   roomSet: RoomSetProps;
+  /** Y5 — whose time the reschedule picker checks (with the room set). */
+  teacherId: string;
+  /** Y5 — the session's class, whose own sessions never clash with it (null: a one-time session). */
+  classGroupId: string | null;
 }) {
   const t = useTranslations("Sessions.lifecycle");
   const tErrors = useTranslations("Sessions.errors");
@@ -153,6 +160,8 @@ export function SessionLifecycleActions({
             startTime={startTime}
             endTime={endTime}
             roomSet={roomSet}
+            teacherId={teacherId}
+            classGroupId={classGroupId}
           />
           <SessionRoomsDialog
             key={`rooms-${generation}`}
@@ -183,6 +192,8 @@ function RescheduleDialog({
   startTime,
   endTime,
   roomSet,
+  teacherId,
+  classGroupId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -191,6 +202,8 @@ function RescheduleDialog({
   startTime: string;
   endTime: string;
   roomSet: RoomSetProps;
+  teacherId: string;
+  classGroupId: string | null;
 }) {
   const t = useTranslations("Sessions.lifecycle");
   const tErrors = useTranslations("Sessions.errors");
@@ -223,6 +236,19 @@ function RescheduleDialog({
   );
   const fieldError = (name: string) =>
     state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+  // Y5: the target date's bookings of this teacher and the chosen rooms (this session excluded).
+  const busy = useBusyTimes(
+    /^\d{4}-\d{2}-\d{2}$/.test(draft.date)
+      ? {
+          kind: "date",
+          date: draft.date,
+          roomIds: effectiveRoomIds(draft.roomId, draft.extraRoomIds),
+          teacherId,
+          excludeClassGroupId: classGroupId,
+          excludeSessionId: sessionId,
+        }
+      : null,
+  );
 
   return (
     <DialogShell
@@ -281,6 +307,7 @@ function RescheduleDialog({
               end={draft.endTime}
               onChange={({ start, end }) => setDraft((current) => ({ ...current, startTime: start, endTime: end }))}
               error={fieldError("startTime") ?? fieldError("endTime")}
+              busy={busy.intervals}
               required
               className="@lg:col-span-2"
             />

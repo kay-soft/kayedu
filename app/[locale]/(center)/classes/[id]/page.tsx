@@ -39,6 +39,7 @@ import { MAX_COVER_BYTES, classImageSrc } from "@/lib/storage-paths";
 import { piastresToInputValue } from "@/lib/money";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { catalogLabelWithSelection } from "@/lib/catalog";
+import { effectiveRoomIds } from "@/lib/rooms";
 import { dateKey } from "@/lib/scheduling";
 import { Link } from "@/lib/i18n/navigation";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -332,7 +333,19 @@ export default async function ClassDetailPage({
         main={
           <>
             <DetailCard title={t("schedule.title")} description={t("schedule.description")}>
-              <ScheduleBuilder classGroupId={classGroup.id} slots={schedules} />
+              <ScheduleBuilder
+                classGroupId={classGroup.id}
+                slots={schedules}
+                busyContext={{
+                  roomIds: effectiveRoomIds(
+                    classGroup.roomId,
+                    classGroup.extraRooms.map((extra) => extra.roomId),
+                  ),
+                  teacherId: classGroup.teacherId,
+                  startDate: dateKey(classGroup.startDate),
+                  endDate: dateKey(classGroup.endDate),
+                }}
+              />
             </DetailCard>
 
             <DetailCard title={t("roster.title")} description={t("roster.description")}>

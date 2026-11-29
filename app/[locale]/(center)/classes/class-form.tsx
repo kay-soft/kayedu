@@ -21,6 +21,7 @@ import {
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
 import { TeacherPicker, type TeacherOption } from "@/components/center/teacher-picker";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
@@ -28,7 +29,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { piastresToInputValue } from "@/lib/money";
-import type { RoomLinkPair } from "@/lib/rooms";
+import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
@@ -139,6 +140,23 @@ export function NewClassDialogContent({
         }
       : null,
     state.error ? state : undefined,
+  );
+
+  // Y5: the rows' pickers mark what the chosen rooms / teacher already hold across the period.
+  const periodKnown =
+    placement.startDate !== "" && placement.endDate !== "" && placement.startDate <= placement.endDate;
+  const busyRoomIds = effectiveRoomIds(placement.roomId, placement.extraRoomIds);
+  const busyTeacherId = mode === "select" && teacherId !== "" ? teacherId : null;
+  const busy = useBusyTimes(
+    periodKnown && (busyRoomIds.length > 0 || busyTeacherId)
+      ? {
+          kind: "weekly",
+          startDate: placement.startDate,
+          endDate: placement.endDate,
+          roomIds: busyRoomIds,
+          teacherId: busyTeacherId,
+        }
+      : null,
   );
 
   useEffect(() => {
@@ -301,6 +319,7 @@ export function NewClassDialogContent({
                 idPrefix="class-create-slot"
                 onChange={setRows}
                 error={fieldError("slots")}
+                busyByDay={busy.byDay}
               />
               <SlotConflictNotice
                 idPrefix="class-create"

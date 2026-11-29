@@ -143,7 +143,7 @@ Consistent (PageHeader, card, empty state, bordered rows). No change.
 Page chrome already on the shared parts. Its "Recent check-ins" panel showed a bare muted sentence when empty. **R10a:** compact `EmptyState` there (`recent-check-ins.tsx`). Filter chips already use the single brand selected state.
 
 ### `app/[locale]/(center)/settings/page.tsx` (General)
-Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar.
+Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar. **Y5:** that card is gone (the switch moved to `/admin/centers/[id]`); *Scheduling conflicts* is a **Warn · Block** segmented control with a one-paragraph explanation under it (docs/04 §11.12).
 
 **DES:** the result is said once, in the sticky save bar — no second toast; client validation with the action's schema and an error summary (docs/04 §14.2, §14.8).
 
@@ -418,7 +418,7 @@ Initial drawn with `charAt(0)` and a hard-coded `text-white` on an inline colour
 **F1:** the header gains an outline **Centers & branch limits** button (to `/admin/organizations`); the Create form opens with a **New center / Add to an existing center** segmented control — New adds the center name, English name and branch limit above the branch fields, Existing swaps them for a searchable center pick (usage on each row) and drops the owner email (docs/04 §11.21).
 
 ### `app/[locale]/(admin)/admin/centers/[id]/page.tsx`
-`pt-6` double padding on three cards. **R10a:** removed.
+`pt-6` double padding on three cards. **R10a:** removed. **Y5:** a **Settings** section before Delete — one card with the "Allow teacher assistants" `ToggleRow` and its own Save settings button (`branch-settings-form.tsx`), stacked at 375px, the button beside its message from `sm`.
 
 ### `app/[locale]/(admin)/admin/organizations/page.tsx` — **F1**
 New, reached from the **Centers & branch limits** button in `/admin/centers`' header (no sidebar item). `PageHeader` with a back link; one card per organization (avatar, name, a "2 of 3 branches" badge — warning only when full — and an archived note); one column on a phone, two from `md`, three from `xl`.
