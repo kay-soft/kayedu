@@ -4,21 +4,40 @@ import { signUp, signUpProjectOnly } from "./support/signup";
 import { choose, field } from "./support/ui";
 
 /**
- * Journey 7 — the student (SYS Part A): the rating pop-up (skippable; closing
- * persists nothing), the schedule, Discover, reservations, and a brand-new
+ * Journey 7 — the student (SYS Part A): the rating pop-up (mandatory since Y1: it
+ * has no Skip and no close button, so the test rates through it), the schedule, Discover, reservations, and a brand-new
  * sign-up's whole path: a Student sign-up lands on "Your studies" (F4) →
  * grade → skip the optional parent invite → Discover → instant enrolment →
  * the one-time profile completion → the schedule.
  */
 
-test("a seeded student: the rating pop-up closes without a decision, every page renders", async ({ as, appLocale, msg }) => {
+test("a seeded student: the rating pop-up is mandatory - no skip, no close, Escape ignored - and rating clears it; every page renders", async ({ as, appLocale, msg }) => {
   const page = await as("studentDowntown");
   await page.goto(`/${appLocale}/student/schedule`);
   await expectHealthy(page, appLocale);
   const popup = page.getByRole("dialog", { name: msg("RatingPopup.title") });
+  await popup.waitFor({ state: "visible", timeout: 5_000 }).catch(() => undefined);
   if (await popup.isVisible().catch(() => false)) {
-    await expect(popup.getByRole("button", { name: msg("RatingPopup.skip") }).first()).toBeVisible();
-    await popup.getByRole("button", { name: msg("Shared.close"), exact: true }).click();
+    // Nothing closes it: no Skip, no close button, Escape and an outside click are ignored.
+    await expect(popup.getByRole("button", { name: msg("Shared.close"), exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(popup).toBeVisible();
+    await page.mouse.click(2, 2);
+    await expect(popup).toBeVisible();
+    // Submit stays disabled until every listed session has a score.
+    const submit = popup.getByRole("button", { name: msg("RatingPopup.submit"), exact: true });
+    await expect(submit).toBeDisabled();
+    const groups = popup.getByRole("radiogroup");
+    const count = await groups.count();
+    for (let index = 0; index < count; index += 1) {
+      await expect(submit).toBeDisabled();
+      await groups.nth(index).getByRole("radio").nth(4).click();
+    }
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(popup).toBeHidden();
+    // The scores are saved: the pop-up does not come back.
+    await page.reload();
     await expect(popup).toBeHidden();
   }
   for (const route of ["/student/discover", "/student/reservations"]) {

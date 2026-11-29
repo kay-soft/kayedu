@@ -56,7 +56,7 @@ const metadataSchema = z.object({
   first_name: capped(60).optional(),
   last_name: capped(60).optional(),
   full_name: capped(121).optional(),
-  locale: z.enum(["ar", "en"]).catch("ar").optional(),
+  locale: z.enum(["ar", "en"]).catch("en").optional(),
   // F4: client-controlled like the rest — anything but one of the three
   // values is dropped. It routes onboarding and authorises nothing.
   signup_intent: z.enum(["STUDENT", "PARENT", "TEACHER"]).optional().catch(undefined),
@@ -70,7 +70,7 @@ export function profileFromMetadata(identity: AuthIdentity): {
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
-  const locale = meta.locale ?? "ar";
+  const locale = meta.locale ?? "en";
   const signupIntent = meta.signup_intent ?? null;
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";

@@ -15,6 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { signUpSchema } from "@/lib/validation/auth";
+import { GuestLink } from "@/components/shared/guest-link";
 
 const initialState: AuthFormState = {};
 
@@ -31,15 +34,22 @@ export function RegisterForm({
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(signUpAction, initialState);
+  const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
   const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
+  // Y1: validated on the client with the server's own schema, submitted through
+  // startTransition — a refusal (either side) keeps every field as typed.
+  const form = useKeptForm({ schema: signUpSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
+  const fieldError = (name: string) => {
+    const key = form.error(name);
+    return key ? tErrors(key) : undefined;
+  };
 
   if (state.status === "emailConfirmationRequired" && state.email) {
     return <CheckEmailNotice email={state.email} />;
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
+    <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
@@ -48,18 +58,14 @@ export function RegisterForm({
       <IntentCards
         value={intent}
         onChange={setIntent}
-        error={state.fieldErrors?.signupIntent ? tErrors(state.fieldErrors.signupIntent) : undefined}
+        error={fieldError("signupIntent")}
       />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           id="firstName"
           label={t("fields.firstName")}
-          error={
-            state.fieldErrors?.firstName
-              ? tErrors(state.fieldErrors.firstName)
-              : undefined
-          }
+          error={fieldError("firstName")}
         >
           <Input
             id="firstName"
@@ -67,18 +73,14 @@ export function RegisterForm({
             autoComplete="given-name"
             placeholder={t("fields.firstNamePlaceholder")}
             required
-            aria-invalid={state.fieldErrors?.firstName ? true : undefined}
+            aria-invalid={form.error("firstName") ? true : undefined}
           />
         </Field>
 
         <Field
           id="lastName"
           label={t("fields.lastName")}
-          error={
-            state.fieldErrors?.lastName
-              ? tErrors(state.fieldErrors.lastName)
-              : undefined
-          }
+          error={fieldError("lastName")}
         >
           <Input
             id="lastName"
@@ -86,7 +88,7 @@ export function RegisterForm({
             autoComplete="family-name"
             placeholder={t("fields.lastNamePlaceholder")}
             required
-            aria-invalid={state.fieldErrors?.lastName ? true : undefined}
+            aria-invalid={form.error("lastName") ? true : undefined}
           />
         </Field>
       </div>
@@ -94,7 +96,7 @@ export function RegisterForm({
       <Field
         id="email"
         label={t("fields.email")}
-        error={state.fieldErrors?.email ? tErrors(state.fieldErrors.email) : undefined}
+        error={fieldError("email")}
       >
         <Input
           id="email"
@@ -109,47 +111,42 @@ export function RegisterForm({
           defaultValue={defaultEmail}
           readOnly={Boolean(defaultEmail)}
           required
-          aria-invalid={state.fieldErrors?.email ? true : undefined}
+          aria-invalid={form.error("email") ? true : undefined}
         />
       </Field>
 
       <Field
         id="password"
         label={t("fields.password")}
-        error={
-          state.fieldErrors?.password
-            ? tErrors(state.fieldErrors.password)
-            : undefined
-        }
+        error={fieldError("password")}
       >
         <NewPasswordField
           id="password"
           name="password"
           autoComplete="new-password"
           required
-          aria-invalid={state.fieldErrors?.password ? true : undefined}
+          aria-invalid={form.error("password") ? true : undefined}
         />
       </Field>
 
       <Field
         id="confirmPassword"
         label={t("fields.confirmPassword")}
-        error={
-          state.fieldErrors?.confirmPassword
-            ? tErrors(state.fieldErrors.confirmPassword)
-            : undefined
-        }
+        error={fieldError("confirmPassword")}
       >
         <PasswordField
           id="confirmPassword"
           name="confirmPassword"
           autoComplete="new-password"
           required
-          aria-invalid={state.fieldErrors?.confirmPassword ? true : undefined}
+          aria-invalid={form.error("confirmPassword") ? true : undefined}
         />
       </Field>
 
-      <SubmitButton className="w-full">{t("register.submit")}</SubmitButton>
+      <SubmitButton className="w-full" pending={pending}>
+        {t("register.submit")}
+      </SubmitButton>
+      <GuestLink />
 
       <p className="border-t border-border pt-4 text-center text-sm text-text-secondary">
         {t("register.haveAccount")}{" "}

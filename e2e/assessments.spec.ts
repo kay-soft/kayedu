@@ -8,6 +8,7 @@ import { addDays, todayInTimezone } from "@/lib/scheduling";
 
 import { E2E_ASSESSMENT_PREFIX, removeE2eAssessments } from "../scripts/lib/e2e-assessments";
 import { assertSafeToWrite } from "../scripts/lib/env";
+import { rateThroughPopup } from "./support/ratings";
 import { e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
 import { ACCOUNTS, uniqueTag, type AccountKey } from "./support/accounts";
 import { DAY, HOUR, fillBuilderQuestions, findFixtureClass, insertExam } from "./support/assessment-fixtures";
@@ -40,14 +41,9 @@ function watchResponses(page: Page, bodies: string[]) {
   });
 }
 
-/** Closes the student rating pop-up if it opened: it is modal, and closing persists nothing (M17). */
-async function closeRatingPopup(page: Page, title: string, close: string) {
-  const popup = page.getByRole("dialog", { name: title });
-  await popup.waitFor({ state: "visible", timeout: 3_000 }).catch(() => undefined);
-  if (await popup.isVisible().catch(() => false)) {
-    await popup.getByRole("button", { name: close, exact: true }).click();
-    await expect(popup).toBeHidden();
-  }
+/** Rates through the student rating pop-up if it opened (it is mandatory since Y1 - a 5 for every session, then Submit). */
+async function closeRatingPopup(page: Page, title: string, submit: string) {
+  await rateThroughPopup(page, title, submit);
 }
 
 /** A class the seeded student is enrolled in, whose teacher is a seeded account. */
@@ -89,7 +85,7 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     watchResponses(studentPage, bodies);
     await studentPage.goto(`/${appLocale}/student/assessments`);
     await expectHealthy(studentPage, appLocale);
-    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("Shared.close"));
+    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     const unreadBefore = await unreadCount(studentPage);
 
     // ── The teacher: build, save, publish ──────────────────────────────────
@@ -129,7 +125,7 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     // ── W3b: the bell rises, the panel opens it, the calendar shows it ─────
     await studentPage.reload();
     await expectHealthy(studentPage, appLocale);
-    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("Shared.close"));
+    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     expect(await unreadCount(studentPage), "the bell rose after publishing").toBeGreaterThan(unreadBefore);
     await studentPage.locator("[data-notification-bell]").click();
     const notice = studentPage.locator("[data-notification-row]", { hasText: title });
@@ -141,7 +137,7 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     const dayKey = isoDayFromToday(0);
     await studentPage.goto(`/${appLocale}/student/calendar?month=${dayKey.slice(0, 7)}&day=${dayKey}`);
     await expectHealthy(studentPage, appLocale);
-    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("Shared.close"));
+    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     const entry = studentPage.getByRole("link", { name: new RegExp(title) });
     await expect(entry, "the calendar lists the exam on the day its window opens").toBeVisible();
     await expect(entry.getByText(msg("Calendar.tone.exam"), { exact: true })).toBeVisible();
@@ -151,7 +147,7 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
     // ── The student: list, start, answer, refresh, resume, submit ──────────
     await studentPage.goto(`/${appLocale}/student/assessments`);
     await expectHealthy(studentPage, appLocale);
-    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("Shared.close"));
+    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     await studentPage.getByRole("link", { name: new RegExp(title) }).click();
     await studentPage.waitForURL(new RegExp(`/student/assessments/${assessmentId}`));
     await expect(studentPage.getByText("First question")).toHaveCount(0);
@@ -169,7 +165,7 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
 
     await studentPage.reload();
     await expectHealthy(studentPage, appLocale);
-    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("Shared.close"));
+    await closeRatingPopup(studentPage, msg("RatingPopup.title"), msg("RatingPopup.submit"));
     await expect(studentPage.getByRole("timer")).toBeVisible();
     await expect(studentPage.locator("main p[dir=auto]").first(), "the shuffled order survives a refresh").toHaveText(shownBefore);
     await expect(studentPage.getByRole("radio").nth(1), "the saved answer survives a refresh").toBeChecked();
@@ -224,11 +220,11 @@ async function withFixtures<T>(run: (db: PrismaClient, tag: string) => Promise<T
   }
 }
 
-/** Opens a student's assessment page and dismisses the rating pop-up if it appears. */
+/** Opens a student's assessment page and rates through the rating pop-up if it appears. */
 async function openStudentAssessment(page: Page, locale: AppLocale, id: string, msg: (key: string) => string) {
   await page.goto(`/${locale}/student/assessments/${id}`);
   await expectHealthy(page, locale);
-  await closeRatingPopup(page, msg("RatingPopup.title"), msg("Shared.close"));
+  await closeRatingPopup(page, msg("RatingPopup.title"), msg("RatingPopup.submit"));
 }
 
 test("@write a one-sitting exam is submitted when the student closes the page", async ({ as, appLocale, msg }) => {

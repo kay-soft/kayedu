@@ -197,6 +197,13 @@ async function main() {
     if (!localDatabase) check(`${account.email} is linked to a Supabase Auth user`, Boolean(user.authId));
   }
 
+  // Y1 (D-Y01): English is the default language, and every seeded account
+  // carries it explicitly - sign-in lands in /en for all of them.
+  const notEnglish = await prisma.user.count({
+    where: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` }, NOT: { locale: "en" } },
+  });
+  check("Every seeded account's language is English (User.locale = en, set explicitly)", notEnglish === 0, `${notEnglish} account(s) differ`);
+
   for (const branch of BRANCHES) {
     for (const staff of branch.staff) {
       const user = byEmail.get(staff.email ?? "");

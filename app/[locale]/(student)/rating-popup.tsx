@@ -1,18 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Star } from "lucide-react";
+import { startTransition, useState } from "react";
+import { Loader2, Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import {
-  skipSessionRatingAction,
-  submitSessionRatingAction,
-} from "@/app/[locale]/(student)/actions";
+import { submitSessionRatingsAction } from "@/app/[locale]/(student)/actions";
+import { FormMessage } from "@/components/shared/form-message";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -31,46 +31,74 @@ export type PendingRatingSessionView = {
 const SCORES = [1, 2, 3, 4, 5] as const;
 
 /**
- * The login pop-up (M17, spec §5 "Teacher ratings"): sessions this student
- * attended in the last 7 days that they haven't rated or skipped yet.
- * Genuinely skippable — closing the dialog (X, backdrop, Escape) never
- * writes anything, and an explicit "Skip" on one session persists server-side
- * (`skipSessionRatingAction`) so that exact session never resurfaces, on this
- * device or any other, at this login or any future one. Nothing here can
- * block navigation: it is an overlay over the ordinary student shell, not a
- * gate the rest of the app waits on.
+ * The mandatory rating pop-up (M17, made mandatory at Y1 — D-Y01, spec §5
+ * "Teacher ratings"): every session this student **attended** in the last 7
+ * days and has not rated yet. It cannot be skipped or closed — no Skip, no
+ * close button, Escape and an outside click are ignored, and focus stays
+ * trapped in it — until every listed session has a score; then **Submit** is
+ * enabled and writes them all in one action. Nothing writes a skip any more
+ * (`SessionRatingSkip` stays in the schema only so a skip written before Y1 is
+ * still honoured: that session is not listed).
+ *
+ * The scores are picked in the form (stars, a radio group per session) and
+ * kept there through a refusal; the server re-checks attendance for each one.
+ * The rating stays anonymous and average-only.
  */
 export function RatingPopup({ sessions }: { sessions: PendingRatingSessionView[] }) {
-  const [remaining, setRemaining] = useState(sessions);
-  const [open, setOpen] = useState(sessions.length > 0);
-
   const t = useTranslations("RatingPopup");
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [state, formAction, pending] = useGuardedActionState(submitSessionRatingsAction, IDLE_RATING_STATE);
 
-  if (remaining.length === 0) return null;
+  if (sessions.length === 0 || state.status === "rated") return null;
+
+  const done = sessions.filter((session) => scores[session.sessionId]).length;
+  const complete = done === sessions.length;
+
+  const submit = () => {
+    if (!complete) return;
+    const formData = new FormData();
+    formData.set(
+      "ratings",
+      JSON.stringify(sessions.map((session) => ({ sessionId: session.sessionId, score: scores[session.sessionId] }))),
+    );
+    startTransition(() => formAction(formData));
+  };
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={(next: boolean) => {
-        setOpen(next);
-      }}
+      open
+      // Mandatory: nothing the person does outside the form dismisses it. The
+      // dialog is controlled and always open; Escape and an outside click are
+      // refused at the source as well.
+      onOpenChange={() => undefined}
+      disablePointerDismissal
     >
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent showClose={false}>
+        <DialogHeader className="pe-4 sm:pe-6">
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="flex flex-col gap-3">
-          {remaining.map((session) => (
+          {sessions.map((session) => (
             <RatingRow
               key={session.sessionId}
               session={session}
-              onResolved={() =>
-                setRemaining((prev) => prev.filter((item) => item.sessionId !== session.sessionId))
-              }
+              score={scores[session.sessionId] ?? 0}
+              disabled={pending}
+              onScore={(score) => setScores((previous) => ({ ...previous, [session.sessionId]: score }))}
             />
           ))}
         </DialogBody>
+        <DialogFooter className="sticky bottom-0 bg-surface sm:items-center">
+          {state.error ? <FormMessage className="sm:me-auto">{t(`errors.${state.error}`)}</FormMessage> : null}
+          <p className="text-sm text-text-secondary sm:me-auto" aria-live="polite">
+            {t("progress", { done, total: sessions.length })}
+          </p>
+          <Button type="button" className="h-11 w-full px-4 sm:w-auto sm:min-w-28" disabled={!complete || pending} onClick={submit}>
+            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            {pending ? t("submitting") : t("submit")}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
@@ -78,98 +106,60 @@ export function RatingPopup({ sessions }: { sessions: PendingRatingSessionView[]
 
 function RatingRow({
   session,
-  onResolved,
+  score,
+  disabled,
+  onScore,
 }: {
   session: PendingRatingSessionView;
-  onResolved: () => void;
+  score: number;
+  disabled: boolean;
+  onScore: (score: number) => void;
 }) {
   const t = useTranslations("RatingPopup");
-  const [submitState, submitAction, submitPending] = useGuardedActionState(
-    submitSessionRatingAction,
-    IDLE_RATING_STATE,
-  );
-  const [skipState, skipAction, skipPending] = useGuardedActionState(
-    skipSessionRatingAction,
-    IDLE_RATING_STATE,
-  );
-
-  useEffect(() => {
-    if (submitState.status === "rated") onResolved();
-  }, [submitState.status, onResolved]);
-
-  useEffect(() => {
-    if (skipState.status === "skipped") onResolved();
-  }, [skipState.status, onResolved]);
-
   const [hovered, setHovered] = useState(0);
-  const pending = submitPending || skipPending;
-  const error = submitState.error ?? skipState.error;
+  const name = session.subjectName ?? t("session");
+  // The run up to the pointer previews the score before it is committed.
+  const shown = hovered || score;
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-border p-3">
+    <div className="flex flex-col gap-2 rounded-xl border border-border p-3">
       <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-text-primary">
-          {session.subjectName ?? t("session")}
-        </p>
+        <p className="truncate text-sm font-medium text-text-primary">{name}</p>
         <p className="truncate text-xs text-text-muted">
           {t("meta", { teacher: session.teacherName, center: session.centerName, date: session.date })}
         </p>
       </div>
 
-      {/* Stars, not numbers (docs/04 §11.5) — with the run up to the pointer
-          filling as a preview, so the score is legible before it is committed.
-          Still one submit per star: a click is the whole interaction, with no
-          separate confirm step. */}
-      <form
-        action={submitAction}
+      {/* Stars, not numbers (docs/04 §11.5): one radio group per session. */}
+      <div
+        role="radiogroup"
+        aria-label={t("groupLabel", { session: name })}
         className="flex flex-wrap items-center gap-1"
         onMouseLeave={() => setHovered(0)}
       >
-        <input type="hidden" name="sessionId" value={session.sessionId} />
-        {SCORES.map((score) => (
+        {SCORES.map((value) => (
           <button
-            key={score}
-            type="submit"
-            name="score"
-            value={score}
-            disabled={pending}
-            aria-label={t("scoreLabel", { score })}
-            onMouseEnter={() => setHovered(score)}
-            onFocus={() => setHovered(score)}
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={score === value}
+            aria-label={t("scoreLabel", { score: value })}
+            disabled={disabled}
+            onClick={() => onScore(value)}
+            onMouseEnter={() => setHovered(value)}
+            onFocus={() => setHovered(value)}
+            onBlur={() => setHovered(0)}
             className={cn(
               "flex size-11 shrink-0 items-center justify-center rounded-lg",
               "transition-ui-fast focus-ring hover:bg-surface-hover active:bg-surface-active",
               "disabled:pointer-events-none disabled:opacity-50",
-              score <= hovered ? "text-warning-fg" : "text-text-muted",
+              value <= shown ? "text-warning-fg" : "text-text-muted",
             )}
           >
-            <Star
-              className="size-6"
-              aria-hidden
-              fill={score <= hovered ? "currentColor" : "none"}
-            />
+            <Star className="size-6" aria-hidden fill={value <= shown ? "currentColor" : "none"} />
           </button>
         ))}
-      </form>
-
-      {error ? <p className="text-xs text-danger-fg">{t(`errors.${error}`)}</p> : null}
-
-      <form action={skipAction}>
-        <input type="hidden" name="sessionId" value={session.sessionId} />
-        <button
-          type="submit"
-          disabled={pending}
-          // A real button of its own weight (docs/04 §11.5) — it had been
-          // plain text that read as a caption.
-          className={cn(
-            "flex min-h-11 items-center rounded-lg border border-border-control bg-surface px-4 text-sm font-medium text-text-secondary",
-            "transition-ui-fast focus-ring hover:border-border-control-hover hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
-            "disabled:pointer-events-none disabled:opacity-50",
-          )}
-        >
-          {t("skip")}
-        </button>
-      </form>
+      </div>
     </div>
   );
 }

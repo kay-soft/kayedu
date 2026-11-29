@@ -40,6 +40,12 @@ export type EntityRecord = {
   values: Record<string, string>;
   /** What the row displays; one entry per field, in field order. */
   cells: string[];
+  /**
+   * `false` hides the Delete control for this record (Y1: an expense category
+   * that expenses use can only be deactivated). Absent means deletable; the
+   * server action still refuses what it must.
+   */
+  deletable?: boolean;
 };
 
 export type EntityAction = (
@@ -61,6 +67,12 @@ type EntityManagerProps = {
    * a full-screen sheet below it.
    */
   addVia?: "card" | "dialog";
+  /**
+   * Y1: no surrounding cards — the add form, then the list — for a manager
+   * that lives inside a dialog (Expenses → Categories), where a card in a
+   * card would be wrong (docs/04 §11.15).
+   */
+  bare?: boolean;
   labels: {
     addTitle: string;
     addDescription: string;
@@ -69,6 +81,8 @@ type EntityManagerProps = {
     empty: string;
     /** Replaces the generic "use the form above" hint under the empty state. */
     emptyHint?: string;
+    /** Replaces the row's "Edit" — "Rename" where the only field is a name. */
+    edit?: string;
   };
 };
 
@@ -91,9 +105,53 @@ export function EntityManager({
   toggleAction,
   deleteAction,
   addVia = "card",
+  bare = false,
   labels,
 }: EntityManagerProps) {
   const t = useTranslations("Settings.common");
+
+  const rows =
+    records.length === 0 ? (
+      <EmptyState
+        compact
+        icon={<Inbox />}
+        title={labels.empty}
+        description={labels.emptyHint ?? t("emptyHint")}
+      />
+    ) : (
+      <SettingsList>
+        <SettingsListHeader
+          columns={fields.map((field) => ({ key: field.name, label: field.label }))}
+          statusLabel={t("status")}
+          actionsLabel={t("actions")}
+        />
+
+        {records.map((record) => (
+          <EntityRow
+            key={record.id}
+            record={record}
+            fields={fields}
+            updateAction={updateAction}
+            toggleAction={toggleAction}
+            deleteAction={deleteAction}
+            editLabel={labels.edit}
+          />
+        ))}
+      </SettingsList>
+    );
+
+  if (bare) {
+    return (
+      <div className="flex flex-col gap-6">
+        <EntityCreateForm key={`create-${records.length}`} fields={fields} createAction={createAction} />
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold text-text-primary">{labels.listTitle}</h3>
+          <p className="text-xs text-text-muted">{labels.listDescription}</p>
+          {rows}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -131,35 +189,7 @@ export function EntityManager({
             </CardAction>
           ) : null}
         </CardHeader>
-        <CardContent>
-          {records.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Inbox />}
-              title={labels.empty}
-              description={labels.emptyHint ?? t("emptyHint")}
-            />
-          ) : (
-            <SettingsList>
-              <SettingsListHeader
-                columns={fields.map((field) => ({ key: field.name, label: field.label }))}
-                statusLabel={t("status")}
-                actionsLabel={t("actions")}
-              />
-
-              {records.map((record) => (
-                <EntityRow
-                  key={record.id}
-                  record={record}
-                  fields={fields}
-                  updateAction={updateAction}
-                  toggleAction={toggleAction}
-                  deleteAction={deleteAction}
-                />
-              ))}
-            </SettingsList>
-          )}
-        </CardContent>
+        <CardContent>{rows}</CardContent>
       </Card>
     </div>
   );
@@ -319,12 +349,14 @@ function EntityRow({
   updateAction,
   toggleAction,
   deleteAction,
+  editLabel,
 }: {
   record: EntityRecord;
   fields: EntityField[];
   updateAction: EntityAction;
   toggleAction: EntityAction;
   deleteAction: EntityAction;
+  editLabel?: string;
 }) {
   const t = useTranslations("Settings.common");
   const tErrors = useTranslations("Settings.errors");
@@ -383,7 +415,7 @@ function EntityRow({
             </Button>
 
             <div className="sm:ms-auto">
-              {confirmingDelete ? (
+              {record.deletable === false ? null : confirmingDelete ? (
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <span className="text-xs text-text-secondary">
                     {t("deleteConfirm")}
@@ -456,7 +488,7 @@ function EntityRow({
             onClick={() => setEditing(true)}
           >
             <Pencil className="size-4" aria-hidden />
-            {t("edit")}
+            {editLabel ?? t("edit")}
           </Button>
 
           {/* Deactivating takes the entry out of every picker at once (a

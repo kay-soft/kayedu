@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 
+import { saveOwnLocaleAction } from "@/app/[locale]/account/locale-actions";
 import { Link, usePathname } from "@/lib/i18n/navigation";
 import { routing } from "@/lib/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -14,6 +15,10 @@ import { cn } from "@/lib/utils";
  * code of the language you would *switch to*: "AR" while the UI is English,
  * "EN" while it is Arabic. Two states, so one button, not a dropdown and not
  * a two-segment track that makes you read which half is lit.
+ *
+ * For a signed-in person the click also saves the chosen language to their own
+ * `User.locale` (`saveOwnLocaleAction`, Y1), so sign-in lands in the language
+ * they last used; guests keep it in the `NEXT_LOCALE` cookie.
  *
  * It navigates to the *same route* in the other locale through next-intl's
  * `Link` (the existing locale-switching mechanism — there is no second one),
@@ -65,6 +70,14 @@ function ToggleLink({
       href={query && Object.keys(query).length > 0 ? { pathname, query } : pathname}
       locale={target}
       hrefLang={target}
+      // Y1 (D-Y01): a signed-in person's choice is also saved to their own
+      // User.locale (a guest's is a no-op — the NEXT_LOCALE cookie keeps it).
+      // Fire-and-forget: the navigation never waits on it and never fails on it.
+      onClick={() => {
+        saveOwnLocaleAction(target).catch((error: unknown) => {
+          console.warn("The language preference was not saved:", error);
+        });
+      }}
       aria-label={label}
       title={label}
       className={cn(

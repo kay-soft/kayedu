@@ -21,6 +21,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { formatPhone } from "@/lib/phone";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { accountProfileSchema, changeEmailSchema, changePasswordSchema } from "@/lib/validation/account";
 
 const IDLE: AccountFormState = {};
 
@@ -45,8 +47,11 @@ export function AccountProfileForm({
   const t = useTranslations("Account.profile");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(updateAccountProfileAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(updateAccountProfileAction, IDLE);
   useActionFeedback(state, { success: t("saved") });
+  // Y1 (D-Y01): client-validated with the server's schema, submitted through
+  // startTransition — a refusal keeps every field as typed.
+  const form = useKeptForm({ schema: accountProfileSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
 
   return (
     <Card>
@@ -54,15 +59,15 @@ export function AccountProfileForm({
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form action={formAction} className="flex flex-col gap-4" noValidate>
+        <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="account-firstName" label={t("firstName")} error={errorText(state.fieldErrors?.firstName)}>
+            <Field id="account-firstName" label={t("firstName")} error={errorText(form.error("firstName"))}>
               <Input id="account-firstName" name="firstName" autoComplete="given-name" defaultValue={firstName} required />
             </Field>
-            <Field id="account-lastName" label={t("lastName")} error={errorText(state.fieldErrors?.lastName)}>
+            <Field id="account-lastName" label={t("lastName")} error={errorText(form.error("lastName"))}>
               <Input id="account-lastName" name="lastName" autoComplete="family-name" defaultValue={lastName} required />
             </Field>
           </div>
@@ -72,7 +77,7 @@ export function AccountProfileForm({
             label={t("contactPhone")}
             optional
             hint={t("contactPhoneHint")}
-            error={errorText(state.fieldErrors?.contactPhone)}
+            error={errorText(form.error("contactPhone"))}
           >
             <Input
               id="account-contactPhone"
@@ -90,7 +95,7 @@ export function AccountProfileForm({
             id="account-preferredLocale"
             label={t("preferredLocale")}
             hint={t("preferredLocaleHint")}
-            error={errorText(state.fieldErrors?.preferredLocale)}
+            error={errorText(form.error("preferredLocale"))}
           >
             <Select id="account-preferredLocale" name="preferredLocale" defaultValue={preferredLocale}>
               <option value="ar">{t("localeAr")}</option>
@@ -98,7 +103,7 @@ export function AccountProfileForm({
             </Select>
           </Field>
 
-          <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
+          <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("saving")}>
             {t("save")}
           </SubmitButton>
         </form>
@@ -125,7 +130,8 @@ export function AccountEmailForm({
   const t = useTranslations("Account.email");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(changeEmailAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(changeEmailAction, IDLE);
+  const form = useKeptForm({ schema: changeEmailSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
     success: (status) => (status === "emailChanged" ? t("changed") : null),
   });
@@ -153,14 +159,14 @@ export function AccountEmailForm({
         {mode === "off" ? (
           <FormMessage tone="info">{t("comingSoon")}</FormMessage>
         ) : (
-          <form action={formAction} className="flex flex-col gap-4" noValidate>
+          <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
             <input type="hidden" name="locale" value={locale} />
             {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
             {state.status === "emailChangeRequested" ? (
               <FormMessage tone="success">{t("requested")}</FormMessage>
             ) : null}
 
-            <Field id="account-newEmail" label={t("newEmail")} error={errorText(state.fieldErrors?.newEmail)}>
+            <Field id="account-newEmail" label={t("newEmail")} error={errorText(form.error("newEmail"))}>
               <Input
                 id="account-newEmail"
                 name="newEmail"
@@ -177,18 +183,18 @@ export function AccountEmailForm({
             <Field
               id="account-email-currentPassword"
               label={t("currentPassword")}
-              error={errorText(state.fieldErrors?.currentPassword)}
+              error={errorText(form.error("currentPassword"))}
             >
               <PasswordField
                 id="account-email-currentPassword"
                 name="currentPassword"
                 autoComplete="current-password"
                 required
-                aria-invalid={state.fieldErrors?.currentPassword ? true : undefined}
+                aria-invalid={form.error("currentPassword") ? true : undefined}
               />
             </Field>
 
-            <SubmitButton className="w-full sm:w-fit" pendingLabel={t("submitting")}>
+            <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
               {t("submit")}
             </SubmitButton>
           </form>
@@ -205,7 +211,8 @@ export function AccountPasswordForm() {
   const locale = useLocale();
   const [signOutOthers, setSignOutOthers] = useState(true);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, formAction] = useGuardedActionState(changePasswordAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(changePasswordAction, IDLE);
+  const form = useKeptForm({ schema: changePasswordSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
     success: (status) => (status === "passwordChanged" ? t("changed") : null),
   });
@@ -221,7 +228,7 @@ export function AccountPasswordForm() {
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form ref={formRef} action={formAction} className="flex flex-col gap-4" noValidate>
+        <form ref={formRef} onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signOutOthers" value={signOutOthers ? "true" : "false"} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
@@ -232,37 +239,37 @@ export function AccountPasswordForm() {
           <Field
             id="account-currentPassword"
             label={t("currentPassword")}
-            error={errorText(state.fieldErrors?.currentPassword)}
+            error={errorText(form.error("currentPassword"))}
           >
             <PasswordField
               id="account-currentPassword"
               name="currentPassword"
               autoComplete="current-password"
               required
-              aria-invalid={state.fieldErrors?.currentPassword ? true : undefined}
+              aria-invalid={form.error("currentPassword") ? true : undefined}
             />
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="account-newPassword" label={t("newPassword")} error={errorText(state.fieldErrors?.newPassword)}>
+            <Field id="account-newPassword" label={t("newPassword")} error={errorText(form.error("newPassword"))}>
               <NewPasswordField
                 id="account-newPassword"
                 name="newPassword"
                 autoComplete="new-password"
                 required
-                aria-invalid={state.fieldErrors?.newPassword ? true : undefined}
+                aria-invalid={form.error("newPassword") ? true : undefined}
               />
             </Field>
             <Field
               id="account-confirmPassword"
               label={t("confirmPassword")}
-              error={errorText(state.fieldErrors?.confirmPassword)}
+              error={errorText(form.error("confirmPassword"))}
             >
               <PasswordField
                 id="account-confirmPassword"
                 name="confirmPassword"
                 autoComplete="new-password"
                 required
-                aria-invalid={state.fieldErrors?.confirmPassword ? true : undefined}
+                aria-invalid={form.error("confirmPassword") ? true : undefined}
               />
             </Field>
           </div>
@@ -283,7 +290,7 @@ export function AccountPasswordForm() {
             </span>
           </label>
 
-          <SubmitButton className="w-full sm:w-fit" pendingLabel={t("submitting")}>
+          <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
             {t("submit")}
           </SubmitButton>
         </form>

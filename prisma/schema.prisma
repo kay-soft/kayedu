@@ -296,7 +296,7 @@ model User {
   // (docs/05-phase-2-backlog.md).
   avatarUrl       String?
   // The preferred language: where sign-in lands (F2), editable on Account settings.
-  locale          String    @default("ar") // "ar" | "en"
+  locale          String    @default("en") // "ar" | "en" — Y1 (D-Y01): new accounts default to English
   isPlatformAdmin Boolean   @default(false)
   // F4: what the person said they were joining as at sign-up — onboarding
   // routing only (see `SignupIntent`). Never a role; nothing authorises on it.

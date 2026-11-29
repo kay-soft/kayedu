@@ -29,6 +29,8 @@ export function useClientValidation(schema: ZodType) {
       const found = fieldErrorsFrom(parsed.error);
       const visible = Object.keys(found).every((name) => {
         const control = form.elements.namedItem(name);
+        // A radio group (the sign-up "I'm joining as" cards) is a RadioNodeList, and visible.
+        if (control instanceof RadioNodeList) return true;
         return control instanceof HTMLElement && !(control instanceof HTMLInputElement && control.type === "hidden");
       });
       if (!visible) {

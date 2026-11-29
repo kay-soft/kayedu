@@ -163,7 +163,7 @@ export const DEV_FAMILY_CODES = {
 
 export const PARENTS = {
   /** 2 linked children (one per Center 60 branch); a third (Mazen) has a waiting branch code. */
-  family: { key: "parent-family", first: "Hanan", last: "Kamel", email: mail("parent.family"), locale: "ar" as Locale },
+  family: { key: "parent-family", first: "Hanan", last: "Kamel", email: mail("parent.family"), locale: "en" as Locale },
   /** One child, Farida, who studies at Al Nokhba and Center 60 Downtown — both show (F3). */
   nokhba: { key: "parent-nokhba", first: "Ashraf", last: "Salah", email: mail("parent.nokhba"), locale: "en" as Locale },
 };
@@ -420,7 +420,7 @@ export const W_PEOPLE = {
   /** A login with a User.phone, ACCEPTED into teacher.premium's workspace (no branch profile). */
   wsStudent: { key: "w-ws-student", first: "Seif", last: "Ragab", email: mail("student.workspace"), locale: "en" },
   /** A Downtown student whose User.phone matches a PENDING invitation from teacher.premium's workspace. */
-  invited: { key: "w-invited", first: "Malak", last: "Ezzat", email: mail("student.invited"), locale: "ar" },
+  invited: { key: "w-invited", first: "Malak", last: "Ezzat", email: mail("student.invited"), locale: "en" },
   /** The one seeded multi-experience account (W5): a Downtown TEACHER, a Downtown student, and student.new's parent. */
   multi: { key: "w-multi", first: "Rami", last: "Wahba", email: mail("multi.experience"), locale: "en" },
 } satisfies Record<string, PersonDef>;

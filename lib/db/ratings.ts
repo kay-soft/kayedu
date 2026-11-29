@@ -214,6 +214,12 @@ export async function submitSessionRating(
 }
 
 /**
+ * **Retired at Y1 (D-Y01): the rating pop-up is mandatory and no Server Action
+ * calls this any more.** It stays only because `check:security` and
+ * `check:workspaces` assert its refusal rules (attendance only, branch-only,
+ * never a workspace session), and so that a skip written before Y1 keeps its
+ * meaning in `attendedSessionsToRate`. Do not add a caller.
+ *
  * Records a skip. Idempotent (`skipDuplicates`) and never fails — a skip is
  * not an assertion about anything, just "don't ask again for this one." SEC-59:
  * only for a session this student attended; anything else writes nothing

@@ -4,6 +4,7 @@ import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV } from "../scripts/lib/exp
 import { SEED, type AccountKey } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
+import { rateThroughPopup } from "./support/ratings";
 
 /**
  * Every role's primary path, in both locales at 1280 and 375 (SYS Part A):
@@ -70,13 +71,9 @@ export async function enterAs(page: Page, locale: AppLocale, picksBranch: boolea
   }
 }
 
-/** Closes the student rating pop-up if it is open — closing persists nothing (M17). */
+/** Rates through the student rating pop-up if it is open - it is mandatory since Y1 (a 5 for every session, then Submit). */
 async function dismissRatingPopup(page: Page, locale: AppLocale) {
-  const popup = page.getByRole("dialog", { name: t(locale, "RatingPopup.title") });
-  if (await popup.isVisible().catch(() => false)) {
-    await popup.getByRole("button", { name: t(locale, "Shared.close"), exact: true }).click();
-    await expect(popup).toBeHidden();
-  }
+  await rateThroughPopup(page, t(locale, "RatingPopup.title"), t(locale, "RatingPopup.submit"));
 }
 
 for (const role of ROLES) {

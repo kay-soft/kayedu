@@ -208,6 +208,9 @@
       "firstNamePlaceholder": "e.g. Mona",
       "lastNamePlaceholder": "e.g. Kamel"
     },
+    "guest": {
+      "link": "Continue as guest"
+    },
     "login": {
       "title": "Sign in",
       "subtitle": "One KayEdu account, every branch you belong to.",
@@ -1565,8 +1568,11 @@
       "addTitle": "Add a category",
       "addDescription": "Categories group expenses for reporting.",
       "listTitle": "Categories",
-      "listDescription": "Deactivate a category still referenced by expenses instead of deleting it.",
+      "listDescription": "Rename a category, or deactivate it to take it out of the expense form. Only a category no expense uses can be deleted.",
       "empty": "No categories yet.",
+      "button": "Categories",
+      "close": "Close",
+      "rename": "Rename",
       "fields": {
         "name": "Name"
       }
@@ -3031,12 +3037,15 @@
     }
   },
   "RatingPopup": {
-    "title": "Rate your sessions",
-    "description": "Your rating is anonymous — the teacher only ever sees their average, never who rated them or how many ratings they have. Skipping costs nothing.",
+    "title": "Rate your recent sessions to continue",
+    "description": "Your rating is anonymous — the teacher only ever sees their average, never who rated them or how many ratings they have. Rate every session below to carry on.",
     "session": "Session",
     "meta": "{teacher} · {center} · {date}",
     "scoreLabel": "Rate {score} out of 5",
-    "skip": "Skip",
+    "progress": "{done} of {total} rated",
+    "submit": "Submit ratings",
+    "submitting": "Submitting…",
+    "groupLabel": "Rating for {session}",
     "errors": {
       "forbidden": "You need to sign in to rate a session.",
       "notFound": "Something went wrong. Try again.",

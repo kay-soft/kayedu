@@ -19,6 +19,7 @@ import { RollupNavItem } from "@/components/shell/rollup-nav-item";
 import type { ShellNavItem } from "@/components/shell/nav";
 import { SignOutButton } from "@/components/shell/sign-out-button";
 import { UserMenu } from "@/components/shell/user-menu";
+import { activeNavHref } from "@/lib/nav-active";
 import type { AccountOrigin } from "@/lib/routes";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
 import { cn } from "@/lib/utils";
@@ -79,10 +80,6 @@ export type AppShellProps = {
 
 const COLLAPSED_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
-function isActive(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
 /** Consecutive items that share a `group` — each run gets one heading. */
 function groupNav(nav: ShellNavItem[]) {
   const runs: { group: string | undefined; items: ShellNavItem[] }[] = [];
@@ -122,6 +119,12 @@ function SidebarContent({
   const tGroups = useTranslations("NavGroups");
   const tRoles = useTranslations("Roles");
   const tShell = useTranslations("Shell");
+  // Y1 (D-Y01): one active item — the longest matching href — so a root item
+  // (`/parent`) is not lit on its sibling's route (`/parent/calendar`).
+  const activeHref = activeNavHref(
+    pathname,
+    nav.map((item) => item.href),
+  );
 
   return (
     <>
@@ -199,7 +202,7 @@ function SidebarContent({
                   ) : (
                     <NavItem
                       item={item}
-                      active={isActive(pathname, item.href)}
+                      active={item.href === activeHref}
                       label={tNav(item.labelKey)}
                       collapsed={collapsed}
                       onNavigate={onNavigate}

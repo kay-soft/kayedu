@@ -684,7 +684,7 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
         parentPhoneKey: `${key}:parent`,
         // Older students carry their own number; younger ones do not.
         hasPhone: slice.grade.startsWith("Secondary") || slice.grade.startsWith("Grade") || slice.grade.startsWith("Year"),
-        locale: person.arabicScript ? "ar" : "en",
+        locale: "en", // Y1 (D-Y01): every seeded account is English (names may still be Arabic script)
       });
       index += 1;
     }
