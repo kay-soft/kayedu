@@ -92,12 +92,12 @@ export function TeacherForm({
     >
       <input type="hidden" name="locale" value={locale} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {branches.length > 1 ? (
-          <div className="flex flex-col gap-1.5 sm:max-w-md">
+          <div className="flex flex-col gap-2 sm:max-w-md">
             <Label htmlFor="teacher-create-branch">{t("branchLabel")}</Label>
             <Select
               id="teacher-create-branch"
@@ -108,7 +108,7 @@ export function TeacherForm({
               aria-invalid={fieldErrors?.branchId ? true : undefined}
               options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
             />
-            <p id="teacher-create-branch-hint" className="text-xs text-text-muted">
+            <p id="teacher-create-branch-hint" className="-mt-1 text-xs text-text-muted">
               {t("branchHint")}
             </p>
           </div>
@@ -116,7 +116,6 @@ export function TeacherForm({
 
         <DialogSections>
           <FormSection
-            wide
             title={tSections("person")}
             description={tSections("personHint")}
             icon={<UserRound />}

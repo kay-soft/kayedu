@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CalendarRange } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
 import { formatDayRange } from "@/lib/format";
@@ -93,10 +93,11 @@ export function ClassPeriodFields({
     )}`;
 
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-border p-3 sm:p-4">
-      {/* Title and mode control side by side only from xl: the section is half
-          a dialog wide, and from sm the segments had wrapped inside their track. */}
-      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+    <div className="@container flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3">
+      {/* Title and mode control side by side only when the card is 28rem wide
+          (a container query, Y4): the card is half a dialog, and the segments had
+          wrapped inside their track. */}
+      <div className="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between">
         <p className="flex items-center gap-2 text-sm font-medium text-text-primary">
           <CalendarRange className="size-4 text-text-muted" aria-hidden />
           {t("title")}
@@ -105,7 +106,7 @@ export function ClassPeriodFields({
         <div
           role="group"
           aria-label={t("modeLabel")}
-          className="flex h-11 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5"
+          className="flex h-11 md:h-10 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5"
         >
           {(["term", "custom"] as const).map((value) => (
             <button
@@ -154,7 +155,7 @@ export function ClassPeriodFields({
         </Field>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <FieldGrid>
         <Field id={`${idPrefix}-startDate`} label={t("startDate")} error={startError}>
           <DatePicker
             key={`start-${fillCount}`}
@@ -177,7 +178,7 @@ export function ClassPeriodFields({
             aria-invalid={endError ? true : undefined}
           />
         </Field>
-      </div>
+      </FieldGrid>
       <p className="text-xs text-text-muted">{t("hint")}</p>
     </div>
   );

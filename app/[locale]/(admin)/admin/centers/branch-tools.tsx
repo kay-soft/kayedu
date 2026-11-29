@@ -474,7 +474,7 @@ function DeleteForm({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="id" value={centerId} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
           <li>{t("lose.branch")}</li>
           <li>{t("lose.classes")}</li>

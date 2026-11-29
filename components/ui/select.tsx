@@ -148,7 +148,7 @@ function Select({
         aria-describedby={ariaDescribedBy}
         className={cn(
           // Matches Input exactly (docs/04 §4/§6): 44px target, 8px radius.
-          "flex h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border-control bg-surface px-3",
+          "flex h-11 md:dense:h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border-control bg-surface px-3",
           "text-start text-sm text-foreground shadow-xs transition-ui outline-none select-none",
           "hover:border-border-control-hover hover:bg-surface-hover",
           "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",

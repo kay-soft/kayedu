@@ -37,7 +37,7 @@ export function SubmitButton({
       variant={variant}
       disabled={pending || disabled}
       aria-busy={pending || undefined}
-      className={cn("h-11 px-4", className)}
+      className={cn("h-11 px-4 md:dense:h-10", className)}
     >
       {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
       {pending && pendingLabel ? pendingLabel : children}

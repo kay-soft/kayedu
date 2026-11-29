@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { Banknote, CalendarClock, DoorOpen, Layers, LogIn, UserRound, UsersRound } from "lucide-react";
+import { Banknote, CalendarClock, Layers, LogIn, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SessionBookingMode, ShareType } from "@prisma/client";
 
@@ -11,7 +11,7 @@ import {
   type TermOption,
 } from "@/components/center/class-period-fields";
 import { RoomSetPicker, type RoomOption } from "@/components/center/room-set-picker";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormSection } from "@/components/shared/dialog-shell";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { Input } from "@/components/ui/input";
@@ -186,9 +186,9 @@ export function ClassFields({
       : null;
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid items-start gap-3 @3xl:grid-cols-2">
       <FormSection title={tSections("basics")} icon={<Layers />} wide>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <FieldGrid cols={3}>
           <CatalogPickerFields
             idPrefix={idPrefix}
             data={catalog}
@@ -208,15 +208,13 @@ export function ClassFields({
               applyInheritedFixedShare(next, shareType);
             }}
           />
-        </div>
+        </FieldGrid>
       </FormSection>
 
-      <div className="flex min-w-0 flex-col gap-4">
-        <FormSection title={tSections("teacher")} icon={<UserRound />}>
+      {/* Y4 (docs/04 §15): the teacher and the rooms are one card (two cards of one
+          or two fields each were mostly padding). */}
+      <FormSection title={tSections("teacherRooms")} icon={<UserRound />}>
           {teacherSection}
-        </FormSection>
-
-        <FormSection title={tSections("rooms")} icon={<DoorOpen />}>
           <RoomSetPicker
             idPrefix={idPrefix}
             rooms={rooms}
@@ -229,8 +227,7 @@ export function ClassFields({
             extraError={error("extraRoomIds")}
             onChange={(next) => changePlacement(next)}
           />
-        </FormSection>
-      </div>
+      </FormSection>
 
       <ClassPeriodFields
         idPrefix={idPrefix}
@@ -241,7 +238,7 @@ export function ClassFields({
         onChange={(next) => changePlacement(next)}
       />
 
-      {placementNotice ? <div className="empty:hidden lg:col-span-2">{placementNotice}</div> : null}
+      {placementNotice ? <div className="empty:hidden @3xl:col-span-2">{placementNotice}</div> : null}
 
       {scheduleSection ? (
         <FormSection
@@ -254,10 +251,10 @@ export function ClassFields({
         </FormSection>
       ) : null}
 
-      <FormSection title={tSections("pricing")} icon={<Banknote />}>
+      <FormSection title={tSections("pricing")} icon={<Banknote />} wide>
         {/* The cut-type select keeps room for its label (it had truncated to
             "Percenta…" in a half-width section) — DES, docs/04 §14.7. */}
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,auto)_minmax(0,1fr)]">
+        <FieldGrid cols={3}>
           <Field id={`${idPrefix}-price`} label={t("price")} error={error("price")}>
             <Input
               id={`${idPrefix}-price`}
@@ -312,7 +309,7 @@ export function ClassFields({
               aria-invalid={fieldErrors?.shareValue ? true : undefined}
             />
           </Field>
-        </div>
+        </FieldGrid>
 
         {shareType === "FIXED" ? (
           <p className="-mt-1 text-xs text-text-muted">{t("shareValueInheritedHint")}</p>
@@ -337,32 +334,7 @@ export function ClassFields({
         <p className="text-xs text-text-muted">{t("snapshotNote")}</p>
       </FormSection>
 
-      <FormSection title={tSections("attendance")} icon={<UsersRound />}>
-        <Field
-          id={`${idPrefix}-lateThresholdMinutes`}
-          label={t("lateThreshold")}
-          hint={t("lateThresholdHint")}
-          error={error("lateThresholdMinutes")}
-        >
-          <Input
-            id={`${idPrefix}-lateThresholdMinutes`}
-            name="lateThresholdMinutes"
-            type="number"
-            dir="ltr"
-            inputMode="numeric"
-            min={0}
-            max={MAX_LATE_THRESHOLD_MINUTES}
-            step={1}
-            defaultValue={values.lateThresholdMinutes}
-            aria-invalid={
-              fieldErrors?.lateThresholdMinutes ? true : undefined
-            }
-          />
-        </Field>
-
-      </FormSection>
-
-      <FormSection title={tSections("joining")} description={tSections("joiningHint")} icon={<LogIn />} wide>
+      <FormSection title={tSections("attendanceJoining")} description={tSections("joiningHint")} icon={<LogIn />} wide>
         <ToggleRow
           name="acceptsNewStudents"
           label={t("acceptsNewStudents")}
@@ -370,7 +342,27 @@ export function ClassFields({
           defaultChecked={values.acceptsNewStudents}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FieldGrid cols={3}>
+          <Field
+            id={`${idPrefix}-lateThresholdMinutes`}
+            label={t("lateThreshold")}
+            hint={t("lateThresholdHint")}
+            error={error("lateThresholdMinutes")}
+          >
+            <Input
+              id={`${idPrefix}-lateThresholdMinutes`}
+              name="lateThresholdMinutes"
+              type="number"
+              dir="ltr"
+              inputMode="numeric"
+              min={0}
+              max={MAX_LATE_THRESHOLD_MINUTES}
+              step={1}
+              defaultValue={values.lateThresholdMinutes}
+              aria-invalid={fieldErrors?.lateThresholdMinutes ? true : undefined}
+            />
+          </Field>
+
           <Field
             id={`${idPrefix}-requiresConfirmation`}
             label={t("enrolmentMode")}
@@ -426,18 +418,18 @@ export function ClassFields({
             />
           </Field>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <span className="text-sm font-medium text-text-primary">{t("seatLimit")}</span>
-            <p className="flex min-h-11 items-center rounded-lg bg-surface-subtle px-3 text-sm tabular-nums text-text-primary">
+            <p className="flex h-11 md:dense:h-10 items-center rounded-lg bg-surface-subtle px-3 text-sm tabular-nums text-text-primary">
               {roomSet.roomId
                 ? seatLimit > 0
                   ? t("seatLimitValue", { count: formatNumber(seatLimit, locale) })
                   : t("seatLimitUnlimited")
                 : t("seatLimitNoRoom")}
             </p>
-            <p className="text-xs text-text-muted">{t("seatLimitHint")}</p>
+            <p className="-mt-1 text-xs text-text-muted">{t("seatLimitHint")}</p>
           </div>
-        </div>
+        </FieldGrid>
         {/* A disabled input posts nothing; keep the stored cap while booking is off. */}
         {bookingMode === "OFF" ? (
           <input type="hidden" name="maxBookingSeats" value={values.maxBookingSeats} />

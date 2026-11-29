@@ -100,7 +100,7 @@ export function Combobox({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           className={cn(
-            "flex h-11 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 text-sm text-foreground shadow-xs outline-none transition-colors",
+            "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 text-sm text-foreground shadow-xs outline-none transition-colors",
             selected ? "pe-[5.25rem]" : "pe-11",
             "placeholder:text-text-placeholder",
             "hover:border-border-control-hover",
@@ -112,13 +112,13 @@ export function Combobox({
         <div className="absolute inset-y-0 end-0 flex items-center">
           <ComboboxPrimitive.Clear
             aria-label={clearLabel}
-            className="flex size-11 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
+            className="flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
           >
             <X className="size-4" aria-hidden />
           </ComboboxPrimitive.Clear>
           <ComboboxPrimitive.Trigger
             aria-label={openLabel}
-            className="flex size-11 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
+            className="flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
           >
             <ChevronDown className="size-4" aria-hidden />
           </ComboboxPrimitive.Trigger>

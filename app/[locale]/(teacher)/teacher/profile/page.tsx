@@ -63,21 +63,26 @@ export default async function TeacherProfilePage() {
   const classCount = perBranch.reduce((sum, entry) => sum + entry.classes.length, 0);
 
   return (
-    <div className="flex flex-col gap-6">
+    // `dense` (docs/04 §15): the page's controls may be 40px from md.
+    <div className="dense flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageSection title={t("photoTitle")} description={t("photoDescription")}>
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        {/* Y4 (docs/04 §15): as many branch cards per row as fit at 22rem each — a
+            teacher at one branch gets one card across the page, at three branches
+            three side by side — never half a row of blank. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-4">
           {perBranch.map(({ ctx, membership }) => {
             if (!membership) return null;
             const name = fullName(localName(membership, membership.user));
             const photoSrc = teacherPhotoSrc(ctx.center.id, ctx.user.id, membership.photoKey);
             return (
-              <Card key={ctx.center.id}>
+              <Card key={ctx.center.id} className="@container">
                 <CardHeader>
                   <CardTitle as="h3">{ctx.center.name}</CardTitle>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-4">
+                {/* Wide enough (42rem), the picture and name sit beside the upload form. */}
+                <CardContent className="grid gap-3 @2xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
                   <div className="flex items-center gap-3">
                     <PersonAvatar name={name} photoUrl={photoSrc} />
                     <p className="min-w-0 break-words text-sm font-medium text-text-primary">{name}</p>

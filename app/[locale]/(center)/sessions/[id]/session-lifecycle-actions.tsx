@@ -16,8 +16,8 @@ import {
 } from "@/components/center/slot-conflict-notice";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { ActionBarButton } from "@/components/shared/action-bar";
-import { DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { DialogShell } from "@/components/shared/dialog-shell";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Link } from "@/lib/i18n/navigation";
@@ -239,7 +239,7 @@ function RescheduleDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <FormErrors state={state} />
         {state.status === "rescheduled" ? (
           <div className="flex flex-col gap-2">
@@ -261,8 +261,9 @@ function RescheduleDialog({
           </div>
         ) : null}
 
-        <DialogSections>
-          <FormSection title={t("sections.when")} icon={<CalendarClock />}>
+        {/* Y4 (docs/04 §15): no cards — the date and the two times share one row,
+            the rooms follow; a card of two fields is not a card. */}
+        <FieldGrid cols={3}>
             <Field id="reschedule-date" label={t("fields.date")} error={fieldError("date")}>
               <DatePicker
                 id="reschedule-date"
@@ -281,10 +282,10 @@ function RescheduleDialog({
               onChange={({ start, end }) => setDraft((current) => ({ ...current, startTime: start, endTime: end }))}
               error={fieldError("startTime") ?? fieldError("endTime")}
               required
+              className="@lg:col-span-2"
             />
-          </FormSection>
-
-          <FormSection title={t("sections.rooms")} icon={<DoorOpen />}>
+        </FieldGrid>
+        <div>
             <RoomSetPicker
               idPrefix="reschedule"
               rooms={roomSet.rooms}
@@ -296,8 +297,7 @@ function RescheduleDialog({
               extraError={fieldError("extraRoomIds")}
               onChange={(next) => setDraft((current) => ({ ...current, ...next }))}
             />
-          </FormSection>
-        </DialogSections>
+        </div>
 
         <SlotConflictNotice
           idPrefix="reschedule"
@@ -339,6 +339,7 @@ function SessionRoomsDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
+      size="narrow"
       title={t("roomsTitle")}
       description={t("roomsHint")}
       formProps={{ action: formAction, noValidate: true }}
@@ -350,7 +351,7 @@ function SessionRoomsDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <FormErrors state={state} />
         {state.status === "roomsUpdated" ? (
           <FormMessage tone={state.conflicts && state.conflicts.length > 0 ? "warning" : "success"}>
@@ -360,8 +361,7 @@ function SessionRoomsDialog({
           </FormMessage>
         ) : null}
 
-        <DialogSections>
-          <FormSection title={t("sections.rooms")} icon={<DoorOpen />} wide>
+        <div>
             <RoomSetPicker
               idPrefix="session-rooms"
               rooms={roomSet.rooms}
@@ -373,8 +373,7 @@ function SessionRoomsDialog({
               extraError={fieldError("extraRoomIds")}
               onChange={setDraft}
             />
-          </FormSection>
-        </DialogSections>
+        </div>
 
         <SlotConflictNotice
           idPrefix="session-rooms"

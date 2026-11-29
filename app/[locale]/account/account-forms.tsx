@@ -11,7 +11,7 @@ import {
   type AccountFormState,
 } from "@/app/[locale]/account/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -40,11 +40,13 @@ export function AccountProfileForm({
   lastName,
   contactPhone,
   preferredLocale,
+  className,
 }: {
   firstName: string;
   lastName: string;
   contactPhone: string;
   preferredLocale: "ar" | "en";
+  className?: string;
 }) {
   const t = useTranslations("Account.profile");
   const errorText = useErrorText();
@@ -56,24 +58,27 @@ export function AccountProfileForm({
   const form = useKeptForm({ schema: accountProfileSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
 
   return (
-    <Card>
+    <Card className={className}>
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+        {/* Y4 (docs/04 §15): the four fields sit two by two — name beside name, phone
+            beside language — not one full-width row each. */}
+        <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <FieldGrid>
             <Field id="account-firstName" label={t("firstName")} error={errorText(form.error("firstName"))}>
               <Input id="account-firstName" name="firstName" autoComplete="given-name" defaultValue={firstName} required />
             </Field>
             <Field id="account-lastName" label={t("lastName")} error={errorText(form.error("lastName"))}>
               <Input id="account-lastName" name="lastName" autoComplete="family-name" defaultValue={lastName} required />
             </Field>
-          </div>
+          </FieldGrid>
 
+          <FieldGrid>
           <Field
             id="account-contactPhone"
             label={t("contactPhone")}
@@ -104,6 +109,7 @@ export function AccountProfileForm({
               <option value="en">{t("localeEn")}</option>
             </Select>
           </Field>
+          </FieldGrid>
 
           <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("saving")}>
             {t("save")}
@@ -144,7 +150,7 @@ export function AccountEmailForm({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-text-secondary">{t("current")}</span>
           <span className="text-sm break-all text-text-primary">
@@ -161,7 +167,7 @@ export function AccountEmailForm({
         {mode === "off" ? (
           <FormMessage tone="info">{t("comingSoon")}</FormMessage>
         ) : (
-          <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+          <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
             <input type="hidden" name="locale" value={locale} />
             {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
             {state.status === "emailChangeRequested" ? (
@@ -230,7 +236,7 @@ export function AccountPasswordForm() {
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form ref={formRef} onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+        <form ref={formRef} onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signOutOthers" value={signOutOthers ? "true" : "false"} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
@@ -248,7 +254,7 @@ export function AccountPasswordForm() {
               aria-invalid={form.error("currentPassword") ? true : undefined}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <FieldGrid>
             <Field id="account-newPassword" label={t("newPassword")} error={errorText(form.error("newPassword"))}>
               <NewPasswordField
                 id="account-newPassword"
@@ -271,7 +277,7 @@ export function AccountPasswordForm() {
                 aria-invalid={form.error("confirmPassword") ? true : undefined}
               />
             </Field>
-          </div>
+          </FieldGrid>
 
           <label
             htmlFor="account-signOutOthers"

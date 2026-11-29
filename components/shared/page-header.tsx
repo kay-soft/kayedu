@@ -71,7 +71,7 @@ export function PageHeader({
         <div className="flex min-w-0 flex-1 items-start gap-4">
           {leading}
           <div className="min-w-0 flex-1">
-            <h1 className="text-2xl leading-tight font-bold text-balance text-text-primary">
+            <h1 className="text-xl leading-tight font-bold md:text-2xl text-balance text-text-primary">
               {title}
             </h1>
             {description ? (

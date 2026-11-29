@@ -330,7 +330,7 @@ function AddEntityDialogBody({
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage> : null}
         <EntityFields
           fields={fields}

@@ -18,7 +18,7 @@ import {
 } from "@/app/[locale]/(admin)/admin/catalog/action-state";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -489,7 +489,7 @@ function EntryDialog({
       submitLabel={mode === "create" ? t("add") : t("save")}
       submitPending={pending}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="kind" value={kind} />
         {row ? <input type="hidden" name="id" value={row.id} /> : null}
@@ -519,7 +519,7 @@ function EntryDialog({
           </Field>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FieldGrid>
           <Field id={`${idPrefix}-name-en`} label={t("fields.nameEn")} error={fieldError("nameEn")}>
             <Input
               id={`${idPrefix}-name-en`}
@@ -546,7 +546,7 @@ function EntryDialog({
               aria-invalid={fieldErrors.nameAr ? true : undefined}
             />
           </Field>
-        </div>
+        </FieldGrid>
 
         {kind === "SUBJECT" ? (
           <GradeLinksField

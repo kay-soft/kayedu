@@ -1018,11 +1018,13 @@
     "sections": {
       "basics": "Basics",
       "teacher": "Teacher",
+      "teacherRooms": "Teacher & rooms",
       "rooms": "Room(s)",
       "schedule": "Weekly schedule",
       "scheduleHint": "Each row creates a session every week of the class period. A clash with the teacher or a room shows right here.",
       "pricing": "Pricing & branch cut",
       "attendance": "Attendance",
+      "attendanceJoining": "Attendance & joining",
       "joining": "Joining",
       "joiningHint": "How students join this class online: enrolling in the whole class, or attending one session. Walk-ins at the desk are not affected."
     },
@@ -1367,6 +1369,7 @@
         "session": "Session",
         "teacher": "Teacher",
         "when": "Date & time",
+        "whenWhere": "Date, time & rooms",
         "rooms": "Room(s)",
         "money": "Price & branch cut"
       },

@@ -84,12 +84,12 @@ export function WeeklyScheduleRows({
       />
       <ul className="flex flex-col gap-3">
         {rows.map((row, index) => (
-          <li key={row.key} className="flex flex-col gap-1.5">
-            <div className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-start">
+          <li key={row.key} className="@container flex flex-col gap-1.5">
+            <div className="flex flex-col gap-3 rounded-lg border border-border p-3 @md:flex-row @md:items-start">
               <Field
                 id={`${idPrefix}-day-${row.key}`}
                 label={t("day")}
-                className="sm:w-44 sm:shrink-0"
+                className="@md:w-40 @md:shrink-0"
               >
                 <Select
                   id={`${idPrefix}-day-${row.key}`}
@@ -121,7 +121,7 @@ export function WeeklyScheduleRows({
                 disabled={rows.length === 1}
                 aria-label={t("removeRow")}
                 onClick={() => commit(rows.filter((candidate) => candidate.key !== row.key))}
-                className="size-11 self-end p-0 text-text-muted hover:text-danger-fg sm:mt-[1.625rem] sm:self-start"
+                className="size-11 self-end p-0 text-text-muted hover:text-danger-fg @md:mt-7 @md:self-start"
               >
                 <X className="size-4" aria-hidden />
               </Button>

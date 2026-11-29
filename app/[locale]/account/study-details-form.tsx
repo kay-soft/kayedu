@@ -31,7 +31,7 @@ export function StudyDetailsForm({
     key ? (tErrors.has(key) ? tErrors(key) : tErrors("failed")) : undefined;
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
+    <form action={formAction} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="locale" value={locale} />
       {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 

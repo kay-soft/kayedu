@@ -163,7 +163,7 @@ function InviteAssistantDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
         {state.fieldErrors?.preset ? <FormMessage>{tErrors(state.fieldErrors.preset)}</FormMessage> : null}
         <PresetTiles value={preset} onChange={setPreset} />
@@ -306,7 +306,7 @@ function EditPermissionsDialog({
         },
       }}
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
         <Field id={`preset-${linkId}`} label={t("presetLabel")} hint={t("presetHint")}>
           <Select

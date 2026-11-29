@@ -159,6 +159,7 @@ function EditClassDialogContent({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
+      size="wide"
       title={t("editTitle")}
       description={t("editDescription")}
       formProps={{ action: formAction, noValidate: true }}
@@ -206,7 +207,7 @@ function EditClassDialogContent({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="id" value={classGroupId} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error && !CONFLICT_ERRORS.has(state.error) ? (
           <FormMessage>{tErrors(state.error)}</FormMessage>
         ) : null}

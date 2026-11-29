@@ -119,6 +119,58 @@ function stripComments(source: string): string {
 
 const FILES = uiFiles();
 
+// ── Y4. Density (docs/04 §15) ───────────────────────────────────────────────
+
+function checkDensity() {
+  const shell = stripComments(read("components/shared/dialog-shell.tsx"));
+  const dialog = stripComments(read("components/ui/dialog.tsx"));
+  const css = read("app/globals.css");
+
+  check(
+    "DialogShell has three widths: narrow 32rem, default 42rem, wide 56rem",
+    /size === "narrow"[\s\S]*sm:max-w-lg/.test(shell) &&
+      /size === "default" && "sm:max-w-2xl"/.test(shell) &&
+      /size === "wide" && "sm:max-w-4xl"/.test(shell),
+  );
+  check("DialogShell's default width is the 42rem one", /size = "default"/.test(shell));
+  check(
+    "Dialog bands use a 16px gutter at every width (no sm:px-6) and the body is a container",
+    !/sm:px-6/.test(dialog) && /@container flex-1 p-4/.test(dialog),
+  );
+  check(
+    "The compact (40px from md) control variant exists and the dialog popup opts in",
+    /@custom-variant dense/.test(css) && /"dense fixed inset-0/.test(dialog),
+  );
+  check(
+    "Every form control carries md:dense:h-10 beside its 44px height",
+    [
+      "components/ui/input.tsx",
+      "components/ui/select.tsx",
+      "components/ui/combobox.tsx",
+      "components/ui/date-picker.tsx",
+      "components/ui/time-picker.tsx",
+      "components/ui/button.tsx",
+      "components/shared/submit-button.tsx",
+      "components/shared/link-button.tsx",
+    ].every((file) => /h-11[^"`]*md:dense:h-10|md:dense:h-10[^"`]*h-11|size-11 md:dense:size-10/.test(read(file))),
+  );
+
+  // Wide (56rem) is for the class and session forms only.
+  const wideUsers = FILES.filter((file) => /size="wide"/.test(stripComments(read(file))));
+  const allowedWide = ["classes/class-form.tsx", "classes/[id]/class-profile-form.tsx"];
+  check(
+    'size="wide" is used only by the class forms',
+    wideUsers.every((file) => allowedWide.some((allowed) => norm(file).endsWith(allowed))),
+    wideUsers.join(", "),
+  );
+
+  // A dialog's sections sit in a grid that follows the dialog's width, not the screen's.
+  check(
+    "DialogSections and FieldGrid lay out by container width (no lg:/sm: columns)",
+    /@3xl:grid-cols-2/.test(shell) && !/lg:grid-cols-2/.test(shell) && /@sm:grid-cols-2/.test(read("components/shared/field.tsx")),
+  );
+}
+
 // ── 1. One locale toggle ────────────────────────────────────────────────────
 
 function checkLocaleToggle() {
@@ -1074,6 +1126,8 @@ checkShellBrandName();
 checkInitials();
 checkDetailPages();
 checkAddDialogs();
+console.log("\nDensity (Y4)");
+checkDensity();
 checkRtlCentring();
 console.log("\nFeedback (DES)");
 checkRouteGroupBoundaries();

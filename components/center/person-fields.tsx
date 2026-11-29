@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 
 /**
@@ -43,7 +43,7 @@ export function PersonFields({
     fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       <Field
         id={`${idPrefix}-firstName`}
         label={t("firstName")}
@@ -78,6 +78,6 @@ export function PersonFields({
           aria-invalid={fieldErrors?.lastName ? true : undefined}
         />
       </Field>
-    </div>
+    </FieldGrid>
   );
 }

@@ -61,7 +61,9 @@ export function Field({
       : children;
 
   return (
-    <div className={`flex min-w-0 flex-col gap-1.5 ${className ?? ""}`}>
+    // 8px from the label to the field (docs/04 §15); a hint or error sits 4px
+    // under the field it belongs to (the `-mt-1`s below).
+    <div className={`flex min-w-0 flex-col gap-2 ${className ?? ""}`}>
       <Label htmlFor={id}>
         {label}
         {optional ? (
@@ -70,11 +72,44 @@ export function Field({
       </Label>
       {control}
       {hint ? (
-        <p id={hintId} className="text-xs text-text-secondary">
+        <p id={hintId} className="-mt-1 text-xs text-text-secondary">
           {hint}
         </p>
       ) : null}
-      {error ? <FieldError id={errorId}>{error}</FieldError> : null}
+      {error ? (
+        <div className="-mt-1">
+          <FieldError id={errorId}>{error}</FieldError>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Related fields side by side (Y4, docs/04 §15): first + last name, date +
+ * time, price + cut, phone + alternate phone. The columns come from the width
+ * of the **container** the grid sits in — the dialog body, a `FormSection`, a
+ * `Card` that is a container — never the screen's, so the same fields pair up
+ * in a 42rem dialog on a 1440px monitor and stack in a 343px phone sheet.
+ * `cols={2}` pairs from 24rem; `cols={3}` goes 2-up from 24rem and 3-up from
+ * 32rem. A field that wants the whole row takes `col-span-full`. The grid is
+ * its own container (a wrapper), so it works in an inline edit row or a card as
+ * well as in a dialog; `className` lands on that wrapper.
+ */
+export function FieldGrid({
+  cols = 2,
+  className,
+  children,
+}: {
+  cols?: 2 | 3;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={cn("@container min-w-0", className)}>
+      <div className={cn("grid items-start gap-3 @sm:grid-cols-2", cols === 3 && "@lg:grid-cols-3")}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -99,18 +134,23 @@ export function DetailRow({
 }) {
   const shown = phone ? formatPhone(value) : value;
   return (
-    <div
-      className={cn(
-        "flex flex-col gap-0.5 border-b border-border-subtle py-2 last:border-0",
-        !stacked && "sm:flex-row sm:items-baseline sm:gap-3",
-      )}
-    >
-      <span className={cn("text-xs font-medium text-text-secondary", !stacked && "sm:w-36 sm:shrink-0")}>
-        {label}
-      </span>
-      <span className="min-w-0 text-sm break-words text-text-primary">
-        {shown && shown.length > 0 ? ltr || phone ? <Ltr>{shown}</Ltr> : shown : "—"}
-      </span>
+    // Y4 (docs/04 §15): the label sits beside the value only when the card is
+    // 24rem wide (a container query) — a one-third side column at 1280px is not,
+    // and a 9rem label had left its value a 40px sliver.
+    <div className="@container border-b border-border-subtle last:border-0">
+      <div
+        className={cn(
+          "flex flex-col gap-0.5 py-2",
+          !stacked && "@sm:flex-row @sm:items-baseline @sm:gap-3",
+        )}
+      >
+        <span className={cn("text-xs font-medium text-text-secondary", !stacked && "@sm:w-32 @sm:shrink-0")}>
+          {label}
+        </span>
+        <span className="min-w-0 text-sm break-words text-text-primary">
+          {shown && shown.length > 0 ? ltr || phone ? <Ltr>{shown}</Ltr> : shown : "—"}
+        </span>
+      </div>
     </div>
   );
 }

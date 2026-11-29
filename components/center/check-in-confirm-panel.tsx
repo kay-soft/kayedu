@@ -142,7 +142,7 @@ export function CheckInConfirmPanel({
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="studentProfileId" value={student.id} />
 
-      <div className={cn("flex flex-col gap-4", sheet && "flex-1 overflow-y-auto px-4 py-4 sm:px-6")}>
+      <div className={cn("flex flex-col gap-4", sheet && "flex-1 gap-3 overflow-y-auto p-4")}>
         <StudentConfirmHeader
           name={student.name}
           code={student.code}
@@ -182,7 +182,7 @@ export function CheckInConfirmPanel({
           "flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end",
           // The dialog's footer band: the device's safe area under the stacked buttons on a phone.
           sheet &&
-            "border-t border-border px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4",
+            "border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         )}
       >
         {/* A phone has no Enter key (docs/04 §14.5). */}

@@ -17,9 +17,10 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * The one dialog shell for the class and session dialogs (R6,
- * docs/04-design-system.md §11.15): New class, Edit class, New session,
- * Edit rooms and Reschedule. Desktop: a wide card (`max-w-4xl`, ~896px) whose
+ * The one dialog shell (R6, docs/04-design-system.md §11.15): every form and
+ * confirmation dialog in the product. Desktop: a card whose width **fits its
+ * content** (Y4, docs/04 §15 — `narrow` 32rem up to four fields, `default`
+ * 42rem, `wide` 56rem only for the class and session forms) and whose
  * **body scrolls on its own** between a **fixed header and footer** — the
  * title and the actions never scroll away. Below `md`: a full-screen sheet
  * (docs/04 §6), the same three bands, the footer's buttons stacked full-width
@@ -37,7 +38,7 @@ export function DialogShell({
   trigger,
   title,
   description,
-  size = "wide",
+  size = "default",
   formProps,
   cancelLabel,
   submitLabel,
@@ -53,7 +54,8 @@ export function DialogShell({
   trigger?: ReactElement;
   title: string;
   description?: string;
-  size?: "wide" | "narrow";
+  /** `narrow` ≈ 32rem (up to four fields, confirmations), `default` ≈ 42rem, `wide` ≈ 56rem (class and session forms only). */
+  size?: DialogShellSize;
   formProps?: Omit<ComponentProps<"form">, "className" | "children">;
   cancelLabel: string;
   /** The primary action's label; omit for a dialog with no primary (read-only). */
@@ -121,11 +123,11 @@ export function DialogShell({
         className={cn(
           // The popup clips; the body is what scrolls (header/footer stay put).
           "overflow-hidden sm:max-h-[90vh]",
-          size === "wide"
-            ? "sm:max-w-4xl"
-            : // A confirmation is a bottom sheet on a phone, not a full screen
-              // holding two lines (docs/04 §14.1a).
-              "top-auto max-h-[85vh] rounded-t-xl sm:max-w-lg",
+          size === "wide" && "sm:max-w-4xl",
+          size === "default" && "sm:max-w-2xl",
+          // A narrow dialog is a bottom sheet on a phone, not a full screen
+          // holding two lines (docs/04 §14.1a).
+          size === "narrow" && "top-auto max-h-[85vh] rounded-t-xl sm:max-w-lg",
         )}
       >
         {formProps ? (
@@ -140,17 +142,24 @@ export function DialogShell({
   );
 }
 
+export type DialogShellSize = "narrow" | "default" | "wide";
+
 /** Header, body and footer stack in one flex column; only the body scrolls. */
 const BANDS_CLASS = "flex min-h-0 flex-1 flex-col";
 
-/** Both footer buttons: 44px, full-width on a phone, content-width from `sm`. */
-export const DIALOG_ACTION_CLASS = "h-11 w-full px-5 sm:w-auto sm:min-w-28";
+/** Both footer buttons: 44px (40px from `md`, Y4), full-width on a phone, content-width from `sm`. */
+export const DIALOG_ACTION_CLASS = "h-11 md:h-10 w-full px-5 sm:w-auto sm:min-w-28";
 
 /**
  * A titled card inside a dialog body (R6 — "Basics", "Teacher", "Room(s)",
  * "Class period", "Weekly schedule", "Pricing & centre cut"). Lay sections in
- * `DialogSections`: one column below `lg`, two from `lg`, a section that needs
- * the full width takes `wide`.
+ * `DialogSections`: one column until the body is 48rem wide, two after, a
+ * section that needs the full width takes `wide`.
+ *
+ * **Y4 (docs/04 §15):** a section card groups **three or more** related fields
+ * — a lone field never gets its own card (it sits in the body, or joins the
+ * section it belongs with). A section is itself a container, so the
+ * `FieldGrid` inside it pairs fields by the section's width, not the screen's.
  */
 export function FormSection({
   title,
@@ -173,12 +182,12 @@ export function FormSection({
   return (
     <section
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3 sm:p-4",
-        wide && "lg:col-span-2",
+        "@container flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3",
+        wide && "@3xl:col-span-2",
         className,
       )}
     >
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <header className="flex flex-col gap-2 @sm:flex-row @sm:items-center @sm:justify-between">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-text-primary">
             {icon ? <span className="text-text-muted [&_svg]:size-4">{icon}</span> : null}
@@ -193,8 +202,9 @@ export function FormSection({
   );
 }
 
+/** 12px between sections; two columns once the dialog body is 48rem wide (`wide` dialogs). */
 export function DialogSections({ children }: { children: ReactNode }) {
-  return <div className="grid items-start gap-4 lg:grid-cols-2">{children}</div>;
+  return <div className="grid items-start gap-3 @3xl:grid-cols-2">{children}</div>;
 }
 
 /**

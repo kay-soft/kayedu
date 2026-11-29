@@ -19,7 +19,7 @@ import {
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -279,9 +279,10 @@ function RoomDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       {room ? <input type="hidden" name="id" value={room.id} /> : null}
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error, state.errorValues)}</FormMessage> : null}
 
+        <FieldGrid>
         <Field
           id={`${idPrefix}-name`}
           label={t("fields.name")}
@@ -318,6 +319,7 @@ function RoomDialog({
             aria-invalid={state.fieldErrors?.capacity ? true : undefined}
           />
         </Field>
+        </FieldGrid>
 
         <RoomLinkPicker
           idPrefix={idPrefix}

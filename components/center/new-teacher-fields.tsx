@@ -66,7 +66,7 @@ export function NewTeacherFields({
   }, [match, onPendingChange]);
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {/* Present once staff confirm the match — this is what links. */}
       {linkUserId ? <input type="hidden" name="linkUserId" value={linkUserId} /> : null}
 

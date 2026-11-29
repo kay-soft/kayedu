@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, CalendarPlus, DoorOpen, Banknote, Layers, UserRound } from "lucide-react";
+import { CalendarClock, CalendarPlus, Banknote, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ShareType } from "@prisma/client";
 
@@ -20,7 +20,7 @@ import {
   DialogShell,
   FormSection,
 } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
@@ -222,6 +222,30 @@ function NewSessionDialogContent({
     pricePiastres !== null && cutValue !== null ? splitShare(pricePiastres, shareType, cutValue) : null;
   const zeroPrice = pricePiastres === 0;
 
+  // The teacher belongs with the session itself (Y4, docs/04 §15: a card of one
+  // field is not a card), so it is drawn inside "Session" in both modes.
+  const teacherField = (
+    <Field
+      id="new-session-teacher"
+      label={tClasses("fields.teacher")}
+      hint={
+        mode === "class" && selectedClass && teacherId && teacherId !== selectedClass.teacherId
+          ? t("substituteHint")
+          : undefined
+      }
+      error={error("teacherId")}
+    >
+      <TeacherPicker
+        id="new-session-teacher"
+        teachers={teachers}
+        value={teacherId}
+        onValueChange={setTeacherId}
+        required
+        invalid={Boolean(state.fieldErrors?.teacherId)}
+      />
+    </Field>
+  );
+
   return (
     <DialogShell
       open={open}
@@ -237,7 +261,7 @@ function NewSessionDialogContent({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="mode" value={mode} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error && !CONFLICT_ERRORS.has(state.error) ? (
           <FormMessage>{tErrors(state.error)}</FormMessage>
         ) : null}
@@ -273,6 +297,7 @@ function NewSessionDialogContent({
             </p>
 
             {mode === "class" ? (
+              <FieldGrid>
               <Field id="new-session-class" label={t("class")} error={error("classGroupId")}>
                 <Combobox
                   id="new-session-class"
@@ -288,14 +313,16 @@ function NewSessionDialogContent({
                   aria-invalid={state.fieldErrors?.classGroupId ? true : undefined}
                 />
               </Field>
+              {teacherField}
+              </FieldGrid>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-3">
+              <FieldGrid cols={3}>
                 <Field
                   id="new-session-title"
                   label={t("titleField")}
                   hint={t("titleHint")}
                   error={error("title")}
-                  className="sm:col-span-3"
+                  className="col-span-full"
                 >
                   <Input
                     id="new-session-title"
@@ -312,33 +339,13 @@ function NewSessionDialogContent({
                   noneLabel={noneLabel}
                   errors={{ gradeId: error("gradeId"), subjectId: error("subjectId") }}
                 />
-              </div>
+                <div className="col-span-full">{teacherField}</div>
+              </FieldGrid>
             )}
           </FormSection>
 
-          <FormSection title={tSections("teacher")} icon={<UserRound />}>
-            <Field
-              id="new-session-teacher"
-              label={tClasses("fields.teacher")}
-              hint={
-                mode === "class" && selectedClass && teacherId && teacherId !== selectedClass.teacherId
-                  ? t("substituteHint")
-                  : undefined
-              }
-              error={error("teacherId")}
-            >
-              <TeacherPicker
-                id="new-session-teacher"
-                teachers={teachers}
-                value={teacherId}
-                onValueChange={setTeacherId}
-                required
-                invalid={Boolean(state.fieldErrors?.teacherId)}
-              />
-            </Field>
-          </FormSection>
-
-          <FormSection title={tSections("when")} icon={<CalendarClock />}>
+          <FormSection title={tSections("whenWhere")} icon={<CalendarClock />} wide>
+            <FieldGrid cols={3}>
             <Field id="new-session-date" label={t("date")} hint={t("dateHint")} error={error("date")}>
               <DatePicker
                 id="new-session-date"
@@ -359,10 +366,9 @@ function NewSessionDialogContent({
               onChange={setTime}
               error={error("startTime") ?? error("endTime")}
               required
+              className="@lg:col-span-2"
             />
-          </FormSection>
-
-          <FormSection title={tSections("rooms")} icon={<DoorOpen />}>
+            </FieldGrid>
             <RoomSetPicker
               key={roomKey}
               idPrefix="new-session"
@@ -379,8 +385,8 @@ function NewSessionDialogContent({
           </FormSection>
 
           {mode === "oneOff" ? (
-            <FormSection title={tSections("money")} icon={<Banknote />}>
-              <div className="grid gap-4 sm:grid-cols-3">
+            <FormSection title={tSections("money")} icon={<Banknote />} wide>
+              <FieldGrid cols={3}>
                 <Field id="new-session-price" label={tClasses("fields.price")} error={error("price")}>
                   <Input
                     id="new-session-price"
@@ -424,7 +430,7 @@ function NewSessionDialogContent({
                     aria-invalid={state.fieldErrors?.shareValue ? true : undefined}
                   />
                 </Field>
-              </div>
+              </FieldGrid>
               {zeroPrice ? (
                 <label
                   htmlFor="new-session-confirm-zero-price"

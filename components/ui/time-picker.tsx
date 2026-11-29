@@ -169,7 +169,7 @@ export function TimePicker({
             }
           }}
           className={cn(
-            "flex h-11 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 pe-11 text-start text-sm text-foreground shadow-xs outline-none transition-ui",
+            "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 pe-11 text-start text-sm text-foreground shadow-xs outline-none transition-ui",
             "placeholder:text-text-placeholder hover:border-border-control-hover",
             "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
             "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
@@ -180,7 +180,7 @@ export function TimePicker({
           <PopoverTrigger
             disabled={disabled}
             aria-label={t("open")}
-            className="absolute inset-y-0 end-0 flex size-11 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary disabled:pointer-events-none disabled:opacity-50"
+            className="absolute inset-y-0 end-0 flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary disabled:pointer-events-none disabled:opacity-50"
           >
             {/* A clock face has no direction — it must not mirror (docs/04 §7). */}
             <Clock className="size-4" aria-hidden />

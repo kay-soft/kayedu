@@ -23,7 +23,7 @@ If the docs are silent on something that touches **money, permissions, or tenant
 
 **3. Keep the docs in sync.** If you change behavior, schema, architecture, or design tokens, update the matching file in `docs/` in the same session. Docs drifting from code is a bug. Mention which docs you updated.
 
-**4. Everything must be responsive.** Every UI must work on phone, tablet, and desktop — not just a laptop monitor. Follow `docs/04-design-system.md` §6: mobile-first, sidebar collapses to a drawer below `lg`, tables become stacked cards below `md` (never horizontal-scroll primary data), min 44×44px touch targets, modals become full-screen sheets on mobile, and 375px width is the floor. A screen that only looks right on desktop is not done.
+**4. Everything must be responsive.** Every UI must work on phone, tablet, and desktop — not just a laptop monitor. Follow `docs/04-design-system.md` §6: mobile-first, sidebar collapses to a drawer below `lg`, tables become stacked cards below `md` (never horizontal-scroll primary data), min 44×44px touch targets below `md` (a dense surface — a dialog, a settings-style page — may use 40px controls from `md`, `docs/04` §15), modals become full-screen sheets on mobile, and 375px width is the floor. A screen that only looks right on desktop is not done.
 
 **5. Stay in scope.** Implement the current milestone only. If a task drifts into Phase 2 territory or another milestone, stop and flag it. A deferral is written into `docs/05-phase-2-backlog.md` (what it is / why deferred / what it depends on), never just mentioned in a reply. An item must never appear in both the backlog and `03-build-order.md`.
 

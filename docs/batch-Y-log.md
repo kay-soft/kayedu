@@ -9,7 +9,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
 | Y1 | Forms keep what was typed, guest entry, English default and saved language, parent nav, mandatory rating, expense categories dialog | done | `20261129100000_y1_user_locale_default_en` |
 | Y2 | Access changes take effect at once and say so; sign out of all other devices; remove a former staff member | done | `20261129120000_y2_session_cutoff_staff_removal` |
 | Y3 | Joining from an invitation; a default view in the role switcher | done | `20261129140000_y3_user_default_experience` |
-| Y4 | *(title set when the prompt lands)* | pending | — |
+| Y4 | Density: dialogs and pages that use their space | done | — |
 | Y5 | *(title set when the prompt lands)* | pending | — |
 | Y6 | *(title set when the prompt lands)* | pending | — |
 | Y7 | *(title set when the prompt lands)* | pending | — |
@@ -182,3 +182,45 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
   - The e2e invite journeys leave ACCEPTED `Invitation` rows at Downtown for the throwaway addresses (the account cleanup cascades their memberships; invitations have no user link). They are not listed anywhere (Users & Roles lists pending ones only).
   - `acceptInvitationAction` now returns its result instead of redirecting; a person with JavaScript off on the invite page sees the status line and nothing happens (the accept needs the client by design — decision 2 of the prompt).
   - Moving the two audit rows onto their transactions is a small behaviour change (stricter): an audit failure now rolls the invitation/membership back with it.
+
+---
+
+## Y4 — Density: dialogs and pages that use their space
+- Status: done
+- Testing items: not numbered in the prompt (dialog and page density; the class page clipped at 1280px; Account and Profile as card grids).
+- What changed:
+  - **Dialogs are tighter and fit their content.** 16px padding in every band, 12px between sections and fields, 8px from label to field, no blank band. Three widths: narrow (32rem, up to four fields or a confirmation), default (42rem — most forms), wide (56rem — New class and Edit class only).
+  - **Related fields sit side by side** — first + last name, phone + alternate phone, date + times, price + cut type + cut value, education system · grade · subject — by the dialog's own width, so a 42rem dialog on a big monitor still pairs them and a phone sheet stacks them.
+  - **No cards for one or two fields.** Add student is *Person* (the grade now beside the email) and *Parent contact*, plus a one-line photo note; New class has *Teacher & rooms* and *Attendance & joining*; New session has the teacher inside *Session* and one *Date, time & rooms* card; Reschedule and Edit rooms have no cards; the private-class form is one *Basics* card.
+  - **Controls from `md` may be 40px** inside dialogs, Account and the teacher Profile (44px everywhere else and below `md`); dialog footers are 40px from `md`; row-action buttons stay 36px with a 40px hit area. Page titles are 20px below `md`, 24px from `md`; a dialog title is 16px.
+  - **The class page fits at 1280, 1366 and 1440 (100% and 125% zoom) and at 375.** From 1280px the page is two columns; below that the side cards sit under the schedule and roster in a two-up grid. A weekly-schedule row puts day, two times and Save on one line only when its card is wide enough, so its end edge is no longer cut off. Label/value rows stack in a narrow card.
+  - **Account and the teacher Profile are card grids.** Two columns from `lg`, three from `xl`: *Your details* (two cells, fields in pairs), *Default view*, each branch's record, then Email / Password / Other devices; *Study details*, *Teacher portal* and *Premium* are one cell each. Profile's branch cards fill the row (one branch = one full card with the photo and name beside the upload form).
+- Decisions taken (D-Y04): see `docs/00-master-product-spec.md` §5.1 "Y-batch" — D-Y04 (1)–(9). The choices this prompt left open, in short:
+  1. Container queries (`@container`, `@sm`/`@lg`/`@3xl`), not viewport breakpoints, for everything inside a dialog or card — the dialog body, `FormSection`, `FieldGrid`, `DetailRow` and the schedule rows are containers.
+  2. The 40px control is a **surface opt-in** (`@custom-variant dense`), not a global change: 240 hard-coded `h-11`s in 124 files would otherwise sit beside 40px primitives. The dialog popup, Account and the teacher Profile are dense; Y23 decides which other pages opt in.
+  3. `wide` is class forms only (the prompt allowed session forms too): New session is `default`, Reschedule `default`, Edit rooms `narrow`, the workspace session form `default`. `check:design` pins it.
+  4. Merged sections (new `sections` keys, en + ar): `Classes.sections.teacherRooms` ("Teacher & rooms"), `Classes.sections.attendanceJoining` ("Attendance & joining"), `Sessions.newSession.sections.whenWhere` ("Date, time & rooms"). The old `attendance`/`rooms`/`teacher`/`grade`/`photo` section keys are now unused in those forms and were left in the message files.
+  5. The class page's side split moved to `xl` through a new `DetailLayout split` prop (default `lg`, so the session, teacher and student pages are unchanged until Y23).
+  6. `Field` spacing: label → control 8px (`gap-2`), hint and error pulled up 4px (`-mt-1`).
+  7. The email field in `ContactFields` takes the whole row unless something is placed beside it (`afterEmail`, used for the student's grade).
+- Migration: none
+- Seed: none
+- Checks run: `npx tsc --noEmit` -> pass; `npx eslint .` -> pass. Edited, not run: `scripts/design-check.ts` (new "Density (Y4)" block: three widths, 16px gutter, `dense` variant on every control, `size="wide"` only for the class forms — written, never executed, so a regex may need a fix at the checkpoint); no e2e spec edited (none reads a section title or a layout this prompt changed — they select by label, and the labels are unchanged).
+- Assertions changed: none. (`check:design`'s "DetailLayout is main (2fr) + side (1fr) from lg" and "one column below lg" still match the default branch of `DetailLayout`; the add-dialog checks still find `FormSection`, `DialogSections`, `belowPhone` and `MatchPanel` in the two forms.)
+- Docs changed: `docs/04` (new §15 Density (Y4); §3, §4, §5 Dialog, §6, §11.15, §11.19, §11.20, §14.1a), `docs/06` (Account, class page, teacher Profile), `docs/03` (Y4), `docs/00` (§5.1 D-Y04, "Delivered so far"), `CLAUDE.md` (rule 4's touch-target wording), `docs/batch-Y-log.md`.
+- Manual checks (EN, then AR; 375px, 1280px, and 1024px for the class page):
+  1. Class page (`/classes/<id>`): at 1440, 1366 and 1280px, at 100% and 125% zoom, there is no horizontal scroll and nothing is cut off: the weekly-schedule rows show day, both times and Save fully; at 1280/1440 the side cards sit in the right third, below that they sit under the roster in two columns. At 375px everything is one column and the schedule row stacks (day, times, Save). Add a slot and edit one: same.
+  2. New class (wide): *Basics* three across; *Teacher & rooms* beside *Class period*; the weekly rows; *Pricing* (price · cut type · cut value on one row); *Attendance & joining*. At 1024px and 125% zoom the two columns collapse to one. At 375px it is a full-screen sheet and fields stack.
+  3. New session: pick a class — class and teacher side by side; the one-time mode shows title, system · grade · subject, teacher; the date beside the two times; rooms under them. Reschedule: date and times on one row. Edit rooms: a narrow dialog, no card.
+  4. Add student: *Person* (name pair, phone pair, email beside grade) and *Parent contact* (two pairs), then the photo line; trigger a phone match and check the match panel spans the row. Add teacher: one *Person* card.
+  5. The settings Add dialogs (Rooms: name beside capacity; Payment methods; Terms; Catalog's name EN beside name AR), family invite, the private-class dialogs: 12px rhythm, no blank band under the last field.
+  6. Account: at 1280px *Your details* spans two columns with the fields in two pairs, the Default view and branch cards beside/below it; Email / Password / Other devices sit three across; at 375px everything stacks. Teacher Profile: one branch = one wide card (photo and name left, upload right from 42rem); a teacher at three branches sees three cards in a row at 1440px.
+  7. Controls: at 1280px inside a dialog, inputs, selects and the footer buttons are 40px; the same controls on a list page or the reception desk stay 44px; below 768px every control in a dialog is 44px.
+  8. Arabic at 375px and 1280px for all of the above: pairs read right to left, the footer's primary is on the end side, nothing is clipped.
+- For review:
+  - **Nothing was looked at in a browser** (batch rule), so every layout above is by construction: container-query thresholds (`@sm` 24rem for pairs, `@lg` 32rem for triples, `@xl` 36rem for the schedule row, `@3xl` 48rem for the two-column wide body) are my estimates — please check manual items 1, 2 and 6 first.
+  - The class page now has no hard test beyond `tsc`/`eslint`; the 125%-zoom case is the one the clipped edge came from (a 1024px-wide viewport), so look at it at exactly that width.
+  - The weekly-schedule rows are still bordered rows inside the *Weekly schedule* `FormSection` (a list of rows in a card, as before), and `ClassPeriodFields` is still its own bordered card (it has three controls); I did not restructure either.
+  - Dialog titles went from 18px to 16px (the rule says section titles are 14/600 and leaves the dialog title open); say if you want 18px back.
+  - `DetailRow` is used by 41 call sites (including the print views); its label now sits beside the value from 24rem of *card* width instead of from `sm` of *screen* width, so a narrow card stacks where it used to squeeze.
+  - Unused message keys left in place: `Students.sections.grade`/`gradeHint`/`photo`/`photoHint`, `Classes.sections.teacher`/`rooms`/`attendance`/`joining`, `Sessions.newSession.sections.teacher`/`when`/`rooms`, `Sessions.lifecycle.sections.*`. A later cleanup can drop them.

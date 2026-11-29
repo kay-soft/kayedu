@@ -68,15 +68,18 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={t("title")} description={t("description")}>
-      <Card>
-        <CardHeader>
-          <CardTitle as="h3">{t("cardTitle")}</CardTitle>
-          <CardDescription>{t("cardDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <StudyDetailsForm data={data} gradeId={user.gradeId ?? ""} />
-        </CardContent>
-      </Card>
+      {/* Y4 (docs/04 §15): one card is one cell of the page's grid, not a full-width row. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle as="h3">{t("cardTitle")}</CardTitle>
+            <CardDescription>{t("cardDescription")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <StudyDetailsForm data={data} gradeId={user.gradeId ?? ""} />
+          </CardContent>
+        </Card>
+      </div>
     </PageSection>
   );
 }
@@ -240,11 +243,13 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={tHistory("title")} description={tHistory("description")}>
-      <Card>
-        <CardContent>
-          <TeacherHistoryForm teacherHistoryDays={user.teacherHistoryDays} />
-        </CardContent>
-      </Card>
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        <Card>
+          <CardContent>
+            <TeacherHistoryForm teacherHistoryDays={user.teacherHistoryDays} />
+          </CardContent>
+        </Card>
+      </div>
     </PageSection>
   );
 }
@@ -264,6 +269,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={t("title")} description={t("description")}>
+      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
       <Card>
         <CardHeader>
           <CardTitle as="h3" className="flex flex-wrap items-center gap-2">
@@ -293,6 +299,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
           <p className="text-sm text-text-secondary">{t("contact")}</p>
         </CardContent>
       </Card>
+      </div>
     </PageSection>
   );
 }

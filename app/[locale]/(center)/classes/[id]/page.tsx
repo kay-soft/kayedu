@@ -328,6 +328,7 @@ export default async function ClassDetailPage({
 
       <DetailLayout
         stickySide
+        split="xl"
         main={
           <>
             <DetailCard title={t("schedule.title")} description={t("schedule.description")}>

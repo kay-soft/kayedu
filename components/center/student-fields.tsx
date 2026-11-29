@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { formatPhone } from "@/lib/phone";
@@ -117,7 +117,7 @@ export function ParentFields({
     fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       <Field
         id={`${idPrefix}-parentFirstName`}
         label={t("parentFirstName")}
@@ -185,7 +185,7 @@ export function ParentFields({
           aria-invalid={fieldErrors?.parentAltPhone ? true : undefined}
         />
       </Field>
-    </div>
+    </FieldGrid>
   );
 }
 
@@ -208,7 +208,7 @@ export function StudentFields({
   noneLabel: string;
 }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       {values?.studentCode ? (
         <StudentCodeField idPrefix={idPrefix} studentCode={values.studentCode} />
       ) : null}

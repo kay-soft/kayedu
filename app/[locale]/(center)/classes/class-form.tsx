@@ -245,6 +245,7 @@ export function NewClassDialogContent({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
+      size="wide"
       title={t("addTitle")}
       description={t("addDescription")}
       formProps={{ onSubmit, noValidate: true }}
@@ -255,7 +256,7 @@ export function NewClassDialogContent({
     >
       <input type="hidden" name="locale" value={locale} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {teacherReason ? (
           <FormMessage>{tNew("teacherFailed", { reason: teacherReason })}</FormMessage>
         ) : null}

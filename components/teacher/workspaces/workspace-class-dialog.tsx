@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useState, type FormEvent } from "react";
-import { Banknote, CalendarClock, Layers, Pencil, Plus, UserRound } from "lucide-react";
+import { Layers, Pencil, Plus, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -14,7 +14,7 @@ import { SlotConflictNotice, useSlotConflicts } from "@/components/center/slot-c
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,12 +127,15 @@ function WorkspaceClassDialog({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       {defaults ? <input type="hidden" name="classId" value={defaults.classId} /> : null}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {showBanner ? <FormMessage>{message(state.error)}</FormMessage> : null}
 
+        {/* Y4 (docs/04 §15): one "Basics" card of five fields (the price and the late
+            threshold joined it — each had a card of its own), the period card, the
+            weekly rows; the two notes are plain lines, not cards. */}
         <DialogSections>
-          <FormSection title={tSections("basics")} icon={<Layers className="size-4" aria-hidden />} wide>
-            <div className="grid gap-4 md:grid-cols-3">
+          <FormSection title={tSections("basics")} icon={<Layers className="size-4" aria-hidden />}>
+            <FieldGrid cols={3}>
               <CatalogPickerFields
                 idPrefix="ws-class"
                 data={catalog}
@@ -144,15 +147,6 @@ function WorkspaceClassDialog({
                   subjectId: message(errors.subjectId),
                 }}
               />
-            </div>
-          </FormSection>
-
-          <FormSection title={tSections("teacher")} icon={<UserRound className="size-4" aria-hidden />}>
-            <p className="text-sm text-text-secondary">{t("teacherNote")}</p>
-          </FormSection>
-
-          <FormSection title={tSections("pricing")} icon={<Banknote className="size-4" aria-hidden />}>
-            <div className="flex flex-col gap-4">
               <Field id="ws-class-price" label={tFields("price")} error={message(errors.price)}>
                 <Input
                   id="ws-class-price"
@@ -167,25 +161,12 @@ function WorkspaceClassDialog({
                   aria-invalid={errors.price ? true : undefined}
                 />
               </Field>
-              <p className="text-xs text-text-secondary">{t("cutNote")}</p>
-            </div>
-          </FormSection>
-
-          <FormSection title={tSections("attendance")} icon={<CalendarClock className="size-4" aria-hidden />} wide>
-            <div className="flex flex-col gap-4">
-              <ClassPeriodFields
-                idPrefix="ws-class"
-                terms={[]}
-                withTerms={false}
-                defaultValue={{ startDate: defaults?.startDate ?? "", endDate: defaults?.endDate ?? "" }}
-                startError={message(errors.startDate)}
-                endError={message(errors.endDate)}
-              />
               <Field
                 id="ws-class-late"
                 label={tFields("lateThreshold")}
                 hint={tFields("lateThresholdHint")}
                 error={message(errors.lateThresholdMinutes)}
+                className="@lg:col-span-2"
               >
                 <Input
                   id="ws-class-late"
@@ -198,15 +179,31 @@ function WorkspaceClassDialog({
                   defaultValue={defaults?.lateThresholdMinutes ?? "10"}
                 />
               </Field>
-            </div>
+            </FieldGrid>
           </FormSection>
 
+          <ClassPeriodFields
+            idPrefix="ws-class"
+            terms={[]}
+            withTerms={false}
+            defaultValue={{ startDate: defaults?.startDate ?? "", endDate: defaults?.endDate ?? "" }}
+            startError={message(errors.startDate)}
+            endError={message(errors.endDate)}
+          />
+
           {editing ? null : (
-            <FormSection title={tSections("schedule")} description={t("scheduleHint")} wide>
+            <FormSection title={tSections("schedule")} description={t("scheduleHint")}>
               <WeeklyScheduleRows idPrefix="ws-class-slots" error={message(errors.slots)} />
             </FormSection>
           )}
         </DialogSections>
+
+        <p className="flex items-start gap-2 text-xs text-text-secondary">
+          <UserRound className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden />
+          <span>
+            {t("teacherNote")} {t("cutNote")}
+          </span>
+        </p>
 
         <SlotConflictNotice
           idPrefix="ws-class"
