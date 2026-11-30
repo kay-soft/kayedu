@@ -53,7 +53,7 @@ import { revenueTotalsRollup } from "../lib/db/organizations.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { activeChildLinks, hashFamilyCode } from "../lib/db/parents.ts";
 import { baselineGrantKeys, centerBaselineGaps, hasFullBaseline } from "../lib/db/provision.ts";
-import { splitShare } from "../lib/money.ts";
+import { discountedSplit, type DiscountInput } from "../lib/money.ts";
 import { CENTER_NAV, TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV, navForExperience } from "../components/shell/nav.ts";
 import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV, EXPECTED_WORKSPACE_ONLY_TEACHER_NAV } from "./lib/expected-nav.ts";
 import { SYSTEMS, seedGradeOrder, seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
@@ -456,16 +456,23 @@ async function main() {
     check(`${center.slug}: centre share + teacher share = collected`, analytics.centerShare + analytics.teacherShare === analytics.collected);
   }
 
-  const badSplit = await count(`SELECT COUNT(*)::int AS n FROM "Payment" p WHERE (p."centerShareSnapshot" + p."teacherShareSnapshot" <> p."amount" OR p."amount" <> p."priceSnapshot") AND ${seedCenter("p")}`);
-  check("Every payment: centre share + teacher share = amount = price snapshot", badSplit === 0, `${badSplit} violate`);
+  // Y11 (D-Y11): amount = price − discount (0 for every undiscounted payment).
+  const badSplit = await count(`SELECT COUNT(*)::int AS n FROM "Payment" p WHERE (p."centerShareSnapshot" + p."teacherShareSnapshot" <> p."amount" OR p."amount" <> p."priceSnapshot" - p."discountSnapshot") AND ${seedCenter("p")}`);
+  check("Every payment: centre share + teacher share = amount = price snapshot − discount", badSplit === 0, `${badSplit} violate`);
 
   // Each snapshot is what lib/money.ts computes for the cut that was in force.
   const payments = await prisma.payment.findMany({
     where: seedCenterWhere,
     select: {
       amount: true,
+      priceSnapshot: true,
       centerShareSnapshot: true,
       teacherShareSnapshot: true,
+      discountSnapshot: true,
+      discountCenterPartSnapshot: true,
+      discountTeacherPartSnapshot: true,
+      discountKind: true,
+      discountValue: true,
       session: {
         select: {
           centerShareType: true,
@@ -480,8 +487,31 @@ async function main() {
     const type = payment.session.centerShareType ?? payment.session.classGroup?.centerShareType;
     const value = payment.session.centerShareValue ?? payment.session.classGroup?.centerShareValue;
     if (!type || value === null || value === undefined) continue;
-    const split = splitShare(payment.amount, type, value);
-    if (split.centerShare !== payment.centerShareSnapshot || split.teacherShare !== payment.teacherShareSnapshot) mismatched += 1;
+    // Y11 — a discounted payment is recomputed from its own frozen entry: the
+    // kind and value as entered, and the bearer read off its two parts.
+    const discount: DiscountInput | null =
+      payment.discountSnapshot > 0 && payment.discountKind && payment.discountValue !== null
+        ? {
+            kind: payment.discountKind,
+            value: payment.discountValue,
+            bearer:
+              payment.discountTeacherPartSnapshot === 0
+                ? "BRANCH"
+                : payment.discountCenterPartSnapshot === 0
+                  ? "TEACHER"
+                  : "SPLIT",
+            branchPart: payment.discountCenterPartSnapshot,
+          }
+        : null;
+    const result = discountedSplit(payment.priceSnapshot, type, value, discount);
+    if (
+      !result.ok ||
+      result.split.centerShare !== payment.centerShareSnapshot ||
+      result.split.teacherShare !== payment.teacherShareSnapshot ||
+      result.split.amount !== payment.amount
+    ) {
+      mismatched += 1;
+    }
   }
   check(`All ${payments.length} payments equal lib/money.ts's split for their cut`, mismatched === 0, `${mismatched} differ`);
 
@@ -504,6 +534,29 @@ async function main() {
     ["PAID", "APPROVED", "DRAFT"].every((status) => settlementStates.some((row) => row.status === status)),
     settlementStates.map((row) => `${row._count._all} ${row.status}`).join(", "),
   );
+
+  // ── Y11 (D-Y11): Downtown's discounts ─────────────────────────────────
+  const downtownDiscounts = await prisma.payment.findMany({
+    where: { voided: false, discountSnapshot: { gt: 0 }, center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
+    select: { discountCenterPartSnapshot: true, discountTeacherPartSnapshot: true, discountSource: true, discountReason: true },
+  });
+  check(
+    "Downtown: a discount the branch bears, one the teacher bears and a split one",
+    downtownDiscounts.some((p) => p.discountTeacherPartSnapshot === 0 && p.discountCenterPartSnapshot > 0) &&
+      downtownDiscounts.some((p) => p.discountCenterPartSnapshot === 0 && p.discountTeacherPartSnapshot > 0) &&
+      downtownDiscounts.some((p) => p.discountCenterPartSnapshot > 0 && p.discountTeacherPartSnapshot > 0),
+    `${downtownDiscounts.length} discounted payment(s)`,
+  );
+  const sessionDiscounted = await prisma.session.count({
+    where: { discountKind: { not: null }, center: { slug: { contains: "downtown" } }, payments: { some: { discountSource: "SESSION", voided: false } }, ...seedCenterWhere },
+  });
+  check("Downtown: a past session with a session-wide discount its payments took (source SESSION)", sessionDiscounted >= 1);
+  check(
+    "Every discounted payment keeps its reason on the record",
+    downtownDiscounts.every((p) => (p.discountReason ?? "").length > 0),
+  );
+  const discountAudits = await prisma.auditLog.count({ where: { action: "payment.discount", ...seedCenterWhere } });
+  check("Each seeded discount wrote its payment.discount audit row", discountAudits >= downtownDiscounts.length, `${discountAudits} rows for ${downtownDiscounts.length} discounts`);
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────
   check(

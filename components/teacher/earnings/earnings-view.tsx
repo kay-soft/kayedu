@@ -58,6 +58,8 @@ export async function EarningsView({
   const money = (value: number) => formatMoney(value, locale);
   const count = (value: number) => formatNumber(value, locale);
   const branches = sources.filter((entry) => entry.source.kind === "BRANCH");
+  // Y11 — already out of the share above; shown so the teacher sees why.
+  const discountsLabel = audience === "teacher" ? t("branches.discountsYouBore") : t("branches.discountsTeacherBore");
   const workspaces = sources.filter((entry) => entry.source.kind === "WORKSPACE");
   const presets = EARNINGS_PRESETS.map((kind) => ({ kind, label: t(`presets.${kind}`) }));
   const periodRanges = sources.map((entry) => entry.range).filter((range): range is { start: Date; end: Date } => range !== null);
@@ -178,6 +180,9 @@ export async function EarningsView({
                         {moneyRow(t("branches.teacherShare"), summary.branches.teacherShare)}
                         {moneyRow(t("branches.refunds"), summary.branches.refunds, "muted")}
                         {moneyRow(t("branches.net"), summary.branches.net)}
+                        {summary.branches.discountsBorne > 0
+                          ? moneyRow(discountsLabel, summary.branches.discountsBorne, "muted")
+                          : null}
                         {moneyRow(t("branches.paidOut"), summary.branches.paidOut)}
                         {moneyRow(t("branches.notPaidOut"), summary.branches.notPaidOut)}
                       </dl>
@@ -199,6 +204,7 @@ export async function EarningsView({
                           {moneyRow(t("branches.teacherShare"), entry.teacherShare)}
                           {moneyRow(t("branches.refunds"), entry.refunds, "muted")}
                           {moneyRow(t("branches.net"), entry.net)}
+                          {entry.discountsBorne > 0 ? moneyRow(discountsLabel, entry.discountsBorne, "muted") : null}
                           {entry.settlement ? moneyRow(t("branches.paidOut"), entry.settlement.paidOut) : null}
                           {entry.settlement ? moneyRow(t("branches.notPaidOut"), entry.settlement.notPaidOut) : null}
                         </dl>

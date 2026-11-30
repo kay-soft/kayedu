@@ -50,6 +50,30 @@ enum CenterKind {
   PERSONAL
 }
 
+// Y11 (D-Y11) — a discount as the staff member entered it: a whole percent
+// of the price, or an amount in piastres. The piastres actually taken off are
+// `Payment.discountSnapshot`, computed once by lib/money.ts (`discountedSplit`).
+enum DiscountKind {
+  PERCENT
+  FIXED
+}
+
+// Y11 — where a payment's discount came from: chosen for this one student, or
+// the session-wide discount the payment was pre-filled with.
+enum DiscountSource {
+  STUDENT
+  SESSION
+}
+
+// Y11 — who bears a session-wide discount: the branch's share, the teacher's,
+// or a split (the branch's part in piastres on `Session.discountBranchPart`).
+// A payment stores the two parts themselves, never this label.
+enum DiscountBearer {
+  BRANCH
+  TEACHER
+  SPLIT
+}
+
 enum ShareType {
   FIXED // centerShareValue is piastres taken by the center
   PERCENTAGE // centerShareValue is a whole-number percent (e.g. 15)
@@ -1310,6 +1334,20 @@ model Session {
   // never rewrites an already-recorded payment's snapshots.
   centerShareType  ShareType?
   centerShareValue Int?
+  // Y11 (D-Y11) — a session-wide discount: every payment recorded in this
+  // session afterwards is pre-filled with it (source SESSION), and staff may
+  // change or remove it for one student. Setting, changing or clearing it
+  // never touches a payment already recorded (CLAUDE.md rule 2). All null =
+  // none. `discountBranchPart` is set for SPLIT only (piastres the branch
+  // bears per payment). `discountSetAt` is the stamp a desk sends back, so a
+  // discount changed after the desk read it is refused, never applied unseen.
+  discountKind       DiscountKind?
+  discountValue      Int?
+  discountBearer     DiscountBearer?
+  discountBranchPart Int?
+  discountReason     String?
+  discountSetBy      String?
+  discountSetAt      DateTime?
   description      String?
   // R2 — a closed session is an immutable record: no attendance, payment,
   // void, refund, cancel or reschedule is accepted once `closedAt` is set
@@ -1486,6 +1524,21 @@ model Payment {
   priceSnapshot        Int // frozen
   centerShareSnapshot  Int // frozen
   teacherShareSnapshot Int // frozen
+  // Y11 (D-Y11) — a discount, frozen at record time like the shares and never
+  // recomputed (CLAUDE.md rule 2). `priceSnapshot` stays the full price P;
+  // `amount` is what was collected, P − D. The shares above are already net:
+  // lib/money.ts `discountedSplit` takes the parts off the base shares of P.
+  // CHECKs in `20261201090000_y11_discounts`: shares sum to amount, amount =
+  // price − discount, the parts are ≥ 0 and sum to the discount, and an
+  // undiscounted row (every row before Y11) has 0 and nulls. The reason is on
+  // the record only — never in an audit row (D-20).
+  discountSnapshot            Int             @default(0)
+  discountCenterPartSnapshot  Int             @default(0)
+  discountTeacherPartSnapshot Int             @default(0)
+  discountKind                DiscountKind?
+  discountValue               Int? // as entered: a whole percent, or piastres
+  discountSource              DiscountSource?
+  discountReason              String?
   receiptRef           String?
   voided               Boolean                   @default(false)
   voidReason           String?

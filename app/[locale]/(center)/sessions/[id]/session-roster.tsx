@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, Ban, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -18,6 +18,10 @@ import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
+import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -34,7 +38,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
-import { Link } from "@/lib/i18n/navigation";
+import { Link, useRouter } from "@/lib/i18n/navigation";
 import { formatMoney } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
@@ -64,7 +68,14 @@ export type RosterRowData = {
    */
   notArrived: boolean;
   /** `methodLabel` is the payment's frozen `methodLabelSnapshot` (R1), never the live name. */
-  payment: { id: string; amount: number; methodLabel: string; refunded: boolean } | null;
+  payment: {
+    id: string;
+    amount: number;
+    methodLabel: string;
+    refunded: boolean;
+    /** Y11 — piastres taken off the price (0 = none); the row shows a green Discount badge. */
+    discount: number;
+  } | null;
   consecutiveAbsences: number;
 };
 
@@ -95,6 +106,11 @@ export type RosterRowData = {
  * hide controls; the server actions re-check every permission (docs/02 §6).
  * `readOnly` — cancelled, rescheduled (M15) or closed (R2) — renders no
  * attendance or payment control at all.
+ *
+ * Y11 (D-Y11): **Record payment** carries the discount line (the session's
+ * discount pre-filled, or this student's own — `PaymentDiscountControl`), and a
+ * paid row with a discount shows a green **Discount** badge whose accessible
+ * name carries the amount.
  */
 export function SessionRoster({
   sessionId,
@@ -106,6 +122,7 @@ export function SessionRoster({
   canRefund,
   paymentMethods,
   readOnly = false,
+  discount,
 }: {
   sessionId: string;
   rows: RosterRowData[];
@@ -118,6 +135,8 @@ export function SessionRoster({
   paymentMethods: PaymentMethodOption[];
   /** Cancelled, already-rescheduled (M15) or closed (R2) — no attendance/payment control renders. */
   readOnly?: boolean;
+  /** Y11 — the discount line of Record payment (absent: a free session). */
+  discount?: PaymentDiscountSetup;
 }) {
   const t = useTranslations("Sessions.roster");
 
@@ -139,6 +158,7 @@ export function SessionRoster({
           canRefund={canRefund}
           paymentMethods={paymentMethods}
           readOnly={readOnly}
+          discount={discount}
         />
       ))}
     </ul>
@@ -155,6 +175,7 @@ function AttendeeRow({
   canRefund,
   paymentMethods,
   readOnly,
+  discount,
 }: {
   sessionId: string;
   row: RosterRowData;
@@ -165,8 +186,10 @@ function AttendeeRow({
   canRefund: boolean;
   paymentMethods: PaymentMethodOption[];
   readOnly: boolean;
+  discount?: PaymentDiscountSetup;
 }) {
   const t = useTranslations("Sessions.roster");
+  const tDiscounts = useTranslations("Discounts");
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
   const tCommon = useTranslations("Settings.common");
@@ -187,6 +210,11 @@ function AttendeeRow({
     recordPaymentAction,
     IDLE_SESSION_STATE,
   );
+  // Y11 — the session's discount changed since the page loaded: fetch the current one.
+  const router = useRouter();
+  useEffect(() => {
+    if (paymentState.error === "sessionDiscountChanged") router.refresh();
+  }, [paymentState, router]);
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidState, voidFormAction] = useGuardedActionState(
     voidPaymentAction,
@@ -203,6 +231,18 @@ function AttendeeRow({
   // An active payment a switch to Absent would void (R2) — a refunded one
   // already went back in cash and is left alone.
   const voidableOnAbsent = Boolean(row.payment && !row.payment.refunded);
+
+  // Y11 — a discounted payment's green badge; the amount is in its accessible name.
+  const discountBadge =
+    row.payment && row.payment.discount > 0 ? (
+      <Badge
+        variant="success"
+        className="ms-2"
+        aria-label={tDiscounts("badgeLabel", { amount: formatMoney(row.payment.discount, locale) })}
+      >
+        {tDiscounts("badge")}
+      </Badge>
+    ) : null;
 
   const hiddenRowFields = (
     <>
@@ -351,6 +391,7 @@ function AttendeeRow({
               amount: formatMoney(row.payment.amount, locale),
               method: row.payment.methodLabel,
             })}
+            {discountBadge}
             {row.payment.refunded ? (
               <Badge variant="neutral" className="ms-2">
                 {t("refunded")}
@@ -366,6 +407,7 @@ function AttendeeRow({
                 amount: formatMoney(row.payment.amount, locale),
                 method: row.payment.methodLabel,
               })}
+              {discountBadge}
               {/* A refund is not "upcoming": no status blue (docs/04 §11.9). */}
               {row.payment.refunded ? (
                 <Badge variant="neutral" className="ms-2">
@@ -475,6 +517,7 @@ function AttendeeRow({
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
             <PaymentMethodSelector methods={paymentMethods} />
+            {discount ? <PaymentDiscountControl setup={discount} /> : null}
             {/* Recording the payment is the row's next step: the primary. */}
             <SubmitButton className="w-full sm:w-auto sm:self-start">
               {t("recordPayment")}

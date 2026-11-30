@@ -456,6 +456,8 @@ export default async function TeacherSessionDetailPage({
                 voids={receipt.voids}
                 refunds={receipt.refunds}
                 unpaid={receipt.unpaid}
+                discounts={receipt.discounts}
+                teacherView
               />
             </CardContent>
           </Card>

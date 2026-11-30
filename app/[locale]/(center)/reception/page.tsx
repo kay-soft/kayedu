@@ -129,6 +129,13 @@ export default async function ReceptionPage({
     }
   }
   const attendingId = attending?.id ?? null;
+  // Y11 (D-Y11) — a payment's discount line: the session's own discount
+  // pre-filled, and (`payment.discount`) this student's own. A free session has none.
+  const canDiscount = ctxCan(ctx, "payment.discount");
+  const discountSetup = (card: (typeof cards)[number]) =>
+    card.price > 0
+      ? { sessionId: card.id, sessionDiscount: card.discount, stamp: card.discountStamp, canDiscount }
+      : undefined;
 
   // ── Plain mode: resolve what was scanned or typed ──────────────────────────
   let selectedStudent:
@@ -224,6 +231,7 @@ export default async function ReceptionPage({
       photoUrl: await sign(row.photoPath),
       status: row.status,
       recordedAt: row.recordedAt,
+      discount: row.discount,
     })),
   );
 
@@ -297,6 +305,7 @@ export default async function ReceptionPage({
                 sessionId={attending.id}
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
+                discount={discountSetup(attending)}
               />
               <RecentCheckIns
                 sessionId={attending.id}
@@ -359,6 +368,7 @@ export default async function ReceptionPage({
                       startTime: card.startTime,
                       enrolled: studentSessions.enrolledIds.includes(card.id),
                       hasClass: card.kind !== "oneOff",
+                      discount: discountSetup(card),
                     }))}
                     canEnrol={ctxCan(ctx, "class.manage")}
                     preselectSessionId={studentSessions.preselectId}
@@ -379,6 +389,7 @@ export default async function ReceptionPage({
         <CardContent>
           <SessionCards
             attendingId={attendingId}
+            canSetDiscount={ctxCan(ctx, "session.discount")}
             cards={cards.map((card) => ({
               id: card.id,
               label: card.label,
@@ -393,6 +404,9 @@ export default async function ReceptionPage({
               canAttend: card.canAttend,
               end: card.end,
               canViewReceipt: card.canViewReceipt,
+              price: card.price,
+              acceptsCheckIn: card.acceptsCheckIn,
+              discount: card.discount,
             }))}
           />
         </CardContent>
@@ -420,6 +434,7 @@ export default async function ReceptionPage({
             voids={receiptView.voids}
             refunds={receiptView.refunds}
             unpaid={receiptView.unpaid}
+            discounts={receiptView.discounts}
           />
         </ReceiptDialog>
       ) : null}

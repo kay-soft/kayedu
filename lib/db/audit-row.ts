@@ -60,6 +60,7 @@ export const FORBIDDEN_AUDIT_KEYS: ReadonlySet<string> = new Set([
   "parentAltPhone",
   "reason",
   "voidReason",
+  "discountReason",
   "note",
   "notes",
   "description",

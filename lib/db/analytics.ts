@@ -130,6 +130,96 @@ export async function revenueTotals(
   };
 }
 
+// ── Discounts (Y11, D-Y11 item 8) ──────────────────────────────────────────
+//
+// Read off the frozen `Payment` discount columns only, with the same rows as
+// `revenueTotals`: non-voided payments, refunded ones included (the discount
+// was given; the refund reverses only what was collected, P − D). So for any
+// range: gross − discounts − refunds = collected, and the parts add up to
+// the total (a CHECK on every row).
+
+export type DiscountTotals = {
+  /** Σ priceSnapshot — what the same payments would have collected at full price. */
+  gross: number;
+  /** Σ discountSnapshot. */
+  total: number;
+  /** The part the centre's share absorbed. */
+  centerPart: number;
+  /** The part the teacher's share absorbed. */
+  teacherPart: number;
+  /** Discounted payments. */
+  count: number;
+};
+
+const EMPTY_DISCOUNTS: DiscountTotals = { gross: 0, total: 0, centerPart: 0, teacherPart: 0, count: 0 };
+
+type DiscountRow = { gross: bigint; total: bigint; center: bigint; teacher: bigint; count: number };
+
+/** One centre's discounts over a range (optionally one teacher's sessions). */
+export async function discountTotals(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  teacherId?: string | null,
+): Promise<DiscountTotals> {
+  const rows = await db.$queryRaw<DiscountRow[]>`
+    SELECT COALESCE(SUM(p."priceSnapshot"), 0)::bigint AS "gross",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           (COUNT(*) FILTER (WHERE p."discountSnapshot" > 0))::int AS "count"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false
+      ${teacherId ? Prisma.sql`AND p."teacherId" = ${teacherId}` : Prisma.empty}
+      ${dayRangeSql(SESSION_DATE, range)}`;
+  const row = rows[0];
+  if (!row) return EMPTY_DISCOUNTS;
+  return {
+    gross: moneyNumber(row.gross),
+    total: moneyNumber(row.total),
+    centerPart: moneyNumber(row.center),
+    teacherPart: moneyNumber(row.teacher),
+    count: row.count,
+  };
+}
+
+export type StaffDiscountRow = { userId: string; total: number; centerPart: number; teacherPart: number; count: number };
+
+/**
+ * Discounts by the staff member who recorded the payment (`recordedBy`) — the
+ * view that guards against a discount recorded while full cash was taken.
+ * Largest total first. Ids only: the page resolves names (CLAUDE.md rule 4).
+ */
+export async function discountsByStaff(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  teacherId?: string | null,
+): Promise<StaffDiscountRow[]> {
+  const rows = await db.$queryRaw<(Omit<DiscountRow, "gross"> & { userId: string })[]>`
+    SELECT p."recordedBy" AS "userId",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           COUNT(*)::int AS "count"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+      ${teacherId ? Prisma.sql`AND p."teacherId" = ${teacherId}` : Prisma.empty}
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY p."recordedBy"`;
+  return rows
+    .map((row) => ({
+      userId: row.userId,
+      total: moneyNumber(row.total),
+      centerPart: moneyNumber(row.center),
+      teacherPart: moneyNumber(row.teacher),
+      count: row.count,
+    }))
+    .sort((a, b) => b.total - a.total || a.userId.localeCompare(b.userId));
+}
+
 // ── One teacher's money at one centre, broken down (W8d, D-W29, D-W41) ─────
 //
 // The Earnings page's breakdowns. Each is one centre, one teacher, one range

@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
-import { formatClockTime, formatNumber } from "@/lib/format";
+import { formatClockTime, formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 
 export type RecentCheckInRow = {
@@ -16,6 +16,8 @@ export type RecentCheckInRow = {
   photoUrl: string | null;
   status: "PRESENT" | "LATE" | "ABSENT";
   recordedAt: Date;
+  /** Y11 — piastres off the price (0 = none): a green Discount badge, the amount in its name. */
+  discount: number;
 };
 
 /**
@@ -41,6 +43,7 @@ export async function RecentCheckIns({
 }) {
   const t = await getTranslations("Reception");
   const tAttendance = await getTranslations("Sessions.attendance");
+  const tDiscounts = await getTranslations("Discounts");
 
   return (
     <section className={cn("flex flex-col gap-3 border-t border-border-subtle pt-4", className)}>
@@ -89,6 +92,14 @@ export async function RecentCheckIns({
                 <Badge variant={row.status === "LATE" ? "warning" : "success"}>
                   {tAttendance(row.status)}
                 </Badge>
+                {row.discount > 0 ? (
+                  <Badge
+                    variant="success"
+                    aria-label={tDiscounts("badgeLabel", { amount: formatMoney(row.discount, locale) })}
+                  >
+                    {tDiscounts("badge")}
+                  </Badge>
+                ) : null}
                 <span className="text-xs tabular-nums text-text-secondary">
                   {formatClockTime(row.recordedAt, locale, timeZone)}
                 </span>

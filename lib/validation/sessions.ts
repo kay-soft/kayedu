@@ -463,7 +463,10 @@ export type SessionActionState = SlotConflictState & {
     | "rescheduled"
     | "shareUpdated"
     | "roomsUpdated"
-    | "closed";
+    | "closed"
+    // Y11 (D-Y11) — the session-wide discount was set / cleared.
+    | "discountSet"
+    | "discountCleared";
   match?: SessionMatchCandidate;
   /** The replacement session a reschedule created (M15) — for a link to it. */
   newSessionId?: string;

@@ -360,7 +360,11 @@ export async function workspaceRecordPayment(
     if (await beforeFloor(tx, centerId, auth.floor, { attendeeId: input.attendeeId })) return { ok: false, error: "notFound" };
     const method = await workspacePaymentMethod(tx, centerId);
     if (!method) return { ok: false, error: "invalidMethod" };
-    const recorded = await recordPayment(tx, centerId, input.attendeeId, method.id, actor.actorUserId, { now });
+    // Y11 (D-Y11 item 11): no discounts in a workspace — explicitly none.
+    const recorded = await recordPayment(tx, centerId, input.attendeeId, method.id, actor.actorUserId, {
+      now,
+      discount: { mode: "none" },
+    });
     if (recorded.ok) await writePaymentRecordAudit(tx, centerId, actor.actorUserId, recorded.payment, auth.onBehalfOfUserId);
     return recorded;
   }, WRITE_TRANSACTION_OPTIONS);

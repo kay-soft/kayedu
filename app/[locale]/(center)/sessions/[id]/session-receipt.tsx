@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { Ban, CircleAlert, Gift, Undo2 } from "lucide-react";
+import { BadgePercent, Ban, CircleAlert, Gift, Undo2 } from "lucide-react";
 
 import type { AttendanceStatus } from "@prisma/client";
 
@@ -7,6 +7,7 @@ import type {
   ReceiptChange,
   ReceiptChangeEvent,
   ReceiptClosure,
+  ReceiptDiscount,
   ReceiptRefund,
   ReceiptUnpaid,
   ReceiptVoid,
@@ -32,6 +33,12 @@ import type { SessionReceiptTotals } from "@/lib/db/payments";
  * at 0. Each section is absent when empty. The printed receipt renders the
  * same data (`components/shared/session-print-sheet.tsx`), loaded through the
  * same `loadSessionReceiptView`.
+ *
+ * Y11 (D-Y11 item 8): with any discount, the totals read **Gross** (the full
+ * prices), the discounts **borne by the branch** and **by the teacher**, then
+ * Collected and the shares (already net); a **Discounts** section lists each
+ * discounted payment — price, discount, who bore it, collected. A receipt
+ * with no discount reads exactly as before.
  */
 export async function SessionReceipt({
   totals,
@@ -43,7 +50,9 @@ export async function SessionReceipt({
   voids = [],
   refunds = [],
   unpaid = [],
+  discounts = [],
   showOpenNote = false,
+  teacherView = false,
 }: {
   totals: SessionReceiptTotals;
   showProfit: boolean;
@@ -54,6 +63,10 @@ export async function SessionReceipt({
   voids?: ReceiptVoid[];
   refunds?: ReceiptRefund[];
   unpaid?: ReceiptUnpaid[];
+  /** Y11 — every non-voided discounted payment. */
+  discounts?: ReceiptDiscount[];
+  /** Y11 — the teacher's own view: their discounts read "Discounts you bore". */
+  teacherView?: boolean;
   /** Say plainly that an un-closed session's figures can still change. */
   showOpenNote?: boolean;
 }) {
@@ -69,6 +82,21 @@ export async function SessionReceipt({
         </p>
       ) : null}
       <dl className="flex flex-col gap-2 text-sm">
+        {totals.discountCount > 0 ? (
+          <>
+            <Row label={t("gross")} value={formatMoney(totals.gross, locale)} />
+            {totals.discountCenter > 0 ? (
+              <Row label={t("discountsBranch")} value={formatMoney(-totals.discountCenter, locale)} tone="success" />
+            ) : null}
+            {totals.discountTeacher > 0 ? (
+              <Row
+                label={teacherView ? t("discountsYouBore") : t("discountsTeacher")}
+                value={formatMoney(-totals.discountTeacher, locale)}
+                tone="success"
+              />
+            ) : null}
+          </>
+        ) : null}
         <Row label={t("collected")} value={formatMoney(totals.collected, locale)} />
         {showProfit ? (
           <>
@@ -141,6 +169,43 @@ export async function SessionReceipt({
               <li key={line.attendeeId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0 break-words text-text-primary">{line.studentName}</span>
                 <span className="text-xs text-text-secondary">{tAttendance(line.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {discounts.length > 0 ? (
+        <section className="mt-4 border-t border-border-subtle pt-4">
+          <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
+            <BadgePercent className="size-4 text-success-fg" aria-hidden />
+            {t("discountsTitle")}
+          </h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {discounts.map((line) => (
+              <li key={line.paymentId} className="flex flex-col gap-1 rounded-lg bg-success-bg px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-medium break-words text-text-primary">{line.studentName}</span>
+                  <span className="whitespace-nowrap tabular-nums text-text-primary">{formatMoney(line.amount, locale)}</span>
+                </div>
+                <p className="text-xs break-words text-text-secondary">
+                  {t("discountLine", {
+                    price: formatMoney(line.price, locale),
+                    discount: formatMoney(line.discount, locale),
+                    collected: formatMoney(line.amount, locale),
+                  })}
+                </p>
+                <p className="text-xs break-words text-text-secondary">
+                  {line.centerPart > 0 && line.teacherPart > 0
+                    ? t("discountBorneSplit", {
+                        branch: formatMoney(line.centerPart, locale),
+                        teacher: formatMoney(line.teacherPart, locale),
+                      })
+                    : line.centerPart > 0
+                      ? t("discountBorneBranch")
+                      : t("discountBorneTeacher")}
+                  {line.refunded ? ` · ${t("discountRefunded")}` : ""}
+                </p>
               </li>
             ))}
           </ul>
@@ -239,6 +304,7 @@ const ROW_TONE = {
   default: "text-text-primary",
   danger: "text-danger-fg",
   warning: "text-warning-fg",
+  success: "text-success-fg",
 } as const;
 
 function Row({

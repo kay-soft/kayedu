@@ -10,6 +10,10 @@ import { addToFutureSessionAction } from "@/app/[locale]/(center)/sessions/actio
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
+import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
@@ -18,6 +22,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
+import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
 import type { JoinAs } from "@/lib/validation/staff-add";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
@@ -61,6 +66,11 @@ export type CheckInConfirmHandle = { submit: () => void };
  * `recordPayment: false` is for a role that may check in but not take money
  * (`payment.record` not granted): the method block disappears and only the
  * attendance is written, exactly what that role could do on the roster before.
+ *
+ * **Y11 (D-Y11).** Under the method, the discount line: the session's discount
+ * pre-filled, this student's own, or a **Discount** button
+ * (`PaymentDiscountControl`). While its dialog is open the panel's Enter and
+ * Escape belong to the dialog.
  */
 export function CheckInConfirmPanel({
   sessionId,
@@ -75,6 +85,7 @@ export function CheckInConfirmPanel({
   joinChoice = "hidden",
   mode = "checkIn",
   canBook = true,
+  discount,
   onSaved,
   onCancel,
   controlRef,
@@ -97,6 +108,8 @@ export function CheckInConfirmPanel({
   mode?: "checkIn" | "future";
   /** Y8 — on a future session, whether this role may book it (`approvals.manage`). */
   canBook?: boolean;
+  /** Y11 — the session's discount and whether this role may enter one; absent = no discount line. */
+  discount?: PaymentDiscountSetup;
   /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
   onSaved: (result: SessionActionState, methodId: string) => void;
   onCancel: () => void;
@@ -118,18 +131,21 @@ export function CheckInConfirmPanel({
   const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | null>(null);
   const [gradeChanged, setGradeChanged] = useState<GradeChanged | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  // Y11 — the discount dialog is open: Enter and Escape are its own.
+  const discountOpen = useRef(false);
 
   useImperativeHandle(controlRef, () => ({
     // An Enter pressed while the panel is waiting is the confirm key — never an answer to the warning.
     submit: () => {
-      if (!confirming.current && !warning) formRef.current?.requestSubmit();
+      if (!confirming.current && !warning && !discountOpen.current) formRef.current?.requestSubmit();
     },
   }));
 
   // Escape abandons the panel — nothing was written.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) onCancel();
+      if (event.key === "Escape" && !event.defaultPrevented && !discountOpen.current) onCancel();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -165,6 +181,9 @@ export function CheckInConfirmPanel({
         if (result.error) {
           setWarning(null);
           setError({ key: result.error, date: result.errorDate });
+          // Y11 — the session's discount changed since this page loaded: fetch
+          // the current one, so the line (and its stamp) shows what applies now.
+          if (result.error === "sessionDiscountChanged") router.refresh();
           return;
         }
         setError(null);
@@ -180,6 +199,7 @@ export function CheckInConfirmPanel({
 
   function confirm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (discountOpen.current) return;
     send(answered.current);
   }
 
@@ -262,6 +282,16 @@ export function CheckInConfirmPanel({
                 <>
                   <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
                   <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultMethodId} />
+                  {discount && priceLabel ? (
+                    <PaymentDiscountControl
+                      setup={discount}
+                      onDialogOpenChange={(open) => {
+                        // Closed: a tick later, so the Escape that closed it is not also the panel's.
+                        if (open) discountOpen.current = true;
+                        else setTimeout(() => (discountOpen.current = false), 0);
+                      }}
+                    />
+                  ) : null}
                 </>
               ) : null}
               <p className="text-xs text-text-muted">{t("statusAuto")}</p>

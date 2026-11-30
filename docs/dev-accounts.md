@@ -197,6 +197,18 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Both are filed through the teacher's own writer (`fileScheduleRequest`), once per teacher and type — a re-run is a no-op. Their targets are 14 or more days ahead, beyond the seeded holiday, so nothing in the seed cancels them. `seed:verify` checks both.
 
+## Discounts (Y11)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Sessions, about six days back: **Revision clinic (discounts)** (`manager.downtown@…`) | A closed one-time session with Mr. Yasser, 150 EGP, a 20 % cut (branch 30, teacher 120). Three paid drop-ins, one discount per bearer: **10 % the branch bears** (collected 135, branch 15, teacher 120), **20 EGP the teacher bears** (collected 130, branch 30, teacher 100), **30 EGP split, branch 10** (collected 120, branch 20, teacher 100) | The green **Discount** badge on each paid row; the receipt's **Gross**, **Discounts borne by the branch / by the teacher** and the **Discounts** section (each line's price, discount, who bore it, collected); the print view |
+| Downtown → Sessions, about eight days back: **Mock exam (session discount)** | A closed one-time session with a **session-wide 10 % the branch bears** (badge in the header) and two drop-ins who paid with it (source SESSION, the session's reason) | The **Session discount · 10%** badge; the two discounted lines on the receipt |
+| Analytics (`owner`/`manager.downtown@…`), a range covering the last ten days | **Discounts**: 5 discounted payments — the total, borne by the branch, borne by teachers, and **By who gave them** (the seeded receptionist) | That collected + discounts + refunds = gross for the period |
+| `/teacher/earnings` and the session pages as Mr. Yasser (when his account has a sign-in) | "Discounts you bore" — 40 EGP over the two Revision clinic payments the teacher bore | The teacher's receipt reads **Discounts you bore** |
+| Any live session today (`manager.downtown@…`) | **Discount for this session** in the action bar; the **Discount** button beside the payment method at the desk and on Record payment | Set 10 % on a session, check a student in at the desk as `receptionist.downtown@…` (pre-filled, no Change / Remove), then as the manager change it for one student; void and re-record with a different discount |
+
+- Both sessions are created once (found by title) and closed at the end of their slot; the payments go through `recordPayment` with `historicalBackfill` (and `setSessionDiscount` for the session-wide one), each with its `payment.record` and `payment.discount` audit rows. A re-run is a no-op. They come before the settlements step, so any seeded period settlement covering those days claims their net teacher share. `seed:verify` checks a payment per bearer, the session-wide one, the reasons, the audit rows, and every payment's split through `discountedSplit` (amount = price − discount).
+
 ## Running it
 
 ```text

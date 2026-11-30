@@ -16,6 +16,12 @@ import {
 } from "./sessions.ts";
 import { sessionTimeZone } from "./session-lifecycle.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
+import {
+  SESSION_DISCOUNT_SELECT,
+  sessionDiscountStamp,
+  sessionDiscountView,
+  type SessionDiscountView,
+} from "./discounts.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
 
@@ -66,6 +72,9 @@ export type ReceptionSessionCard = {
   roomSeats: number;
   /** Piastres, straight from `Session.priceSnapshot` — what a payment would freeze. */
   price: number;
+  /** Y11 — the session-wide discount (null = none) and its stamp, for the confirm panel and the card's badge. */
+  discount: SessionDiscountView | null;
+  discountStamp: string;
   /** Not closed, cancelled or rescheduled: a student can still be checked in. */
   acceptsCheckIn: boolean;
   canAttend: boolean;
@@ -105,7 +114,7 @@ export async function loadReceptionSessions(
       ...OPEN_CLASS_SESSION,
     },
     orderBy: [{ startTime: "asc" }],
-    select: { ...sessionListSelect(centerId), closeMode: true },
+    select: { ...sessionListSelect(centerId), closeMode: true, ...SESSION_DISCOUNT_SELECT },
   });
   if (rows.length === 0) return [];
 
@@ -152,6 +161,8 @@ export async function loadReceptionSessions(
         ),
       ),
       price: row.priceSnapshot,
+      discount: sessionDiscountView(row),
+      discountStamp: sessionDiscountStamp(row),
       acceptsCheckIn,
       canAttend: acceptsCheckIn && permissions.checkIn,
       end: !permissions.end || closed ? "hidden" : displayStatus === "LIVE" ? "enabled" : "disabled",
@@ -456,6 +467,8 @@ export type RecentCheckIn = {
   photoPath: string | null;
   status: AttendanceStatus;
   recordedAt: Date;
+  /** Y11 — piastres off the active payment's price (0 = no discount, or unpaid). */
+  discount: number;
 };
 
 export const RECENT_CHECK_INS = 8;
@@ -473,7 +486,10 @@ export async function recentCheckIns(
     },
     orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
     take: RECENT_CHECK_INS,
-    include: { studentProfile: { include: { user: true } } },
+    include: {
+      studentProfile: { include: { user: true } },
+      payments: { where: { voided: false, refunded: false }, select: { discountSnapshot: true }, take: 1 },
+    },
   });
   return rows.flatMap((row) =>
     row.studentProfile
@@ -485,6 +501,7 @@ export async function recentCheckIns(
             photoPath: row.studentProfile.photoUrl,
             status: row.attendanceStatus,
             recordedAt: row.recordedAt,
+            discount: row.payments[0]?.discountSnapshot ?? 0,
           },
         ]
       : [],

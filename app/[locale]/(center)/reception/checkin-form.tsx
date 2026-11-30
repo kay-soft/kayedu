@@ -3,12 +3,18 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { useRouter } from "@/lib/i18n/navigation";
+
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
 import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
+import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
@@ -33,6 +39,8 @@ export type OpenSessionOption = {
   enrolled: boolean;
   /** Y8 — false for a one-time session: always "this session only". */
   hasClass: boolean;
+  /** Y11 — this session's discount line (absent for a free session). */
+  discount?: PaymentDiscountSetup;
 };
 
 /**
@@ -83,6 +91,11 @@ export function CheckInForm({
   const [sessionId, setSessionId] = useState(preselectSessionId ?? "");
   const [joinAs, setJoinAs] = useState<JoinAs>("session");
   const [state, formAction] = useGuardedActionState(checkInAction, IDLE_SESSION_STATE);
+  // Y11 — the session's discount changed since the page loaded: fetch the current one.
+  const router = useRouter();
+  useEffect(() => {
+    if (state.error === "sessionDiscountChanged") router.refresh();
+  }, [state, router]);
   const saved = state.status === "saved";
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
@@ -184,6 +197,8 @@ export function CheckInForm({
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
         <PaymentMethodSelector methods={paymentMethods} />
+        {/* Y11 — a different session is a different discount line (keyed). */}
+        {selected?.discount ? <PaymentDiscountControl key={selected.sessionId} setup={selected.discount} /> : null}
         <p className="text-xs text-text-muted">{t("statusAuto")}</p>
       </div>
 

@@ -153,3 +153,90 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await manager.reload();
   await expect(manager.getByText(msg("Students.enrollments.empty"))).toHaveCount(enrolledBefore);
 });
+
+/** Registers a brand-new student (unique last name and phone) from the Students page. */
+async function registerStudent(page: Page, locale: AppLocale, last: string) {
+  const tr = (key: string) => t(locale, key);
+  await page.goto(`/${locale}/students`);
+  await page.getByRole("button", { name: tr("Students.add"), exact: true }).click();
+  const add = openDialog(page);
+  await add.getByLabel(field(tr("People.fields.firstName"))).fill("Dees");
+  await add.getByLabel(field(tr("People.fields.lastName"))).fill(last);
+  await add.getByLabel(field(tr("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
+  await add.getByRole("button", { name: tr("Students.add"), exact: true }).click();
+  await expect(add).toBeHidden();
+}
+
+/** Session mode at the desk: find the student and open their confirm panel. */
+async function openDeskPanel(page: Page, locale: AppLocale, title: string, last: string) {
+  const tr = (key: string) => t(locale, key);
+  await page.goto(`/${locale}/reception`);
+  const card = page.getByRole("listitem").filter({ hasText: title }).first();
+  await card.getByRole("link", { name: tr("Reception.card.startAttending") }).or(card.getByRole("button", { name: tr("Reception.card.startAttending") })).first().click();
+  await expect(page.getByText(tr("Reception.sessionMode.attending")).first()).toBeVisible();
+  await page.getByPlaceholder(tr("Reception.sessionMode.placeholder")).fill(last);
+  await page.getByText(new RegExp(last)).first().click();
+  await expect(page.getByRole("button", { name: tr("Reception.submit"), exact: true })).toBeVisible();
+}
+
+test("@write discounts: a session-wide discount pre-fills at the desk, one student gets their own, roster and receipt show both", async ({ as, appLocale, msg }) => {
+  // Y11 (D-Y11). Same live one-time session as the daily loop.
+  const nowCairo = cairoTime(0);
+  test.skip(nowCairo > "23:49", "needs a few minutes before Cairo midnight for a live session to survive the run");
+
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Disc`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+
+  // The manager sets "Discount for this session": 10 %, the teacher bears it.
+  await manager.goto(sessionPath);
+  await manager.getByRole("button", { name: msg("Discounts.sessionButton"), exact: true }).click();
+  const sessionDialog = openDialog(manager);
+  await sessionDialog.getByLabel(msg("Discounts.dialog.valuePercent")).fill("10");
+  await sessionDialog.getByRole("button", { name: msg("Discounts.dialog.bearerTeacher"), exact: true }).click();
+  await sessionDialog.getByLabel(msg("Discounts.dialog.reason")).fill("e2e: exam week");
+  // The live preview is the server's answer.
+  await expect(sessionDialog.getByText(msg("Discounts.dialog.collected"), { exact: true })).toBeVisible();
+  await sessionDialog.getByRole("button", { name: msg("Discounts.dialog.save"), exact: true }).click();
+  await expect(sessionDialog).toBeHidden();
+  await expect(manager.getByLabel(tPattern(appLocale, "Discounts.sessionBadgeLabel")).first()).toBeVisible();
+
+  // The receptionist checks a student in: the session's discount is pre-filled,
+  // and without payment.discount it cannot be changed or removed.
+  const lastOne = uniqueTag("Dsa");
+  const lastTwo = uniqueTag("Dsb");
+  await registerStudent(manager, appLocale, lastOne);
+  await registerStudent(manager, appLocale, lastTwo);
+  const desk = await as("receptionist");
+  await openDeskPanel(desk, appLocale, title, lastOne);
+  await expect(desk.getByText(tPattern(appLocale, "Discounts.control.session")).first()).toBeVisible();
+  await expect(desk.getByRole("button", { name: msg("Discounts.control.change"), exact: true })).toHaveCount(0);
+  await desk.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(desk.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The manager gives the second student their own: 20 EGP, the teacher bears it.
+  await openDeskPanel(manager, appLocale, title, lastTwo);
+  await manager.getByRole("button", { name: msg("Discounts.control.change"), exact: true }).click();
+  const own = openDialog(manager);
+  await own.getByRole("button", { name: msg("Discounts.dialog.amount"), exact: true }).click();
+  await own.getByLabel(msg("Discounts.dialog.valueAmount")).fill("20");
+  await own.getByRole("button", { name: msg("Discounts.dialog.bearerTeacher"), exact: true }).click();
+  await own.getByLabel(msg("Discounts.dialog.reason")).fill("e2e: sibling");
+  await expect(own.getByText(msg("Discounts.dialog.collected"), { exact: true })).toBeVisible();
+  await own.getByRole("button", { name: msg("Discounts.dialog.apply"), exact: true }).click();
+  await expect(own).toBeHidden();
+  await expect(manager.getByText(tPattern(appLocale, "Discounts.control.custom")).first()).toBeVisible();
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The roster: both paid rows carry the green Discount badge, the amount in its name.
+  await manager.goto(sessionPath);
+  for (const last of [lastOne, lastTwo]) {
+    const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+    await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
+  }
+  // The receipt: gross, then the discounts the teacher bore.
+  await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
+  await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
+  await expect(manager.getByText(msg("Sessions.receipt.discountsTitle"), { exact: true })).toBeVisible();
+});

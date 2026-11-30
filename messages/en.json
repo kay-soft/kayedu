@@ -1361,7 +1361,17 @@
       "voidsTitle": "Voided payments",
       "voidMeta": "Voided {time} by {name}",
       "refundsTitle": "Refunds",
-      "refundMeta": "Refunded {time} by {name}"
+      "refundMeta": "Refunded {time} by {name}",
+      "gross": "Gross (full prices)",
+      "discountsBranch": "Discounts borne by the branch",
+      "discountsTeacher": "Discounts borne by the teacher",
+      "discountsYouBore": "Discounts you bore",
+      "discountsTitle": "Discounts",
+      "discountLine": "Price {price} · discount {discount} · collected {collected}",
+      "discountBorneBranch": "Borne by the branch",
+      "discountBorneTeacher": "Borne by the teacher",
+      "discountBorneSplit": "Split: branch {branch}, teacher {teacher}",
+      "discountRefunded": "refunded since"
     },
     "settlement": {
       "status": "Settlement: {status}",
@@ -1454,7 +1464,13 @@
       "oneOffRequired": "Fill in the one-time session's title and price.",
       "matchFound": "That account no longer exists.",
       "staffMember": "They hold another role at this branch.",
-      "privilegedPerson": "That account can't be added as a teacher."
+      "privilegedPerson": "That account can't be added as a teacher.",
+      "invalidDiscount": "Enter a whole percent from 1 to 100, or an amount above 0.",
+      "discountExceedsPrice": "The discount is more than the price.",
+      "invalidSplit": "The branch's part must be an amount from 0 up to the discount.",
+      "discountExceedsShare": "That side's share is smaller than its part of the discount. Choose another bearer or a smaller discount.",
+      "sessionDiscountChanged": "This session's discount just changed. The form now shows the current one — check it and confirm again.",
+      "discountReasonRequired": "Give a reason for the discount."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1733,7 +1749,20 @@
       "badge": "Whole Management — {organization}"
     },
     "zeroHint": "No activity in this range",
-    "auditLink": "Audit trail"
+    "auditLink": "Audit trail",
+    "discounts": {
+      "title": "Discounts",
+      "description": "{count, plural, one {# discounted payment} other {# discounted payments}} in this period. Collected and the shares above are already net of them.",
+      "total": "Discounts given",
+      "gross": "At full price: {amount}",
+      "branch": "Borne by the branch",
+      "teacher": "Borne by teachers",
+      "byStaffTitle": "By who gave them",
+      "byStaffHint": "The staff member who recorded each discounted payment.",
+      "unknownStaff": "Former staff member",
+      "staffCount": "{count, plural, one {# payment} other {# payments}}",
+      "staffParts": "Branch bore {branch} · teachers bore {teacher}"
+    }
   },
   "Expenses": {
     "title": "Expenses",
@@ -2431,7 +2460,9 @@
         "assessment_manage_own": "Manage own exams and homework",
         "audit_view": "View audit log",
         "parent_link_manage": "Manage parent links",
-        "session_close": "End sessions"
+        "session_close": "End sessions",
+        "payment_discount": "Give a discount on a payment",
+        "session_discount": "Set a session-wide discount"
       },
       "notGrantable": "Never grantable to this role — a platform safeguard, not a branch setting.",
       "cellLabel": "{action} — {role}",
@@ -2551,7 +2582,9 @@
       "net": "Collected after refunds",
       "paidOut": "Paid out to you",
       "notPaidOut": "Not yet paid out",
-      "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled."
+      "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled.",
+      "discountsYouBore": "Discounts you bore (already out of your share)",
+      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)"
     },
     "workspaces": {
       "title": "Workspaces",
@@ -3780,13 +3813,18 @@
       "ONBOARDING": "Onboarding",
       "GRACE": "Grace period",
       "SUSPENDED": "Suspended",
-      "ARCHIVED": "Archived"
+      "ARCHIVED": "Archived",
+      "PERCENT": "Percent",
+      "BRANCH": "Branch",
+      "TEACHER": "Teacher",
+      "SPLIT": "Split"
     },
     "actions": {
       "payment": {
         "void": "Payment voided",
         "refund": "Payment refunded",
-        "record": "Payment recorded"
+        "record": "Payment recorded",
+        "discount": "Payment discounted"
       },
       "attendance": {
         "correct": "Attendance changed"
@@ -3823,6 +3861,10 @@
         "reschedule": "Session rescheduled",
         "rooms": {
           "update": "Session rooms changed"
+        },
+        "discount": {
+          "set": "Session discount set",
+          "clear": "Session discount removed"
         }
       },
       "center": {
@@ -3931,7 +3973,12 @@
       "status": "Status",
       "attendanceStatus": "Attendance",
       "totalAmount": "Total",
-      "timezone": "Timezone"
+      "timezone": "Timezone",
+      "discountKind": "Discount as",
+      "discountBearer": "Borne by",
+      "discountSnapshot": "Discount",
+      "discountCenterPartSnapshot": "Branch's part",
+      "discountTeacherPartSnapshot": "Teacher's part"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -5544,6 +5591,71 @@
       "required": "This field is required.",
       "tooLong": "This is too long.",
       "failed": "Something went wrong. Try again."
+    }
+  },
+  "Discounts": {
+    "button": "Discount",
+    "badge": "Discount",
+    "badgeLabel": "Discount: {amount}",
+    "sessionBadge": "Session discount · {value}",
+    "sessionBadgeLabel": "Session discount: {value}",
+    "sessionButton": "Discount for this session",
+    "sessionButtonEdit": "Edit session discount",
+    "bearerShort": {
+      "BRANCH": "the branch bears it",
+      "TEACHER": "the teacher bears it",
+      "SPLIT": "split between branch and teacher"
+    },
+    "control": {
+      "custom": "{amount} off · {bearer}",
+      "session": "Session discount {value} · {bearer}",
+      "removed": "The session discount is removed for this student.",
+      "change": "Change",
+      "remove": "Remove",
+      "restore": "Use session discount",
+      "edit": "Edit"
+    },
+    "dialog": {
+      "paymentTitle": "Discount on this payment",
+      "paymentDescription": "Taken off this student's price for this session only. No balance, no credit: nothing carries over.",
+      "sessionTitle": "Discount for this session",
+      "sessionDescription": "Every payment recorded in this session from now on starts with this discount. Payments already recorded don't change.",
+      "kind": "Discount as",
+      "percent": "Percent",
+      "amount": "Amount",
+      "valuePercent": "Percent off (1–100)",
+      "valueAmount": "Amount off (EGP)",
+      "bearer": "Who bears it",
+      "bearerBranch": "Branch",
+      "bearerTeacher": "Teacher",
+      "bearerSplit": "Split",
+      "bearerHint": {
+        "BRANCH": "Taken off the branch's share. The teacher's share stays as it is.",
+        "TEACHER": "Taken off the teacher's share. The branch's share stays as it is.",
+        "SPLIT": "Type the branch's part. The teacher bears the rest."
+      },
+      "branchPart": "Branch's part (EGP)",
+      "branchPartHint": "The teacher bears the rest of the discount.",
+      "reason": "Reason",
+      "reasonPlaceholder": "Why this discount?",
+      "preview": "Preview",
+      "price": "Price",
+      "discount": "Discount",
+      "collected": "Collected",
+      "branchBears": "Branch bears",
+      "teacherBears": "Teacher bears",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "previewIdle": "Enter a value to see what is collected and who bears it.",
+      "previewFailed": "The preview couldn't load. Check your connection and try again.",
+      "cancel": "Cancel",
+      "apply": "Apply discount",
+      "save": "Save discount",
+      "remove": "Remove discount"
+    },
+    "toast": {
+      "set": "Session discount saved. New payments here start with it.",
+      "cleared": "Session discount removed. Payments already recorded keep theirs."
     }
   }
 }

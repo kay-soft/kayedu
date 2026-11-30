@@ -37,9 +37,24 @@ const DIFF_KEYS = [
   "attendanceStatus",
   "totalAmount",
   "timezone",
+  // Y11 (D-Y11) — discounts: what was taken off, and who bore it.
+  "discountKind",
+  "discountBearer",
+  "discountSnapshot",
+  "discountCenterPartSnapshot",
+  "discountTeacherPartSnapshot",
 ] as const;
 
-const MONEY_KEYS = new Set(["price", "defaultShareValue", "basePrice", "priceSnapshot", "totalAmount"]);
+const MONEY_KEYS = new Set([
+  "price",
+  "defaultShareValue",
+  "basePrice",
+  "priceSnapshot",
+  "totalAmount",
+  "discountSnapshot",
+  "discountCenterPartSnapshot",
+  "discountTeacherPartSnapshot",
+]);
 
 /**
  * The centre audit trail (SEC-2b, D-06 (a), SEC-07): who voided what and why,

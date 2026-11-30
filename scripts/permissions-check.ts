@@ -338,6 +338,7 @@ async function main() {
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
+  checkDiscountPermissions();
 }
 
 // ── 9. Y2: removing a former staff member, and the access notices ─────────
@@ -466,6 +467,62 @@ async function checkStaffRemoval(centerAId: string, centerBId: string) {
       demoted[0].centerId === centerAId &&
       (demoted[0].payload as { access?: string }).access === "RECEPTIONIST" &&
       unchanged === 1,
+  );
+}
+
+// ── Y11 (D-Y11 item 7): the two discount actions ──────────────────────────────
+
+function checkDiscountPermissions() {
+  console.log("");
+  console.log("Y11 — payment.discount and session.discount");
+  check(
+    "Both actions are in the catalogue",
+    PERMISSIONS.includes("payment.discount") && PERMISSIONS.includes("session.discount"),
+  );
+  check(
+    "OWNER and MANAGER hold both in the provisioning baseline",
+    (["OWNER", "MANAGER"] as const).every(
+      (role) => DEFAULT_ROLE_GRANTS[role].includes("payment.discount") && DEFAULT_ROLE_GRANTS[role].includes("session.discount"),
+    ),
+  );
+  check(
+    "RECEPTIONIST and ACCOUNTANT hold neither by default",
+    (["RECEPTIONIST", "ACCOUNTANT"] as const).every(
+      (role) => !DEFAULT_ROLE_GRANTS[role].includes("payment.discount") && !DEFAULT_ROLE_GRANTS[role].includes("session.discount"),
+    ),
+  );
+  check(
+    "RECEPTIONIST can be granted payment.discount (an editable matrix cell that takes effect once stored)",
+    editableActionsFor("RECEPTIONIST").includes("payment.discount") &&
+      can("RECEPTIONIST", "payment.discount", { "payment.discount": true }) &&
+      !can("RECEPTIONIST", "payment.discount", {}),
+  );
+  check(
+    "TEACHER never sets a discount: both are above the ceiling, even with a stray stored row",
+    !can("TEACHER", "payment.discount", { "payment.discount": true }) &&
+      !can("TEACHER", "session.discount", { "session.discount": true }) &&
+      !editableActionsFor("TEACHER").includes("payment.discount") &&
+      !editableActionsFor("TEACHER").includes("session.discount") &&
+      !DEFAULT_ROLE_GRANTS.TEACHER.includes("payment.discount"),
+  );
+  check(
+    "OWNER holds both with zero stored rows",
+    can("OWNER", "payment.discount", {}) && can("OWNER", "session.discount", {}),
+  );
+  const migration = readSource(join(ROOT, "prisma", "migrations", "20261201090000_y11_discounts", "migration.sql"));
+  check(
+    "The Y11 migration backfills OWNER and MANAGER rows for both actions on every BRANCH centre, keeping a centre's own row (static)",
+    /'payment\.discount'/.test(migration) && /'session\.discount'/.test(migration) &&
+      /\('OWNER'\), \('MANAGER'\)/.test(migration) && /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration),
+  );
+  const actions = readSource(join(ROOT, "app", "[locale]", "(center)", "sessions", "actions.ts"));
+  const reception = readSource(join(ROOT, "app", "[locale]", "(center)", "reception", "actions.ts"));
+  check(
+    "Every discount write checks its action server-side: the roster's payment, the desk's check-in, the session-wide set/clear (static)",
+    /discountNeedsPermission\(discount\.choice\) && !ctxCan\(ctx, "payment\.discount"\)/.test(actions) &&
+      /discountNeedsPermission\(discount\) && !ctxCan\(ctx, "payment\.discount"\)/.test(reception) &&
+      /if \(!ctxCan\(ctx, "session\.discount"\)\) return FORBIDDEN;/.test(actions),
   );
 }
 

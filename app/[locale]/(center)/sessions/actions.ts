@@ -74,6 +74,17 @@ import {
   type SessionActionState,
 } from "@/lib/validation/sessions";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
+import {
+  discountInputFrom,
+  discountNeedsPermission,
+  discountPreviewSchema,
+  paymentDiscountChoiceFrom,
+  paymentDiscountFieldsSchema,
+  sessionDiscountSchema,
+  type DiscountPreviewArgs,
+  type DiscountPreviewState,
+} from "@/lib/validation/discounts";
+import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -615,15 +626,27 @@ export async function recordPaymentAction(
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.record")) return FORBIDDEN;
 
-  const parsed = recordPaymentSchema.safeParse(Object.fromEntries(formData));
+  const fields = Object.fromEntries(formData);
+  const parsed = recordPaymentSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
   const { locale, sessionAttendeeId, paymentMethodId } = parsed.data;
+
+  // Y11 (D-Y11) — the discount the form chose: the session's own (default),
+  // removed, or this student's. Anything but the session's default needs
+  // `payment.discount`; the amounts are computed inside `recordPayment`.
+  const discountFields = paymentDiscountFieldsSchema.safeParse(fields);
+  if (!discountFields.success) return { error: "invalidDiscount" };
+  const discount = paymentDiscountChoiceFrom(discountFields.data);
+  if (!discount.ok) return { error: discount.error === "required" ? "discountReasonRequired" : discount.error };
+  if (discountNeedsPermission(discount.choice) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
 
   // The method is resolved inside the transaction, scoped to this centre and
   // to active methods only — a forged or stale id is refused there. The audit
   // row commits with the payment or not at all (SEC-60).
   const result = await prisma.$transaction(async (tx) => {
-    const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id);
+    const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id, {
+      discount: discount.choice,
+    });
     if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
     return recorded;
   }, WRITE_TRANSACTION_OPTIONS);
@@ -634,6 +657,92 @@ export async function recordPaymentAction(
   revalidateReceptionDesk(locale);
   return { status: "saved" };
 }
+
+// ── Discounts (Y11, D-Y11) ──────────────────────────────────────────────────
+
+/**
+ * The discount dialog's live preview: price, discount, collected, the parts
+ * each side bears and — for `center.profit.view` only, like the receipt —
+ * the two shares. Computed on the server by the same `discountedSplit` the
+ * payment uses (CLAUDE.md rule 3: no cut math in the browser). Read-only.
+ * Open to whoever may enter a discount here (`payment.discount` or
+ * `session.discount`).
+ */
+export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<DiscountPreviewState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return { ok: false, error: "forbidden" };
+  const { ctx, db } = scope;
+  if (!ctxCan(ctx, "payment.discount") && !ctxCan(ctx, "session.discount")) return { ok: false, error: "forbidden" };
+  const parsed = discountPreviewSchema.safeParse(args);
+  if (!parsed.success) return { ok: false, error: "invalidDiscount" };
+  const input = discountInputFrom(parsed.data);
+  if (!input.ok) return { ok: false, error: input.error, field: input.field };
+  // Scoped first (centerId + the visibility window), then the shared reader.
+  const visible = await db.sessions.findById(parsed.data.sessionId);
+  if (!visible) return { ok: false, error: "notFound" };
+  const preview = await previewSessionDiscount(prisma, ctx.center.id, visible.id, input.input);
+  if (!preview.ok) return { ok: false, error: preview.error };
+  const showProfit = ctxCan(ctx, "center.profit.view");
+  return {
+    ok: true,
+    price: preview.price,
+    discount: preview.split.discount,
+    collected: preview.split.amount,
+    centerPart: preview.split.centerPart,
+    teacherPart: preview.split.teacherPart,
+    centerShare: showProfit ? preview.split.centerShare : null,
+    teacherShare: showProfit ? preview.split.teacherShare : null,
+  };
+}
+
+/**
+ * "Discount for this session" (D-Y11 item 6) — `session.discount`. Sets or
+ * clears the session-wide discount every later payment here is pre-filled
+ * with; payments already recorded are never touched (CLAUDE.md rule 2).
+ * Audited `session.discount.set` / `session.discount.clear` on the change's
+ * own transaction (lib/db/discounts.ts).
+ */
+export async function setSessionDiscountAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx, db } = scope;
+  if (!ctxCan(ctx, "session.discount")) return FORBIDDEN;
+
+  const parsed = sessionDiscountSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, sessionId, intent } = parsed.data;
+  const visible = await db.sessions.findById(sessionId);
+  if (!visible) return NOT_FOUND;
+
+  let change: { input: DiscountInputValue; reason: string } | null = null;
+  if (intent === "set") {
+    const input = discountInputFrom(parsed.data);
+    if (!input.ok) return { fieldErrors: { [input.field]: input.error } };
+    const reason = parsed.data.discountReason ?? "";
+    if (reason.length === 0) return { fieldErrors: { discountReason: "required" } };
+    change = { input: input.input, reason };
+  }
+
+  const result = await setSessionDiscount(prisma, ctx.center.id, visible.id, change, ctx.user.id);
+  if (!result.ok) {
+    if (result.error === "reasonRequired") return { fieldErrors: { discountReason: "required" } };
+    if (result.error === "invalidSplit") return { fieldErrors: { discountBranchPart: result.error } };
+    if (result.error === "invalidDiscount" || result.error === "discountExceedsPrice") {
+      return { fieldErrors: { discountValue: result.error } };
+    }
+    return { error: result.error };
+  }
+
+  revalidateSessionDetail(locale, sessionId);
+  revalidateSessionList(locale);
+  revalidateReceptionDesk(locale);
+  return { status: intent === "set" ? "discountSet" : "discountCleared" };
+}
+
+type DiscountInputValue = Extract<ReturnType<typeof discountInputFrom>, { ok: true }>["input"];
 
 export async function voidPaymentAction(
   _state: SessionActionState,

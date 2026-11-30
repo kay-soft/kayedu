@@ -19,6 +19,8 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
+import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
+import { sessionDiscountStamp, sessionDiscountView } from "@/lib/db/discounts";
 import { Badge } from "@/components/ui/badge";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -206,6 +208,7 @@ export default async function SessionDetailPage({
             amount: activePayment.amount,
             methodLabel: activePayment.methodLabelSnapshot,
             refunded: activePayment.refunded,
+            discount: activePayment.discountSnapshot,
           }
         : null,
       consecutiveAbsences: 0,
@@ -283,6 +286,20 @@ export default async function SessionDetailPage({
   // day, book or enrol — never on a one-time session (it has no class).
   const canAdd = future ? canSearch && session.classGroupId !== null && (canBook || canEnrol) : canCheckIn;
   const canRecordPayment = ctxCan(ctx, "payment.record");
+  // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
+  // session" (`session.discount`, while the session can still take payments),
+  // and the discount line of every payment form here. A free session has none.
+  const sessionDiscount = sessionDiscountView(session);
+  const priced = session.priceSnapshot > 0;
+  const canSetSessionDiscount = ctxCan(ctx, "session.discount") && !rosterReadOnly && priced;
+  const discountSetup = priced
+    ? {
+        sessionId: session.id,
+        sessionDiscount,
+        stamp: sessionDiscountStamp(session),
+        canDiscount: ctxCan(ctx, "payment.discount"),
+      }
+    : undefined;
 
   // The confirm panel's photo (the anti-impersonation control, spec §5.1) must
   // be on the page before the panel opens — nothing is fetched on click. Only
@@ -332,7 +349,7 @@ export default async function SessionDetailPage({
   // The verbs live in the header's action bar (R10b). It exists only when at
   // least one of them is on offer — an empty bar would leave a gap on a phone.
   const hasActions =
-    canEnd || canDelete || (!rosterReadOnly && (canCancelSession || canReschedule));
+    canEnd || canDelete || canSetSessionDiscount || (!rosterReadOnly && (canCancelSession || canReschedule));
 
   const receiptCard = (
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
@@ -346,6 +363,7 @@ export default async function SessionDetailPage({
         voids={receipt.voids}
         refunds={receipt.refunds}
         unpaid={receipt.unpaid}
+        discounts={receipt.discounts}
         showOpenNote={!closed && !rosterReadOnly}
       />
       {closed ? (
@@ -386,6 +404,7 @@ export default async function SessionDetailPage({
             <SessionKindBadge kind={kind} />
             <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
             {session.priceSnapshot === 0 ? <Badge variant="warning">{t("zeroPriced")}</Badge> : null}
+            {sessionDiscount ? <SessionDiscountBadge discount={sessionDiscount} /> : null}
             <span className="inline-flex items-center gap-1.5 tabular-nums">
               <Clock className="size-4 text-text-muted" aria-hidden />
               {formatTimeRange(session.startTime, session.endTime, locale)}
@@ -432,6 +451,9 @@ export default async function SessionDetailPage({
                   noneLabel: tCommon("none"),
                 }}
               />
+              {canSetSessionDiscount ? (
+                <SessionDiscountButton sessionId={session.id} discount={sessionDiscount} />
+              ) : null}
               {canDelete ? <DeleteSessionButton sessionId={session.id} /> : null}
             </ActionBar>
           ) : null
@@ -487,6 +509,7 @@ export default async function SessionDetailPage({
             hasClass={session.classGroupId !== null}
             canEnrol={canEnrol}
             canBook={canBook}
+            discount={discountSetup}
           >
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <SessionRoster
@@ -499,6 +522,7 @@ export default async function SessionDetailPage({
               canRefund={ctxCan(ctx, "payment.refund")}
               paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
               readOnly={rosterReadOnly}
+              discount={discountSetup}
             />
 
             <BookedNotArrived

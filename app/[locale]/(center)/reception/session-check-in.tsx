@@ -15,6 +15,7 @@ import {
   type CheckInConfirmHandle,
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
 import {
   TypeAheadSearch,
   type TypeAheadHandle,
@@ -62,11 +63,14 @@ export function SessionCheckIn({
   sessionId,
   priceLabel,
   paymentMethods,
+  discount,
 }: {
   sessionId: string;
   /** The session's price, formatted on the server from `Session.priceSnapshot`. */
   priceLabel: string | null;
   paymentMethods: PaymentMethodOption[];
+  /** Y11 — the session's discount line in the confirm panel. */
+  discount?: PaymentDiscountSetup;
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
@@ -285,6 +289,7 @@ export function SessionCheckIn({
           priceLabel={priceLabel}
           paymentMethods={paymentMethods}
           defaultMethodId={lastMethodId}
+          discount={discount}
           onSaved={(result, methodId) => saved(result, methodId, panel.ready.student.name)}
           onCancel={cancelConfirm}
         />

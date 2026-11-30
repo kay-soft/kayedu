@@ -14,6 +14,11 @@ import {
 import { prisma } from "@/lib/db/client";
 import { recordPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import {
+  discountNeedsPermission,
+  paymentDiscountChoiceFrom,
+  paymentDiscountFieldsSchema,
+} from "@/lib/validation/discounts";
+import {
   resolveStudentInput,
   studentSessionState,
   validateReceptionSession,
@@ -297,9 +302,23 @@ export async function checkInAction(
   const db = scoped(ctx);
   const centerId = ctx.center.id;
 
-  const parsed = receptionCheckInSchema.safeParse(Object.fromEntries(formData));
+  const fields = Object.fromEntries(formData);
+  const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
   const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision } = parsed.data;
+
+  // Y11 (D-Y11) — the payment's discount: the session's own (default, checked
+  // against the stamp the desk saw), removed, or this student's. Anything but
+  // the session's default needs `payment.discount`. Refused before anything
+  // is written.
+  const discountFields = paymentDiscountFieldsSchema.safeParse(fields);
+  if (!discountFields.success) return { error: "invalidDiscount" };
+  const discountChoice = paymentDiscountChoiceFrom(discountFields.data);
+  if (!discountChoice.ok) {
+    return { error: discountChoice.error === "required" ? "discountReasonRequired" : discountChoice.error };
+  }
+  const discount = discountChoice.choice;
+  if (paymentMethodId && discountNeedsPermission(discount) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
 
   // R7: the desk only ever checks in to *today's* open sessions of this
   // centre — re-checked here for every submit, not just hidden in the UI.
@@ -351,6 +370,7 @@ export async function checkInAction(
       studentProfileId,
       actorUserId: ctx.user.id,
       paymentMethodId,
+      discount,
     });
     revalidateReception(locale);
     revalidateAffectedSession(locale, sessionId);
@@ -451,7 +471,7 @@ export async function checkInAction(
 
     // The audit row commits with the payment or not at all (SEC-60).
     const result = await prisma.$transaction(async (tx) => {
-      const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id);
+      const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id, { discount });
       if (recorded.ok) await writePaymentRecordAudit(tx, centerId, ctx.user.id, recorded.payment);
       return recorded;
     }, WRITE_TRANSACTION_OPTIONS);

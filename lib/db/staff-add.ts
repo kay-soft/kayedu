@@ -9,7 +9,7 @@ import { sessionDisplayName } from "../session-label.ts";
 import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { centerGradeById } from "./catalog.ts";
-import { recordPayment, writePaymentRecordAudit } from "./payments.ts";
+import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "./payments.ts";
 import { claimClassSeat, isBlockedFromClass } from "./reservations.ts";
 import { runInTransaction, SessionClosedError, type SessionClosedReason } from "./session-lifecycle.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -312,9 +312,11 @@ export async function enrolAndCheckIn(
     actorUserId: string;
     /** Null = check in without recording a payment (a role without `payment.record`, or none chosen). */
     paymentMethodId: string | null;
+    /** Y11 (D-Y11) — the payment's discount choice; the session's own by default. */
+    discount?: PaymentDiscountChoice;
   },
 ): Promise<EnrolAndCheckInResult> {
-  const { centerId, session, studentProfileId, actorUserId, paymentMethodId } = params;
+  const { centerId, session, studentProfileId, actorUserId, paymentMethodId, discount } = params;
   if (!session.classGroupId) return { ok: false, error: "noClass" };
   const classGroupId = session.classGroupId;
   try {
@@ -365,7 +367,7 @@ export async function enrolAndCheckIn(
         let payment: Payment | null = null;
         const payable = attendee.attendanceStatus === "PRESENT" || attendee.attendanceStatus === "LATE";
         if (paymentMethodId && payable) {
-          const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, actorUserId);
+          const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, actorUserId, { discount });
           if (!recorded.ok) {
             if (recorded.error !== "alreadyPaid") {
               throw new RollBack({ ok: false, error: "payment", paymentError: recorded.error });

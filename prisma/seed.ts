@@ -77,7 +77,9 @@ import {
   issueStudentInvitation,
 } from "../lib/db/parents.ts";
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
-import { recordPayment } from "../lib/db/payments.ts";
+import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
+import { setSessionDiscount } from "../lib/db/discounts.ts";
+import type { DiscountInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { confirmReservation, reserveOrEnroll, rejectReservation } from "../lib/db/reservations.ts";
@@ -1341,6 +1343,114 @@ async function seedSpecialSessions(ctx: Centre, catalog: Catalog, today: Date) {
   }
 }
 
+/**
+ * Y11 (D-Y11): discounts in Downtown's history, through the real writers —
+ * `recordPayment` with `historicalBackfill` (lib/money.ts `discountedSplit`
+ * computes every amount) and `setSessionDiscount`. Two past one-time sessions
+ * with Mr. Yasser, 150 EGP, a 20 % cut (base: branch 30, teacher 120):
+ * - "Revision clinic (discounts)": one discount per bearer — the branch bears
+ *   10 %, the teacher bears 20 EGP, and a 30 EGP split (branch 10, teacher 20);
+ * - "Mock exam (session discount)": a session-wide 10 % the branch bears, two
+ *   students paying with it (source SESSION).
+ * Both are closed at the end of their slot. RESUMABLE: a closed session is
+ * finished; an open one is picked up (existing payments are kept).
+ */
+async function seedDiscounts(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.yasser;
+  const method = ctx.methods[0];
+  if (!teacherId || !method) return;
+  // Five students who are not the named demo accounts.
+  const students = ctx.students.filter((student) => !student.login).slice(-5);
+  if (students.length < 5) return;
+
+  const plans: {
+    title: string;
+    daysAgo: number;
+    sessionDiscount?: { input: DiscountInput; reason: string };
+    payers: { profileId: string; discount?: PaymentDiscountChoice }[];
+  }[] = [
+    {
+      title: "Revision clinic (discounts)",
+      daysAgo: 6,
+      payers: [
+        { profileId: students[0].profileId, discount: { mode: "custom", input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason: "Sibling discount" } },
+        { profileId: students[1].profileId, discount: { mode: "custom", input: { kind: "FIXED", value: 2_000, bearer: "TEACHER" }, reason: "Teacher's own student" } },
+        { profileId: students[2].profileId, discount: { mode: "custom", input: { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 }, reason: "Hardship — shared with the teacher" } },
+      ],
+    },
+    {
+      title: "Mock exam (session discount)",
+      daysAgo: 8,
+      sessionDiscount: { input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason: "Mock exam week" },
+      payers: [{ profileId: students[3].profileId }, { profileId: students[4].profileId }],
+    },
+  ];
+
+  for (const plan of plans) {
+    const date = skipFriday(addDays(today, -plan.daysAgo));
+    const dayKey = dateKey(date);
+    let session = await prisma.session.findFirst({ where: { centerId, classGroupId: null, title: plan.title } });
+    if (session?.closedAt) continue;
+    if (!session) {
+      session = await prisma.session.create({
+        data: {
+          centerId,
+          classGroupId: null,
+          title: plan.title,
+          isManual: true,
+          teacherId,
+          roomId: ctx.rooms[3]?.id ?? ctx.rooms[0]?.id ?? null,
+          date,
+          startTime: "18:00",
+          endTime: "20:00",
+          priceSnapshot: 15_000,
+          centerShareType: "PERCENTAGE",
+          centerShareValue: 20,
+        },
+      });
+    }
+    const sessionId = session.id;
+    if (plan.sessionDiscount && !session.discountKind) {
+      const set = await setSessionDiscount(prisma, centerId, sessionId, plan.sessionDiscount, ctx.actorId, { historicalBackfill: true });
+      if (!set.ok) throw new Error(`Session discount ${plan.title}: ${set.error}`);
+    }
+    for (const payer of plan.payers) {
+      let attendee = await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId: payer.profileId } });
+      if (!attendee) {
+        attendee = await createAttendance(
+          prisma,
+          { centerId, sessionId, studentProfileId: payer.profileId, enrollmentId: null, isDropIn: true, recordedBy: receptionist },
+          { historicalBackfill: true, status: "PRESENT" },
+        );
+      }
+      if ((await prisma.payment.count({ where: { centerId, sessionAttendeeId: attendee.id } })) > 0) continue;
+      const attendeeId = attendee.id;
+      const paid = await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendeeId, method.id, receptionist, {
+          historicalBackfill: true,
+          discount: payer.discount,
+        });
+        // payment.record and payment.discount, on the payment's own transaction.
+        if (recorded.ok) await writePaymentRecordAudit(tx, centerId, receptionist, recorded.payment);
+        return recorded;
+      }, WRITE_TRANSACTION_OPTIONS);
+      if (!paid.ok) throw new Error(`Discounted payment in ${plan.title}: ${paid.error}`);
+    }
+    const checkInAt = zonedDateTimeToUtc(dayKey, toMinutes("18:05"), ctx.tz);
+    await prisma.sessionAttendee.updateMany({ where: { sessionId, attendanceStatus: { not: "ABSENT" } }, data: { recordedAt: checkInAt } });
+    await prisma.payment.updateMany({ where: { sessionId }, data: { recordedAt: checkInAt } });
+    const closed = await closeSession(prisma, centerId, sessionId, {
+      closedBy: receptionist,
+      now: zonedDateTimeToUtc(dayKey, toMinutes("20:05"), ctx.tz),
+    });
+    if (!closed.ok) throw new Error(`Close ${plan.title}: ${closed.error}`);
+    line(`  discounts: "${plan.title}" on ${dayKey} (${plan.payers.length} payment(s))`);
+  }
+}
+
 // ── Money and workflow ───────────────────────────────────────────────────────
 
 async function seedSettlements(ctx: Centre, today: Date, historyStart: Date) {
@@ -1878,6 +1988,8 @@ async function main() {
     await seedHistory(ctx, today, historyStart, holidayKeys);
     await seedToday(ctx, today);
     await seedSpecialSessions(ctx, catalog, today);
+    // Y11 — before the settlements, so a period settlement claims their net teacher share.
+    await seedDiscounts(ctx, today);
     await seedSettlements(ctx, today, historyStart);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);

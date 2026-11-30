@@ -9,6 +9,7 @@ import {
   type CheckInConfirmStudent,
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
 import type { SessionActionState } from "@/lib/validation/sessions";
@@ -52,6 +53,7 @@ export function SessionCheckInProvider({
   hasClass,
   canEnrol,
   canBook,
+  discount,
   children,
 }: {
   sessionId: string;
@@ -70,6 +72,8 @@ export function SessionCheckInProvider({
   canEnrol: boolean;
   /** Y8 — `approvals.manage`: book a future session for a student. */
   canBook: boolean;
+  /** Y11 — the session's discount line in the panel (absent: none offered). */
+  discount?: PaymentDiscountSetup;
   children: React.ReactNode;
 }) {
   const t = useTranslations("Reception");
@@ -147,6 +151,7 @@ export function SessionCheckInProvider({
               paymentMethods={paymentMethods}
               recordPayment={canRecordPayment}
               defaultMethodId={lastMethodId}
+              discount={discount}
               onSaved={(result, methodId) => saved(result, methodId, target.name)}
               onCancel={cancel}
             />

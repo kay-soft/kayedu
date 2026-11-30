@@ -112,6 +112,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
         voids={receipt.voids}
         refunds={receipt.refunds}
         unpaid={receipt.unpaid}
+        discounts={receipt.discounts}
         showOpenNote={!readOnly}
       />
     </DetailCard>

@@ -750,6 +750,16 @@
 
 ---
 
+## 77. Discounts in a PERSONAL workspace
+
+**What it is.** The Y11 discount — on one payment or session-wide — for a teacher's own workspace sessions: the same dialog, badge and receipt lines on the workspace roster.
+
+**Why deferred.** Out of scope for Y11 by decision (D-Y11 item 11). A workspace's cut is a forced 0 (D-W24), so the teacher already bears every piastre: "who bears it" has one answer, and the branch-side surfaces (Analytics' by-staff view, the matrix actions) do not exist in a workspace. Workspace payments pass `discount: none` explicitly.
+
+**Depends on.** A workspace authorisation for it (`workspaceCan`, and an assistant catalogue entry if assistants may give one — W-C3 / D-W17), the workspace roster and receipt, and the teacher's Earnings showing discounts given in a workspace.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.
@@ -762,6 +772,6 @@ Already listed in `00-master-product-spec.md` §6 before it became a pointer. Re
 | **University workflows** | A different institution shape entirely (credits, faculties, semesters) — not a configuration of the current model. |
 | **Marketplace monetization** | Discover is a browse surface, not a market; taking a platform cut of a center's revenue is a business-model change, not a feature. |
 | **Student debt / credit balances** | Explicitly rejected (§2): attend = pay, or not counted. Refunds at M14 are **cash-back only** and deliberately create no balance (`00-master-product-spec.md` §5 "Refunds"). |
-| **Packages / subscriptions / discounts** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. Revisit only with a designed answer for how a discounted session snapshots. |
+| **Packages / subscriptions / prepaid** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. **Discounts left this row at Y11 (D-Y11)** with the designed answer it asked for: a discount is an amount off one payment's price, frozen on that payment with the part each side bore (`00-master-product-spec.md` §5 "Center cut with a discount"). A package or subscription still needs its own: money taken once for many sessions has no single session to snapshot against. |
 | **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. |
 | **Full parent portal (as previously scoped)** | **No longer deferred.** A parent role and a per-child mirror of the student portal are Phase 1 as of M16 (`00-master-product-spec.md` §4.5). What stays out is everything §6 originally bundled under "parent portal" that belongs to other entries here: parent messaging (entry 9), homework/grades visibility (entry 5), and online payment by a parent (entry 7). |

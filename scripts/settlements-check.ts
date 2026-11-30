@@ -18,7 +18,7 @@
 import { gatePrisma } from "./lib/gate-db.ts";
 import { scopedData, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
-import { recordPayment } from "../lib/db/payments.ts";
+import { recordPayment, type PaymentDiscountChoice } from "../lib/db/payments.ts";
 import {
   ensureDefaultPaymentMethods,
   listActivePaymentMethods,
@@ -580,6 +580,53 @@ async function main() {
   const refundsInB = await prisma.refund.findMany({ where: scopedWhere(centerB.id) });
   check("Center B has zero Settlement rows despite Center A's activity", settlementsInB.length === 0);
   check("Center B has zero Refund rows despite Center A's activity", refundsInB.length === 0);
+
+  await checkDiscountedClaims(centerA.id, classFixed.id, teacherA.id, actorId);
+}
+
+// ── Y11 (D-Y11): a settlement claims the NET teacher share ───────────────────
+//
+// A discount the teacher bears is already out of `teacherShareSnapshot`; a
+// settlement sums that frozen column and nothing else, so the claim is net.
+async function checkDiscountedClaims(centerId: string, classGroupId: string, teacherId: string, actorId: string) {
+  console.log("");
+  console.log("Y11 — settlements claim the net teacher share");
+  const session = await makeSession(centerId, classGroupId, teacherId, new Date("2026-05-18T00:00:00Z"));
+  const methodId = await fixtureMethodId(centerId);
+  const pay = async (code: string, discount: PaymentDiscountChoice) => {
+    const { profile } = await makeStudent(centerId, code);
+    const attendee = await createAttendance(prisma, {
+      centerId, sessionId: session.id, studentProfileId: profile.id,
+      enrollmentId: null, isDropIn: true, recordedBy: actorId,
+    }, { historicalBackfill: true, status: "PRESENT" });
+    const result = await prisma.$transaction((tx) =>
+      recordPayment(tx, centerId, attendee.id, methodId, actorId, { historicalBackfill: true, discount }),
+    );
+    if (!result.ok) throw new Error(`recordPayment failed: ${result.error}`);
+    return result.payment;
+  };
+  const reason = "Settlements check";
+  const teacherBore = await pay("SCD1", { mode: "custom", input: { kind: "FIXED", value: 2_000, bearer: "TEACHER" }, reason });
+  const branchBore = await pay("SCD2", { mode: "custom", input: { kind: "FIXED", value: 1_000, bearer: "BRANCH" }, reason });
+  const base = PRICE - FIXED_CUT;
+  check(
+    "The teacher-borne discount is already out of the frozen teacher share; the branch-borne one leaves it whole",
+    teacherBore.teacherShareSnapshot === base - 2_000 && branchBore.teacherShareSnapshot === base,
+    JSON.stringify({ teacherBore, branchBore }),
+  );
+  const settled = await prisma.$transaction((tx) => createSessionSettlement(tx, centerId, session.id, actorId));
+  const claims = settled.ok
+    ? await prisma.settlementClaim.findMany({ where: { centerId, settlementId: settled.settlement.id } })
+    : [];
+  const claimOf = (paymentId: string) => claims.find((claim) => claim.paymentId === paymentId)?.teacherShare;
+  check(
+    "Each claim carries the payment's net teacher share, and the total is their sum (no discount subtracted twice)",
+    settled.ok && claims.length === 2 &&
+      claimOf(teacherBore.id) === teacherBore.teacherShareSnapshot &&
+      claimOf(branchBore.id) === branchBore.teacherShareSnapshot &&
+      settled.settlement.totalAmount === teacherBore.teacherShareSnapshot + branchBore.teacherShareSnapshot,
+    JSON.stringify({ settled, claims }),
+  );
 }
 
 main()

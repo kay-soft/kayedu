@@ -77,6 +77,18 @@ export type ReceiptRefund = {
   reason: string;
 };
 
+/** Y11 — a discounted payment, as the receipt lists it (D-Y11 item 8). */
+export type ReceiptDiscount = {
+  paymentId: string;
+  studentName: string;
+  price: number;
+  discount: number;
+  centerPart: number;
+  teacherPart: number;
+  amount: number;
+  refunded: boolean;
+};
+
 /** A PRESENT/LATE attendee with no payment (SEC-07). */
 export type ReceiptUnpaid = {
   attendeeId: string;
@@ -91,6 +103,7 @@ export type SessionReceiptView = {
   voids: ReceiptVoid[];
   refunds: ReceiptRefund[];
   unpaid: ReceiptUnpaid[];
+  discounts: ReceiptDiscount[];
 };
 
 /**
@@ -154,5 +167,6 @@ export async function loadSessionReceiptView(
       studentName: fullName(line.studentName),
       status: line.status,
     })),
+    discounts: lines.discounts.map((line) => ({ ...line, studentName: fullName(line.studentName) })),
   };
 }

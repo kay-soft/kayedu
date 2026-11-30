@@ -1361,7 +1361,17 @@
       "voidsTitle": "دفعات مُلغاة",
       "voidMeta": "أُلغيت {time} بواسطة {name}",
       "refundsTitle": "المستردات",
-      "refundMeta": "استُردت {time} بواسطة {name}"
+      "refundMeta": "استُردت {time} بواسطة {name}",
+      "gross": "الإجمالي (بالسعر الكامل)",
+      "discountsBranch": "خصومات يتحمّلها الفرع",
+      "discountsTeacher": "خصومات يتحمّلها المعلّم",
+      "discountsYouBore": "خصومات تحمّلتها",
+      "discountsTitle": "الخصومات",
+      "discountLine": "السعر {price} · الخصم {discount} · المُحصَّل {collected}",
+      "discountBorneBranch": "يتحمّله الفرع",
+      "discountBorneTeacher": "يتحمّله المعلّم",
+      "discountBorneSplit": "مقسوم: الفرع {branch}، المعلّم {teacher}",
+      "discountRefunded": "تم استرداده لاحقًا"
     },
     "settlement": {
       "status": "التسوية: {status}",
@@ -1454,7 +1464,13 @@
       "oneOffRequired": "أدخل عنوان الحصة وسعرها.",
       "matchFound": "هذا الحساب لم يعد موجودًا.",
       "staffMember": "لديه دور آخر في هذا الفرع.",
-      "privilegedPerson": "لا يمكن إضافة هذا الحساب كمدرس."
+      "privilegedPerson": "لا يمكن إضافة هذا الحساب كمدرس.",
+      "invalidDiscount": "أدخل نسبة صحيحة من ١ إلى ١٠٠، أو مبلغًا أكبر من صفر.",
+      "discountExceedsPrice": "الخصم أكبر من السعر.",
+      "invalidSplit": "نصيب الفرع يجب أن يكون مبلغًا من صفر حتى قيمة الخصم.",
+      "discountExceedsShare": "حصة هذا الطرف أصغر من نصيبه في الخصم. اختر طرفًا آخر أو خصمًا أصغر.",
+      "sessionDiscountChanged": "تغيّر خصم هذه الحصة للتو. النموذج يعرض الخصم الحالي الآن — راجعه ثم أكّد مرة أخرى.",
+      "discountReasonRequired": "اكتب سببًا للخصم."
     },
     "emptyHint": "تأتي الحصص من الجدول الأسبوعي لكل فصل ومدته. وسّع نطاق التاريخ أو امسح أحد عوامل التصفية.",
     "clearFilters": "مسح عوامل التصفية",
@@ -1733,7 +1749,20 @@
       "badge": "الإدارة الكاملة — {organization}"
     },
     "zeroHint": "لا نشاط في هذا النطاق",
-    "auditLink": "سجل التدقيق"
+    "auditLink": "سجل التدقيق",
+    "discounts": {
+      "title": "الخصومات",
+      "description": "{count, plural, zero {لا دفعات مخصومة} one {دفعة مخصومة واحدة} two {دفعتان مخصومتان} few {# دفعات مخصومة} many {# دفعة مخصومة} other {# دفعة مخصومة}} في هذه الفترة. المُحصَّل والحصص أعلاه صافية منها بالفعل.",
+      "total": "الخصومات الممنوحة",
+      "gross": "بالسعر الكامل: {amount}",
+      "branch": "يتحمّلها الفرع",
+      "teacher": "يتحمّلها المعلّمون",
+      "byStaffTitle": "حسب من منحها",
+      "byStaffHint": "الموظف الذي سجّل كل دفعة مخصومة.",
+      "unknownStaff": "موظف سابق",
+      "staffCount": "{count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}}",
+      "staffParts": "تحمّل الفرع {branch} · تحمّل المعلّمون {teacher}"
+    }
   },
   "Expenses": {
     "title": "المصروفات",
@@ -2431,7 +2460,9 @@
         "assessment_manage_own": "إدارة امتحاناته وواجباته",
         "audit_view": "عرض سجل التدقيق",
         "parent_link_manage": "إدارة ربط أولياء الأمور",
-        "session_close": "إنهاء الحصص"
+        "session_close": "إنهاء الحصص",
+        "payment_discount": "منح خصم على دفعة",
+        "session_discount": "تحديد خصم للحصة كلها"
       },
       "notGrantable": "لا يُمنح لهذا الدور أبدًا — حماية من المنصة، وليس إعدادًا للفرع.",
       "cellLabel": "{action} — {role}",
@@ -2551,7 +2582,9 @@
       "net": "المُحصَّل بعد الاستردادات",
       "paidOut": "صُرف لك",
       "notPaidOut": "لم يُصرف بعد",
-      "paidOutHint": "المصروف = التسويات التي دفعها لك الفرع عن حصص هذه الفترة. أموال الفروع فقط — مساحات العمل لا تُسوّى أبدًا."
+      "paidOutHint": "المصروف = التسويات التي دفعها لك الفرع عن حصص هذه الفترة. أموال الفروع فقط — مساحات العمل لا تُسوّى أبدًا.",
+      "discountsYouBore": "خصومات تحمّلتها (مخصومة من حصتك بالفعل)",
+      "discountsTeacherBore": "خصومات تحمّلها المعلّم (مخصومة من الحصة بالفعل)"
     },
     "workspaces": {
       "title": "مساحات العمل",
@@ -3780,13 +3813,18 @@
       "ONBOARDING": "قيد الإعداد",
       "GRACE": "فترة سماح",
       "SUSPENDED": "موقوف",
-      "ARCHIVED": "مؤرشف"
+      "ARCHIVED": "مؤرشف",
+      "PERCENT": "نسبة مئوية",
+      "BRANCH": "الفرع",
+      "TEACHER": "المعلّم",
+      "SPLIT": "مقسوم"
     },
     "actions": {
       "payment": {
         "void": "إلغاء دفعة",
         "refund": "استرداد دفعة",
-        "record": "تسجيل دفعة"
+        "record": "تسجيل دفعة",
+        "discount": "خصم على دفعة"
       },
       "attendance": {
         "correct": "تعديل الحضور"
@@ -3823,6 +3861,10 @@
         "reschedule": "أُعيدت جدولة حصة",
         "rooms": {
           "update": "تغيّرت قاعات حصة"
+        },
+        "discount": {
+          "set": "تحديد خصم للحصة",
+          "clear": "إزالة خصم الحصة"
         }
       },
       "center": {
@@ -3931,7 +3973,12 @@
       "status": "الحالة",
       "attendanceStatus": "الحضور",
       "totalAmount": "الإجمالي",
-      "timezone": "المنطقة الزمنية"
+      "timezone": "المنطقة الزمنية",
+      "discountKind": "نوع الخصم",
+      "discountBearer": "يتحمّله",
+      "discountSnapshot": "الخصم",
+      "discountCenterPartSnapshot": "نصيب الفرع",
+      "discountTeacherPartSnapshot": "نصيب المعلّم"
     },
     "unknownAction": "تغيير آخر",
     "diffSet": "{field}: {after}",
@@ -5544,6 +5591,71 @@
       "required": "هذا الحقل مطلوب.",
       "tooLong": "هذا أطول من اللازم.",
       "failed": "حدث خطأ ما. حاول مرة أخرى."
+    }
+  },
+  "Discounts": {
+    "button": "خصم",
+    "badge": "خصم",
+    "badgeLabel": "خصم: {amount}",
+    "sessionBadge": "خصم الحصة · {value}",
+    "sessionBadgeLabel": "خصم الحصة: {value}",
+    "sessionButton": "خصم لهذه الحصة",
+    "sessionButtonEdit": "تعديل خصم الحصة",
+    "bearerShort": {
+      "BRANCH": "يتحمّله الفرع",
+      "TEACHER": "يتحمّله المعلّم",
+      "SPLIT": "مقسوم بين الفرع والمعلّم"
+    },
+    "control": {
+      "custom": "خصم {amount} · {bearer}",
+      "session": "خصم الحصة {value} · {bearer}",
+      "removed": "تمت إزالة خصم الحصة لهذا الطالب.",
+      "change": "تغيير",
+      "remove": "إزالة",
+      "restore": "استخدام خصم الحصة",
+      "edit": "تعديل"
+    },
+    "dialog": {
+      "paymentTitle": "خصم على هذه الدفعة",
+      "paymentDescription": "يُخصم من سعر هذا الطالب في هذه الحصة فقط. لا رصيد ولا دين: لا شيء يُرحَّل.",
+      "sessionTitle": "خصم لهذه الحصة",
+      "sessionDescription": "كل دفعة تُسجَّل في هذه الحصة من الآن تبدأ بهذا الخصم. الدفعات المسجّلة سابقًا لا تتغيّر.",
+      "kind": "نوع الخصم",
+      "percent": "نسبة مئوية",
+      "amount": "مبلغ",
+      "valuePercent": "نسبة الخصم (١–١٠٠)",
+      "valueAmount": "مبلغ الخصم (ج.م)",
+      "bearer": "من يتحمّله",
+      "bearerBranch": "الفرع",
+      "bearerTeacher": "المعلّم",
+      "bearerSplit": "مقسوم",
+      "bearerHint": {
+        "BRANCH": "يُخصم من حصة الفرع. حصة المعلّم كما هي.",
+        "TEACHER": "يُخصم من حصة المعلّم. حصة الفرع كما هي.",
+        "SPLIT": "اكتب نصيب الفرع، ويتحمّل المعلّم الباقي."
+      },
+      "branchPart": "نصيب الفرع (ج.م)",
+      "branchPartHint": "يتحمّل المعلّم باقي الخصم.",
+      "reason": "السبب",
+      "reasonPlaceholder": "لماذا هذا الخصم؟",
+      "preview": "معاينة",
+      "price": "السعر",
+      "discount": "الخصم",
+      "collected": "المُحصَّل",
+      "branchBears": "يتحمّل الفرع",
+      "teacherBears": "يتحمّل المعلّم",
+      "branchShare": "حصة الفرع",
+      "teacherShare": "حصة المعلّم",
+      "previewIdle": "أدخل قيمة لترى المبلغ المُحصَّل ومن يتحمّل الخصم.",
+      "previewFailed": "تعذّر تحميل المعاينة. تحقّق من الاتصال وحاول مرة أخرى.",
+      "cancel": "إلغاء",
+      "apply": "تطبيق الخصم",
+      "save": "حفظ الخصم",
+      "remove": "إزالة الخصم"
+    },
+    "toast": {
+      "set": "تم حفظ خصم الحصة. الدفعات الجديدة هنا تبدأ به.",
+      "cleared": "تمت إزالة خصم الحصة. الدفعات المسجّلة تحتفظ بخصمها."
     }
   }
 }

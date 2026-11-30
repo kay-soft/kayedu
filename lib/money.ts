@@ -120,3 +120,112 @@ export function centerCutError(
   if (!Number.isInteger(shareValue) || shareValue < 0 || shareValue > MAX_PRICE_PIASTRES) return "invalidAmount";
   return shareValue > price ? "fixedAbovePrice" : null;
 }
+
+// ── Discounts (Y11, D-Y11) ──────────────────────────────────────────────────
+
+export type DiscountKind = "PERCENT" | "FIXED";
+export type DiscountBearer = "BRANCH" | "TEACHER" | "SPLIT";
+
+/** A discount as staff entered it. */
+export type DiscountInput = {
+  kind: DiscountKind;
+  /** PERCENT: a whole percent 1–100. FIXED: piastres, ≥ 1. */
+  value: number;
+  bearer: DiscountBearer;
+  /** SPLIT only: the piastres the branch bears; the teacher bears the rest. */
+  branchPart?: number | null;
+};
+
+export type DiscountError =
+  /** Not a whole percent 1–100 / a whole positive amount, or it rounds to 0 (or the price is 0). */
+  | "invalidDiscount"
+  /** More than the price. */
+  | "discountExceedsPrice"
+  /** SPLIT: the branch's part is not a whole amount from 0 to the discount. */
+  | "invalidSplit"
+  /** A side's part is larger than that side's share of the full price. */
+  | "discountExceedsShare";
+
+export type DiscountedSplit = ShareSplit & {
+  /** Collected: price − discount. */
+  amount: number;
+  /** Piastres taken off the price (0 with no discount). */
+  discount: number;
+  /** The discount's part taken off the centre's share. */
+  centerPart: number;
+  /** The discount's part taken off the teacher's share. */
+  teacherPart: number;
+};
+
+/**
+ * **The one discount step** (Y11, D-Y11 item 3) — server only, like every cut
+ * computation (CLAUDE.md rule 3); the dialog's live preview asks the server.
+ *
+ *   1. The base shares are the cut of the **full price** P, exactly as
+ *      without a discount (`splitShare`): baseCenter, baseTeacher = P − baseCenter.
+ *   2. D = round(P × percent / 100) for PERCENT, the amount for FIXED; 0 < D ≤ P.
+ *   3. The bearer splits D into centerPart + teacherPart (Branch: all centre;
+ *      Teacher: all teacher; Split: the branch's typed part, the rest teacher).
+ *   4. centerShare = baseCenter − centerPart, teacherShare = baseTeacher −
+ *      teacherPart — refused (`discountExceedsShare`) when a part is larger
+ *      than its side's base share, never clamped.
+ *
+ * So centerShare + teacherShare = amount = P − D, always (also a CHECK on
+ * `Payment`). With no discount this is exactly `splitShare(P, …)`.
+ */
+export function discountedSplit(
+  price: number,
+  shareType: ShareType,
+  shareValue: number,
+  discount: DiscountInput | null,
+): { ok: true; split: DiscountedSplit } | { ok: false; error: DiscountError } {
+  const base = splitShare(price, shareType, shareValue);
+  if (!discount) {
+    return { ok: true, split: { ...base, amount: price, discount: 0, centerPart: 0, teacherPart: 0 } };
+  }
+  const amountOff = discountAmount(price, discount.kind, discount.value);
+  if (amountOff === null) return { ok: false, error: "invalidDiscount" };
+  if (amountOff > price) return { ok: false, error: "discountExceedsPrice" };
+
+  let centerPart: number;
+  if (discount.bearer === "BRANCH") centerPart = amountOff;
+  else if (discount.bearer === "TEACHER") centerPart = 0;
+  else {
+    const part = discount.branchPart;
+    if (part === null || part === undefined || !Number.isInteger(part) || part < 0 || part > amountOff) {
+      return { ok: false, error: "invalidSplit" };
+    }
+    centerPart = part;
+  }
+  const teacherPart = amountOff - centerPart;
+  if (centerPart > base.centerShare || teacherPart > base.teacherShare) {
+    return { ok: false, error: "discountExceedsShare" };
+  }
+  return {
+    ok: true,
+    split: {
+      centerShare: base.centerShare - centerPart,
+      teacherShare: base.teacherShare - teacherPart,
+      amount: price - amountOff,
+      discount: amountOff,
+      centerPart,
+      teacherPart,
+    },
+  };
+}
+
+/**
+ * The piastres a discount takes off a price, or null when it is not a valid
+ * discount (a percent outside 1–100, an amount below 1 piastre or above the
+ * price cap, or one that rounds to 0). Not clamped to the price: the caller
+ * refuses `discountExceedsPrice`.
+ */
+function discountAmount(price: number, kind: DiscountKind, value: number): number | null {
+  if (!Number.isInteger(value) || value < 1) return null;
+  if (kind === "PERCENT") {
+    if (value > 100) return null;
+    const off = Math.round((price * value) / 100);
+    return off > 0 ? off : null;
+  }
+  return value > MAX_PRICE_PIASTRES ? null : value;
+}

@@ -8,16 +8,19 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // "the moment a scoped helper accepts a list, 'is this query isolated?'
 // stops being answerable by inspection").
 import {
+  discountTotals,
   expenseTotals,
   revenueTotals,
   studentCounts,
   teacherCounts,
   type DateRange,
+  type DiscountTotals,
   type ExpenseTotals,
   type RevenueTotals,
   type StudentCounts,
   type TeacherCounts,
 } from "./analytics.ts";
+import { sumMoney } from "./money-sums.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -72,6 +75,25 @@ export async function revenueTotalsRollup(
     branchIds.map((centerId) => revenueTotals(db, centerId, rangeFor(range, centerId), teacherId)),
   );
   return sumRevenue(rows);
+}
+
+/** Y11 — every branch's discounts, read one branch at a time and summed in memory. */
+export async function discountTotalsRollup(
+  db: Db,
+  branchIds: string[],
+  range: BranchRange,
+  teacherId?: string | null,
+): Promise<DiscountTotals> {
+  const rows = await Promise.all(
+    branchIds.map((centerId) => discountTotals(db, centerId, rangeFor(range, centerId), teacherId)),
+  );
+  return {
+    gross: sumMoney(rows.map((row) => row.gross)),
+    total: sumMoney(rows.map((row) => row.total)),
+    centerPart: sumMoney(rows.map((row) => row.centerPart)),
+    teacherPart: sumMoney(rows.map((row) => row.teacherPart)),
+    count: sumMoney(rows.map((row) => row.count)),
+  };
 }
 
 /** Per-branch figures, for a roll-up breakdown table — never fetched as one query. */

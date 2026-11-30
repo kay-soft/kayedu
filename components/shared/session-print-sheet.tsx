@@ -35,6 +35,7 @@ export async function SessionPrintSheet({
   roster,
   locale,
   timeZone,
+  teacherView = false,
 }: {
   centerName: string;
   className: string;
@@ -45,6 +46,8 @@ export async function SessionPrintSheet({
   roster: PrintRosterRow[];
   locale: string;
   timeZone: string;
+  /** Y11 — the teacher's own sheet: "Discounts you bore". */
+  teacherView?: boolean;
 }) {
   const t = await getTranslations("SessionPrint");
   const tAttendance = await getTranslations("Sessions.attendance");
@@ -92,6 +95,8 @@ export async function SessionPrintSheet({
           voids={receipt.voids}
           refunds={receipt.refunds}
           unpaid={receipt.unpaid}
+          discounts={receipt.discounts}
+          teacherView={teacherView}
         />
       </section>
 

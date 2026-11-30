@@ -30,6 +30,10 @@ const PRICING_ACTIONS = [
   "classGroup.update",
   "session.create",
   "session.shareOverride.update",
+  // Y11 (D-Y11) — discounts change what a session's payments collect.
+  "session.discount.set",
+  "session.discount.clear",
+  "payment.discount",
   "center.settings.update",
   "catalog.selection.update",
 ];
@@ -123,7 +127,14 @@ export async function loadAuditFeed(
     paymentIds.size
       ? db.payment.findMany({
           where: { centerId, id: { in: [...paymentIds] } },
-          select: { id: true, amount: true, sessionId: true, voidReason: true, studentProfile: { select: studentSelect } },
+          select: {
+            id: true,
+            amount: true,
+            sessionId: true,
+            voidReason: true,
+            discountReason: true,
+            studentProfile: { select: studentSelect },
+          },
         })
       : [],
     paymentIds.size
@@ -171,6 +182,8 @@ export async function loadAuditFeed(
     else if (row.action === "payment.refund") reason = refundByPayment.get(row.entityId)?.reason ?? null;
     else if (row.action === "attendance.correct") reason = change?.reason ?? null;
     else if (row.action === "expense.void") reason = expense?.voidReason ?? null;
+    // Y11 — a discount's reason lives on the payment (D-20).
+    else if (row.action === "payment.discount") reason = payment?.discountReason ?? null;
     const amountFrom = (value: unknown) => (typeof value === "number" ? value : null);
     return {
       id: row.id,

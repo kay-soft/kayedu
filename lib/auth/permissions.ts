@@ -51,6 +51,13 @@ export const PERMISSIONS = [
   "payment.record",
   "payment.void",
   "payment.refund",
+  // Y11 (D-Y11) — a discount on one payment (`payment.discount`: entering one,
+  // or changing or removing the session's for one student) and the
+  // session-wide discount (`session.discount`). OWNER and MANAGER in the
+  // baseline; RECEPTIONIST grantable, off by default. Teachers see discounts
+  // and never set them (the ceiling below).
+  "payment.discount",
+  "session.discount",
   // Settlements (M14) — creating a settlement, and each DRAFT→APPROVED /
   // APPROVED→PAID transition, all gate on this one action.
   "settlement.manage",
@@ -111,7 +118,7 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
  * grant, say, RECEPTIONIST `analytics.center.view` if it wants to.
  */
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
-  TEACHER: ["center.profit.view", "analytics.center.view"],
+  TEACHER: ["center.profit.view", "analytics.center.view", "payment.discount", "session.discount"],
   // D-W30 / D-W11: centre staff never build, read or manage assessments.
   MANAGER: ["assessment.manage.own"],
   RECEPTIONIST: ["assessment.manage.own"],
@@ -260,6 +267,8 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "payment.record",
   "payment.void",
   "payment.refund",
+  "payment.discount",
+  "session.discount",
   "settlement.manage",
   "expense.manage",
   "analytics.center.view",
