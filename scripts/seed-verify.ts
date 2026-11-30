@@ -83,7 +83,7 @@ import { hashAssistantCode } from "../lib/db/assistants.ts";
 import { ownedWorkspaceSources, sourceEarnings } from "../lib/db/teacher-earnings.ts";
 import { ownedWorkspaceWhere } from "../lib/db/workspaces.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
-import { readClassRequest, readSessionRequest } from "../lib/teacher-requests.ts";
+import { readClassRequest, readEndClassRequest, readRescheduleRequest, readSessionRequest } from "../lib/teacher-requests.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   FIXTURE_STALE_AFTER_MS,
@@ -305,6 +305,42 @@ async function main() {
     check(
       "Y9: teacher.nasrcity has a PENDING session request at Nasr City on her own class, with a preferred room",
       details !== null && ownClass === 1 && details.preferredRoomId !== null,
+      details ? JSON.stringify(details) : "missing",
+    );
+  }
+  // Y10 (D-Y10): two pending schedule requests at Downtown, each on the teacher's own row.
+  const mona = byEmail.get(mail("teacher.downtown"));
+  if (mona) {
+    const reschedule = await prisma.changeRequest.findFirst({
+      where: { requestedBy: mona.id, type: "RESCHEDULE_SESSION", status: "PENDING", center: { slug: "center-60-downtown" } },
+    });
+    const details = reschedule ? readRescheduleRequest(reschedule.payload) : null;
+    const session = details
+      ? await prisma.session.findFirst({
+          where: { id: details.sessionId, centerId: reschedule!.centerId, teacherId: mona.id, status: "SCHEDULED", rescheduledToId: null },
+          select: { date: true },
+        })
+      : null;
+    check(
+      "Y10: teacher.downtown has a PENDING reschedule request at Downtown on her own open session, to a later day",
+      details !== null && session !== null && details.date > session.date.toISOString().slice(0, 10) && details.reason !== null,
+      details ? JSON.stringify(details) : "missing",
+    );
+  }
+  if (sharedTeacher) {
+    const endClass = await prisma.changeRequest.findFirst({
+      where: { requestedBy: sharedTeacher.id, type: "END_CLASS", status: "PENDING", center: { slug: "center-60-downtown" } },
+    });
+    const details = endClass ? readEndClassRequest(endClass.payload) : null;
+    const klass = details
+      ? await prisma.classGroup.findFirst({
+          where: { id: details.classGroupId, centerId: endClass!.centerId, teacherId: sharedTeacher.id, active: true },
+          select: { endDate: true },
+        })
+      : null;
+    check(
+      "Y10: teacher.shared has a PENDING end-class request at Downtown on his own active class, before its current end",
+      details !== null && klass !== null && details.lastDate < klass.endDate.toISOString().slice(0, 10) && details.reason !== null,
       details ? JSON.stringify(details) : "missing",
     );
   }

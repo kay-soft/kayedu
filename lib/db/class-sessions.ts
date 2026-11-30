@@ -1199,6 +1199,8 @@ export async function updateClassWithSessions(
   classGroupId: string,
   input: ClassInput,
   options: ClassSessionsOptions,
+  /** Y10 (D-Y10): extra writes on the SAME transaction — approving an end-class request (`lib/db/approvals.ts`). */
+  hooks?: WriteHooks,
 ): Promise<UpdateClassResult> {
   const current = await loadPlan(db, centerId, classGroupId);
   if (!current) return { ok: false, error: "notFound" };
@@ -1236,6 +1238,7 @@ export async function updateClassWithSessions(
     dateKey(plan.endDate) !== dateKey(current.plan.endDate);
 
   return inClassTransaction(db, async (tx) => {
+    await hooks?.before?.(tx);
     const { extraRoomIds, ...fields } = input;
     await tx.classGroup.updateMany({ where: scopedWhere(centerId, { id: classGroupId }), data: fields });
     await writeClassExtraRooms(tx, centerId, classGroupId, extraRoomIds);
@@ -1280,6 +1283,7 @@ export async function updateClassWithSessions(
         ...(reprice ? { reprice } : {}),
       },
     });
+    await hooks?.after?.(tx, classGroupId);
     return { ok: true as const, report, reprice };
   });
 }
@@ -1377,14 +1381,24 @@ export async function deactivateClass(
   db: PrismaClient,
   centerId: string,
   classGroupId: string,
-  options: { actorUserId?: string | null; now?: Date } = {},
+  options: {
+    actorUserId?: string | null;
+    now?: Date;
+    /** Y10 (D-Y10): extra writes on the SAME transaction — approving an end-class request. */
+    hooks?: WriteHooks;
+  } = {},
 ): Promise<DeactivateClassResult> {
   const current = await loadPlan(db, centerId, classGroupId);
   if (!current) return { ok: false, error: "notFound" };
   if (!current.active) return { ok: false, error: "alreadyInactive" };
   const now = options.now ?? new Date();
 
-  return db.$transaction((tx) => writeDeactivation(tx, centerId, classGroupId, current, options.actorUserId, now), WRITE_TRANSACTION_OPTIONS);
+  return db.$transaction(async (tx) => {
+    await options.hooks?.before?.(tx);
+    const result = await writeDeactivation(tx, centerId, classGroupId, current, options.actorUserId, now);
+    await options.hooks?.after?.(tx, classGroupId);
+    return result;
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**

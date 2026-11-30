@@ -25,7 +25,10 @@ import { type ChangeRequestStatus, type ReservationStatus } from "@prisma/client
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { readFileSync } from "node:fs";
 import {
+  approveCancelRequest,
   approveClassRequest,
+  approveEndClassRequest,
+  approveRescheduleRequest,
   approveSessionRequest,
   declineTeacherRequest,
   resolveChangeRequest,
@@ -49,6 +52,13 @@ import { navForExperience, withPendingCount } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { fileScheduleRequest, withdrawChangeRequest } from "../lib/db/schedule-requests.ts";
+import { createClassWithSessions } from "../lib/db/class-sessions.ts";
+import { createAttendance } from "../lib/db/attendance.ts";
+import { recordPayment } from "../lib/db/payments.ts";
+import { refundPayment } from "../lib/db/refunds.ts";
+import { createPaymentMethod } from "../lib/db/payment-methods.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "../lib/db/session-lifecycle.ts";
 
 const prisma = await gatePrisma();
 
@@ -65,6 +75,7 @@ const SLUG_A = "approvals-check-a";
 const SLUG_B = "approvals-check-b";
 const SLUG_C = "approvals-check-c";
 const SLUG_D = "approvals-check-d";
+const SLUG_E = "approvals-check-e";
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string`. */
 const PENDING_CHANGE_REQUEST: ChangeRequestStatus = "PENDING";
 const PENDING_RESERVATION: ReservationStatus = "PENDING";
@@ -81,9 +92,10 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
-  const centers = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C, SLUG_D] } }, select: { id: true } });
+  const slugs = [SLUG_A, SLUG_B, SLUG_C, SLUG_D, SLUG_E];
+  const centers = await prisma.center.findMany({ where: { slug: { in: slugs } }, select: { id: true } });
   if (centers.length > 0) await deleteAuditRows(prisma, { centerId: { in: centers.map((center) => center.id) } });
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C, SLUG_D] } } });
+  await prisma.center.deleteMany({ where: { slug: { in: slugs } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "approvals-check-" } } });
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "Approvals-Check" } } });
@@ -492,6 +504,7 @@ async function main() {
   await checkOpenRequests(managerA.id);
   await checkBookingQueues(centerA.id, centerB.id, teacherA.id, managerA.id);
   await checkPendingCounts(centerA.id, centerB.id, teacherA.id, teacherB.id, managerA.id);
+  await checkScheduleRequests(managerA.id, centerA.id);
 }
 
 /**
@@ -900,14 +913,22 @@ async function checkPendingCounts(
   const rows = {
     classRequests: (await dbA.changeRequests.list({ status: "PENDING", type: "NEW_CLASS" }, { order: "asc" })).length,
     sessionRequests: (await dbA.changeRequests.list({ status: "PENDING", type: "NEW_SESSION" }, { order: "asc" })).length,
+    // Y10 (D-Y10): the Schedule changes tab.
+    scheduleChanges: (
+      await dbA.changeRequests.list(
+        { status: "PENDING", type: { in: ["RESCHEDULE_SESSION", "CANCEL_SESSION", "END_CLASS"] } },
+        { order: "asc" },
+      )
+    ).length,
     enrolments: (await dbA.reservations.listPending()).length,
     bookings: (await dbA.sessionBookings.listPending()).length,
     accountClaims: (await pendingClaimsForCenter(prisma, centerId)).length,
   };
   check(
-    "Each tab count equals the rows in that tab's queue (class, session, enrolments, bookings, claims)",
+    "Each tab count equals the rows in that tab's queue (class, session, schedule changes, enrolments, bookings, claims)",
     counts.classRequests === rows.classRequests &&
       counts.sessionRequests === rows.sessionRequests &&
+      counts.scheduleChanges === rows.scheduleChanges &&
       counts.enrolments === rows.enrolments &&
       counts.bookings === rows.bookings &&
       counts.accountClaims === rows.accountClaims,
@@ -924,7 +945,8 @@ async function checkPendingCounts(
   );
   check(
     "The badge total is the sum of the tab counts",
-    counts.total === counts.classRequests + counts.sessionRequests + counts.enrolments + counts.bookings + counts.accountClaims &&
+    counts.total ===
+      counts.classRequests + counts.sessionRequests + counts.scheduleChanges + counts.enrolments + counts.bookings + counts.accountClaims &&
       counts.total - baseline.total === 10,
     JSON.stringify(counts),
   );
@@ -1122,6 +1144,336 @@ async function checkBookingQueues(centerId: string, otherCenterId: string, teach
   );
 
   await deleteAuditRows(prisma, { centerId: { in: [centerId, otherCenterId] } });
+}
+
+/**
+ * Y10 (D-Y10) — schedule requests, in a throwaway branch of their own (E):
+ * - a trusted teacher files RESCHEDULE_SESSION / CANCEL_SESSION / END_CLASS on
+ *   their OWN rows only (another teacher's session is notFound; an untrusted
+ *   teacher notTrusted); one pending request per session or class; the
+ *   teacher's own filing writes no audit row;
+ * - withdraw: only the requester, only while PENDING → CANCELLED, which the
+ *   queue and every count skip; an approval of a withdrawn request is notPending;
+ * - each type approves through the UNCHANGED writer: reschedule (with an
+ *   edited time) through `rescheduleSession` — a refusal (a past day) leaves
+ *   the request PENDING; cancel through `cancelSession` — a paid live session
+ *   is refused (D-07, hasPayments) until the payment is refunded; end-class
+ *   through the period change (later pristine sessions removed) or, before the
+ *   class starts, `deactivateClass`;
+ * - every approval needs `approvals.manage` plus the writer's own right, and
+ *   another branch can neither approve nor see the request.
+ */
+async function checkScheduleRequests(managerId: string, otherCenterId: string): Promise<void> {
+  console.log("\nY10 — schedule requests: file, withdraw, approve through the unchanged writers");
+  const centerE = await prisma.center.create({
+    data: { slug: SLUG_E, name: "Approvals Check E", organization: { create: { name: "Approvals Check E" } } },
+  });
+  await prisma.centerSettings.create({ data: { centerId: centerE.id, scheduleConflictPolicy: "WARN" } });
+  const room = await prisma.room.create({ data: scopedData(centerE.id, { name: "E Room 1", capacity: 20 }) });
+  const teacher = await makeTeacher(centerE.id, "y10teacher");
+  const other = await makeTeacher(centerE.id, "y10other");
+  const all = () => true;
+  const without = (denied: string) => (permission: string) => permission !== denied;
+
+  let saturday = addDays(FIXTURE_TODAY, 2);
+  while (saturday.getUTCDay() !== 6) saturday = addDays(saturday, 1);
+  const classInput = (startDate: Date, endDate: Date) => ({
+    teacherId: teacher.id,
+    subjectId: null,
+    gradeId: null,
+    educationSystemId: null,
+    roomId: room.id,
+    extraRoomIds: [],
+    price: 10_000,
+    centerShareType: "PERCENTAGE" as const,
+    centerShareValue: 20,
+    lateThresholdMinutes: 10,
+    acceptsNewStudents: true,
+    requiresConfirmation: false,
+    startDate,
+    endDate,
+    slots: [{ dayOfWeek: 6, startTime: "16:00", endTime: "17:30" }],
+  });
+  const created = await createClassWithSessions(prisma, centerE.id, classInput(saturday, addDays(saturday, 49)), {
+    confirmConflicts: false,
+    actorUserId: managerId,
+  });
+  if (!created.ok) throw new Error(`Y10 fixture class refused: ${JSON.stringify(created)}`);
+  const classGroupId = created.classGroupId;
+  const classSessions = await prisma.session.findMany({
+    where: { centerId: centerE.id, classGroupId },
+    orderBy: { date: "asc" },
+  });
+  check("Y10 fixture: the class has eight weekly sessions", classSessions.length === 8, String(classSessions.length));
+  const [first, second, third] = classSessions;
+  const managerCtxE = { center: { id: centerE.id }, user: { locale: "en" }, role: "MANAGER", isPlatformAdmin: false, settings: null };
+  const counts = async () => (await pendingApprovalCounts(managerCtxE, prisma)).scheduleChanges;
+
+  // ── Filing: the teacher's own rows only ──
+  const reschedule = (sessionId: string, date: Date, startTime = "18:00", endTime = "19:30") => ({
+    type: "RESCHEDULE_SESSION" as const,
+    details: { sessionId, date: dateKey(date), startTime, endTime, reason: null },
+  });
+  const foreign = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: other.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, addDays(first.date, 1)),
+  });
+  check("Another teacher's session can't be asked about (notFound)", !foreign.ok && foreign.error === "notFound", JSON.stringify(foreign));
+  const sameSlot = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, first.date, first.startTime, first.endTime),
+  });
+  check("Asking to move a session to its own slot is refused (sameSlot)", !sameSlot.ok && sameSlot.error === "sameSlot");
+  const past = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, addDays(FIXTURE_TODAY, -1)),
+  });
+  check("Asking to move a session into the past is refused (pastDate)", !past.ok && past.error === "pastDate");
+  await prisma.membership.updateMany({ where: { centerId: centerE.id, userId: teacher.id }, data: { isTrustedTeacher: false } });
+  const untrusted = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, addDays(first.date, 1)),
+  });
+  check("An untrusted teacher can't file a schedule request (notTrusted)", !untrusted.ok && untrusted.error === "notTrusted");
+  await prisma.membership.updateMany({ where: { centerId: centerE.id, userId: teacher.id }, data: { isTrustedTeacher: true } });
+
+  const filed = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, addDays(first.date, 1)),
+  });
+  const filedRow = filed.ok ? await prisma.changeRequest.findUnique({ where: { id: filed.id } }) : null;
+  const filedAudit = filed.ok ? await prisma.auditLog.count({ where: { centerId: centerE.id, entityId: filed.id } }) : -1;
+  check(
+    "A trusted teacher files a reschedule request on their own session: PENDING, theirs, no assistant, no audit row",
+    filedRow !== null && filedRow.type === "RESCHEDULE_SESSION" && filedRow.status === "PENDING" &&
+      filedRow.requestedBy === teacher.id && filedRow.viaAssistantUserId === null && filedAudit === 0,
+    JSON.stringify(filedRow),
+  );
+  const twice = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: { type: "CANCEL_SESSION", details: { sessionId: first.id, reason: "Ill" } },
+  });
+  check("One pending request per session: a second one (cancel) is alreadyRequested", !twice.ok && twice.error === "alreadyRequested");
+  check("The Schedule changes count reads the pending request", (await counts()) === 1);
+
+  // ── Withdraw ──
+  if (!filed.ok) throw new Error("Y10 fixture request refused");
+  const notMine = await withdrawChangeRequest(prisma, { centerId: centerE.id, requestId: filed.id, teacherUserId: other.id, actor: { kind: "teacher" } });
+  check("Another teacher can't withdraw it (notFound)", !notMine.ok && notMine.error === "notFound");
+  const wrongBranch = await withdrawChangeRequest(prisma, { centerId: otherCenterId, requestId: filed.id, teacherUserId: teacher.id, actor: { kind: "teacher" } });
+  check("Withdrawing names the request's own branch — another branch finds nothing (notFound)", !wrongBranch.ok && wrongBranch.error === "notFound");
+  const withdrawn = await withdrawChangeRequest(prisma, { centerId: centerE.id, requestId: filed.id, teacherUserId: teacher.id, actor: { kind: "teacher" } });
+  const withdrawnRow = await prisma.changeRequest.findUniqueOrThrow({ where: { id: filed.id } });
+  check(
+    "The teacher withdraws their PENDING request: CANCELLED, resolved by them",
+    withdrawn.ok && withdrawnRow.status === "CANCELLED" && withdrawnRow.resolvedBy === teacher.id && withdrawnRow.resolvedAt !== null,
+    JSON.stringify(withdrawnRow),
+  );
+  const queue = await scopedWith(prisma, managerCtxE).changeRequests.list({ status: "PENDING" });
+  check("A withdrawn request leaves the queue and every count", queue.length === 0 && (await counts()) === 0);
+  const again = await withdrawChangeRequest(prisma, { centerId: centerE.id, requestId: filed.id, teacherUserId: teacher.id, actor: { kind: "teacher" } });
+  check("Withdrawing twice is notPending", !again.ok && again.error === "notPending");
+  const approveWithdrawn = await approveRescheduleRequest(
+    prisma,
+    centerE.id,
+    filed.id,
+    { date: addDays(first.date, 1), startTime: "18:00", endTime: "19:30" },
+    { actorUserId: managerId, can: all, confirmConflicts: false, conflictPolicy: "WARN" },
+  );
+  check("A withdrawn request can't be approved (notPending)", !approveWithdrawn.ok && approveWithdrawn.error === "notPending");
+
+  // ── Reschedule: approve with edits through rescheduleSession ──
+  const refiled = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, addDays(first.date, 1)),
+  });
+  if (!refiled.ok) throw new Error(`Y10 refile refused: ${refiled.error}`);
+  const noRight = await approveRescheduleRequest(
+    prisma,
+    centerE.id,
+    refiled.id,
+    { date: addDays(first.date, 1), startTime: "18:00", endTime: "19:30" },
+    { actorUserId: managerId, can: without("session.manage"), confirmConflicts: false, conflictPolicy: "WARN" },
+  );
+  check("Approving a reschedule needs session.manage too (forbidden without it)", !noRight.ok && noRight.error === "forbidden");
+  const intoPast = await approveRescheduleRequest(
+    prisma,
+    centerE.id,
+    refiled.id,
+    { date: addDays(FIXTURE_TODAY, -1), startTime: "18:00", endTime: "19:30" },
+    { actorUserId: managerId, can: all, confirmConflicts: false, conflictPolicy: "WARN" },
+  );
+  const stillPending = await prisma.changeRequest.findUniqueOrThrow({ where: { id: refiled.id } });
+  const firstAfterRefusal = await prisma.session.findUniqueOrThrow({ where: { id: first.id } });
+  check(
+    "A refused approval (the writer's pastDate) changes nothing: the request stays PENDING, the session unmoved",
+    !intoPast.ok && intoPast.error === "pastDate" && stillPending.status === "PENDING" && firstAfterRefusal.rescheduledToId === null,
+  );
+  const crossApprove = await approveRescheduleRequest(
+    prisma,
+    otherCenterId,
+    refiled.id,
+    { date: addDays(first.date, 1), startTime: "18:30", endTime: "20:00" },
+    { actorUserId: managerId, can: all, confirmConflicts: true, conflictPolicy: "WARN" },
+  );
+  check("Another branch can't approve it (notFound)", !crossApprove.ok && crossApprove.error === "notFound");
+  const moved = await approveRescheduleRequest(
+    prisma,
+    centerE.id,
+    refiled.id,
+    { date: addDays(first.date, 1), startTime: "18:30", endTime: "20:00" },
+    { actorUserId: managerId, can: all, confirmConflicts: true, conflictPolicy: "WARN" },
+  );
+  const original = await prisma.session.findUniqueOrThrow({ where: { id: first.id } });
+  const replacement = moved.ok ? await prisma.session.findUnique({ where: { id: moved.newSessionId } }) : null;
+  const approvedRow = await prisma.changeRequest.findUniqueOrThrow({ where: { id: refiled.id } });
+  const moveAudits = await prisma.auditLog.findMany({
+    where: { centerId: centerE.id, OR: [{ entityId: first.id, action: "session.reschedule" }, { entityId: refiled.id, action: "changeRequest.approve" }] },
+    select: { action: true },
+  });
+  check(
+    "Approving with an edited time moves the session through rescheduleSession (a linked replacement at the edited time)",
+    moved.ok && original.rescheduledToId === replacement?.id && replacement?.startTime === "18:30" && replacement.endTime === "20:00" &&
+      dateKey(replacement.date) === dateKey(addDays(first.date, 1)),
+    JSON.stringify(moved),
+  );
+  check(
+    "…and approves the request on the same transaction, with session.reschedule and changeRequest.approve audit rows",
+    approvedRow.status === "APPROVED" && approvedRow.resolvedBy === managerId &&
+      moveAudits.some((row) => row.action === "session.reschedule") && moveAudits.some((row) => row.action === "changeRequest.approve"),
+    JSON.stringify(moveAudits),
+  );
+
+  // ── Cancel: D-07 — a paid live session is refused until the payment is refunded ──
+  const live = await prisma.session.create({
+    data: scopedData(centerE.id, {
+      teacherId: teacher.id,
+      isManual: true,
+      title: "Y10 live",
+      date: FIXTURE_TODAY,
+      startTime: "00:00",
+      endTime: "23:59",
+      priceSnapshot: 10_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 20,
+    }),
+  });
+  const cancelFiled = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: { type: "CANCEL_SESSION", details: { sessionId: live.id, reason: "The teacher is ill" } },
+  });
+  if (!cancelFiled.ok) throw new Error(`Y10 cancel request refused: ${cancelFiled.error}`);
+  const method = await createPaymentMethod(prisma, centerE.id, "Cash");
+  if (!method.ok) throw new Error("Y10 payment method refused");
+  const payer = await makeStudentUser("y10payer");
+  const profile = await prisma.studentProfile.create({
+    data: scopedData(centerE.id, { userId: payer.id, studentCode: "Y10PAY1", firstName: "Pay", lastName: "Er" }),
+  });
+  const attendee = await createAttendance(prisma, {
+    centerId: centerE.id,
+    sessionId: live.id,
+    studentProfileId: profile.id,
+    enrollmentId: null,
+    isDropIn: true,
+    recordedBy: managerId,
+  });
+  const paid = await prisma.$transaction((tx) => recordPayment(tx, centerE.id, attendee.id, method.method.id, managerId));
+  if (!paid.ok) throw new Error(`Y10 payment refused: ${paid.error}`);
+  const cancelNoRight = await approveCancelRequest(prisma, centerE.id, cancelFiled.id, { actorUserId: managerId, can: without("session.cancel") });
+  check("Approving a cancellation needs session.cancel too (forbidden without it)", !cancelNoRight.ok && cancelNoRight.error === "forbidden");
+  const refusedPaid = await approveCancelRequest(prisma, centerE.id, cancelFiled.id, { actorUserId: managerId, can: all });
+  const liveAfterRefusal = await prisma.session.findUniqueOrThrow({ where: { id: live.id } });
+  const cancelStillPending = await prisma.changeRequest.findUniqueOrThrow({ where: { id: cancelFiled.id } });
+  check(
+    "D-07: approving the cancel of a paid live session is refused (hasPayments) — the session stays, the request stays PENDING",
+    !refusedPaid.ok && refusedPaid.error === "hasPayments" && liveAfterRefusal.status !== "CANCELLED" && cancelStillPending.status === "PENDING",
+    JSON.stringify(refusedPaid),
+  );
+  await prisma.$transaction((tx) => refundPayment(tx, centerE.id, paid.payment.id, "teacher ill", managerId), WRITE_TRANSACTION_OPTIONS);
+  const cancelled = await approveCancelRequest(prisma, centerE.id, cancelFiled.id, { actorUserId: managerId, can: all });
+  const liveAfter = await prisma.session.findUniqueOrThrow({ where: { id: live.id } });
+  const cancelApproved = await prisma.changeRequest.findUniqueOrThrow({ where: { id: cancelFiled.id } });
+  const cancelAudit = await prisma.auditLog.count({ where: { centerId: centerE.id, entityId: live.id, action: "session.cancel" } });
+  check(
+    "Once refunded, approving cancels the session through cancelSession and approves the request (session.cancel audited)",
+    cancelled.ok && liveAfter.status === "CANCELLED" && cancelApproved.status === "APPROVED" && cancelAudit === 1,
+    JSON.stringify(cancelled),
+  );
+
+  // ── End class: the period change ──
+  const beyond = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: { type: "END_CLASS", details: { classGroupId, lastDate: dateKey(addDays(saturday, 60)), reason: "Done" } },
+  });
+  check("Ending a class on or after its own last day is refused (notBeforeEnd)", !beyond.ok && beyond.error === "notBeforeEnd");
+  const endFiled = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: { type: "END_CLASS", details: { classGroupId, lastDate: dateKey(third.date), reason: "The group moves to another branch" } },
+  });
+  if (!endFiled.ok) throw new Error(`Y10 end request refused: ${endFiled.error}`);
+  const endNoRight = await approveEndClassRequest(prisma, centerE.id, endFiled.id, { actorUserId: managerId, can: without("class.manage") });
+  check("Approving an end needs class.manage too (forbidden without it)", !endNoRight.ok && endNoRight.error === "forbidden");
+  const ended = await approveEndClassRequest(prisma, centerE.id, endFiled.id, { actorUserId: managerId, can: all });
+  const endedClass = await prisma.classGroup.findUniqueOrThrow({ where: { id: classGroupId } });
+  const later = await prisma.session.count({ where: { centerId: centerE.id, classGroupId, date: { gt: third.date } } });
+  const kept = await prisma.session.count({ where: { id: { in: [second.id, third.id] } } });
+  const endApproved = await prisma.changeRequest.findUniqueOrThrow({ where: { id: endFiled.id } });
+  check(
+    "Approving an end moves the class's end date through the period change: later pristine sessions removed, earlier ones kept",
+    ended.ok && ended.outcome === "ended" && dateKey(endedClass.endDate) === dateKey(third.date) && endedClass.active && later === 0 && kept === 2,
+    JSON.stringify({ ended, later, kept }),
+  );
+  check("…and approves the request (APPROVED, resolved by the approver)", endApproved.status === "APPROVED" && endApproved.resolvedBy === managerId);
+
+  // ── End class before it starts: deactivation ──
+  const laterStart = addDays(saturday, 70);
+  const future = await createClassWithSessions(prisma, centerE.id, classInput(laterStart, addDays(laterStart, 28)), {
+    confirmConflicts: true,
+    actorUserId: managerId,
+  });
+  if (!future.ok) throw new Error(`Y10 future class refused: ${JSON.stringify(future)}`);
+  const endEarly = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: { type: "END_CLASS", details: { classGroupId: future.classGroupId, lastDate: dateKey(addDays(FIXTURE_TODAY, 1)), reason: "Not enough students" } },
+  });
+  if (!endEarly.ok) throw new Error(`Y10 early end request refused: ${endEarly.error}`);
+  const deactivated = await approveEndClassRequest(prisma, centerE.id, endEarly.id, { actorUserId: managerId, can: all });
+  const futureClass = await prisma.classGroup.findUniqueOrThrow({ where: { id: future.classGroupId } });
+  check(
+    "A last day before the class starts deactivates it through deactivateClass (its sessions removed)",
+    deactivated.ok && deactivated.outcome === "deactivated" && !futureClass.active &&
+      (await prisma.session.count({ where: { classGroupId: future.classGroupId } })) === 0,
+    JSON.stringify(deactivated),
+  );
+
+  // ── The screen ──
+  const approvalsPage = readFileSync("app/[locale]/(center)/approvals/page.tsx", "utf8");
+  check(
+    "The Approvals page has a Schedule changes tab listing the three types, counted by pendingApprovalCounts",
+    /"scheduleChanges"/.test(approvalsPage) && /SCHEDULE_REQUEST_TYPES/.test(approvalsPage) && /counts\.scheduleChanges/.test(approvalsPage),
+  );
 }
 
 main()

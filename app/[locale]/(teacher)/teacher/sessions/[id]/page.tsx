@@ -3,6 +3,15 @@ import { Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { cancelOwnBookingAction } from "@/app/[locale]/(teacher)/teacher/approvals/actions";
+import {
+  fileScheduleRequestAction,
+  withdrawRequestAction,
+} from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
+import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
+import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { readRescheduleRequest } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
@@ -163,6 +172,24 @@ export default async function TeacherSessionDetailPage({
   const grade = session.classGroup ? session.classGroup.grade : session.grade;
   const absentCount = roster.filter((row) => row.status === "ABSENT").length;
 
+  // Y10 (D-Y10): ask the branch to reschedule or cancel this session — where it
+  // grants `changeRequest.create` and trusts the teacher, while the session is
+  // open and not past. A request already waiting shows with Withdraw instead.
+  const tRequests = await getTranslations("ScheduleRequests");
+  const todayIso = dateKey(todayInTimezone(timeZone, new Date()));
+  const canRequest =
+    ctxCan(ctx, "changeRequest.create") &&
+    (ctx.membership?.isTrustedTeacher ?? false) &&
+    !closed &&
+    (displayStatus === "SCHEDULED" || displayStatus === "LIVE") &&
+    dateKey(session.date) >= todayIso;
+  const waiting = canRequest
+    ? (await pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id })).find(
+        (row) => row.target.sessionId === session.id,
+      )
+    : undefined;
+  const requestContext = `${sessionDisplayName(locale, session)} — ${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -291,6 +318,55 @@ export default async function TeacherSessionDetailPage({
         </div>
 
         <div className="flex flex-col gap-6">
+          {canRequest ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{tRequests("askTitle")}</CardTitle>
+                <CardDescription>{tRequests("branchDecides")}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {waiting ? (
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-text-primary">
+                      <Badge variant="warning">{tRequests("waiting")}</Badge>
+                      {waiting.type === "RESCHEDULE_SESSION"
+                        ? tRequests("reschedulePendingLine", {
+                            slot: (() => {
+                              const next = readRescheduleRequest(waiting.payload);
+                              return `${formatDay(new Date(`${next.date}T00:00:00.000Z`), locale)} · ${formatTimeRange(next.startTime, next.endTime, locale)}`;
+                            })(),
+                          })
+                        : tRequests("cancelPendingLine")}
+                    </p>
+                    <WithdrawRequestButton id={waiting.id} centerId={ctx.center.id} action={withdrawRequestAction} />
+                  </div>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <ScheduleRequestDialog
+                      target={{
+                        kind: "reschedule",
+                        sessionId: session.id,
+                        date: dateKey(session.date),
+                        startTime: session.startTime,
+                        endTime: session.endTime,
+                      }}
+                      centerId={ctx.center.id}
+                      todayIso={todayIso}
+                      context={requestContext}
+                      action={fileScheduleRequestAction}
+                    />
+                    <ScheduleRequestDialog
+                      target={{ kind: "cancel", sessionId: session.id }}
+                      centerId={ctx.center.id}
+                      todayIso={todayIso}
+                      context={requestContext}
+                      action={fileScheduleRequestAction}
+                    />
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle>{t("context.title")}</CardTitle>

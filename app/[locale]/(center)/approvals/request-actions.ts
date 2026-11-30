@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
-import { approveClassRequest, approveSessionRequest, declineTeacherRequest } from "@/lib/db/approvals";
+import {
+  approveCancelRequest,
+  approveClassRequest,
+  approveEndClassRequest,
+  approveRescheduleRequest,
+  approveSessionRequest,
+  declineTeacherRequest,
+} from "@/lib/db/approvals";
 import { isPairOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -13,7 +20,12 @@ import { ROUTES } from "@/lib/routes";
 import { approvalIdSchema, declineRequestSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
 import { classGroupSchema, classSlotsSchema, type ClassActionState } from "@/lib/validation/classes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { newClassSessionSchema, newOneOffSessionSchema, type SessionActionState } from "@/lib/validation/sessions";
+import {
+  newClassSessionSchema,
+  newOneOffSessionSchema,
+  rescheduleSessionSchema,
+  type SessionActionState,
+} from "@/lib/validation/sessions";
 
 /**
  * Approve a teacher's request **with edits** (Y9, D-Y09) — the New class and
@@ -277,4 +289,138 @@ export async function declineTeacherRequestAction(
   revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
   if (result.blocked) revalidatePath(`/${locale}${ROUTES.centerSettings}`);
   return { status: "declined" };
+}
+
+// ── Y10 (D-Y10): schedule requests ─────────────────────────────────────────
+
+function revalidateAfterScheduleApproval(locale: string): void {
+  revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
+  revalidatePath(`/${locale}${ROUTES.centerSessions}`, "layout");
+  revalidatePath(`/${locale}${ROUTES.centerClasses}`, "layout");
+  revalidatePath(`/${locale}${ROUTES.centerReception}`);
+}
+
+/**
+ * Approve a teacher's reschedule request **with edits** (Y10): the staff
+ * Reschedule dialog, opened on the proposed date and time, posts here. The
+ * session is the request's (the posted `sessionId` is never read);
+ * `approveRescheduleRequest` calls the unchanged `rescheduleSession` — its
+ * conflict confirmation, pause, past-date and payment (D-07) rules — and
+ * marks the request approved on the same transaction. Needs `approvals.manage`
+ * and `session.manage`.
+ */
+export async function approveRescheduleRequestAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const ctx = await approvalsScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+
+  const raw = Object.fromEntries(formData);
+  const request = approvalIdSchema.safeParse({ locale: raw.locale, id: raw.requestId });
+  if (!request.success) return { error: "notFound" };
+  const parsed = rescheduleSessionSchema.safeParse({ ...raw, sessionId: FROM_REQUEST });
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, date, startTime, endTime, roomId, extraRoomIds, confirmConflicts } = parsed.data;
+  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+
+  const result = await approveRescheduleRequest(
+    prisma,
+    ctx.center.id,
+    request.data.id,
+    { date, startTime, endTime, roomId, extraRoomIds },
+    {
+      actorUserId: ctx.user.id,
+      can: (permission) => ctxCan(ctx, permission),
+      confirmConflicts,
+      conflictPolicy: policy,
+      locale,
+    },
+  );
+  if (!result.ok) {
+    if ("conflicts" in result) {
+      return {
+        error: result.error,
+        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+        conflictPolicy: policy,
+      };
+    }
+    if (result.error === "noPrimary") return { fieldErrors: { roomId: "roomRequired" } };
+    if (result.error === "roomNotFound" || result.error === "roomInactive") return { fieldErrors: { roomId: result.error } };
+    if (["notLinked", "extraIsPrimary", "duplicateExtra"].includes(result.error)) {
+      return { fieldErrors: { extraRoomIds: result.error } };
+    }
+    if (result.error === "pastDate") return { fieldErrors: { date: "pastDate" } };
+    return { error: result.error };
+  }
+
+  revalidateAfterScheduleApproval(locale);
+  return {
+    status: "rescheduled",
+    newSessionId: result.newSessionId,
+    conflicts:
+      result.conflicts.length > 0
+        ? await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS))
+        : undefined,
+    conflictPolicy: policy,
+  };
+}
+
+/**
+ * Approve a teacher's cancel request as asked (Y10) — the unchanged
+ * `cancelSession`: refused while the session holds an active payment (D-07,
+ * `hasPayments`; void or refund first), the request then still pending.
+ * Needs `approvals.manage` and `session.cancel`.
+ */
+export async function approveCancelRequestAction(
+  _state: ApprovalsActionState,
+  formData: FormData,
+): Promise<ApprovalsActionState> {
+  const ctx = await approvalsScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+
+  const result = await approveCancelRequest(prisma, ctx.center.id, parsed.data.id, {
+    actorUserId: ctx.user.id,
+    can: (permission) => ctxCan(ctx, permission),
+  });
+  if (!result.ok) return { error: result.error };
+  revalidateAfterScheduleApproval(parsed.data.locale);
+  return { status: "approved" };
+}
+
+/**
+ * Approve a teacher's end-class request as asked (Y10): the class's period
+ * change to the last date (or, before the class has started, deactivation) —
+ * the unchanged writers, with their session rules. Needs `approvals.manage`
+ * and `class.manage`. The answer carries what happened to the sessions.
+ */
+export async function approveEndClassRequestAction(
+  _state: ApprovalsActionState,
+  formData: FormData,
+): Promise<ApprovalsActionState> {
+  const ctx = await approvalsScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+
+  const result = await approveEndClassRequest(prisma, ctx.center.id, parsed.data.id, {
+    actorUserId: ctx.user.id,
+    can: (permission) => ctxCan(ctx, permission),
+    locale: parsed.data.locale,
+  });
+  if (!result.ok) {
+    // A clash in what remains of the period: the class page's own Edit takes it from here.
+    if (result.error === "conflict" || result.error === "conflictsNeedConfirmation") return { error: "endClassConflict" };
+    return { error: result.error };
+  }
+  revalidateAfterScheduleApproval(parsed.data.locale);
+  return {
+    status: "approved",
+    classReport: { outcome: result.outcome, deleted: result.deleted, kept: result.kept, cancelled: result.cancelled },
+  };
 }

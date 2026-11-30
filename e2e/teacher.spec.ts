@@ -31,9 +31,18 @@ test("one centre: every teacher page renders; a session opens with its note card
     await expect(page).toHaveURL(new RegExp(`/${appLocale}${route}$`));
     await expectHealthy(page, appLocale);
   }
-  // The request forms are on their pages (trusted teacher, M10).
+  // Y10 (D-Y10) old → new: Classes opens on My classes (the teacher's classes,
+  // each opening its page); the class request form moved to the My requests tab.
   await page.goto(`/${appLocale}/teacher/classes`);
+  await expect(page.getByText(msg("TeacherClasses.tabs.classes"), { exact: true }).first()).toBeVisible();
+  await expect(page.locator('main a[href*="/teacher/classes/"]').first()).toBeVisible();
+  // The request forms are on their pages (trusted teacher, M10).
+  await page.goto(`/${appLocale}/teacher/classes?tab=requests`);
+  await expectHealthy(page, appLocale);
   await expect(page.getByText(msg("TeacherClasses.request.title"), { exact: false }).first()).toBeVisible();
+  // The seed's pending reschedule request (Y10) is listed, with Withdraw.
+  await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();
   await page.goto(`/${appLocale}/teacher/sessions?range=month`);
   const firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
   if (await firstSession.count()) {
@@ -154,6 +163,44 @@ test("@write a teacher with no branch requests a full class at another branch", 
   } finally {
     try {
       await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// Y10 (D-Y10): a teacher asks the branch to cancel one of their sessions from
+// the class page, sees it waiting, and withdraws it — the request is CANCELLED
+// and leaves the branch's queue. The teacher never cancels directly.
+test("@write a teacher asks to cancel a session from the class page, then withdraws it", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const reason = `e2e ${uniqueTag(E2E_USER_PREFIX).toLowerCase()}`;
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/classes`);
+    await page.locator('main a[href*="/teacher/classes/"]').first().click();
+    await expect(page).toHaveURL(/\/teacher\/classes\/[0-9a-f-]{36}$/);
+    await expectHealthy(page, appLocale);
+    await expect(page.getByText(msg("TeacherClass.nextSessions"), { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: msg("ScheduleRequests.cancel.trigger") }).first().click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(msg("ScheduleRequests.branchDecides"))).toBeVisible();
+    await dialog.getByLabel(new RegExp(`^${msg("ScheduleRequests.reason")}`)).fill(reason);
+    await dialog.getByRole("button", { name: msg("ScheduleRequests.send") }).click();
+    const row = page.locator("li").filter({ hasText: msg("ScheduleRequests.cancelPendingLine") }).first();
+    await expect(row).toBeVisible();
+    const stored = await db.changeRequest.findFirst({ where: { payload: { path: ["reason"], equals: reason } } });
+    expect(stored?.type, "a CANCEL_SESSION request").toBe("CANCEL_SESSION");
+    expect(stored?.status, "waiting for the branch").toBe("PENDING");
+
+    await row.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).click();
+    await page.getByRole("dialog").getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).click();
+    await expect
+      .poll(async () => (await db.changeRequest.findUnique({ where: { id: stored!.id } }))?.status, { message: "the request is withdrawn" })
+      .toBe("CANCELLED");
+  } finally {
+    try {
+      await db.changeRequest.deleteMany({ where: { payload: { path: ["reason"], equals: reason } } });
     } finally {
       await db.$disconnect();
     }

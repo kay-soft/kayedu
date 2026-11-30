@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
@@ -9,6 +10,9 @@ import {
   type ApproveDialogData,
 } from "@/app/[locale]/(center)/approvals/teacher-request-actions";
 import { approveBookingAction, declineBookingAction } from "@/app/[locale]/(center)/approvals/actions";
+import { ScheduleRequestCardActions } from "@/app/[locale]/(center)/approvals/schedule-request-card-actions";
+import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
+import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import type { ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
 import type { NewSessionClassOption, SessionRequestPrefill } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { BookingActions } from "@/components/center/booking-actions";
@@ -38,7 +42,14 @@ import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
-import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
+import {
+  SCHEDULE_REQUEST_TYPES,
+  isScheduleRequestType,
+  readClassRequest,
+  readRescheduleRequest,
+  readSessionRequest,
+  scheduleRequestTarget,
+} from "@/lib/teacher-requests";
 import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
 
 /** The `?type=` tabs (F7), in the order they are drawn. */
@@ -46,6 +57,7 @@ const APPROVALS_TABS = [
   "all",
   "classRequests",
   "sessionRequests",
+  "scheduleChanges",
   "enrolments",
   "bookings",
   "accountClaims",
@@ -97,7 +109,9 @@ export default async function ApprovalsPage({
   const counts = await getPendingApprovalCounts(ctx);
 
   // Y9: the Teacher filter's options — whoever has a request waiting here.
-  const requesterIds = shows("classRequests", "sessionRequests") ? await db.changeRequests.pendingRequesterIds() : [];
+  const requesterIds = shows("classRequests", "sessionRequests", "scheduleChanges")
+    ? await db.changeRequests.pendingRequesterIds()
+    : [];
   const teacherFilter = rawTeacher && requesterIds.includes(rawTeacher) ? rawTeacher : null;
   const byTeacher = teacherFilter ? { requestedBy: teacherFilter } : {};
 
@@ -109,6 +123,7 @@ export default async function ApprovalsPage({
   const [
     changeRequests,
     sessionRequests,
+    scheduleRequests,
     reservations,
     subjects,
     grades,
@@ -126,13 +141,17 @@ export default async function ApprovalsPage({
     shows("sessionRequests")
       ? db.changeRequests.list({ status: "PENDING", type: "NEW_SESSION", ...byTeacher }, newest ? newestFirst : oldestFirst)
       : [],
+    // Y10 (D-Y10): reschedule, cancel and end-class requests.
+    shows("scheduleChanges")
+      ? db.changeRequests.list({ status: "PENDING", type: { in: [...SCHEDULE_REQUEST_TYPES] }, ...byTeacher }, newest ? newestFirst : oldestFirst)
+      : [],
     shows("enrolments") ? db.reservations.listPending(page) : [],
     shows("classRequests", "sessionRequests") ? db.subjects.list() : [],
     shows("classRequests", "sessionRequests") ? db.grades.list() : [],
     shows("classRequests", "sessionRequests") ? db.educationSystems.list() : [],
     shows("sessionRequests") ? db.classGroups.listForNewSession() : [],
-    shows("classRequests", "sessionRequests") ? db.rooms.list() : [],
-    shows("classRequests", "sessionRequests") ? db.roomLinks.list() : [],
+    shows("classRequests", "sessionRequests", "scheduleChanges") ? db.rooms.list() : [],
+    shows("classRequests", "sessionRequests", "scheduleChanges") ? db.roomLinks.list() : [],
     shows("classRequests") ? db.terms.listActive() : [],
     shows("accountClaims") ? pendingClaimsForCenter(prisma, ctx.center.id) : [],
     // F6 — pending single-session bookings; an expired one is left out.
@@ -151,7 +170,17 @@ export default async function ApprovalsPage({
     ...requesterIds,
     ...changeRequests.map((request) => request.requestedBy),
     ...sessionRequests.map((request) => request.requestedBy),
+    ...scheduleRequests.map((request) => request.requestedBy),
   ]);
+  // Y10: the sessions and classes the schedule requests name — this branch's own rows.
+  const scheduleIds = { sessionIds: [] as string[], classGroupIds: [] as string[] };
+  for (const request of scheduleRequests) {
+    if (!isScheduleRequestType(request.type)) continue;
+    const target = scheduleRequestTarget(request.type, request.payload);
+    if (target.sessionId) scheduleIds.sessionIds.push(target.sessionId);
+    if (target.classGroupId) scheduleIds.classGroupIds.push(target.classGroupId);
+  }
+  const scheduleTargets = await scheduleRequestTargets(prisma, ctx.center.id, scheduleIds);
   const requesterName = (id: string) => {
     const profile = profiles.get(id);
     return profile ? fullName(profile) : tCommon("none");
@@ -188,6 +217,7 @@ export default async function ApprovalsPage({
     all: counts.total,
     classRequests: counts.classRequests,
     sessionRequests: counts.sessionRequests,
+    scheduleChanges: counts.scheduleChanges,
     enrolments: counts.enrolments,
     bookings: counts.bookings,
     accountClaims: counts.accountClaims,
@@ -256,7 +286,7 @@ export default async function ApprovalsPage({
     .map((id) => ({ value: id, label: requesterName(id) }))
     .sort((a, b) => a.label.localeCompare(b.label));
   // The Teacher filter and the sort are the teacher queues' (All, Class and Session requests).
-  const showFilters = shows("classRequests", "sessionRequests");
+  const showFilters = shows("classRequests", "sessionRequests", "scheduleChanges");
 
   const needsPermission = (
     <p className="text-xs text-text-secondary lg:w-64">{t("teacherRequests.needsPermission")}</p>
@@ -564,6 +594,101 @@ export default async function ApprovalsPage({
               })
             )}
             {moreNote(sessionDetails.length, counts.sessionRequests)}
+          </section>
+          ) : null}
+
+          {shows("scheduleChanges") ? (
+          <section className="flex flex-col gap-3">
+            <SectionHeader title={t("scheduleRequests.title")} description={t("scheduleRequests.description")} />
+            {scheduleRequests.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<ClipboardCheck />}
+                title={teacherFilter ? t("teacherRequests.emptyFiltered") : t("scheduleRequests.empty")}
+                description={t("scheduleRequests.emptyHint")}
+              />
+            ) : (
+              scheduleRequests.map((request) => {
+                if (!isScheduleRequestType(request.type)) return null;
+                const type = request.type;
+                const summary = summarizeScheduleRequest(locale, { type, payload: request.payload }, scheduleTargets);
+                const profile = profiles.get(request.requestedBy);
+                const name = requesterName(request.requestedBy);
+                const session = summary.sessionId ? scheduleTargets.sessions.get(summary.sessionId) : undefined;
+                const classGroup = summary.classGroupId ? scheduleTargets.classes.get(summary.classGroupId) : undefined;
+                const target = summary.target ?? t("scheduleRequests.targetGone");
+                const context = [target, summary.current].filter(Boolean).join(" — ");
+                // D-07: a session holding an active payment can't be moved or cancelled until staff void or refund.
+                const holdsPayments = type !== "END_CLASS" && (session?._count.payments ?? 0) > 0;
+                const canApprove =
+                  type === "RESCHEDULE_SESSION"
+                    ? canApproveSession
+                    : type === "CANCEL_SESSION"
+                      ? ctxCan(ctx, "session.cancel")
+                      : canApproveClass;
+                const reschedule = type === "RESCHEDULE_SESSION" ? readRescheduleRequest(request.payload) : null;
+                let actions: ReactNode = needsPermission;
+                if (canApprove && type === "RESCHEDULE_SESSION" && session && reschedule) {
+                  actions = (
+                    <ScheduleRequestCardActions
+                      kind="reschedule"
+                      id={request.id}
+                      sessionId={session.id}
+                      teacherId={session.teacherId}
+                      classGroupId={session.classGroupId}
+                      proposed={{ date: reschedule.date, startTime: reschedule.startTime, endTime: reschedule.endTime }}
+                      roomSet={{
+                        rooms: dialogData.rooms,
+                        roomLinks,
+                        roomId: session.roomId ?? "",
+                        extraRoomIds: session.roomId ? session.extraRooms.map((extra) => extra.roomId) : [],
+                        noneLabel: tCommon("none"),
+                      }}
+                      context={context}
+                    />
+                  );
+                } else if (canApprove && type === "CANCEL_SESSION") {
+                  actions = <ScheduleRequestCardActions kind="cancel" id={request.id} context={context} />;
+                } else if (canApprove && type === "END_CLASS") {
+                  actions = (
+                    <ScheduleRequestCardActions kind="endClass" id={request.id} context={target} lastDate={summary.lastDate ?? ""} />
+                  );
+                } else if (canApprove) {
+                  // The session is gone: only a decline is left.
+                  actions = <ScheduleRequestCardActions kind="cancel" id={request.id} context={target} />;
+                }
+                return (
+                  <div key={request.id} className="flex flex-col gap-2">
+                    <RequestCard
+                      kind="schedule"
+                      kindLabel={t(`kinds.${type}`)}
+                      requesterName={name}
+                      viaAssistantLabel={request.viaAssistant ? t("viaAssistant") : null}
+                      headline={[t(`scheduleRequests.headline.${type}`), target].join(" — ")}
+                      requestedOn={t("changeRequests.requestedOn", { date: formatDate(request.createdAt, locale) })}
+                      details={withValue([
+                        summary.current ? { label: t("scheduleRequests.currentSlot"), value: summary.current } : null,
+                        summary.proposed ? { label: t("scheduleRequests.proposedSlot"), value: summary.proposed } : null,
+                        summary.lastDate ? { label: t("scheduleRequests.lastDate"), value: summary.lastDate } : null,
+                        classGroup
+                          ? { label: t("teacherRequests.period"), value: formatDayRange(classGroup.startDate, classGroup.endDate, locale) }
+                          : null,
+                      ])}
+                      requester={teacherFacts(profile, null)}
+                      requesterTitle={t("teacherRequests.aboutTeacher")}
+                      note={summary.reason}
+                      actions={actions}
+                    />
+                    {holdsPayments ? (
+                      <FormMessage tone="warning" className="text-xs">
+                        {t("scheduleRequests.hasPaymentsHint")}
+                      </FormMessage>
+                    ) : null}
+                  </div>
+                );
+              })
+            )}
+            {moreNote(scheduleRequests.length, counts.scheduleChanges)}
           </section>
           ) : null}
 

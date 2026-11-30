@@ -13,6 +13,7 @@ import type {
 // lib/db/reservations.ts and lib/db/payments.ts).
 import {
   dateKey,
+  dayMarker,
   decideConflicts,
   findSessionConflicts,
   zonedClock,
@@ -21,15 +22,25 @@ import {
 import { effectiveRoomIds } from "../rooms.ts";
 import { writeSessionExtraRooms } from "./room-sets.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
-import { centerTimeZone, runInTransaction } from "./session-lifecycle.ts";
+import { centerTimeZone, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { loadSessionOccupancy, slotTakenError, writeConfirmedConflictAudit } from "./slot-conflicts.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { weeklySlotsError } from "../scheduling.ts";
-import { readClassRequest, readSessionRequest } from "../teacher-requests.ts";
+import {
+  readCancelRequest,
+  readClassRequest,
+  readEndClassRequest,
+  readRescheduleRequest,
+  readSessionRequest,
+} from "../teacher-requests.ts";
+import { cancelSession, rescheduleSession, type RescheduleSessionResult } from "./sessions.ts";
 import {
   createClassWithSessions,
   createManualSession,
   createOneOffSession,
+  deactivateClass,
+  updateClassWithSessions,
+  type UpdateClassResult,
   type ClassInput,
   type ClassSlot,
   type CreateClassResult,
@@ -585,4 +596,328 @@ export async function declineTeacherRequest(
     });
     return { ok: true as const, blocked };
   });
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Y10 (D-Y10) — schedule requests. A teacher asks; the branch decides. Each
+// approval calls the UNCHANGED writer — `rescheduleSession` (approve with
+// edits: staff may change the date, time and rooms), `cancelSession`, or the
+// class's period change (`updateClassWithSessions`) / `deactivateClass` — so
+// its conflict, pause, payment (D-07) and notice rules all apply. The request
+// is locked and re-checked PENDING, then marked APPROVED with its audit rows,
+// on the writer's own transaction: a refusal anywhere leaves it PENDING and
+// changes nothing. Declining is `declineTeacherRequest`, as for the others.
+// ─────────────────────────────────────────────────────────────────────────
+
+export type ScheduleApprovalPermission = "approvals.manage" | "session.manage" | "session.cancel" | "class.manage";
+
+export type ScheduleApprovalOptions = {
+  actorUserId: string;
+  can: (permission: ScheduleApprovalPermission) => boolean;
+  now?: Date;
+  locale?: string;
+};
+
+type ScheduleRequestRow = { id: string; payload: Prisma.JsonValue };
+
+async function loadPendingSchedule(
+  db: Db,
+  centerId: string,
+  requestId: string,
+  type: "RESCHEDULE_SESSION" | "CANCEL_SESSION" | "END_CLASS",
+): Promise<{ ok: true; request: ScheduleRequestRow } | { ok: false; error: "notFound" | "notPending" }> {
+  const request = await db.changeRequest.findFirst({
+    where: scopedWhere(centerId, { id: requestId, type }),
+    select: { id: true, payload: true, status: true },
+  });
+  if (!request) return { ok: false, error: "notFound" };
+  if (request.status !== PENDING) return { ok: false, error: "notPending" };
+  return { ok: true, request };
+}
+
+/** Lock the request row and re-check it is still PENDING (a withdraw or a second approver may have won). */
+async function lockPendingRequest(tx: Prisma.TransactionClient, centerId: string, requestId: string): Promise<void> {
+  const locked = await tx.$queryRaw<{ status: ChangeRequestStatus }[]>`
+    SELECT "status" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
+  if (locked.length === 0) throw new RequestStepRefusal("notFound");
+  if (locked[0].status !== PENDING) throw new RequestStepRefusal("notPending");
+}
+
+async function markScheduleApproved(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  requestId: string,
+  options: ScheduleApprovalOptions,
+  after: Prisma.InputJsonObject,
+): Promise<void> {
+  await tx.changeRequest.update({
+    where: { id: requestId },
+    data: { status: "APPROVED", resolvedBy: options.actorUserId, resolvedAt: options.now ?? new Date() },
+  });
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId: options.actorUserId,
+    action: "changeRequest.approve",
+    entityType: "ChangeRequest",
+    entityId: requestId,
+    before: { status: "PENDING" },
+    after: { status: "APPROVED", ...after },
+  });
+}
+
+export type ApproveRescheduleInput = {
+  date: Date;
+  startTime: string;
+  endTime: string;
+  /** The room set staff chose — omitted keeps the session's own (as `rescheduleSession`). */
+  roomId?: string | null;
+  extraRoomIds?: string[];
+};
+
+export type ApproveRescheduleResult =
+  | { ok: true; sessionId: string; newSessionId: string; conflicts: DatedConflict[] }
+  | { ok: false; error: "forbidden" | "notFound" | "notPending" }
+  | Exclude<RescheduleSessionResult, { ok: true }>;
+
+/**
+ * Approve a `RESCHEDULE_SESSION` request **with edits** (Y10): the dialog opens
+ * on the teacher's proposed date and time and the session's room set; staff
+ * may change any of them. Needs `approvals.manage` and `session.manage` (the
+ * staff Reschedule's own gate). The session comes from the request, never the
+ * form. The move, the request's APPROVED status and the audit rows
+ * (`session.reschedule`, `changeRequest.approve`) commit together.
+ */
+export async function approveRescheduleRequest(
+  db: PrismaClient,
+  centerId: string,
+  requestId: string,
+  input: ApproveRescheduleInput,
+  options: ScheduleApprovalOptions & { confirmConflicts: boolean; conflictPolicy: ConflictPolicy },
+): Promise<ApproveRescheduleResult> {
+  if (!options.can("approvals.manage") || !options.can("session.manage")) return { ok: false, error: "forbidden" };
+  const loaded = await loadPendingSchedule(db, centerId, requestId, "RESCHEDULE_SESSION");
+  if (!loaded.ok) return loaded;
+  const { sessionId } = readRescheduleRequest(loaded.request.payload);
+  const before = await db.session.findFirst({
+    where: scopedWhere(centerId, { id: sessionId }),
+    select: { date: true, startTime: true, endTime: true, roomId: true },
+  });
+  if (!before) return { ok: false, error: "notFound" };
+
+  try {
+    const result = await rescheduleSession(
+      db,
+      centerId,
+      sessionId,
+      {
+        date: input.date,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        ...(input.roomId !== undefined ? { roomId: input.roomId, extraRoomIds: input.extraRoomIds ?? [] } : {}),
+      },
+      options.conflictPolicy,
+      options.locale ?? "en",
+      {
+        confirmConflicts: options.confirmConflicts,
+        actorUserId: options.actorUserId,
+        now: options.now,
+        hooks: {
+          before: (tx) => lockPendingRequest(tx, centerId, requestId),
+          after: async (tx, newSessionId) => {
+            const created = await tx.session.findFirstOrThrow({
+              where: scopedWhere(centerId, { id: newSessionId }),
+              select: { date: true, roomId: true },
+            });
+            // The staff Reschedule's own audit row, now on the move's transaction.
+            await writeAuditRow(tx, {
+              centerId,
+              actorUserId: options.actorUserId,
+              action: "session.reschedule",
+              entityType: "Session",
+              entityId: sessionId,
+              before: { date: before.date.toISOString(), startTime: before.startTime, endTime: before.endTime, roomId: before.roomId },
+              after: {
+                date: created.date.toISOString(),
+                startTime: input.startTime,
+                endTime: input.endTime,
+                roomId: created.roomId,
+                newSessionId,
+                changeRequestId: requestId,
+              },
+            });
+            await markScheduleApproved(tx, centerId, requestId, options, { sessionId, newSessionId });
+          },
+        },
+      },
+    );
+    if (!result.ok) return result;
+    return { ok: true, sessionId, newSessionId: result.session.id, conflicts: result.conflicts };
+  } catch (error) {
+    if (error instanceof RequestStepRefusal) return { ok: false, error: error.error === "notPending" ? "notPending" : "notFound" };
+    throw error;
+  }
+}
+
+export type ApproveCancelResult =
+  | { ok: true; sessionId: string }
+  | {
+      ok: false;
+      error: "forbidden" | "notFound" | "notPending" | "alreadyCancelled" | "alreadyRescheduled" | "sessionClosed" | "hasPayments";
+    };
+
+/**
+ * Approve a `CANCEL_SESSION` request (Y10) as asked — `cancelSession`
+ * unchanged: refused while the session holds an active payment (D-07 (c),
+ * `hasPayments` — staff void or refund first, then approve), refused once it
+ * closed; its students and bookers are told and its open bookings cancelled.
+ * Needs `approvals.manage` and `session.cancel` (the staff Cancel's gate).
+ * On a refusal the request stays PENDING.
+ */
+export async function approveCancelRequest(
+  db: PrismaClient,
+  centerId: string,
+  requestId: string,
+  options: ScheduleApprovalOptions,
+): Promise<ApproveCancelResult> {
+  if (!options.can("approvals.manage") || !options.can("session.cancel")) return { ok: false, error: "forbidden" };
+  return db.$transaction(async (tx): Promise<ApproveCancelResult> => {
+    const locked = await tx.$queryRaw<{ status: ChangeRequestStatus; type: ChangeRequestType; payload: Prisma.JsonValue }[]>`
+      SELECT "status", "type", "payload" FROM "ChangeRequest" WHERE "id" = ${requestId} AND "centerId" = ${centerId} FOR UPDATE`;
+    if (locked.length === 0 || locked[0].type !== "CANCEL_SESSION") return { ok: false, error: "notFound" };
+    if (locked[0].status !== PENDING) return { ok: false, error: "notPending" };
+    const { sessionId } = readCancelRequest(locked[0].payload);
+    // A refusal is returned, not thrown, so cancelSession's lazy end-of-day close still commits.
+    const result = await cancelSession(tx, centerId, sessionId, { now: options.now });
+    if (!result.ok) return { ok: false, error: result.error };
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId: options.actorUserId,
+      action: "session.cancel",
+      entityType: "Session",
+      entityId: sessionId,
+      before: { status: "SCHEDULED" },
+      after: { status: "CANCELLED", changeRequestId: requestId },
+    });
+    await markScheduleApproved(tx, centerId, requestId, options, { sessionId });
+    return { ok: true, sessionId };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+export type ApproveEndClassError =
+  | "forbidden"
+  | "notFound"
+  | "notPending"
+  | "classNotFound"
+  | "classInactive"
+  | "notBeforeEnd"
+  | "noPrimary"
+  | Exclude<UpdateClassResult, { ok: true }>["error"];
+
+export type ApproveEndClassResult =
+  | { ok: true; classGroupId: string; outcome: "ended" | "deactivated"; deleted: number; kept: number; cancelled: number }
+  | { ok: false; error: ApproveEndClassError };
+
+/**
+ * Approve an `END_CLASS` request (Y10) as asked: the class stops after the
+ * last date. Normally that is the class's **period change** —
+ * `updateClassWithSessions` with the class's own values and the end date moved
+ * to the last date (R4: pristine sessions after it are removed; one with
+ * attendance, payments, bookings, homework or a manual edit is kept and
+ * counted, for staff to cancel by hand). A last date before the class has
+ * even started leaves no period to keep, so the class is **deactivated**
+ * instead (`deactivateClass`: pristine future sessions deleted, the rest
+ * cancelled through `cancelSession`). Needs `approvals.manage` and
+ * `class.manage` (both writers' gate). A class already ending on or before
+ * the last date is `notBeforeEnd`; an inactive one `classInactive`.
+ */
+export async function approveEndClassRequest(
+  db: PrismaClient,
+  centerId: string,
+  requestId: string,
+  options: ScheduleApprovalOptions,
+): Promise<ApproveEndClassResult> {
+  if (!options.can("approvals.manage") || !options.can("class.manage")) return { ok: false, error: "forbidden" };
+  const loaded = await loadPendingSchedule(db, centerId, requestId, "END_CLASS");
+  if (!loaded.ok) return loaded;
+  const { classGroupId, lastDate } = readEndClassRequest(loaded.request.payload);
+  const classGroup = await db.classGroup.findFirst({
+    where: scopedWhere(centerId, { id: classGroupId }),
+    select: {
+      id: true,
+      active: true,
+      teacherId: true,
+      subjectId: true,
+      gradeId: true,
+      educationSystemId: true,
+      roomId: true,
+      extraRooms: { select: { roomId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      price: true,
+      centerShareType: true,
+      centerShareValue: true,
+      lateThresholdMinutes: true,
+      acceptsNewStudents: true,
+      requiresConfirmation: true,
+      startDate: true,
+      endDate: true,
+    },
+  });
+  if (!classGroup) return { ok: false, error: "classNotFound" };
+  if (!classGroup.active) return { ok: false, error: "classInactive" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDate) || lastDate >= dateKey(classGroup.endDate)) {
+    return { ok: false, error: "notBeforeEnd" };
+  }
+
+  const hooks = (outcome: "ended" | "deactivated"): WriteHooks => ({
+    before: (tx) => lockPendingRequest(tx, centerId, requestId),
+    after: (tx) => markScheduleApproved(tx, centerId, requestId, options, { classGroupId, lastDate, outcome }),
+  });
+
+  try {
+    if (lastDate < dateKey(classGroup.startDate)) {
+      const result = await deactivateClass(db, centerId, classGroupId, {
+        actorUserId: options.actorUserId,
+        now: options.now,
+        hooks: hooks("deactivated"),
+      });
+      if (!result.ok) return { ok: false, error: result.error === "alreadyInactive" ? "classInactive" : "classNotFound" };
+      return { ok: true, classGroupId, outcome: "deactivated", deleted: result.deleted, kept: 0, cancelled: result.cancelled };
+    }
+    if (!classGroup.roomId) return { ok: false, error: "noPrimary" };
+    const result = await updateClassWithSessions(
+      db,
+      centerId,
+      classGroupId,
+      {
+        teacherId: classGroup.teacherId,
+        subjectId: classGroup.subjectId,
+        gradeId: classGroup.gradeId,
+        educationSystemId: classGroup.educationSystemId,
+        roomId: classGroup.roomId,
+        extraRoomIds: classGroup.extraRooms.map((extra) => extra.roomId),
+        price: classGroup.price,
+        centerShareType: classGroup.centerShareType,
+        centerShareValue: classGroup.centerShareValue,
+        lateThresholdMinutes: classGroup.lateThresholdMinutes,
+        acceptsNewStudents: classGroup.acceptsNewStudents,
+        requiresConfirmation: classGroup.requiresConfirmation,
+        startDate: classGroup.startDate,
+        endDate: dayMarker(lastDate),
+      },
+      // Only dates are removed; a clash in what remains is refused, never confirmed for staff.
+      { confirmConflicts: false, actorUserId: options.actorUserId, now: options.now, locale: options.locale },
+      hooks("ended"),
+    );
+    if (!result.ok) return { ok: false, error: result.error };
+    return {
+      ok: true,
+      classGroupId,
+      outcome: "ended",
+      deleted: result.report?.deleted ?? 0,
+      kept: result.report?.kept.length ?? 0,
+      cancelled: 0,
+    };
+  } catch (error) {
+    if (error instanceof RequestStepRefusal) return { ok: false, error: error.error === "notPending" ? "notPending" : "notFound" };
+    throw error;
+  }
 }

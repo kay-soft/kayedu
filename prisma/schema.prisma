@@ -129,12 +129,21 @@ enum SessionBookingCancelReason {
 enum ChangeRequestType {
   NEW_CLASS
   NEW_SESSION
+  // Y10 (D-Y10): a teacher (or their assistant) asks the branch to change the
+  // schedule. Approving calls the unchanged writers (rescheduleSession,
+  // cancelSession, the class period change / deactivate).
+  RESCHEDULE_SESSION
+  CANCEL_SESSION
+  END_CLASS
 }
 
 enum ChangeRequestStatus {
   PENDING
   APPROVED
   DECLINED
+  // Y10 (D-Y10): withdrawn by the teacher (or their assistant) while PENDING.
+  // Every queue and count reads PENDING only, so it drops out of them.
+  CANCELLED
 }
 
 enum ConflictPolicy {

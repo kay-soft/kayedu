@@ -187,6 +187,16 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Both requests are written with the shared payload builders (`classRequestPayload` / `sessionRequestPayload`), once per teacher and type — a re-run is a no-op. `seed:verify` checks both. Walid's request at Downtown is pending, so the directory's one-pending-per-branch rule refuses him a second one there; ask Nasr City instead.
 
+## My classes; schedule requests and withdrawing (Y10)
+
+| Where | What | Use it to test |
+|---|---|---|
+| `/teacher/classes` as `teacher.downtown@…` (Mona) | **My classes** (the default tab): her Downtown classes with schedule, period, students and next session. **My requests**: her pending **Reschedule** of an Arabic · Secondary 3 Sunday session (the first one 14 or more days ahead) to the Monday after, 17:00–19:00, with a reason | Open a class → next sessions with **Ask to reschedule** / **Ask to cancel**, the roster's names; **Ask to end the class** in the header. The session already asked about shows **Waiting for the branch** with **Withdraw** |
+| `/teacher/classes` as `teacher.shared@…` (Hesham) | Under **All branches**, his classes at Downtown and Nasr City with the Branch filter. **My requests**: his pending **End class** for Mathematics · Secondary 2 at Downtown, last day four weeks from the seed day, with a reason | The Math · Secondary 2 class page shows the waiting end request with **Withdraw** |
+| Approvals → **Schedule changes** (`manager.downtown@…`) | Both requests, each with the session or class, the proposal and the reason | **Approve** Mona's → the Reschedule dialog opens on her proposed day and time — change a time or room → **Reschedule and approve**; the session is moved (Sessions shows "Moved from …"). **Approve** Hesham's → "End this class?" → the class ends on the last day; later sessions with nothing on them are removed. Or **Decline** either |
+
+- Both are filed through the teacher's own writer (`fileScheduleRequest`), once per teacher and type — a re-run is a no-op. Their targets are 14 or more days ahead, beyond the seeded holiday, so nothing in the seed cancels them. `seed:verify` checks both.
+
 ## Running it
 
 ```text

@@ -504,26 +504,6 @@
 
 ---
 
-## 50. A reschedule request (teacher and assistant)
-
-**What it is.** A teacher, or their assistant with `requests.manage`, asks the branch to move one of the teacher's sessions to another date and time, and the branch approves it in `/approvals` like the other teacher requests.
-
-**Why deferred.** The W7b prompt listed "reschedule" among the requests a teacher can file, but the teacher cannot file one: `ChangeRequestType` is only `NEW_CLASS` and `NEW_SESSION`, and rescheduling is a staff action (`rescheduleSession`). Decided with the founder at W7b: assistants file exactly what the teacher can, so this waits for both.
-
-**Depends on.** A `RESCHEDULE` value on `ChangeRequestType` (an additive enum migration), a payload naming the session and the new slot, an approval branch in `/approvals` that calls the unchanged `rescheduleSession` (so its conflict, pause and notice rules apply), and the trusted-teacher and `changeRequest.create` gates of the other requests.
-
----
-
-## 51. Cancelling a pending request (teacher and assistant)
-
-**What it is.** The teacher, or their assistant, withdraws a request the branch has not decided yet.
-
-**Why deferred.** Teachers cannot do it today: `ChangeRequestStatus` has no cancelled state and there is no withdraw action. Decided with the founder at W7b: the assistant sees each request's status and cannot cancel one until the teacher can.
-
-**Depends on.** A `CANCELLED` status (an additive enum migration) or a delete rule, an action for the teacher and the assistant (the assistant's through `assistantCan(…, "requests.manage")`, audited on behalf), the approvals queue and counts leaving cancelled rows out, and a decision on whether a cancelled request stays in the teacher's list.
-
----
-
 ## 52. Student phones for the teacher and the assistant
 
 **What it is.** A teacher sees their students' phone numbers on their class roster, and an assistant sees them only when the teacher grants `students.phones`. *(W8d, D-W41: in the teacher's PERSONAL workspaces — whose Students tab already shows the phone the teacher typed — `students.phones` now shows phones on the assistant's workspace rosters. What stays here is the branch half.)*

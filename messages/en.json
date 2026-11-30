@@ -1810,7 +1810,8 @@
       "sessionRequests": "Session requests",
       "enrolments": "Enrolments",
       "bookings": "Session bookings",
-      "accountClaims": "Account claims"
+      "accountClaims": "Account claims",
+      "scheduleChanges": "Schedule changes"
     },
     "pageCapped": "Showing {shown} of {total}. Resolve some to see the rest.",
     "title": "Approvals",
@@ -1875,7 +1876,16 @@
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — decline the request, or ask for another time.",
       "branchPaused": "This branch is paused on that date. Contact KayEdu to change the pause.",
       "memberNotBlockable": "They teach here — turn off their trusted switch on their page instead.",
-      "needsClass": "Approve it by creating the class."
+      "needsClass": "Approve it by creating the class.",
+      "hasPayments": "This session has payments. Void or refund them first, then approve.",
+      "alreadyCancelled": "This session is already cancelled.",
+      "alreadyRescheduled": "This session has already moved.",
+      "sessionClosed": "This session has closed and can't be changed.",
+      "classInactive": "This class is inactive.",
+      "notBeforeEnd": "The class already ends on or before that day.",
+      "endClassConflict": "What remains of the class clashes with other bookings. Change the class's period from its page instead.",
+      "noPrimary": "This class has no room. Set its rooms on its page first.",
+      "failed": "Something went wrong. Try again."
     },
     "emptyHint": "Class requests, session requests and student reservations all land here. Nothing needs a decision right now.",
     "kinds": {
@@ -1885,7 +1895,10 @@
       "onboarding": "New teacher",
       "accountClaim": "Account claim",
       "booking": "One session",
-      "oneOff": "One-time session"
+      "oneOff": "One-time session",
+      "RESCHEDULE_SESSION": "Reschedule",
+      "CANCEL_SESSION": "Cancel session",
+      "END_CLASS": "End class"
     },
     "onboarding": {
       "headline": "Wants to teach at this branch",
@@ -1979,6 +1992,35 @@
       "sort": "Sort",
       "oldest": "Oldest first",
       "newest": "Newest first"
+    },
+    "scheduleRequests": {
+      "title": "Schedule changes",
+      "description": "Teachers asking to move or cancel a session, or to end a class. Approving makes the change with the usual checks.",
+      "empty": "No schedule changes waiting",
+      "emptyHint": "When a teacher asks to move or cancel a session, or end a class, it appears here.",
+      "headline": {
+        "RESCHEDULE_SESSION": "Move a session",
+        "CANCEL_SESSION": "Cancel a session",
+        "END_CLASS": "End a class"
+      },
+      "currentSlot": "Session",
+      "proposedSlot": "Proposed",
+      "lastDate": "Last day",
+      "targetGone": "No longer here",
+      "hasPaymentsHint": "This session has payments. Void or refund them first — approving is refused until then.",
+      "approved": "Approved",
+      "rescheduleDialogTitle": "Approve reschedule request",
+      "rescheduleDialogBody": "{session}. The teacher's proposed day and time are filled in — change anything before saving.",
+      "rescheduleSubmit": "Reschedule and approve",
+      "cancelConfirmTitle": "Cancel this session?",
+      "cancelConfirmBody": "{session} will be cancelled. Its students and bookers are told, and its open bookings are cancelled.",
+      "cancelSubmit": "Cancel session and approve",
+      "cancelDone": "Session cancelled — request approved.",
+      "endConfirmTitle": "End this class?",
+      "endConfirmBody": "{klass} stops after {date}. Later sessions with nothing recorded are removed; any with attendance, payments or bookings are kept for you to cancel by hand.",
+      "endSubmit": "End class and approve",
+      "endDone": "Class ended — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {kept, plural, =0 {none kept} other {# kept}}.",
+      "endDeactivated": "The class hadn't started, so it was deactivated — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {cancelled, plural, =0 {none cancelled} other {# cancelled}}."
     }
   },
   "Refunds": {
@@ -2953,11 +2995,18 @@
     }
   },
   "TeacherClass": {
-    "backToAssessments": "Exams & homework",
-    "backToSessions": "Sessions",
     "inactive": "Inactive",
     "schedule": "Schedule",
-    "period": "Period"
+    "period": "Period",
+    "backToClasses": "Classes",
+    "ended": "Ended",
+    "nextSessions": "Next sessions",
+    "nextSessionsHint": "Your upcoming sessions of this class.",
+    "nextSessionsHintRequest": "Your upcoming sessions. Ask the branch to move or cancel one — it decides.",
+    "noNextSessions": "No upcoming sessions",
+    "rosterTitle": "Students ({count})",
+    "rosterHint": "Names only.",
+    "rosterEmpty": "No students enrolled yet"
   },
   "TeacherStudents": {
     "title": "My students",
@@ -2998,15 +3047,16 @@
     "subtitleAll": "{count, plural, =0 {You have not taught any students yet.} one {# student you have taught, across your branches.} other {# students you have taught, across your branches.}}"
   },
   "TeacherClasses": {
-    "title": "My classes",
+    "title": "Classes",
     "subtitle": "Request a new class at {center}.",
     "listTitle": "Your requests",
-    "listDescription": "Requests you have sent to this branch. A branch manager reviews and confirms them.",
-    "empty": "You have not requested a class yet.",
+    "listDescription": "Class requests and schedule changes you sent. The branch reviews each one; withdraw one it hasn't decided yet.",
+    "empty": "You haven't sent a request yet.",
     "status": {
       "PENDING": "Pending review",
       "APPROVED": "Approved",
-      "DECLINED": "Declined"
+      "DECLINED": "Declined",
+      "CANCELLED": "Withdrawn"
     },
     "request": {
       "title": "Request a new class",
@@ -3035,8 +3085,31 @@
       "notFound": "That option is no longer available.",
       "subjectNotInGrade": "This subject isn’t taught in that grade. Pick a subject listed under the grade."
     },
-    "emptyHint": "Classes a branch assigns to you appear here. You can also request a new one below.",
-    "subtitleAll": "Request a new class at one of your branches."
+    "emptyHint": "Ask for a new class above, or ask to move or cancel a session from the class or session page.",
+    "subtitleAll": "Request a new class at one of your branches.",
+    "tabs": {
+      "classes": "My classes",
+      "requests": "My requests",
+      "label": "Classes",
+      "selectLabel": "Show"
+    },
+    "classesSubtitle": "The classes you teach at {center}.",
+    "classesSubtitleAll": "The classes you teach at your branches.",
+    "classesEmpty": "No classes yet",
+    "classesEmptyHint": "Classes a branch assigns to you appear here.",
+    "classStatus": {
+      "running": "Running",
+      "upcoming": "Not started",
+      "ended": "Ended",
+      "inactive": "Inactive"
+    },
+    "fields": {
+      "period": "Period",
+      "students": "Students",
+      "nextSession": "Next session"
+    },
+    "noNextSession": "None scheduled",
+    "noWeeklySlots": "No weekly times"
   },
   "TeacherApprovals": {
     "tabsLabel": "Request types",
@@ -3106,7 +3179,8 @@
       "status": {
         "PENDING": "Pending",
         "APPROVED": "Approved",
-        "DECLINED": "Declined"
+        "DECLINED": "Declined",
+        "CANCELLED": "Withdrawn"
       }
     }
   },
@@ -5403,6 +5477,73 @@
       "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
       "rateLimited": "Too many requests. Try again later.",
       "branchPaused": "The branch is paused on that date. Choose another date."
+    }
+  },
+  "ScheduleRequests": {
+    "type": {
+      "NEW_CLASS": "New class",
+      "NEW_SESSION": "New session",
+      "RESCHEDULE_SESSION": "Reschedule",
+      "CANCEL_SESSION": "Cancel session",
+      "END_CLASS": "End class"
+    },
+    "viaAssistant": "Via assistant",
+    "targetGone": "No longer available",
+    "proposedLine": "Move to {slot}",
+    "lastDateLine": "Last day {date}",
+    "waiting": "Waiting for the branch",
+    "branchDecides": "The branch decides — it owns the rooms and the students. Nothing changes until it approves.",
+    "askTitle": "Ask the branch",
+    "reschedulePendingLine": "You asked to move it to {slot}.",
+    "cancelPendingLine": "You asked the branch to cancel it.",
+    "endPendingLine": "You asked the branch to end this class after {date}.",
+    "send": "Send request",
+    "sent": "Request sent — the branch will decide.",
+    "reason": "Reason",
+    "reasonOptional": "Reason (optional)",
+    "reschedule": {
+      "trigger": "Ask to reschedule",
+      "title": "Ask to reschedule this session",
+      "date": "New day",
+      "startTime": "Start",
+      "endTime": "End",
+      "reasonPlaceholder": "Why it should move, if it helps the branch"
+    },
+    "cancel": {
+      "trigger": "Ask to cancel",
+      "title": "Ask to cancel this session",
+      "reasonPlaceholder": "Why it should be cancelled"
+    },
+    "endClass": {
+      "trigger": "Ask to end the class",
+      "title": "Ask to end this class",
+      "lastDate": "Last day of the class",
+      "lastDateHint": "It now runs until {end}. It stops after the day you pick.",
+      "reasonPlaceholder": "Why the class should end"
+    },
+    "withdraw": {
+      "label": "Withdraw",
+      "title": "Withdraw this request?",
+      "body": "The branch will no longer see it. You can send a new one later.",
+      "done": "Withdrawn"
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "notTrusted": "This branch has not marked you as a trusted teacher, so you cannot send it requests.",
+      "notFound": "That session or class is no longer available.",
+      "sessionUnavailable": "This session can't be changed any more — it was cancelled, moved, closed or has passed.",
+      "classInactive": "This class is inactive.",
+      "pastDate": "Pick today or a later day.",
+      "invalidDate": "Pick a valid day.",
+      "invalidTime": "Enter a valid time.",
+      "invalidTimeRange": "The end time must be after the start time.",
+      "sameSlot": "That's the session's current day and time — pick another.",
+      "notBeforeEnd": "Pick a day before the class's current last day.",
+      "alreadyRequested": "A request for this is already waiting for the branch.",
+      "notPending": "The branch has already decided this request.",
+      "required": "This field is required.",
+      "tooLong": "This is too long.",
+      "failed": "Something went wrong. Try again."
     }
   }
 }

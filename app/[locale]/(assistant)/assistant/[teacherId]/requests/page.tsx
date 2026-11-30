@@ -3,7 +3,11 @@ import { notFound } from "next/navigation";
 import { ClipboardList } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { assistantWithdrawRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { ClassRequestForm } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
+import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
+import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { SessionRequestForm } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -16,7 +20,7 @@ import { listTeacherRequestsAt } from "@/lib/db/assistant-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
-import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
+import { isScheduleRequestType, readClassRequest, readSessionRequest, scheduleRequestTarget } from "@/lib/teacher-requests";
 import { branchRequestExtras } from "@/lib/teacher-request-options";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title") };
 }
 
-const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger" } as const;
+const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger", CANCELLED: "neutral" } as const;
 
 /**
  * Requests for the teacher, by their assistant (W7b, D-W37 item 5; docs/04
@@ -33,7 +37,9 @@ const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "dange
  * assistants: the teacher's own "Request new session" and "Request a new
  * class" forms, filed as the teacher's, then every request of the teacher's
  * there with its status, within the assistant's window. Approving and
- * declining are the centre's; cancelling a request is not built (backlog).
+ * declining are the centre's. Y10 (D-Y10): the list also shows the teacher's
+ * schedule requests (reschedule, cancel, end a class — filed from the class
+ * page), and a pending request can be **withdrawn** (backlog 51 delivered).
  */
 export default async function AssistantRequestsPage({ params }: { params: Promise<{ teacherId: string }> }) {
   const { teacherId } = await params;
@@ -47,6 +53,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
   const tSessions = await getTranslations("TeacherSessions");
   const tCommon = await getTranslations("Settings.common");
   const tDays = await getTranslations("Classes");
+  const tRequests = await getTranslations("ScheduleRequests");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const several = branches.length > 1;
@@ -62,7 +69,17 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
         listTeacherRequestsAt(prisma, { centerId: branch.centerId, teacherUserId: teacherId, floor: branch.floor }),
       ]);
       const extras = await branchRequestExtras(branch.centerId);
+      // Y10: the sessions and classes the schedule requests name — this branch's own rows.
+      const ids = { sessionIds: [] as string[], classGroupIds: [] as string[] };
+      for (const request of requests) {
+        if (!isScheduleRequestType(request.type)) continue;
+        const target = scheduleRequestTarget(request.type, request.payload);
+        if (target.sessionId) ids.sessionIds.push(target.sessionId);
+        if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
+      }
+      const targets = await scheduleRequestTargets(prisma, branch.centerId, ids);
       return {
+        targets,
         branch,
         catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
         subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
@@ -145,7 +162,12 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 // Y9: the one payload reader — a pre-Y9 request still reads.
                 const session = request.type === "NEW_SESSION" ? readSessionRequest(request.payload) : null;
                 const klass = request.type === "NEW_CLASS" ? readClassRequest(request.payload) : null;
-                const headline = session
+                const schedule = isScheduleRequestType(request.type)
+                  ? summarizeScheduleRequest(locale, { type: request.type, payload: request.payload }, entry.targets)
+                  : null;
+                const headline = schedule
+                  ? schedule.target ?? tRequests("targetGone")
+                  : session
                   ? (session.classGroupId ? classLabelById.get(session.classGroupId) : session.title) ?? tCommon("none")
                   : [
                       klass?.subjectId ? entry.subjectNameById.get(klass.subjectId) : undefined,
@@ -164,7 +186,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
                         <span>{headline}</span>
-                        <Badge variant="neutral">{t(`type.${request.type}`)}</Badge>
+                        <Badge variant="neutral">{tRequests(`type.${request.type}`)}</Badge>
                         {request.viaAssistant ? <Badge variant="neutral">{t("viaAssistant")}</Badge> : null}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
@@ -175,10 +197,24 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                             <span dir="ltr">{formatTimeRange(slot.start, slot.end, locale)}</span>
                           </span>
                         ))}
+                        {schedule?.current ? <span>{schedule.current}</span> : null}
+                        {schedule?.proposed ? <span>{tRequests("proposedLine", { slot: schedule.proposed })}</span> : null}
+                        {schedule?.lastDate ? <span>{tRequests("lastDateLine", { date: schedule.lastDate })}</span> : null}
                         <span>{t("filedOn", { date: formatDate(request.createdAt, locale) })}</span>
                       </p>
+                      {schedule?.reason ? <p className="mt-1 text-xs text-text-secondary">{schedule.reason}</p> : null}
                     </div>
-                    <Badge variant={STATUS_BADGE[request.status]}>{tClasses(`status.${request.status}`)}</Badge>
+                    <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                      <Badge variant={STATUS_BADGE[request.status]}>{tClasses(`status.${request.status}`)}</Badge>
+                      {request.status === "PENDING" ? (
+                        <WithdrawRequestButton
+                          id={request.id}
+                          centerId={entry.branch.centerId}
+                          teacherId={teacherId}
+                          action={assistantWithdrawRequestAction}
+                        />
+                      ) : null}
+                    </div>
                   </li>
                 );
               })}

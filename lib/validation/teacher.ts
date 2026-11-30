@@ -6,7 +6,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { classPeriodError, dayMarker, isValidTime } from "../scheduling.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
-import type { ClassRequestDetails, SessionRequestDetails } from "../teacher-requests.ts";
+import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
 import { MAX_BOOKING_SEATS, classSlotsSchema } from "./classes.ts";
 import { optionalPhone } from "./phone-schema.ts";
@@ -328,12 +328,70 @@ export const teacherApprovalIdSchema = z.object({
   id: recordId,
 });
 
+// ── Schedule requests (Y10, D-Y10) ──────────────────────────────────────────
+
+/** A reason the teacher gives: required for a cancellation or an end, optional for a move. */
+const requiredReason = z.string().trim().min(1, "required").max(300, "tooLong");
+
+/**
+ * One of the three schedule requests, by `kind`. The target (a session or a
+ * class) is re-found at the posted branch with the actor's own teacher id —
+ * the posted ids are never trusted (`lib/db/schedule-requests.ts`).
+ */
+export const scheduleRequestSchema = z
+  .discriminatedUnion("kind", [
+    z.object({
+      ...base,
+      ...branchRef,
+      kind: z.literal("reschedule"),
+      sessionId: recordId,
+      date: dateKeyField,
+      startTime: timeValue,
+      endTime: timeValue,
+      reason: optionalText(300),
+    }),
+    z.object({ ...base, ...branchRef, kind: z.literal("cancel"), sessionId: recordId, reason: requiredReason }),
+    z.object({ ...base, ...branchRef, kind: z.literal("endClass"), classGroupId: recordId, lastDate: dateKeyField, reason: requiredReason }),
+  ])
+  .superRefine((value, ctx) => {
+    if (value.kind === "reschedule" && !(value.startTime < value.endTime)) {
+      ctx.addIssue({ code: "custom", path: ["endTime"], message: "invalidTimeRange" });
+    }
+  })
+  .transform((value): { locale: string; centerId: string; request: ScheduleRequest } => {
+    if (value.kind === "reschedule") {
+      return {
+        locale: value.locale,
+        centerId: value.centerId,
+        request: {
+          type: "RESCHEDULE_SESSION",
+          details: { sessionId: value.sessionId, date: value.date, startTime: value.startTime, endTime: value.endTime, reason: value.reason },
+        },
+      };
+    }
+    if (value.kind === "cancel") {
+      return {
+        locale: value.locale,
+        centerId: value.centerId,
+        request: { type: "CANCEL_SESSION", details: { sessionId: value.sessionId, reason: value.reason } },
+      };
+    }
+    return {
+      locale: value.locale,
+      centerId: value.centerId,
+      request: { type: "END_CLASS", details: { classGroupId: value.classGroupId, lastDate: value.lastDate, reason: value.reason } },
+    };
+  });
+
+/** Withdraw one of the teacher's own PENDING requests (Y10): its branch and id. */
+export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recordId });
+
 // ── Action state ────────────────────────────────────────────────────────────
 
 export type TeacherActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted";
+  status?: "created" | "saved" | "deleted" | "withdrawn";
 };
 
 export const IDLE_TEACHER_STATE: TeacherActionState = {};

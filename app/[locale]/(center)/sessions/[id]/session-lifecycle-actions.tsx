@@ -184,7 +184,14 @@ function FormErrors({ state }: { state: SessionActionState }) {
   return null;
 }
 
-function RescheduleDialog({
+/**
+ * The staff Reschedule dialog. Y10 (D-Y10): also the **approve-with-edit**
+ * dialog for a teacher's reschedule request — with `request`, it opens on the
+ * proposed date and time, says so, and posts to the Approvals action, which
+ * moves the session and approves the request in one transaction. The fields,
+ * the live conflict notice and the busy times are the same either way.
+ */
+export function RescheduleDialog({
   open,
   onOpenChange,
   sessionId,
@@ -194,6 +201,7 @@ function RescheduleDialog({
   roomSet,
   teacherId,
   classGroupId,
+  request,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -204,12 +212,20 @@ function RescheduleDialog({
   roomSet: RoomSetProps;
   teacherId: string;
   classGroupId: string | null;
+  /** Y10: approving a teacher's request — its id, the Approvals action and the dialog's own wording. */
+  request?: {
+    id: string;
+    action: (state: SessionActionState, formData: FormData) => Promise<SessionActionState>;
+    title: string;
+    description: string;
+    submitLabel: string;
+  };
 }) {
   const t = useTranslations("Sessions.lifecycle");
   const tErrors = useTranslations("Sessions.errors");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(rescheduleSessionAction, IDLE_SESSION_STATE);
+  const [state, formAction, pending] = useGuardedActionState(request?.action ?? rescheduleSessionAction, IDLE_SESSION_STATE);
 
   const [draft, setDraft] = useState({
     date,
@@ -254,16 +270,17 @@ function RescheduleDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      title={t("rescheduleTitle")}
-      description={t("rescheduleDescription")}
+      title={request?.title ?? t("rescheduleTitle")}
+      description={request?.description ?? t("rescheduleDescription")}
       formProps={{ action: formAction, noValidate: true }}
       cancelLabel={tCommon("cancel")}
-      submitLabel={t("save")}
+      submitLabel={request?.submitLabel ?? t("save")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || (request !== undefined && state.status === "rescheduled")}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
         <FormErrors state={state} />

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { assistantActionScope, findAtBranches, scopeBranches } from "@/lib/auth/assistant-context";
 import { fileRequestOnBehalf } from "@/lib/db/assistant-requests";
+import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-requests";
 import { isPairLinked } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -11,7 +12,13 @@ import { scopedWhere } from "@/lib/db/tenant-scope";
 import { ROUTES } from "@/lib/routes";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { classRequestSchema, sessionRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
+import {
+  classRequestSchema,
+  scheduleRequestSchema,
+  sessionRequestSchema,
+  withdrawRequestSchema,
+  type TeacherActionState,
+} from "@/lib/validation/teacher";
 
 /**
  * Requests an assistant files for the teacher (W7b, D-W37 item 5) — the
@@ -135,4 +142,98 @@ export async function assistantCreateClassRequestAction(
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
+}
+
+/**
+ * Y10 (D-Y10): the teacher's schedule requests, filed by their assistant with
+ * `requests.manage` — exactly what the teacher can file (D-W37). The branch
+ * comes from **the row** (the session or the class, the teacher's own, among
+ * the branches granting `requests.manage`), never the posted `centerId`;
+ * `fileScheduleRequest` re-runs `assistantMayAt` in its transaction, stores
+ * the request as the teacher's "via assistant" and audits both people.
+ */
+export async function assistantFileScheduleRequestAction(
+  _state: TeacherActionState,
+  formData: FormData,
+): Promise<TeacherActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  if (!who.success) return NOT_FOUND;
+  const parsed = scheduleRequestSchema.safeParse(entries);
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { teacherId } = who.data;
+  const { locale, request } = parsed.data;
+
+  const scope = await assistantActionScope(teacherId);
+  if (!scope) return FORBIDDEN;
+  const branches = scopeBranches(scope, "requests.manage");
+  const hit =
+    request.type === "END_CLASS"
+      ? await findAtBranches(branches, (entry) =>
+          prisma.classGroup.findFirst({
+            where: scopedWhere(entry.centerId, { id: request.details.classGroupId, teacherId }),
+            select: { id: true },
+          }),
+        )
+      : await findAtBranches(branches, (entry) =>
+          prisma.session.findFirst({
+            where: scopedWhere(entry.centerId, { id: request.details.sessionId, teacherId }),
+            select: { id: true },
+          }),
+        );
+  if (!hit) return NOT_FOUND;
+
+  const result = await fileScheduleRequest(prisma, {
+    centerId: hit.branch.centerId,
+    teacherUserId: teacherId,
+    actor: { kind: "assistant", assistantUserId: scope.user.id },
+    request,
+  });
+  if (!result.ok) {
+    if (result.error === "pastDate") {
+      return { fieldErrors: { [request.type === "END_CLASS" ? "lastDate" : "date"]: "pastDate" } };
+    }
+    if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
+    if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
+    return { error: result.error };
+  }
+  revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
+  if (request.type === "END_CLASS") revalidatePath(`/${locale}${ROUTES.assistantClass(teacherId, request.details.classGroupId)}`);
+  return { status: "created" };
+}
+
+/**
+ * Y10 (D-Y10, delivers backlog 51): the assistant withdraws one of the
+ * teacher's PENDING requests at a branch granting `requests.manage` — found
+ * there with the teacher as its requester — audited `changeRequest.withdraw`
+ * with both people.
+ */
+export async function assistantWithdrawRequestAction(
+  _state: TeacherActionState,
+  formData: FormData,
+): Promise<TeacherActionState> {
+  const entries = Object.fromEntries(formData);
+  const who = assistantTeacherRefSchema.safeParse(entries);
+  if (!who.success) return NOT_FOUND;
+  const parsed = withdrawRequestSchema.safeParse(entries);
+  if (!parsed.success) return NOT_FOUND;
+  const { teacherId } = who.data;
+  const { locale, id } = parsed.data;
+
+  const scope = await assistantActionScope(teacherId);
+  if (!scope) return FORBIDDEN;
+  const hit = await findAtBranches(scopeBranches(scope, "requests.manage"), (entry) =>
+    prisma.changeRequest.findFirst({ where: scopedWhere(entry.centerId, { id, requestedBy: teacherId }), select: { id: true } }),
+  );
+  if (!hit) return NOT_FOUND;
+
+  const result = await withdrawChangeRequest(prisma, {
+    centerId: hit.branch.centerId,
+    requestId: id,
+    teacherUserId: teacherId,
+    actor: { kind: "assistant", assistantUserId: scope.user.id },
+  });
+  if (!result.ok) return { error: result.error };
+  revalidatePath(`/${locale}/assistant/${encodeURIComponent(teacherId)}`, "layout");
+  return { status: "withdrawn" };
 }

@@ -110,6 +110,7 @@ import { assistantNavItems } from "../lib/assistant-nav.ts";
 import { assistantFloorAt, assistantMayAt, resolveAssistantActing } from "../lib/db/assistant-acting.ts";
 import { assistantClassDetail, assistantClassList } from "../lib/db/assistant-reads.ts";
 import { fileRequestOnBehalf, listTeacherRequestsAt } from "../lib/db/assistant-requests.ts";
+import { fileScheduleRequest, withdrawChangeRequest } from "../lib/db/schedule-requests.ts";
 import { startAttempt } from "../lib/db/assessment-attempts.ts";
 import { readAssessmentResults, readAttemptResult } from "../lib/db/assessment-results.ts";
 import {
@@ -1431,6 +1432,91 @@ async function checkActingOnBehalf(input: {
     requestAudit?.action === "changeRequest.create" && requestAudit.actorUserId === co.id && requestAudit.onBehalfOfUserId === t.id &&
       requestAudit.centerId === b1.id && forbiddenAuditKey(requestAudit.after) === null && !JSON.stringify(requestAudit.after).includes("Private note"),
   );
+
+  // ── 16b. Y10 (D-Y10): schedule requests on behalf, and withdrawing ────
+  console.log("\n16b. Y10 — schedule requests on behalf: as the teacher's, via assistant; withdraw audited");
+  const sLater = await sessionAt(b1.id, c1.id, t.id, 4);
+  const laterDay = new Date(now.getTime() + 5 * DAY_MS).toISOString().slice(0, 10);
+  const moveRequest = {
+    type: "RESCHEDULE_SESSION" as const,
+    details: { sessionId: sLater.id, date: laterDay, startTime: "18:00", endTime: "19:00", reason: "Private reason text" },
+  };
+  const moveReq = await fileScheduleRequest(prisma, {
+    centerId: b1.id,
+    teacherUserId: t.id,
+    actor: { kind: "assistant", assistantUserId: co.id },
+    request: moveRequest,
+    now,
+  });
+  const moveRow = moveReq.ok ? await prisma.changeRequest.findUniqueOrThrow({ where: { id: moveReq.id } }) : null;
+  const moveAudit = moveReq.ok
+    ? await prisma.auditLog.findFirst({ where: { entityType: "ChangeRequest", entityId: moveReq.id, action: "changeRequest.create" } })
+    : null;
+  check(
+    "requests.manage files a RESCHEDULE_SESSION as the teacher's (requestedBy) with viaAssistantUserId = the assistant, PENDING",
+    moveRow !== null && moveRow.type === "RESCHEDULE_SESSION" && moveRow.requestedBy === t.id && moveRow.viaAssistantUserId === co.id && moveRow.status === "PENDING",
+    JSON.stringify(moveReq),
+  );
+  check(
+    "…audited changeRequest.create on the same transaction: actor = the assistant, onBehalfOf = the teacher, ids only (no reason)",
+    moveAudit !== null && moveAudit.actorUserId === co.id && moveAudit.onBehalfOfUserId === t.id &&
+      forbiddenAuditKey(moveAudit.after) === null && !JSON.stringify(moveAudit.after).includes("Private reason"),
+  );
+  const scheduleRefusals = [
+    // A Grader holds no requests.manage.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: grader.assistant.id },
+      request: { type: "CANCEL_SESSION", details: { sessionId: sNext.id, reason: "x" } },
+      now,
+    }),
+    // Another teacher's class, at the same branch.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      request: { type: "END_CLASS", details: { classGroupId: cU.id, lastDate: laterDay, reason: "x" } },
+      now,
+    }),
+    // Swapped teacher: the assistant is not linked to u.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: u.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      request: { type: "END_CLASS", details: { classGroupId: cU.id, lastDate: laterDay, reason: "x" } },
+      now,
+    }),
+  ];
+  check(
+    "Refused: a Grader (forbidden), another teacher's class (notFound), a swapped teacher (forbidden)",
+    scheduleRefusals.map((r) => (r.ok ? "ok" : r.error)).join() === "forbidden,notFound,forbidden",
+    scheduleRefusals.map((r) => (r.ok ? "ok" : r.error)).join(),
+  );
+  if (moveReq.ok) {
+    const graderWithdraw = await withdrawChangeRequest(prisma, {
+      centerId: b1.id,
+      requestId: moveReq.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: grader.assistant.id },
+      now,
+    });
+    check("A Grader can't withdraw the teacher's request (forbidden)", !graderWithdraw.ok && graderWithdraw.error === "forbidden");
+    const coWithdraw = await withdrawChangeRequest(prisma, {
+      centerId: b1.id,
+      requestId: moveReq.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      now,
+    });
+    const withdrawnRow = await prisma.changeRequest.findUniqueOrThrow({ where: { id: moveReq.id } });
+    const withdrawAudit = await prisma.auditLog.findFirst({ where: { entityType: "ChangeRequest", entityId: moveReq.id, action: "changeRequest.withdraw" } });
+    check(
+      "requests.manage withdraws it: CANCELLED, audited changeRequest.withdraw with the assistant as actor and the teacher as onBehalfOf",
+      coWithdraw.ok && withdrawnRow.status === "CANCELLED" && withdrawAudit !== null &&
+        withdrawAudit.actorUserId === co.id && withdrawAudit.onBehalfOfUserId === t.id && forbiddenAuditKey(withdrawAudit.after) === null,
+    );
+  }
 
   // ── 17. Centre-facing reads never name the assistant ──────────────────
   console.log("\n17. Centre-facing reads: the teacher, \"via assistant\", never the assistant");

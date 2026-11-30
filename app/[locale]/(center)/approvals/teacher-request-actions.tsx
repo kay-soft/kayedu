@@ -100,7 +100,8 @@ export function TeacherRequestActions(props: Props) {
   );
 }
 
-function DeclineRequest({ id, member, onDeclined }: { id: string; member: boolean; onDeclined: () => void }) {
+/** Decline with a confirmation (Y9) — shared by the schedule-request cards (Y10). */
+export function DeclineRequest({ id, member, onDeclined }: { id: string; member: boolean; onDeclined: () => void }) {
   const t = useTranslations("Approvals");
   const tErrors = useTranslations("Approvals.errors");
   const tCommon = useTranslations("Settings.common");

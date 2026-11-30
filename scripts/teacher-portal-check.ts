@@ -36,6 +36,7 @@ import {
   teacherStudentProfileIds,
 } from "../lib/db/teacher-portal.ts";
 import { can } from "../lib/auth/permissions.ts";
+import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
 import { startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
@@ -136,6 +137,52 @@ async function payFor(
  * database). OLD -> NEW: "the directory lists only for zero-centre teachers"
  * -> every teacher; the forms list every branch the rule lets them ask.
  */
+/**
+ * Y10 (D-Y10) — the Classes page's two tabs and the schedule requests, static
+ * (no database): My classes is for every teacher (no page permission; the nav
+ * item carries none), read one branch at a time; My requests only where a
+ * branch grants `changeRequest.create`; the class and session pages file the
+ * three request types through the teacher's own action, which re-resolves the
+ * branch and checks the cell and the trusted flag there.
+ */
+function checkClassesTabsAndScheduleRequests(): void {
+  console.log("\nY10 — Classes tabs, schedule requests (static)");
+  const page = readFileSync("app/[locale]/(teacher)/teacher/classes/page.tsx", "utf8");
+  const classPage = readFileSync("app/[locale]/(teacher)/teacher/classes/[id]/page.tsx", "utf8");
+  const sessionPage = readFileSync("app/[locale]/(teacher)/teacher/sessions/[id]/page.tsx", "utf8");
+  const actions = readFileSync("app/[locale]/(teacher)/teacher/classes/schedule-request-actions.ts", "utf8");
+  const classesItem = TEACHER_NAV.find((item) => item.href === ROUTES.teacherClasses);
+  check(
+    "Y10: the Classes page asserts no permission (My classes is every teacher's) and its nav item carries none",
+    !/requirePermission\(/.test(page) && classesItem !== undefined && !classesItem.permission,
+  );
+  check(
+    "Y10: My classes reads one branch at a time (teacherClassOverview per branch in view) with a Branch filter",
+    /listed\.map\(async \(ctx\)/.test(page) && /teacherClassOverview\(prisma, \{ centerId: ctx\.center\.id/.test(page) && /<BranchFilter/.test(page),
+  );
+  check(
+    "Y10: the My requests tab shows only where a branch in view grants changeRequest.create",
+    /ctxCan\(branch, "changeRequest\.create"\)/.test(page) && /granting\.length > 0 && rawParams\.tab === "requests"/.test(page),
+  );
+  check(
+    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag",
+    /ctxCan\(ctx, "changeRequest\.create"\) && \(ctx\.membership\?\.isTrustedTeacher/.test(classPage) &&
+      /kind: "endClass"/.test(classPage) && /kind: "reschedule"/.test(classPage) && /kind: "cancel"/.test(classPage),
+  );
+  check(
+    "Y10: the session page offers Reschedule / Cancel requests under the same gates",
+    /ctxCan\(ctx, "changeRequest\.create"\)/.test(sessionPage) && /isTrustedTeacher/.test(sessionPage) && /fileScheduleRequestAction/.test(sessionPage),
+  );
+  check(
+    "Y10: the filing action re-resolves the branch, then checks changeRequest.create and the trusted flag there",
+    /teacherBranchContext\(centerId\)/.test(actions) && /ctxCan\(ctx, "changeRequest\.create"\)/.test(actions) && /isTrustedTeacher/.test(actions),
+  );
+  check(
+    "Y10: the teacher never cancels or reschedules directly — no writer is imported by the teacher's actions",
+    !/rescheduleSession|cancelSession|updateClassWithSessions|deactivateClass/.test(actions),
+  );
+}
+
 function checkRequestDirectoryAndForms(): void {
   console.log("\nY9 — the directory for every teacher; the full request forms");
   const read = (path: string) => readFileSync(path, "utf8");
@@ -203,6 +250,7 @@ function checkRequestDirectoryAndForms(): void {
 
 async function main() {
   checkRequestDirectoryAndForms();
+  checkClassesTabsAndScheduleRequests();
   await cleanup();
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry
@@ -546,6 +594,33 @@ async function main() {
     teacherCalendarTone({ status: "SCHEDULED", closedAt: new Date() }) === "held" &&
       teacherCalendarTone({ status: "CANCELLED", closedAt: null }) === "cancelled" &&
       teacherCalendarTone({ status: "SCHEDULED", closedAt: null }) === "upcoming",
+  );
+
+  // Y10 (D-Y10): "My classes" — one read per branch, each scoped to its own
+  // classes, unioned in memory under All branches (rule 1).
+  console.log("\nY10 — My classes: branch-scoped per branch, unioned under All branches");
+  const overviewA = await teacherClassOverview(prisma, { centerId: centerA.id, teacherUserId: teacher.id, today });
+  const overviewB = await teacherClassOverview(prisma, { centerId: centerB.id, teacherUserId: teacher.id, today });
+  check(
+    "Y10: Center A's My classes read lists only Center A's class; Center B's only Center B's",
+    overviewA.length === 1 && overviewA[0].id === classA.id && overviewB.length === 1 && overviewB[0].id === classB.id,
+    JSON.stringify({ a: overviewA.map((row) => row.id), b: overviewB.map((row) => row.id) }),
+  );
+  const union = [...overviewA, ...overviewB];
+  check(
+    "Y10: under All branches the union holds both classes once each",
+    union.length === 2 && new Set(union.map((row) => row.id)).size === 2,
+  );
+  check(
+    "Y10: each class's next session is one of its own (never another class's or branch's)",
+    union.every((row) => row.nextSession === null || row.nextSession.classGroupId === row.id),
+    JSON.stringify(union.map((row) => ({ id: row.id, next: row.nextSession }))),
+  );
+  const strangerOverview = await teacherClassOverview(prisma, { centerId: centerA.id, teacherUserId: studentA1.user.id, today });
+  check("Y10: another user's My classes at Center A is empty (the class is pinned to its teacher)", strangerOverview.length === 0);
+  check(
+    "Y10: the My classes rows carry names, schedule, period, a student count and the next session — no phone or email key",
+    union.every((row) => !("phone" in row) && !("email" in row) && "_count" in row && "schedules" in row && "nextSession" in row),
   );
 }
 

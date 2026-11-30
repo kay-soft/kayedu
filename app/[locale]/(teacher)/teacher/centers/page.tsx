@@ -2,6 +2,8 @@ import { BriefcaseBusiness, Building2, ClipboardList } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeachAtCenterCard } from "@/app/[locale]/(teacher)/teacher/centers/teach-at-center-card";
+import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +21,7 @@ import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
 import { branchRequestExtras, globalRequestCatalog, requestContactFor } from "@/lib/teacher-request-options";
 import { EmptyState } from "@/components/shared/empty-state";
 
-const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger" } as const;
+const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger", CANCELLED: "neutral" } as const;
 
 /**
  * The centre directory (M15, spec §4.2 item 7 / §5.1 "Teacher onboarding";
@@ -177,7 +179,13 @@ export default async function TeacherCentersPage() {
                         <span>{formatDate(request.createdAt, locale)}</span>
                       </p>
                     </div>
-                    <Badge variant={STATUS_BADGE[request.status]}>{t(`ownRequests.status.${request.status}`)}</Badge>
+                    <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center">
+                      <Badge variant={STATUS_BADGE[request.status]}>{t(`ownRequests.status.${request.status}`)}</Badge>
+                      {/* Y10 (D-Y10): withdraw a request the branch has not decided yet. */}
+                      {request.status === "PENDING" ? (
+                        <WithdrawRequestButton id={request.id} centerId={request.centerId} action={withdrawRequestAction} />
+                      ) : null}
+                    </div>
                   </li>
                 );
               })}

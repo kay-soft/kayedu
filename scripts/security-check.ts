@@ -2189,11 +2189,12 @@ async function sec2cAssertions() {
       ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in RATE_LIMITS && "teachRequestPerIp" in RATE_LIMITS],
       ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
       [
-        "each Approvals list read is capped at one page (the two change-request lists, the enrolment list; bookings are sliced to a page)",
+        // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
+        "each Approvals list read is capped at one page (the three change-request lists, the enrolment list; bookings are sliced to a page)",
         /const page = \{ take: APPROVALS_PAGE_SIZE \}/.test(page) &&
           /const oldestFirst = \{ \.\.\.page, order: "asc"/.test(page) &&
-          changeRequestLists.length === 2 &&
-          (page.match(/changeRequests\.list\([^)]*oldestFirst\)/g) ?? []).length === 2 &&
+          changeRequestLists.length === 3 &&
+          (page.match(/changeRequests\.list\([^)]*oldestFirst\)/g) ?? []).length === 3 &&
           /reservations\.listPending\(page\)/.test(page) &&
           /allBookings\.slice\(0, APPROVALS_PAGE_SIZE\)/.test(page) &&
           /options\?\.take \? \{ take: options\.take \}/.test(scopedSource),

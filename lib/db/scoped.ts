@@ -1252,7 +1252,12 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         });
         const countOf = (type: ChangeRequestType) =>
           groups.find((group) => group.type === type)?._count._all ?? 0;
-        return { newClass: countOf("NEW_CLASS"), newSession: countOf("NEW_SESSION") };
+        return {
+          newClass: countOf("NEW_CLASS"),
+          newSession: countOf("NEW_SESSION"),
+          // Y10 (D-Y10): the Approvals "Schedule changes" tab — the three schedule types together.
+          scheduleChanges: countOf("RESCHEDULE_SESSION") + countOf("CANCEL_SESSION") + countOf("END_CLASS"),
+        };
       },
 
       findById: (id: string) => scopedFindById(prisma.changeRequest, centerId, id),

@@ -140,3 +140,85 @@ export function classRequestPayload(details: ClassRequestDetails): Record<string
 export function sessionRequestPayload(details: SessionRequestDetails): Record<string, unknown> {
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// Y10 (D-Y10) — schedule requests. A teacher (or their assistant) asks the
+// branch to move or cancel one of their sessions, or to end one of their
+// classes. The branch owns the rooms and the students, so nothing changes
+// until staff approve in /approvals, which calls the unchanged writers.
+// ─────────────────────────────────────────────────────────────────────────
+
+/** The three request types that change an existing schedule (the Approvals "Schedule changes" tab). */
+export const SCHEDULE_REQUEST_TYPES = ["RESCHEDULE_SESSION", "CANCEL_SESSION", "END_CLASS"] as const;
+export type ScheduleRequestType = (typeof SCHEDULE_REQUEST_TYPES)[number];
+
+export function isScheduleRequestType(type: string): type is ScheduleRequestType {
+  return (SCHEDULE_REQUEST_TYPES as readonly string[]).includes(type);
+}
+
+export type RescheduleRequestDetails = {
+  sessionId: string;
+  /** The proposed new slot: "YYYY-MM-DD", "HH:mm", "HH:mm". */
+  date: string;
+  startTime: string;
+  endTime: string;
+  /** Optional for a reschedule. */
+  reason: string | null;
+};
+
+export type CancelRequestDetails = {
+  sessionId: string;
+  /** Required for a cancellation (the schema refuses a blank one). */
+  reason: string | null;
+};
+
+export type EndClassRequestDetails = {
+  classGroupId: string;
+  /** "YYYY-MM-DD" — the last day the class runs; it stops after it. */
+  lastDate: string;
+  reason: string | null;
+};
+
+/** The one reader of a `RESCHEDULE_SESSION` payload. */
+export function readRescheduleRequest(payload: unknown): RescheduleRequestDetails {
+  const row = asObject(payload);
+  return {
+    sessionId: text(row.sessionId) ?? "",
+    date: text(row.date) ?? "",
+    startTime: text(row.startTime) ?? "",
+    endTime: text(row.endTime) ?? "",
+    reason: text(row.reason),
+  };
+}
+
+/** The one reader of a `CANCEL_SESSION` payload. */
+export function readCancelRequest(payload: unknown): CancelRequestDetails {
+  const row = asObject(payload);
+  return { sessionId: text(row.sessionId) ?? "", reason: text(row.reason) };
+}
+
+/** The one reader of an `END_CLASS` payload. */
+export function readEndClassRequest(payload: unknown): EndClassRequestDetails {
+  const row = asObject(payload);
+  return { classGroupId: text(row.classGroupId) ?? "", lastDate: text(row.lastDate) ?? "", reason: text(row.reason) };
+}
+
+/** The session a reschedule or cancel request names, or the class an end-class request names. */
+export function scheduleRequestTarget(
+  type: ScheduleRequestType,
+  payload: unknown,
+): { sessionId: string | null; classGroupId: string | null } {
+  if (type === "END_CLASS") return { sessionId: null, classGroupId: readEndClassRequest(payload).classGroupId || null };
+  const sessionId = type === "RESCHEDULE_SESSION" ? readRescheduleRequest(payload).sessionId : readCancelRequest(payload).sessionId;
+  return { sessionId: sessionId || null, classGroupId: null };
+}
+
+export type ScheduleRequest =
+  | { type: "RESCHEDULE_SESSION"; details: RescheduleRequestDetails }
+  | { type: "CANCEL_SESSION"; details: CancelRequestDetails }
+  | { type: "END_CLASS"; details: EndClassRequestDetails };
+
+/** The stored shape of a schedule request (what the readers above read back). */
+export function scheduleRequestPayload(request: ScheduleRequest): Record<string, unknown> {
+  return { v: REQUEST_PAYLOAD_VERSION, ...request.details };
+}

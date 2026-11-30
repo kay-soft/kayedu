@@ -36,6 +36,8 @@ export type ApprovalsActionState = SlotConflictState & {
   errorDate?: string;
   /** `cancelled` — a staff cancel of a confirmed booking (T7). */
   status?: "approved" | "declined" | "cancelled";
+  /** Y10 — what approving an end-class request did to the class's sessions. */
+  classReport?: { outcome: "ended" | "deactivated"; deleted: number; kept: number; cancelled: number };
 };
 
 export const IDLE_APPROVALS_STATE: ApprovalsActionState = {};

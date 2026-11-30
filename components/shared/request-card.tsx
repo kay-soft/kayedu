@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   BookOpen,
   CalendarCheck,
+  CalendarClock,
   CalendarPlus,
   GraduationCap,
   UserRoundPlus,
@@ -37,7 +38,9 @@ export type RequestKind =
   | "reservation"
   /** F6 — a student asking to attend one session without enrolling. */
   | "booking"
-  | "onboarding";
+  | "onboarding"
+  /** Y10 — a teacher asking to reschedule or cancel a session, or end a class. */
+  | "schedule";
 
 const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   class: BookOpen,
@@ -45,6 +48,7 @@ const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   reservation: GraduationCap,
   booking: CalendarCheck,
   onboarding: UserRoundPlus,
+  schedule: CalendarClock,
 };
 
 export type RequestDetail = {

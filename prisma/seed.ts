@@ -118,6 +118,7 @@ import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./
 import { generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
 import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-requests.ts";
+import { fileScheduleRequest } from "../lib/db/schedule-requests.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import {
   BRANCHES,
@@ -1592,6 +1593,71 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       contactPhone: normalizePhone("01011112233"),
     }) as Prisma.InputJsonObject);
     line("  change requests: pending NEW_CLASS, NEW_SESSION, and a zero-centre teacher's full request to teach (Y9)");
+
+    // Y10 (D-Y10): two pending schedule requests, filed through the teacher's
+    // own writer (`fileScheduleRequest`). Both target dates 14 days out or
+    // more, beyond the seeded holiday's window (4–13 days), so nothing later
+    // in the seed cancels what they name. RESUMABLE: one per (type, teacher).
+    const scheduleRequestExists = (type: "RESCHEDULE_SESSION" | "END_CLASS", requestedBy: string) =>
+      prisma.changeRequest.count({ where: { centerId, type, requestedBy } });
+    const monaArabic = ctx.classes.find((row) => row.def.key === "dt-arabic-s3");
+    const monaId = ctx.teacherIds.mona;
+    if (monaArabic && monaId && (await scheduleRequestExists("RESCHEDULE_SESSION", monaId)) === 0) {
+      // Mona (teacher.downtown) asks to move a Sunday Arabic · Secondary 3 session to the Monday after.
+      const target = await prisma.session.findFirst({
+        where: {
+          centerId,
+          classGroupId: monaArabic.group.id,
+          date: { gte: addDays(today, 14) },
+          status: "SCHEDULED",
+          closedAt: null,
+          rescheduledToId: null,
+        },
+        orderBy: [{ date: "asc" }, { startTime: "asc" }],
+        select: { id: true, date: true },
+      });
+      if (target) {
+        const filed = await fileScheduleRequest(prisma, {
+          centerId,
+          teacherUserId: monaId,
+          actor: { kind: "teacher" },
+          request: {
+            type: "RESCHEDULE_SESSION",
+            details: {
+              sessionId: target.id,
+              date: dateKey(skipFriday(addDays(target.date, 1))),
+              startTime: "17:00",
+              endTime: "19:00",
+              reason: "A school trip that Sunday — most of the group is away.",
+            },
+          },
+        });
+        if (!filed.ok) throw new Error(`Seed reschedule request: ${filed.error}`);
+      }
+    }
+    const heshamMath = ctx.classes.find((row) => row.def.key === "dt-math-s2");
+    const heshamId = ctx.teacherIds.hesham;
+    if (heshamMath && heshamId && (await scheduleRequestExists("END_CLASS", heshamId)) === 0) {
+      // Hesham (teacher.shared) asks to end Mathematics · Secondary 2 four weeks from today.
+      const lastDate = dateKey(addDays(today, 28));
+      if (lastDate < dateKey(heshamMath.group.endDate)) {
+        const filed = await fileScheduleRequest(prisma, {
+          centerId,
+          teacherUserId: heshamId,
+          actor: { kind: "teacher" },
+          request: {
+            type: "END_CLASS",
+            details: {
+              classGroupId: heshamMath.group.id,
+              lastDate,
+              reason: "I'm moving this group to Nasr City from next month.",
+            },
+          },
+        });
+        if (!filed.ok) throw new Error(`Seed end-class request: ${filed.error}`);
+      }
+    }
+    line("  change requests: Mona's pending reschedule and Hesham's pending end-class request (Y10)");
   }
   // Y9 (D-Y09): a member's pending session request at Nasr City — Salma asks
   // for an extra session on her Secondary 2 English class, with a preferred room.

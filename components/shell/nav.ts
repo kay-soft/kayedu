@@ -91,15 +91,11 @@ export const TEACHER_NAV: NavDef[] = [
   // U7: the month calendar of the teacher's own sessions.
   { href: ROUTES.teacherCalendar, labelKey: "calendar", icon: "calendar" },
   { href: ROUTES.teacherStudents, labelKey: "students", icon: "students" },
-  // P1: the classes page asserts `changeRequest.create` (it is the request
-  // form's page); the item used to carry no permission, so a teacher without
-  // it saw a link that redirected them home.
-  {
-    href: ROUTES.teacherClasses,
-    labelKey: "classes",
-    icon: "classes",
-    permission: "changeRequest.create",
-  },
+  // Y10 (D-Y10): Classes opens on "My classes" for every teacher (an ACTIVE
+  // TEACHER membership is the authority, like the class page); its "My
+  // requests" tab is shown only where a branch grants `changeRequest.create`.
+  // (P1 had gated the item on that cell while the page was the request form.)
+  { href: ROUTES.teacherClasses, labelKey: "classes", icon: "classes" },
   // Y9 (D-Y09): the centre directory, for every teacher — ask any branch open
   // to requests for a class or a session. No permission: a non-member has no
   // cell at that branch, and the action applies the branch's own rule.

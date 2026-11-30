@@ -1,3 +1,4 @@
+import type { WriteHooks } from "./class-sessions.ts";
 import type {
   ConflictPolicy,
   Prisma,
@@ -327,7 +328,16 @@ export async function rescheduleSession(
   conflictPolicy: ConflictPolicy,
   // Only labels a conflict for display (`ScheduleConflict.className`, M13).
   locale: string,
-  options: { now?: Date } & ConflictConfirmation,
+  options: {
+    now?: Date;
+    /**
+     * Y10 (D-Y10): extra writes on the move's own transaction — approving a
+     * teacher's reschedule request locks and re-checks it (`before`) and marks
+     * it approved with its audit rows (`after`, given the replacement's id). A
+     * hook refuses by throwing; nothing is written. The rules above are the same.
+     */
+    hooks?: WriteHooks;
+  } & ConflictConfirmation,
 ): Promise<RescheduleSessionResult> {
   const session = await db.session.findFirst({
     where: { centerId, id: sessionId },
@@ -401,6 +411,7 @@ export async function rescheduleSession(
     // written together, or not at all — never a replacement with no session
     // pointing at it, or a link to a replacement that doesn't exist.
     const outcome = await runInTransaction(db, async (tx) => {
+      await options.hooks?.before?.(tx);
       // The closure guard, inside the write's own transaction (R2). A refusal
       // is returned, not thrown, so a lazy end-of-day close still commits.
       const gate = await ensureSessionOpenOrAutoClose(tx, sessionId, centerId, options.now, {
@@ -454,6 +465,7 @@ export async function rescheduleSession(
           conflicts,
         });
       }
+      await options.hooks?.after?.(tx, created.id);
       return created;
     });
     if (!outcome) return { ok: false, error: "sessionClosed" };
