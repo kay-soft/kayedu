@@ -1707,7 +1707,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
       [`6 at once into a cap-2 class: ${results.filter((r) => r.ok).length} enrolled, ${active} ACTIVE`, active === 2 && results.filter((r) => r.ok).length === 2],
       ["the other 4 are classFull", results.filter((r) => !r.ok && r.error === "classFull").length === 4],
       ["no profile was made for a student who got no seat", profiles === 2],
-      ["the staff Enrol action and the approval path take the same locked claim", /claimClassSeat\(/.test(exportedBody("app/[locale]/(center)/classes/actions.ts", "enrollStudentAction")) && /claimClassSeat\(/.test(exportedBody("lib/db/reservations.ts", "confirmReservation"))],
+      ["the staff Enrol action and the approval path take the same locked claim", /runInTransaction\(prisma, \(tx\) =>\s*enrolStudent\(tx,/.test(exportedBody("app/[locale]/(center)/classes/actions.ts", "enrollStudentAction")) && /claimClassSeat\(tx,/.test(exportedBody("lib/db/staff-add.ts", "enrolStudent")) &&/claimClassSeat\(/.test(exportedBody("lib/db/reservations.ts", "confirmReservation"))],
     ];
   });
 

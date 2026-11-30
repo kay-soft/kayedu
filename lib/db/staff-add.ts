@@ -283,9 +283,13 @@ export type EnrolAndCheckInResult =
   | { ok: false; error: SessionClosedReason | "branchPaused" | "alreadyCheckedIn" | "noClass" }
   | { ok: false; error: "payment"; paymentError: string };
 
+// A plain field, not a constructor parameter property: the gates load this
+// module through Node's type stripping, which refuses parameter properties.
 class RollBack extends Error {
-  constructor(readonly result: Exclude<EnrolAndCheckInResult, { ok: true }>) {
+  readonly result: Exclude<EnrolAndCheckInResult, { ok: true }>;
+  constructor(result: Exclude<EnrolAndCheckInResult, { ok: true }>) {
     super("staff-add: rolled back");
+    this.result = result;
   }
 }
 

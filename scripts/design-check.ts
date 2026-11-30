@@ -694,6 +694,8 @@ function checkActionsReturnResults() {
 const SILENT_CATCH_ALLOWLIST: Record<string, string> = {
   "components/center/slot-conflict-notice.tsx":
     "an advisory preview — the server's own conflict check still answers on submit",
+  "components/center/use-busy-times.ts":
+    "the time picker's busy marks are advisory (Y5) — no marks never blocks, and the server's conflict check still answers on submit",
   "app/[locale]/(center)/settings/card/card-form.tsx":
     "getBBox() throws while the card is display:none; there is nothing to measure, not a failure",
   "components/family/join-family-form.tsx":

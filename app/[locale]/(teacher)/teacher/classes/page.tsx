@@ -5,6 +5,7 @@ import { ClassRequestForm, type ClassRequestBranch } from "@/app/[locale]/(teach
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
+import { ResultsRegion } from "@/components/shared/results-region";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -158,6 +159,7 @@ export default async function TeacherClassesPage({
         <PageHeader title={t("title")} description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: scope.inView[0].center.name })} />
         {tabs}
         {branchFilterControl}
+        <ResultsRegion>
         {classes.length === 0 ? (
           <EmptyState icon={<BookOpen />} title={t("classesEmpty")} description={t("classesEmptyHint")} />
         ) : (
@@ -215,6 +217,7 @@ export default async function TeacherClassesPage({
             ))}
           </ul>
         )}
+        </ResultsRegion>
       </div>
     );
   }
@@ -320,6 +323,7 @@ export default async function TeacherClassesPage({
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {branchFilterControl}
+          <ResultsRegion>
           {requests.length === 0 ? (
             <EmptyState icon={<ClipboardList />} title={t("empty")} description={t("emptyHint")} />
           ) : (
@@ -370,6 +374,7 @@ export default async function TeacherClassesPage({
               })}
             </ul>
           )}
+          </ResultsRegion>
         </CardContent>
       </Card>
     </div>

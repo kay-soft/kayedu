@@ -4,7 +4,8 @@ import { useEffect, useImperativeHandle, useRef, useState, useTransition } from 
 import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { checkInAction, type JoinChoice } from "@/app/[locale]/(center)/reception/actions";
+import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
+import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
 import { addToFutureSessionAction } from "@/app/[locale]/(center)/sessions/actions";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";

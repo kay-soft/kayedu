@@ -137,7 +137,9 @@ function staticChecks() {
     /index \* 5/.test(picker) && !/QUICK_MINUTES|quickMinutes|t\("done"\)/.test(picker),
   );
   check("Y5: TimeRangeFields passes busy windows to both pickers", (read("components/center/time-range-fields.tsx").match(/busy=\{busy\}/g) ?? []).length === 2);
-  const timePickerUsers = uiFiles.filter((file) => /<TimePicker\b|<TimeRangeFields\b/.test(read(file)));
+  // CP1: the weekly rows are the shared picker for every class form (Y9's class
+  // request form renders them), so rendering them counts as using it.
+  const timePickerUsers = uiFiles.filter((file) => /<TimePicker\b|<TimeRangeFields\b|<WeeklyScheduleRows\b/.test(read(file)));
   check(
     "Every start/end form uses it (class rows, New session, Reschedule, schedule builder, teacher requests)",
     [
@@ -145,9 +147,10 @@ function staticChecks() {
       "new-session-dialog.tsx",
       "session-lifecycle-actions.tsx",
       "schedule-builder.tsx",
-      "teach-at-center-card.tsx",
+      // Y9: the teach-at-branch card renders the two request forms below; Y10 adds the schedule request dialog.
       "class-request-form.tsx",
       "session-request-form.tsx",
+      "schedule-request-dialog.tsx",
     ].every((name) => timePickerUsers.some((file) => norm(file).endsWith(name))),
     timePickerUsers.join(", "),
   );
@@ -171,8 +174,8 @@ function staticChecks() {
   );
   const callsAdd = appAndLib.filter((file) => /\baddTeacherMembership\(/.test(read(file)) && !/function\s+addTeacherMembership/.test(read(file)));
   check(
-    "It is called from the class-creation transaction only (the Add teacher path reaches it through createTeacherMembership, in the same module)",
-    callsAdd.map(norm).sort().join(",") === ["lib/db/class-sessions.ts"].join(","),
+    "It is called from the class-creation transaction and the class-request approval (Y9, D-Y09) only (the Add teacher path reaches it through createTeacherMembership, in the same module)",
+    callsAdd.map(norm).sort().join(",") === ["lib/db/approvals.ts", "lib/db/class-sessions.ts"].join(","),
     callsAdd.join(", "),
   );
   const teacherActions = read("app/[locale]/(center)/teachers/actions.ts");

@@ -120,10 +120,11 @@ export function JoinAssistantForm({
   // Continue posts it; a refusal keeps the code typed (the field is controlled).
   const form = useKeptForm({
     schema: assistantCodeSchema,
-    dispatch: (formData) => {
+    // The code field is controlled, so `post` rebuilds the same form data
+    // (locale + code) the validated form held.
+    dispatch: () => {
       setDismissed(null);
-      setLastStep("preview");
-      previewAction(formData);
+      post("preview", previewAction);
     },
     serverFieldErrors: lastStep === "preview" ? preview.fieldErrors : undefined,
   });

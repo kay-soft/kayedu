@@ -956,7 +956,7 @@ async function checkEditAndPause() {
   const teacherActions = readSource(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "sessions", "actions.ts"));
   check(
     "The teacher's request action asks branchPauseRefusal for its date before writing (static)",
-    /branchPauseRefusal\(prisma, ctx\.center\.id, \{ date: dayMarker\(date\) \}\)[\s\S]*db\.changeRequests\.create/.test(teacherActions),
+    /branchPauseRefusal\(prisma, ctx\.center\.id, \{ date: dayMarker\((?:details\.)?date\) \}\)[\s\S]*db\.changeRequests\.create/.test(teacherActions),
   );
   check(
     "Enrolment stays possible: no reservation or enrolment path asks about pauses (static)",
