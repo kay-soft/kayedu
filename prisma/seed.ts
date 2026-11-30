@@ -24,9 +24,11 @@
  *   - settlements, reservations, ratings, family links: their own modules
  *     (F3: a link is a real code issued and accepted through lib/db/parents.ts;
  *     the two dev-only waiting codes are the one fixture write, below).
- * The only direct writes are rows with no writer in `lib/db` (rooms, holidays,
+ * The only direct writes are rows with no writer in `lib/db` (rooms, the public
+ * holidays — written before any class exists, so they cancel nothing —
  * expenses, catalog selections, change requests) — written in the exact shape
- * the app's own actions write them.
+ * the app's own actions write them. Y6's demo holiday is added through
+ * `addHoliday`, the real writer, so it cancels and tags its day.
  *
  * **X1** adds the W1–W10 world — premium, assistants, PERSONAL workspaces,
  * exams and homework, notices, the role switcher's account — in its own
@@ -87,6 +89,7 @@ import {
   WRITE_TRANSACTION_OPTIONS,
 } from "../lib/db/session-lifecycle.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
+import { addHoliday } from "../lib/db/holidays.ts";
 import {
   approveSettlement,
   cancelSettlement,
@@ -116,6 +119,7 @@ import { seedWWorld } from "./seed-data/w-world.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
+  DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
   DISCOVER_STUDENT,
   ORGANIZATIONS,
@@ -805,8 +809,13 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       lateThresholdMinutes: 10,
       acceptsNewStudents: def.acceptsNewStudents ?? true,
       requiresConfirmation: def.requiresConfirmation ?? false,
+      // Seeded classes say their booking mode (OFF unless the plan says so),
+      // so Y6's INSTANT default for new classes leaves the world unchanged.
       sessionBookingMode: def.sessionBookingMode ?? "OFF",
       maxBookingSeats: def.maxBookingSeats ?? null,
+      // Y6 (D-Y06): accepts more than its room holds, up to the plan's maximum.
+      overCapacityEnabled: def.overCapacity !== undefined,
+      maxStudents: def.overCapacity?.maxStudents ?? null,
       startDate,
       endDate: term.endDate,
     };
@@ -1044,6 +1053,56 @@ async function seedHistory(ctx: Centre, today: Date, historyStart: Date, holiday
   line(
     `  history: ${sessions} sessions (${cancelled} cancelled, ${auto} auto-closed), ${attendance} check-ins, ${paymentsMade} payments, ${switched} live absent-switch void(s)${skipped > 0 ? `; ${skipped} already finished` : ""}`,
   );
+}
+
+// ── Y6: a holiday that cancelled its day ─────────────────────────────────────
+
+/**
+ * Y6 (D-Y06): one holiday at Downtown in the coming two weeks, through the
+ * real writer (`addHoliday` — it cancels that day's sessions through
+ * `cancelSession` and tags them with the holiday, so Remove can offer to
+ * restore them). The day is the first one `fromDays`–`toDays` ahead (never a
+ * Friday, never an existing holiday) whose sessions are all plain class
+ * sessions with nothing on them — no extra or one-time session, no moved one,
+ * no booking, attendance or assessment — so no other fixture changes.
+ * RESUMABLE: a future holiday with the plan's note is left as it is.
+ */
+async function seedHoliday(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== DEV_Y_HOLIDAY.branch) return;
+  const centerId = ctx.center.id;
+  const existing = await prisma.holiday.findFirst({ where: { centerId, name: DEV_Y_HOLIDAY.name, date: { gte: today } } });
+  if (existing) {
+    line(`  holiday: ${dateKey(existing.date)} already added`);
+    return;
+  }
+  const taken = new Set(
+    (await prisma.holiday.findMany({ where: { centerId, date: { gte: today } }, select: { date: true } })).map((row) => dateKey(row.date)),
+  );
+  for (let offset = DEV_Y_HOLIDAY.fromDays; offset <= DEV_Y_HOLIDAY.toDays; offset += 1) {
+    const date = addDays(today, offset);
+    if (date.getUTCDay() === 5 || taken.has(dateKey(date))) continue;
+    const sessions = await prisma.session.findMany({
+      where: { centerId, date, status: { not: "CANCELLED" }, rescheduledToId: null },
+      select: {
+        isManual: true,
+        classGroupId: true,
+        classGroup: { select: { active: true } },
+        rescheduledFrom: { select: { id: true } },
+        _count: { select: { bookings: true, attendees: true, assessments: true } },
+      },
+    });
+    const plain = sessions.filter((row) => row.classGroup?.active);
+    if (plain.length === 0) continue;
+    const touched = plain.some(
+      (row) => row.isManual || row.rescheduledFrom !== null || row._count.bookings > 0 || row._count.attendees > 0 || row._count.assessments > 0,
+    );
+    if (touched || plain.length !== sessions.length) continue;
+    const result = await addHoliday(prisma, { centerId, date, name: DEV_Y_HOLIDAY.name, actorUserId: ctx.actorId });
+    if (!result.ok) throw new Error(`Holiday ${dateKey(date)}: ${result.error}`);
+    line(`  holiday: ${dateKey(date)} — ${result.cancelled} session(s) cancelled and tagged`);
+    return;
+  }
+  line("  holiday: no plain class day in the window — skipped");
 }
 
 // ── Today, upcoming, and the one-offs ────────────────────────────────────────
@@ -1714,6 +1773,10 @@ async function main() {
       if (result.ok) line(`  deactivated ${row.def.key} (${result.deleted} future session(s) removed, ${result.cancelled} cancelled)`);
     }
   }
+
+  // Y6: the holiday comes after everything that writes future sessions, so it
+  // cancels (and tags) only plain class sessions and no other fixture's.
+  for (const ctx of centres) await seedHoliday(ctx, today);
 
   // ── Summary ────────────────────────────────────────────────────────────
   line("\n──────────────────────────────────────────────────────────────");

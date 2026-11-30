@@ -7,7 +7,7 @@ import {
   type ClassRowData,
 } from "@/app/[locale]/(center)/classes/class-row";
 import { ClassFilters } from "@/app/[locale]/(center)/classes/class-filters";
-import { HolidayCalendar } from "@/app/[locale]/(center)/classes/holiday-calendar";
+import { HolidaysDialog } from "@/app/[locale]/(center)/classes/holidays-dialog";
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { PageHeader } from "@/components/shared/page-header";
@@ -20,6 +20,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
@@ -42,8 +43,9 @@ import { ResultsRegion } from "@/components/shared/results-region";
  * Teachers/Students. "Add class" opens a dialog; the class detail page owns
  * its schedule (docs/04 §9) and its roster. Each row shows the class's period
  * and how many sessions it has (R4 — they exist for the whole period, there
- * is no generator to run). The holiday calendar lives here because it
- * applies to every class at once (docs/02 §11).
+ * is no generator to run). The holiday calendar lives here, behind the
+ * header's "Holidays" button, because it applies to every class at once
+ * (docs/02 §11; Y6 — the one place holidays are managed).
  */
 export default async function ClassesPage({
   searchParams,
@@ -161,6 +163,15 @@ export default async function ClassesPage({
         title={t("title")}
         description={t("subtitle", { count: total })}
         action={
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <HolidaysDialog
+            holidays={holidays.map((holiday) => ({
+              id: holiday.id,
+              date: dateKey(holiday.date),
+              name: holiday.name,
+            }))}
+            todayIso={dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date()))}
+          />
           <AddClassDialog
             teachers={teacherOptions}
             catalog={pickerCatalog}
@@ -180,6 +191,7 @@ export default async function ClassesPage({
               lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
             }}
           />
+          </div>
         }
       />
 
@@ -254,21 +266,6 @@ export default async function ClassesPage({
         </CardContent>
       </Card>
 
-      <Card className="lg:max-w-2xl">
-        <CardHeader>
-          <CardTitle>{t("holidays.title")}</CardTitle>
-          <CardDescription>{t("holidays.description")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <HolidayCalendar
-            holidays={holidays.map((holiday) => ({
-              id: holiday.id,
-              date: holiday.date.toISOString(),
-              name: holiday.name,
-            }))}
-          />
-        </CardContent>
-      </Card>
     </div>
   );
 }

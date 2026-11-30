@@ -1083,8 +1083,9 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
 
     /**
      * The center's holiday calendar (docs/02 §11) — dates the class-sessions
-     * engine skips. Adding one also removes that day's pristine sessions, so
-     * the insert lives in the holiday action's own transaction.
+     * engine skips. Y6: adding one cancels and tags that day's sessions and
+     * removing one can restore them, so both writes live in
+     * `lib/db/holidays.ts` (one transaction each, audited); this reads only.
      */
     holidays: {
       list: () =>
@@ -1092,11 +1093,6 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           where: scopedWhere(centerId),
           orderBy: { date: "asc" },
         }),
-
-      findById: (id: string) => scopedFindById(prisma.holiday, centerId, id),
-
-      remove: (id: string) =>
-        prisma.holiday.deleteMany({ where: scopedWhere(centerId, { id }) }),
     },
 
     /**

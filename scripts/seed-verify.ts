@@ -62,6 +62,8 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
+  DEV_Y_HOLIDAY,
+  DEV_Y_OVER_CAPACITY,
   DEV_Y_OWNER_INVITE,
   EXPIRED_WORKSPACE,
   MULTI_DEFAULT_EXPERIENCE,
@@ -77,7 +79,7 @@ import { assistantCan, resolveAssistantActing } from "../lib/db/assistant-acting
 import { hashAssistantCode } from "../lib/db/assistants.ts";
 import { ownedWorkspaceSources, sourceEarnings } from "../lib/db/teacher-earnings.ts";
 import { ownedWorkspaceWhere } from "../lib/db/workspaces.ts";
-import { addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   FIXTURE_STALE_AFTER_MS,
@@ -860,6 +862,50 @@ async function verifyWWorld(input: {
   check(
     "owner.invited@ has no account yet (the invitation is there to register from)",
     (await prisma.user.count({ where: { email: DEV_Y_OWNER_INVITE.email.toLowerCase() } })) === 0,
+  );
+
+  // Y6 (D-Y06): a holiday ahead that cancelled and tagged its day, and a class
+  // that takes more students than its room holds.
+  const y6Branch = BRANCHES.find((branch) => branch.key === DEV_Y_HOLIDAY.branch)!;
+  const y6Today = todayInTimezone(DEFAULT_TIMEZONE);
+  const demoHoliday = await prisma.holiday.findFirst({
+    where: { name: DEV_Y_HOLIDAY.name, center: { slug: y6Branch.slug }, date: { gte: y6Today } },
+    include: { sessions: { select: { status: true } } },
+  });
+  check(
+    `${y6Branch.slug}: the demo holiday is ${DEV_Y_HOLIDAY.fromDays}–${DEV_Y_HOLIDAY.toDays} days ahead, with its day's sessions cancelled and tagged`,
+    demoHoliday !== null &&
+      dateKey(demoHoliday.date) >= dateKey(addDays(y6Today, DEV_Y_HOLIDAY.fromDays - 1)) &&
+      dateKey(demoHoliday.date) <= dateKey(addDays(y6Today, DEV_Y_HOLIDAY.toDays + 1)) &&
+      demoHoliday.sessions.length > 0 &&
+      demoHoliday.sessions.every((session) => session.status === "CANCELLED") &&
+      (await prisma.session.count({
+        where: { centerId: demoHoliday.centerId, date: demoHoliday.date, status: { not: "CANCELLED" }, classGroup: { active: true } },
+      })) === 0,
+    demoHoliday ? `${dateKey(demoHoliday.date)}, ${demoHoliday.sessions.length} tagged` : "missing",
+  );
+  const overBranch = BRANCHES.find((branch) => branch.key === DEV_Y_OVER_CAPACITY.branch)!;
+  const overDef = overBranch.classes.find((def) => def.key === DEV_Y_OVER_CAPACITY.classKey)!;
+  const overClass = await prisma.classGroup.findFirst({
+    where: {
+      center: { slug: overBranch.slug },
+      room: { name: DEV_Y_OVER_CAPACITY.room },
+      subject: { nameEn: overDef.subject },
+      grade: { nameEn: overDef.grade },
+    },
+    include: { room: true, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+  });
+  check(
+    `${overBranch.slug}: ${DEV_Y_OVER_CAPACITY.classKey} takes up to ${DEV_Y_OVER_CAPACITY.maxStudents} in a ${DEV_Y_OVER_CAPACITY.roomCapacity}-seat room, with more enrolled than the room holds`,
+    overClass !== null &&
+      overClass.overCapacityEnabled &&
+      overClass.maxStudents === DEV_Y_OVER_CAPACITY.maxStudents &&
+      overClass.room?.capacity === DEV_Y_OVER_CAPACITY.roomCapacity &&
+      overClass._count.enrollments > DEV_Y_OVER_CAPACITY.roomCapacity &&
+      overClass._count.enrollments <= DEV_Y_OVER_CAPACITY.maxStudents,
+    overClass
+      ? `on=${overClass.overCapacityEnabled} max=${overClass.maxStudents} room=${overClass.room?.capacity} enrolled=${overClass._count.enrollments}`
+      : "missing",
   );
 
   // Assistants: links, grants, effective experiences, nav and the three-way intersection.

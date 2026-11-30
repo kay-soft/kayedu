@@ -8,7 +8,8 @@ import { ClassDetail } from "@/components/explore/class-detail";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { enrollmentCap, isAtCapacity } from "@/lib/capacity";
+import { isAtCapacity } from "@/lib/capacity";
+import { classSeatLimit } from "@/lib/rooms";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
@@ -76,7 +77,7 @@ export default async function StudentDiscoverClassPage({
   const status = discoverCardStatus({
     isEnrolled,
     reservationStatus: reservationByClass.get(row.id),
-    isFull: !isEnrolled && isAtCapacity(row._count.enrollments, enrollmentCap(classRoomSetFrom(row).capacity)),
+    isFull: !isEnrolled && isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row)),
     requiresConfirmation: row.requiresConfirmation,
   });
   const name = branchName(locale, center);

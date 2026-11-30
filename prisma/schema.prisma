@@ -1007,12 +1007,18 @@ model ClassGroup {
   // class's own teacher. Null: the card shows the teacher's photo at this
   // branch, else the generated look.
   coverKey             String?
-  // F6 — single-session attendance online (see the enum). OFF by default, so
-  // every existing class behaves exactly as before.
-  sessionBookingMode   SessionBookingMode      @default(OFF)
+  // F6 — single-session attendance online (see the enum). Y6 (D-Y06): the
+  // column default is INSTANT for new classes; existing rows keep theirs.
+  sessionBookingMode   SessionBookingMode      @default(INSTANT)
   // F6 — at most this many CONFIRMED bookings per session, on top of the
-  // seat limit (the room set). Null = no extra cap.
+  // seat limit. Null = no extra cap.
   maxBookingSeats      Int?
+  // Y6 (D-Y06) — "Allow more students than the room holds". Off: the seat
+  // limit is the room set's capacity. On: `maxStudents` (null or 0 = no
+  // limit), never below the room set (lib/rooms.ts `classSeatLimit`). A
+  // hand-written CHECK keeps maxStudents null, 0 or >= 1.
+  overCapacityEnabled  Boolean                 @default(false)
+  maxStudents          Int?
   // R4 — the class's period, inclusive at both ends. Date-only, stored as a
   // UTC-midnight day marker exactly like Session.date / Holiday.date. Either
   // typed by hand or COPIED from a CenterTerm preset — there is no FK to the
@@ -1305,6 +1311,10 @@ model Session {
   // "End pause now" restores only sessions still tagged with it.
   pauseId          String?
   pause            BranchPause?      @relation(fields: [pauseId], references: [id], onDelete: SetNull)
+  // Y6 (D-Y06) — the holiday that cancelled this session (null otherwise).
+  // Removing the holiday offers to restore only sessions still tagged with it.
+  holidayId        String?
+  holiday          Holiday?          @relation(fields: [holidayId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -1342,6 +1352,7 @@ model Session {
   @@index([centerId, teacherId, date])
   @@index([centerId, roomId, date])
   @@index([pauseId])
+  @@index([holidayId])
 }
 
 model SessionAttendee {
@@ -1624,10 +1635,10 @@ model SettlementClaim {
 
 /**
  * A center's holiday calendar (docs/02-architecture.md §11): a date the
- * session generator skips when materializing `Session` rows from a
- * `ClassSchedule`. Deliberately just a date + label — not a recurring rule —
- * so a center adds "Eid al-Fitr, 2026-03-20" once and every class's window
- * skips it, without touching the schedule itself.
+ * class-sessions engine skips when it creates a class's sessions. Just a date
+ * + an optional note — not a recurring rule. Y6 (D-Y06): adding one cancels
+ * that day's not-started sessions and tags them (`Session.holidayId`);
+ * removing it can restore exactly those (lib/db/holidays.ts, the only writer).
  */
 model Holiday {
   id        String   @id @default(uuid())
@@ -1636,6 +1647,8 @@ model Holiday {
   date      DateTime
   name      String?
   createdAt DateTime @default(now())
+  // Y6 (D-Y06) — the sessions adding this holiday cancelled (Session.holidayId).
+  sessions  Session[]
 
   @@unique([centerId, date])
   @@index([centerId])

@@ -13,6 +13,9 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
+import { readFileSync } from "node:fs";
+import { classGroupSchema, classGroupUpdateSchema } from "../lib/validation/classes.ts";
+import { DEFAULT_SESSION_BOOKING_MODE } from "../lib/db/class-sessions.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import {
@@ -1039,6 +1042,32 @@ async function checkSessionBookings(
   };
   const book = (sessionId: string, studentUserId: string, centerId = centerA.id) =>
     prisma.$transaction((tx) => requestBooking(tx, { centerId, sessionId, studentUserId }));
+
+  // Y6 (D-Y06): a NEW class takes single-session bookings Instantly unless its
+  // writer says otherwise; existing classes keep theirs (OLD -> NEW: the
+  // default for a newly created class was OFF).
+  const y6Default = await makeClass(centerA.id, teacherA.id);
+  check("Y6: a class created without a booking mode is INSTANT (the column default)", y6Default.sessionBookingMode === "INSTANT");
+  const y6Base = {
+    locale: "en", teacherId: "t", roomId: "r", price: "100", centerShareType: "PERCENTAGE", shareValue: "10",
+    startDate: "2026-12-01", endDate: "2027-01-01",
+  };
+  const y6Create = classGroupSchema.safeParse(y6Base);
+  const y6Update = classGroupUpdateSchema.safeParse({ ...y6Base, id: "c" });
+  check(
+    "Y6: the New class schema defaults to INSTANT; the Edit schema leaves an unposted mode unchanged (undefined)",
+    y6Create.success && y6Create.data.sessionBookingMode === "INSTANT" && y6Update.success && y6Update.data.sessionBookingMode === undefined,
+  );
+  const y6Migration = readFileSync("prisma/migrations/20261130100000_y6_holiday_tags_over_capacity/migration.sql", "utf8");
+  check(
+    "Y6: the migration changes the column default only — no existing class's mode is rewritten",
+    /ALTER COLUMN "sessionBookingMode" SET DEFAULT 'INSTANT'/.test(y6Migration) && !/UPDATE\s+"ClassGroup"/i.test(y6Migration),
+  );
+  check(
+    "Y6: the engine's and the New class form's default is INSTANT",
+    DEFAULT_SESSION_BOOKING_MODE === "INSTANT" &&
+      /sessionBookingMode: "INSTANT"/.test(readFileSync("app/[locale]/(center)/classes/class-form.tsx", "utf8")),
+  );
 
   // OFF — every pre-F6 class.
   const off = await bookingClass("OFF");

@@ -4,7 +4,7 @@ import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t } from "./support/i18n";
-import { choose, dayFromToday, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -109,8 +109,23 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   const tag = uniqueTag();
   const lastName = `Teach${tag}`;
   await page.goto(`/${appLocale}/classes`);
+
+  // Y6: holidays are managed from Classes — the header's Holidays button opens
+  // the month view (holidays marked) beside the list. Looked at only: adding
+  // one here would cancel the branch's real sessions that day.
+  await page.getByRole("button", { name: msg("Classes.holidays.button"), exact: true }).click();
+  const holidays = openDialog(page);
+  await expect(holidays.getByRole("grid")).toBeVisible();
+  await expect(holidays.getByRole("heading", { name: msg("Classes.holidays.addTitle"), exact: true })).toBeVisible();
+  await expect(holidays.getByText(msg("Classes.holidays.pickDate"), { exact: true })).toBeVisible();
+  await holidays.getByRole("button", { name: msg("Classes.holidays.close"), exact: true }).first().click();
+  await expect(holidays).toBeHidden();
+
   await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
   const dialog = openDialog(page);
+
+  // Y6: a new class takes single-session bookings Instantly by default.
+  await expect(dialog.locator('input[name="sessionBookingMode"]')).toHaveValue("INSTANT");
 
   // Teacher: New teacher (R6) — created in the same transaction as the class.
   await dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true }).click();
@@ -145,6 +160,14 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("120");
 
+  // Y6: "Allow more students than the room holds" (off by default) reveals
+  // "Maximum students"; 0 means no limit, whatever the room holds.
+  const overCapacity = dialog.getByRole("switch", { name: new RegExp(escapeRegExp(msg("Classes.fields.overCapacity"))) });
+  await expect(overCapacity).not.toBeChecked();
+  await expect(dialog.getByLabel(field(msg("Classes.fields.maxStudents")))).toHaveCount(0);
+  await overCapacity.click();
+  await dialog.getByLabel(field(msg("Classes.fields.maxStudents"))).fill("0");
+
   // Y5: a conflict line, when there is one, links to what clashes in a new tab.
   const conflictLinks = dialog.locator('a[target="_blank"][href*="/sessions/"], a[target="_blank"][href*="/classes/"]');
   if ((await conflictLinks.count()) > 0) {
@@ -161,6 +184,9 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   // DES: the row's name is its link (the separate "Open" button is gone).
   await row.locator('a[href*="/classes/"]').first().click();
   await expect(page).toHaveURL(/\/classes\/[0-9a-f-]{36}$/);
+  // Y6: the class page shows its maximum (0 = no limit).
+  await expect(page.getByText(msg("Classes.fields.maxStudents"), { exact: true })).toBeVisible();
+  await expect(page.getByText(msg("Classes.fields.maxStudentsNone"), { exact: true })).toBeVisible();
   await page.getByRole("button", { name: msg("Classes.edit"), exact: true }).click();
   const edit = openDialog(page);
   await edit.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();

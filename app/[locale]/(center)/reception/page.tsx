@@ -386,6 +386,7 @@ export default async function ReceptionPage({
               displayStatus: card.displayStatus,
               autoClosed: card.autoClosed,
               checkedIn: card.checkedIn,
+              roomSeats: card.roomSeats,
               canAttend: card.canAttend,
               end: card.end,
               canViewReceipt: card.canViewReceipt,

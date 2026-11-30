@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { CalendarRange, DoorOpen } from "lucide-react";
+import { AlertTriangle, CalendarRange, DoorOpen } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { EditClassDialog } from "@/app/[locale]/(center)/classes/[id]/class-profile-form";
@@ -39,7 +39,7 @@ import { MAX_COVER_BYTES, classImageSrc } from "@/lib/storage-paths";
 import { piastresToInputValue } from "@/lib/money";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { catalogLabelWithSelection } from "@/lib/catalog";
-import { effectiveRoomIds } from "@/lib/rooms";
+import { classSeatLimit, effectiveRoomIds, isOverRoomCapacity } from "@/lib/rooms";
 import { dateKey } from "@/lib/scheduling";
 import { Link } from "@/lib/i18n/navigation";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -277,6 +277,8 @@ export default async function ClassDetailPage({
                 requiresConfirmation: classGroup.requiresConfirmation,
                 sessionBookingMode: classGroup.sessionBookingMode,
                 maxBookingSeats: classGroup.maxBookingSeats === null ? "" : String(classGroup.maxBookingSeats),
+                overCapacityEnabled: classGroup.overCapacityEnabled,
+                maxStudents: classGroup.maxStudents === null ? "" : String(classGroup.maxStudents),
                 startDate: dateKey(classGroup.startDate),
                 endDate: dateKey(classGroup.endDate),
               }}
@@ -387,6 +389,29 @@ export default async function ClassDetailPage({
                     : t("fields.seatsUnlimited", { enrolled: formatNumber(roster.length, locale) })
                 }
               />
+              {/* Y6 (D-Y06): more students than the room holds — allowed, flagged amber. */}
+              {isOverRoomCapacity(roster.length, roomSet.capacity) ? (
+                <p
+                  role="status"
+                  className="my-1 flex items-start gap-1.5 rounded-lg bg-warning-bg px-3 py-2 text-xs font-medium text-warning-fg"
+                >
+                  <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+                  {t("fields.overRoomCapacity", {
+                    enrolled: formatNumber(roster.length, locale),
+                    seats: formatNumber(roomSet.capacity, locale),
+                  })}
+                </p>
+              ) : null}
+              {classGroup.overCapacityEnabled ? (
+                <DetailRow
+                  label={t("fields.maxStudents")}
+                  value={
+                    classSeatLimit(roomSet.capacity, classGroup) > 0
+                      ? formatNumber(classSeatLimit(roomSet.capacity, classGroup), locale)
+                      : t("fields.maxStudentsNone")
+                  }
+                />
+              ) : null}
               <DetailRow label={t("fields.price")} value={formatMoney(classGroup.price, locale)} />
               {showCut ? (
                 <DetailRow

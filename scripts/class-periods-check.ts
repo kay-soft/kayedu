@@ -7,7 +7,8 @@
  *
  * Exercises the real production modules — `lib/db/class-sessions.ts` (the
  * one engine: materialize, resync, deactivate, reactivate, delete, the
- * holiday prune, the kept-sessions read), `lib/db/terms.ts`, the zod
+ * kept-sessions read), `lib/db/holidays.ts` (Y6: a holiday cancels and tags
+ * its day; removing it restores exactly those, under the conflict policy), `lib/db/terms.ts`, the zod
  * schemas, and the forward-looking readers a deactivated class must vanish
  * from (`lib/db/slot-conflicts.ts`, `lib/db/student-portal.ts`,
  * `lib/db/teacher-portal.ts`, `lib/db/discover.ts`, `lib/db/reservations.ts`,
@@ -41,7 +42,7 @@ import {
   keptClassSessions,
   materializeClassSessions,
   reactivateClass,
-  removeSessionsOnHoliday,
+  createManualSession,
   sessionDisqualifiers,
   updateClassWithSessions,
   writeClassSlot,
@@ -49,6 +50,8 @@ import {
   type ClassSlot,
 } from "../lib/db/class-sessions.ts";
 import { createTerm, deleteTerm, listCenterTerms, setTermActive, updateTerm } from "../lib/db/terms.ts";
+import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "../lib/db/holidays.ts";
+import { createBranchPause, endBranchPause } from "../lib/db/branch-admin.ts";
 import {
   cancelSession,
   rescheduleSession,
@@ -73,6 +76,7 @@ const prisma = await gatePrisma();
 
 const SLUG_A = "class-periods-check-a";
 const SLUG_B = "class-periods-check-b";
+const SLUG_C = "class-periods-check-c";
 const EMAIL_PREFIX = "class-periods-check-";
 const TZ = "Africa/Cairo";
 const THIS_FILE = "scripts/class-periods-check.ts";
@@ -95,7 +99,7 @@ function check(name: string, passed: boolean, detail = "") {
 
 async function cleanup() {
   const centers = await prisma.center.findMany({
-    where: { slug: { in: [SLUG_A, SLUG_B] } },
+    where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C] } },
     select: { id: true, organizationId: true },
   });
   const ids = centers.map((c) => c.id);
@@ -822,24 +826,238 @@ async function main() {
     JSON.stringify(extend.ok ? extend.report && { ...extend.report, kept: extend.report.kept.length } : extend),
   );
 
-  // Holiday added after sessions exist.
+  // Holiday added after sessions exist — Y6 (D-Y06): CANCELLED and tagged,
+  // never deleted (OLD -> NEW: "removes that day's pristine sessions").
   const holidayDate = "2026-11-05";
   const wOnHoliday = await prisma.session.findMany({ where: { classGroupId: classW.classGroupId, date: day(holidayDate) } });
   const zWed = await prisma.session.findFirstOrThrow({ where: { classGroupId: classZ.classGroupId, date: day("2026-11-04") } });
   await attend(A, zWed.id, student.profile.id, staff.id);
-  const pruned = await prisma.$transaction(async (tx) => {
-    await tx.holiday.create({ data: scopedData(A, { date: day("2026-11-04") }) });
-    return removeSessionsOnHoliday(tx, A, day("2026-11-04"), NOW);
-  });
-  const prunedW = await prisma.$transaction(async (tx) => {
-    await tx.holiday.create({ data: scopedData(A, { date: day(holidayDate) }) });
-    return removeSessionsOnHoliday(tx, A, day(holidayDate), NOW);
+  const addPreview = await previewHolidayAdd(prisma, A, day("2026-11-04"), "en", NOW);
+  check(
+    "The add preview lists what a holiday would cancel and what it leaves (a session with attendance), writing nothing",
+    !addPreview.duplicate && !addPreview.cancel.some((line) => line.id === zWed.id) &&
+      addPreview.kept.some((line) => line.id === zWed.id && line.reason === "records") &&
+      (await prisma.holiday.count({ where: { centerId: A, date: day("2026-11-04") } })) === 0,
+    JSON.stringify(addPreview),
+  );
+  const pruned = await addHoliday(prisma, { centerId: A, date: day("2026-11-04"), name: null, actorUserId: staff.id }, NOW);
+  const prunedW = await addHoliday(prisma, { centerId: A, date: day(holidayDate), name: "Gate holiday", actorUserId: staff.id }, NOW);
+  const wTagged = await prisma.session.findMany({ where: { id: { in: wOnHoliday.map((s) => s.id) } } });
+  check(
+    "A holiday added later CANCELS that day's untouched sessions and tags them with the holiday (nothing deleted)",
+    wOnHoliday.length === 1 && prunedW.ok && prunedW.cancelled === 1 &&
+      wTagged.length === 1 && wTagged[0].status === "CANCELLED" && wTagged[0].holidayId === prunedW.holidayId,
+    JSON.stringify({ prunedW, wTagged: wTagged.map((s) => ({ status: s.status, holidayId: s.holidayId })) }),
+  );
+  const zWedAfter = await prisma.session.findUniqueOrThrow({ where: { id: zWed.id } });
+  check(
+    "…a session with attendance is left alone and counted (still SCHEDULED, untagged)",
+    pruned.ok && pruned.kept >= 1 && zWedAfter.status === "SCHEDULED" && zWedAfter.holidayId === null,
+    JSON.stringify(pruned),
+  );
+  check(
+    "…a second holiday on the same date is refused (duplicateDate)",
+    !(await addHoliday(prisma, { centerId: A, date: day(holidayDate), name: null, actorUserId: staff.id }, NOW)).ok,
+  );
+  const holidayAudit = prunedW.ok
+    ? await prisma.auditLog.findFirst({ where: { centerId: A, action: "holiday.create", entityId: prunedW.holidayId } })
+    : null;
+  check(
+    "…audited holiday.create on its transaction: the date and counts, never the typed note",
+    holidayAudit !== null && JSON.stringify(holidayAudit.after) === JSON.stringify({ date: holidayDate, cancelled: 1, kept: 0, bookings: 0 }),
+    JSON.stringify(holidayAudit?.after),
+  );
+
+  // ── 5b. Holiday restore (Y6, decides OD-10) ─────────────────────────────
+  console.log("\n5b. Holiday restore");
+  // Its own throwaway centre, so every count below is exactly its own sessions.
+  const centerC = await makeCenter(SLUG_C);
+  const C = centerC.id;
+  const tH = await makeTeacher(C, "tH");
+  const tH2 = await makeTeacher(C, "tH2");
+  const tH3 = await makeTeacher(C, "tH3");
+  const tClash = await makeTeacher(C, "tClash");
+  const rH = await makeRoom(C, "RH");
+  const rH2 = await makeRoom(C, "RH2");
+  const rH3 = await makeRoom(C, "RH3");
+  const tuesday10: ClassSlot[] = [{ dayOfWeek: 2, startTime: "10:00", endTime: "11:00" }];
+  const classH = await createClass(C, classInput(tH.id, rH.id, day("2026-10-13"), day("2026-12-29")), tuesday10);
+  const classH2 = await createClass(C, classInput(tH2.id, rH2.id, day("2026-10-13"), day("2026-12-29")), tuesday10);
+  const classH3 = await createClass(C, classInput(tH3.id, rH3.id, day("2026-10-13"), day("2026-12-29")), tuesday10);
+  const rC0 = await makeRoom(C, "RC0");
+  // Only the class the clashing extra sessions belong to (it meets on Mondays).
+  const classC0 = await createClass(C, classInput(tClash.id, rC0.id, day("2026-10-13"), day("2026-12-29")), [{ dayOfWeek: 1, startTime: "08:00", endTime: "09:00" }]);
+  const onDay = async (classGroupId: string, key: string) =>
+    prisma.session.findFirstOrThrow({ where: { classGroupId, date: day(key) } });
+
+  // DENY: D1 — a clash appears while the holiday stands; the clash stays cancelled.
+  const D1 = "2026-11-17";
+  const h3Manual = await onDay(classH3.classGroupId, D1);
+  await cancelSession(prisma, C, h3Manual.id, { now: NOW });
+  const hol1 = await addHoliday(prisma, { centerId: C, date: day(D1), name: null, actorUserId: staff.id }, NOW);
+  if (!hol1.ok) throw new Error("fixture holiday refused");
+  check(
+    "A session cancelled by hand before the holiday is not tagged by it",
+    (await prisma.session.findUniqueOrThrow({ where: { id: h3Manual.id } })).holidayId === null,
+  );
+  const fresh = await createClass(C, classInput(tClash.id, rH3.id, day("2026-11-16"), day("2026-11-20")), tuesday10);
+  check(
+    "The engine still skips a holiday date when it creates a class's sessions",
+    (await prisma.session.count({ where: { classGroupId: fresh.classGroupId, date: day(D1) } })) === 0,
+  );
+  await deleteClass(prisma, C, fresh.classGroupId, { now: NOW });
+  // Room RH is taken at 10:30 on D1 by another class's extra session while the holiday stands.
+  const clash1 = await createManualSession(
+    prisma,
+    C,
+    { classGroupId: classC0.classGroupId, teacherId: tClash.id, roomId: rH.id, extraRoomIds: [], date: day(D1), startTime: "10:30", endTime: "11:30" },
+    { confirmConflicts: true, now: NOW },
+  );
+  if (!clash1.ok) throw new Error(`fixture clash refused: ${JSON.stringify(clash1)}`);
+  const h1 = await onDay(classH.classGroupId, D1);
+  const h2 = await onDay(classH2.classGroupId, D1);
+  const preview1 = await previewHolidayRemoval(prisma, C, hol1.holidayId, "en", NOW);
+  check(
+    "The removal preview offers exactly the sessions the holiday cancelled, listing the one that now clashes",
+    preview1.ok && !preview1.past &&
+      preview1.restore.map((line) => line.id).join() === h2.id &&
+      preview1.conflicted.map((line) => line.id).join() === h1.id &&
+      preview1.conflicts.length > 0 &&
+      ![...preview1.restore, ...preview1.conflicted].some((line) => line.id === h3Manual.id),
+    JSON.stringify(preview1),
+  );
+  await setPolicy(C, "DENY");
+  const removed1 = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol1.holidayId, restore: true, confirmConflicts: false, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  const [h1After, h2After, h3After] = await Promise.all(
+    [h1.id, h2.id, h3Manual.id].map((id) => prisma.session.findUniqueOrThrow({ where: { id } })),
+  );
+  check(
+    "DENY: Restore brings back the clear session and SKIPS the clashing one (it stays cancelled, untagged)",
+    removed1.ok && removed1.restored === 1 && removed1.keptConflicts === 1 &&
+      h2After.status === "SCHEDULED" && h2After.holidayId === null &&
+      h1After.status === "CANCELLED" && h1After.holidayId === null,
+    JSON.stringify({ removed1, h1: h1After.status, h2: h2After.status }),
+  );
+  check(
+    "…never a session cancelled by hand, and the holiday row is gone",
+    h3After.status === "CANCELLED" && (await prisma.holiday.count({ where: { id: hol1.holidayId } })) === 0,
+  );
+  await setPolicy(C, "WARN");
+
+  // WARN: D2 — without the tick nothing happens; with it every session comes back, audited.
+  const D2 = "2026-11-24";
+  const hol2 = await addHoliday(prisma, { centerId: C, date: day(D2), name: null, actorUserId: staff.id }, NOW);
+  if (!hol2.ok) throw new Error("fixture holiday refused");
+  const clash2 = await createManualSession(
+    prisma,
+    C,
+    { classGroupId: classC0.classGroupId, teacherId: tH.id, roomId: rH3.id, extraRoomIds: [], date: day(D2), startTime: "10:00", endTime: "10:30" },
+    { confirmConflicts: true, now: NOW },
+  );
+  if (!clash2.ok) throw new Error(`fixture clash refused: ${JSON.stringify(clash2)}`);
+  const unconfirmed = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol2.holidayId, restore: true, confirmConflicts: false, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  check(
+    "WARN: a restore that clashes (here the teacher, and room RH3) is refused with the conflict list until confirmed — nothing written",
+    !unconfirmed.ok && unconfirmed.error === "conflictsNeedConfirmation" && unconfirmed.conflicts.some((c) => c.type === "teacher") &&
+      (await prisma.holiday.count({ where: { id: hol2.holidayId } })) === 1 &&
+      (await prisma.session.count({ where: { holidayId: hol2.holidayId, status: "CANCELLED" } })) === 3,
+    JSON.stringify(unconfirmed),
+  );
+  const confirmedRemove = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol2.holidayId, restore: true, confirmConflicts: true, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  const h1d2 = await onDay(classH.classGroupId, D2);
+  check(
+    "…confirmed, every tagged session comes back (the clashes too) and each clash is audited schedule.conflict.confirm",
+    confirmedRemove.ok && confirmedRemove.restored === 3 && h1d2.status === "SCHEDULED" && h1d2.holidayId === null &&
+      (await prisma.auditLog.count({ where: { centerId: C, action: "schedule.conflict.confirm", entityId: h1d2.id } })) === 1,
+    JSON.stringify(confirmedRemove),
+  );
+  check(
+    "…and audited holiday.remove with the counts",
+    (await prisma.auditLog.count({ where: { centerId: C, action: "holiday.remove", entityId: hol2.holidayId } })) === 1,
+  );
+
+  // Keep cancelled: D3 — the holiday goes, its sessions stay cancelled, their tag cleared.
+  const D3 = "2026-12-01";
+  const hol3 = await addHoliday(prisma, { centerId: C, date: day(D3), name: null, actorUserId: staff.id }, NOW);
+  if (!hol3.ok) throw new Error("fixture holiday refused");
+  const kept = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol3.holidayId, restore: false, confirmConflicts: false, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  const d3Rows = await prisma.session.findMany({
+    where: { classGroupId: { in: [classH.classGroupId, classH2.classGroupId, classH3.classGroupId] }, date: day(D3) },
   });
   check(
-    "A holiday added later removes that day's pristine sessions and keeps (counts) ones with records",
-    wOnHoliday.length === 1 && prunedW.deleted === 1 && pruned.kept >= 1 &&
-      (await prisma.session.count({ where: { id: zWed.id } })) === 1,
-    JSON.stringify({ pruned, prunedW }),
+    "Keep cancelled: the holiday is deleted, its sessions stay CANCELLED and untagged",
+    kept.ok && kept.restored === 0 && d3Rows.length === 3 && d3Rows.every((row) => row.status === "CANCELLED" && row.holidayId === null) &&
+      (await prisma.holiday.count({ where: { id: hol3.holidayId } })) === 0,
+  );
+
+  // A pause's cancellations are never the holiday's: D4 is paused first.
+  const D4 = "2026-12-08";
+  const pause = await createBranchPause(prisma, { centerId: C, startDate: D4, endDate: D4, reason: null, actorUserId: staff.id }, NOW);
+  if (!pause.ok) throw new Error(`fixture pause refused: ${JSON.stringify(pause)}`);
+  const hol4 = await addHoliday(prisma, { centerId: C, date: day(D4), name: null, actorUserId: staff.id }, NOW);
+  if (!hol4.ok) throw new Error("fixture holiday refused");
+  const restore4 = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol4.holidayId, restore: true, confirmConflicts: true, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  const d4Rows = await prisma.session.findMany({
+    where: { classGroupId: { in: [classH.classGroupId, classH2.classGroupId] }, date: day(D4) },
+  });
+  check(
+    "A session a pause cancelled is never tagged or restored by a holiday (it keeps its pause tag)",
+    hol4.cancelled === 0 && restore4.ok && restore4.restored === 0 &&
+      d4Rows.length === 2 && d4Rows.every((row) => row.status === "CANCELLED" && row.pauseId === pause.pause.id && row.holidayId === null),
+    JSON.stringify({ hol4, restore4 }),
+  );
+  await endBranchPause(prisma, { centerId: C, pauseId: pause.pause.id, actorUserId: staff.id }, NOW);
+  check(
+    "…and End pause now still restores it, through the same restore path",
+    (await prisma.session.count({ where: { id: { in: d4Rows.map((row) => row.id) }, status: "SCHEDULED", pauseId: null } })) === 2,
+  );
+
+  // A holiday in the past: Remove deletes the row only.
+  const pastHoliday = await addHoliday(prisma, { centerId: C, date: day("2026-10-06"), name: null, actorUserId: staff.id }, NOW);
+  if (!pastHoliday.ok) throw new Error("fixture holiday refused");
+  const pastPreview = await previewHolidayRemoval(prisma, C, pastHoliday.holidayId, "en", NOW);
+  const pastRemove = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: pastHoliday.holidayId, restore: true, confirmConflicts: false, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  check(
+    "A past holiday cancels nothing, previews as past, and Remove deletes the row only",
+    pastHoliday.cancelled === 0 && pastPreview.ok && pastPreview.past && pastRemove.ok && pastRemove.restored === 0 &&
+      (await prisma.holiday.count({ where: { id: pastHoliday.holidayId } })) === 0,
+  );
+  const holidayOfA = prunedW.ok ? prunedW.holidayId : "";
+  check(
+    "Centre B can neither preview nor remove Centre A's holiday",
+    !(await previewHolidayRemoval(prisma, B, holidayOfA, "en", NOW)).ok &&
+      !(
+        await removeHoliday(
+          prisma,
+          { centerId: B, holidayId: holidayOfA, restore: true, confirmConflicts: true, actorUserId: staff.id, locale: "en" },
+          NOW,
+        )
+      ).ok &&
+      (await prisma.holiday.count({ where: { id: holidayOfA } })) === 1,
   );
 
   // ── 6. Deactivate (delete vs cancel vs untouched), forward readers ──────

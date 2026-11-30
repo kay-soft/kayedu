@@ -12,7 +12,9 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField, withPeriodRule } from "./class-period.ts";
+import { MAX_CLASS_STUDENTS } from "../rooms.ts";
 import type { MatchCandidate } from "./people.ts";
+import type { HolidayAddPreview, HolidayRemovalPreview } from "../db/holidays.ts";
 
 /**
  * Class, schedule, enrollment and holiday schemas (M4). Every Server Action
@@ -68,8 +70,13 @@ export const MAX_LATE_THRESHOLD_MINUTES = 240;
 /** F6 — the largest per-session booking cap a class may set. */
 export const MAX_BOOKING_SEATS = 1000;
 
-/** F6 — single-session attendance online: Off / Instant / Needs approval. */
-const sessionBookingMode = z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("OFF");
+/**
+ * F6 — single-session attendance online: Off / Instant / Needs approval.
+ * Y6 (D-Y06): a new class that posts nothing takes **Instant** (the column's
+ * default too); an edit that posts nothing keeps the stored value.
+ */
+const bookingModeEnum = z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" });
+const sessionBookingMode = bookingModeEnum.default("INSTANT");
 
 /** F6 — optional extra cap on CONFIRMED bookings per session; blank = none. */
 const maxBookingSeats = z
@@ -81,6 +88,33 @@ const maxBookingSeats = z
     (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_BOOKING_SEATS),
     "invalidBookingSeats",
   );
+
+/**
+ * Y6 (D-Y06) — "Maximum students" when the class accepts more than its room
+ * holds: blank (not posted while the switch is off) or a whole number from 0
+ * (no limit) to `MAX_CLASS_STUDENTS`. "At least the room set's capacity" is
+ * the engine's check (`lib/rooms.ts`'s `classSeatSettingsError`) — only the
+ * server knows the rooms' capacities.
+ */
+const maxStudents = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value ? Number(value) : null))
+  .refine(
+    (value) => value === null || (Number.isInteger(value) && value >= 0 && value <= MAX_CLASS_STUDENTS),
+    "invalidMaxStudents",
+  );
+
+/** Switch on ⇒ a maximum is required; switch off ⇒ none is stored. */
+function withSeatRule(
+  value: { overCapacityEnabled: boolean; maxStudents: number | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.overCapacityEnabled && value.maxStudents === null) {
+    ctx.addIssue({ code: "custom", path: ["maxStudents"], message: "required" });
+  }
+}
 
 /**
  * R3: every new or edited class must have a primary room — its seat limit
@@ -113,6 +147,8 @@ const classGroupFields = {
   requiresConfirmation: checkbox,
   sessionBookingMode,
   maxBookingSeats,
+  overCapacityEnabled: checkbox,
+  maxStudents,
   // R4 — the class's period, required on every new and edited class. A term
   // preset only fills these two; nothing about the term is posted.
   startDate: dateOnlyField,
@@ -145,6 +181,7 @@ function resolveShareValue(
 export const classGroupSchema = z
   .object({ ...base, ...classGroupFields })
   .superRefine(withPeriodRule)
+  .superRefine(withSeatRule)
   .transform((value, ctx) => {
     const centerShareValue = resolveShareValue(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
@@ -164,6 +201,8 @@ export const classGroupSchema = z
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
       maxBookingSeats: value.maxBookingSeats,
+      overCapacityEnabled: value.overCapacityEnabled,
+      maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
       endDate: value.endDate,
       confirmConflicts: value.confirmConflicts,
@@ -171,8 +210,9 @@ export const classGroupSchema = z
   });
 
 export const classGroupUpdateSchema = z
-  .object({ ...base, ...classGroupFields, id: recordId })
+  .object({ ...base, ...classGroupFields, sessionBookingMode: bookingModeEnum.optional(), id: recordId })
   .superRefine(withPeriodRule)
+  .superRefine(withSeatRule)
   .transform((value, ctx) => {
     const centerShareValue = resolveShareValue(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
@@ -193,6 +233,8 @@ export const classGroupUpdateSchema = z
       requiresConfirmation: value.requiresConfirmation,
       sessionBookingMode: value.sessionBookingMode,
       maxBookingSeats: value.maxBookingSeats,
+      overCapacityEnabled: value.overCapacityEnabled,
+      maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
       endDate: value.endDate,
       confirmConflicts: value.confirmConflicts,
@@ -337,7 +379,40 @@ export const holidaySchema = z.object({
   name: optionalText(120),
 });
 
-export const holidayDeleteSchema = z.object({ ...base, id: recordId });
+/**
+ * Y6 (D-Y06) — removing a holiday: `restore` puts back the sessions it
+ * cancelled ("Restore"), `keep` leaves them cancelled ("Keep cancelled").
+ * `confirmConflicts` is the R3 "I understand" for a restore that clashes.
+ */
+export const holidayDeleteSchema = z.object({
+  ...base,
+  id: recordId,
+  mode: z.enum(["restore", "keep"]).default("keep"),
+  confirmConflicts: confirmConflictsField,
+});
+
+/** What the holiday dialog's actions answer (Y6). Errors are keys under `Classes.holidays.errors`. */
+export type HolidayAddPreviewState = {
+  error?: string;
+  fieldErrors?: Record<string, string>;
+  preview?: HolidayAddPreview;
+};
+
+export type HolidayAddState = {
+  error?: string;
+  fieldErrors?: Record<string, string>;
+  added?: { cancelled: number; kept: number; bookings: number };
+};
+
+export type HolidayRemovalPreviewState = {
+  error?: string;
+  preview?: Extract<HolidayRemovalPreview, { ok: true }>;
+};
+
+export type HolidayRemoveState = SlotConflictState & {
+  error?: string;
+  removed?: { restored: number; keptConflicts: number; keptOther: number };
+};
 
 // ── List filters (classes dashboard) ────────────────────────────────────────
 

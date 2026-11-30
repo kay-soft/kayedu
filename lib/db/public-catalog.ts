@@ -3,9 +3,9 @@ import type { CenterLifecycleState, Prisma, PrismaClient, Role, SessionBookingMo
 // module directly, outside the Next.js runtime (same as lib/db/discover.ts).
 import { fullName, localName } from "../identity.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
-import { enrollmentCap, seatStatus, type SeatStatus } from "../capacity.ts";
+import { seatStatus, type SeatStatus } from "../capacity.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
-import { effectiveCapacity } from "../rooms.ts";
+import { classSeatLimit, effectiveCapacity } from "../rooms.ts";
 import { centreTimeZone, dateKey, todayInTimezone } from "../scheduling.ts";
 import { centerLogoSrc, classImageSrc, pickClassImage, teacherPhotoSrc, type ClassImage } from "../storage-paths.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -164,6 +164,9 @@ function publicClassSelect(centerId: string) {
     coverKey: true,
     // F6 — a join option: whether one session can be booked online.
     sessionBookingMode: true,
+    // Y6 — the seat status follows the class's seat limit (`classSeatLimit`).
+    overCapacityEnabled: true,
+    maxStudents: true,
     startDate: true,
     endDate: true,
     subject: {
@@ -289,7 +292,7 @@ function toPublicClasses(
         price: row.price,
         requiresConfirmation: row.requiresConfirmation,
         sessionBookingMode: row.sessionBookingMode,
-        seats: seatStatus(row._count.enrollments, enrollmentCap(effectiveCapacity(rooms))),
+        seats: seatStatus(row._count.enrollments, classSeatLimit(effectiveCapacity(rooms), row)),
       };
     });
 }

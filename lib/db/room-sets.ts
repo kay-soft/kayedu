@@ -577,8 +577,14 @@ export function classRoomSetFrom(row: {
   };
 }
 
-/** The Prisma `select` fragment `classRoomSetFrom` reads. */
+/**
+ * The Prisma `select` fragment `classRoomSetFrom` reads — plus (Y6) the two
+ * over-capacity columns, so every reader of a class's room set also has what
+ * `lib/rooms.ts`'s `classSeatLimit` needs.
+ */
 export const ROOM_SET_SELECT = {
+  overCapacityEnabled: true,
+  maxStudents: true,
   roomId: true,
   room: { select: { id: true, name: true, capacity: true } },
   extraRooms: {

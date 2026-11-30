@@ -62,6 +62,8 @@ export type ClassDef = {
   sessionBookingMode?: SessionBookingMode;
   /** F6 per-session booking cap; none when omitted. */
   maxBookingSeats?: number;
+  /** Y6 — "Allow more students than the room holds", with this maximum (0 = no limit). */
+  overCapacity?: { maxStudents: number };
   /** Deactivated at the end of the seed, after its history exists. */
   deactivate?: boolean;
 };
@@ -219,6 +221,8 @@ const DOWNTOWN: BranchDef = {
     { name: "Lab", capacity: 12 },
     { name: "Hall A", capacity: 25 },
     { name: "Hall B", capacity: 25 },
+    // Y6 (D-Y06): the over-capacity class's room — it holds 20, the class takes 30.
+    { name: "Studio", capacity: 20 },
   ],
   roomLinks: [
     [0, 1],
@@ -240,6 +244,9 @@ const DOWNTOWN: BranchDef = {
     { key: "dt-physics-ig10", system: "IG", grade: "Year 10", subject: "Physics", teacher: "yasser", room: 1, day: 1, start: "18:00", end: "19:30", price: 25_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
     // Deactivated at the end of the seed — its history stays.
     { key: "dt-chem-s2", system: "EG", grade: "Secondary 2", subject: "Chemistry", teacher: "dina", room: 3, day: 2, start: "17:00", end: "19:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", deactivate: true },
+    // Y6 (D-Y06): accepts more students than its room holds (Studio, 20) — up to 30;
+    // every Secondary 1 student joins it, 22 of them.
+    { key: "dt-arabic-s1", system: "EG", grade: "Secondary 1", subject: "Arabic", teacher: "mona", room: 5, day: 6, start: "13:00", end: "14:30", price: 11_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", overCapacity: { maxStudents: 30 } },
     // Next term's intake: no sessions yet.
     { key: "dt-cs-p2", system: "EG", grade: "Preparatory 2", subject: "Computer Science", teacher: "tamer", room: 2, day: 3, start: "14:00", end: "15:30", price: 8_000, share: { type: "PERCENTAGE", value: 10 }, term: "T2" },
   ],
@@ -259,7 +266,8 @@ const DOWNTOWN: BranchDef = {
     { system: "EG", grade: "Preparatory 2", count: 4 },
     { system: "EG", grade: "Primary 4", count: 1 },
     { system: "EG", grade: "Preparatory 1", count: 1 },
-    { system: "EG", grade: "Secondary 1", count: 1 },
+    // Y6: 21 here + Mazen = 22 in dt-arabic-s1, more than its Studio holds (20).
+    { system: "EG", grade: "Secondary 1", count: 21 },
   ],
   renames: [
     { system: "EG", grade: "Secondary 2", subject: "Mathematics", ar: "الرياضيات البحتة", en: "Pure Mathematics" },
@@ -466,6 +474,17 @@ export const DEV_Y_OWNER_INVITE = {
   email: mail("owner.invited"),
   token: "seed-owner-invite-al-amal-dev-only",
 } as const;
+
+/**
+ * Y6 (D-Y06): the seeded holiday at Downtown — added through the real writer
+ * (`addHoliday`) on the first day 4–13 days ahead that has only plain class
+ * sessions, so it cancels and tags them (and Remove can offer to restore
+ * them) without touching another fixture. The note finds it again on a re-run.
+ */
+export const DEV_Y_HOLIDAY = { branch: "downtown" as BranchKey, name: "Founders' Day (demo)", fromDays: 4, toDays: 13 } as const;
+
+/** Y6 (D-Y06): the over-capacity class (its room holds 20, it takes 30). */
+export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
 
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
 export const MULTI_DEFAULT_EXPERIENCE = "teacher";

@@ -9,7 +9,8 @@ import type {
 // Relative imports on purpose — `npm run check:student-portal`,
 // `check:approvals` and `check:enrollment` exercise this module directly,
 // outside the Next.js runtime (same reasoning as lib/db/reservations.ts).
-import { bookingSeatError, bookingSeatStatus, enrollmentCap, type SeatStatus } from "../capacity.ts";
+import { bookingSeatError, bookingSeatStatus, type SeatStatus } from "../capacity.ts";
+import { classSeatLimit } from "../rooms.ts";
 import { centreTimeZone, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
@@ -188,7 +189,7 @@ async function lockAndCheckSeat(
   await lockClassRow(tx, centerId, classGroup.id);
   await lockSessionRow(tx, centerId, session.id);
   const usage = await sessionSeatUsage(tx, centerId, session.id, classGroup.id);
-  const cap = enrollmentCap(classRoomSetFrom(classGroup).capacity);
+  const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
   return bookingSeatError(usage, cap, classGroup.maxBookingSeats);
 }
 
@@ -579,6 +580,9 @@ export async function upcomingBookableSessions(
   classGroup: {
     id: string;
     maxBookingSeats: number | null;
+    /** Y6 — the seat limit's over-capacity settings (`classSeatLimit`). */
+    overCapacityEnabled: boolean;
+    maxStudents: number | null;
     roomId: string | null;
     room: { id: string; name: string; capacity: number } | null;
     extraRooms: { room: { id: string; name: string; capacity: number } }[];
@@ -608,7 +612,7 @@ export async function upcomingBookableSessions(
   });
   const upcoming = rows.filter((row) => isBookableNow(row, now)).slice(0, UPCOMING_SESSIONS_SHOWN);
   const usage = await sessionsSeatUsage(db, centerId, classGroup.id, upcoming.map((row) => row.id));
-  const cap = enrollmentCap(classRoomSetFrom(classGroup).capacity);
+  const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
   return upcoming.map((row) => ({
     id: row.id,
     date: row.date,

@@ -19,15 +19,18 @@
  * `lib/db/approvals.ts` (`resolveChangeRequest`) — against a throwaway
  * center. Needs a reachable database and cleans up after itself.
  */
+import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import {
+  claimClassSeat,
   confirmReservation,
   rejectReservation,
   reserveOrEnroll,
 } from "../lib/db/reservations.ts";
 import { enrollmentCap, isAtCapacity, isInCooldown, cooldownUntil } from "../lib/capacity.ts";
+import { classSeatLimit, classSeatSettingsError, isOverRoomCapacity } from "../lib/rooms.ts";
 import {
   createAttendance,
   updateAttendanceStatus,
@@ -39,7 +42,7 @@ import {
   listActivePaymentMethods,
 } from "../lib/db/payment-methods.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
-import { cancelBookingByStaff } from "../lib/db/session-bookings.ts";
+import { cancelBookingByStaff, requestBooking } from "../lib/db/session-bookings.ts";
 import { resolveChangeRequest } from "../lib/db/approvals.ts";
 
 const prisma = await gatePrisma();
@@ -639,6 +642,7 @@ async function main() {
   );
 
   await checkBookingSeats(centerId, teacher.id, managerId);
+  await checkOverCapacity(centerId, teacher.id, managerId);
 }
 
 /**
@@ -766,6 +770,150 @@ async function checkBookingSeats(centerId: string, teacherId: string, managerId:
       afterMove.cancelReason === "SESSION_RESCHEDULED" &&
       (await prisma.sessionBooking.count({ where: { sessionId: moved.ok ? moved.session.id : "" } })) === 0,
     JSON.stringify({ moved: moved.ok, status: afterMove.status, reason: afterMove.cancelReason }),
+  );
+}
+
+
+/**
+ * Y6 (D-Y06) — "Allow more students than the room holds". The class's seat
+ * limit is one function (`lib/rooms.ts`'s `classSeatLimit`): the room set's
+ * capacity when off; `maxStudents` when on (0 = no limit), never below the
+ * room. Every seat check uses it — instant enrol, confirm, the staff claim
+ * and a booking — and the class row lock still serialises the last seats.
+ */
+async function checkOverCapacity(centerId: string, teacherId: string, managerId: string): Promise<void> {
+  console.log("\nY6 — over capacity: the seat limit is the class's maximum when the switch is on");
+
+  // Pure — the one rule.
+  const off = { overCapacityEnabled: false, maxStudents: null };
+  check("classSeatLimit: off → the room set's capacity (20)", classSeatLimit(20, off) === 20);
+  check("classSeatLimit: off, a room with no capacity set → no limit (0)", classSeatLimit(0, off) === 0);
+  check("classSeatLimit: on, maximum 30 in a 20-seat room → 30", classSeatLimit(20, { overCapacityEnabled: true, maxStudents: 30 }) === 30);
+  check("classSeatLimit: on, maximum 0 → no limit (0)", classSeatLimit(20, { overCapacityEnabled: true, maxStudents: 0 }) === 0);
+  check("classSeatLimit: on, no maximum stored → no limit (0)", classSeatLimit(20, { overCapacityEnabled: true, maxStudents: null }) === 0);
+  check(
+    "classSeatLimit: on never gives FEWER seats than the room (a maximum below a since-enlarged room → the room)",
+    classSeatLimit(25, { overCapacityEnabled: true, maxStudents: 22 }) === 25,
+  );
+  check("classSeatLimit: on, with an uncapped room set → stays uncapped", classSeatLimit(0, { overCapacityEnabled: true, maxStudents: 30 }) === 0);
+  check(
+    "classSeatSettingsError: a maximum below the room set is refused; 0 and ≥ room pass; off is never checked",
+    classSeatSettingsError(20, { overCapacityEnabled: true, maxStudents: 15 }) === "maxStudentsBelowRoom" &&
+      classSeatSettingsError(20, { overCapacityEnabled: true, maxStudents: 0 }) === null &&
+      classSeatSettingsError(20, { overCapacityEnabled: true, maxStudents: 20 }) === null &&
+      classSeatSettingsError(20, { overCapacityEnabled: true, maxStudents: null }) === "invalidMaxStudents" &&
+      classSeatSettingsError(20, { overCapacityEnabled: false, maxStudents: 5 }) === null,
+  );
+  check("isOverRoomCapacity: 22 of 20 is over, 20 of 20 is not, an uncapped room never is", isOverRoomCapacity(22, 20) && !isOverRoomCapacity(20, 20) && !isOverRoomCapacity(500, 0));
+  check(
+    "The over-capacity CHECK exists in the migration (maxStudents null or ≥ 0)",
+    /ClassGroup_maxStudents_check[\s\S]*"maxStudents" IS NULL OR "maxStudents" >= 0/.test(
+      readFileSync("prisma/migrations/20261130100000_y6_holiday_tags_over_capacity/migration.sql", "utf8"),
+    ),
+  );
+  let checkRefused = false;
+  try {
+    await prisma.$executeRaw`UPDATE "ClassGroup" SET "maxStudents" = -1 WHERE "centerId" = ${centerId}`;
+  } catch {
+    checkRefused = true;
+  }
+  check("…and the database refuses a negative maximum", checkRefused);
+
+  const room = await prisma.room.create({ data: scopedData(centerId, { name: "Y6 two-seat room", capacity: 2 }) });
+  const overClass = async (maxStudents: number | null, extra: { requiresConfirmation?: boolean } = {}) =>
+    prisma.classGroup.update({
+      where: { id: (await makeClass(centerId, teacherId, { roomId: room.id, ...extra })).id },
+      data: { overCapacityEnabled: true, maxStudents },
+    });
+  const enrol = async (classGroupId: string, tag: string) =>
+    prisma.$transaction(async (tx) =>
+      reserveOrEnroll(tx, { centerId, classGroupId, studentUserId: (await makeStudentUser(tag)).id }),
+    );
+
+  // On, maximum 3, in a 2-seat room: three instant enrolments, the fourth is full.
+  const three = await overClass(3);
+  const first3 = [await enrol(three.id, "y6-a1"), await enrol(three.id, "y6-a2"), await enrol(three.id, "y6-a3")];
+  const fourth = await enrol(three.id, "y6-a4");
+  check(
+    "On (max 3, room 2): the third instant enrolment — past the room — succeeds; the fourth is refused classFull",
+    first3.every((result) => result.ok && result.kind === "enrolled") && !fourth.ok && fourth.error === "classFull",
+    JSON.stringify({ first3, fourth }),
+  );
+  const staffProfile = await makeStudentProfile(centerId, "y6-staff");
+  const staffClaim = await prisma.$transaction((tx) => claimClassSeat(tx, centerId, three.id, staffProfile.profile.id));
+  check("…the staff Enrol claim honours the same maximum (classFull)", !staffClaim.ok && staffClaim.error === "classFull");
+
+  // On, maximum 0: no limit at all.
+  const unlimited = await overClass(0);
+  const many = [];
+  for (const tag of ["y6-u1", "y6-u2", "y6-u3", "y6-u4", "y6-u5"]) many.push(await enrol(unlimited.id, tag));
+  check("On with maximum 0: no limit — five enrolments in a 2-seat room all succeed", many.every((result) => result.ok && result.kind === "enrolled"), JSON.stringify(many));
+
+  // Off: the room's capacity, as before.
+  const roomOnly = await makeClass(centerId, teacherId, { roomId: room.id });
+  const roomOnlyResults = [await enrol(roomOnly.id, "y6-o1"), await enrol(roomOnly.id, "y6-o2"), await enrol(roomOnly.id, "y6-o3")];
+  check(
+    "Off: the room's capacity is the limit — the third enrolment is refused classFull",
+    roomOnlyResults[0].ok && roomOnlyResults[1].ok && !roomOnlyResults[2].ok && roomOnlyResults[2].error === "classFull",
+    JSON.stringify(roomOnlyResults),
+  );
+
+  // Confirm: staff may approve up to the maximum, not past it.
+  const approvals = await overClass(3, { requiresConfirmation: true });
+  const requests = [];
+  for (const tag of ["y6-r1", "y6-r2", "y6-r3", "y6-r4"]) requests.push(await enrol(approvals.id, tag));
+  const confirms = [];
+  for (const request of requests) {
+    confirms.push(
+      await prisma.$transaction((tx) =>
+        confirmReservation(tx, centerId, request.ok && request.kind === "pending" ? request.reservationId : "", managerId),
+      ),
+    );
+  }
+  check(
+    "Confirm: three approvals into the 2-seat room succeed (max 3); the fourth is refused classFull",
+    confirms.slice(0, 3).every((result) => result.ok) && !confirms[3].ok && confirms[3].error === "classFull",
+    JSON.stringify(confirms.map((result) => (result.ok ? "ok" : result.error))),
+  );
+
+  // Booking: a session's seats are the class's maximum too.
+  const DAY = 24 * 60 * 60 * 1000;
+  const bookingDay = (() => {
+    const d = new Date(Date.now() + 5 * DAY);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  })();
+  const bookable = await prisma.classGroup.update({ where: { id: (await overClass(3)).id }, data: { sessionBookingMode: "INSTANT" } });
+  const bookableSession = await makeSession(centerId, bookable.id, teacherId, room.id, bookingDay, "16:00", "18:00");
+  await enrol(bookable.id, "y6-b-enrolled-1");
+  await enrol(bookable.id, "y6-b-enrolled-2");
+  const book = async (tag: string) =>
+    prisma.$transaction(async (tx) =>
+      requestBooking(tx, { centerId, sessionId: bookableSession.id, studentUserId: (await makeStudentUser(tag)).id }),
+    );
+  const firstBooking = await book("y6-b1");
+  const secondBooking = await book("y6-b2");
+  check(
+    "Booking: 2 enrolled in a 2-seat room with max 3 — one booking fits (the room is passed), the next is sessionFull",
+    firstBooking.ok && firstBooking.kind === "confirmed" && !secondBooking.ok && secondBooking.error === "sessionFull",
+    JSON.stringify({ firstBooking, secondBooking }),
+  );
+
+  // The class row lock still serialises the last seats: five at once into max 3.
+  const race = await overClass(3);
+  const racers = await Promise.all(["y6-x1", "y6-x2", "y6-x3", "y6-x4", "y6-x5"].map((tag) => makeStudentUser(tag)));
+  const raced = await Promise.all(
+    racers.map((user) =>
+      prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId, classGroupId: race.id, studentUserId: user.id }), {
+        timeout: 60_000,
+        maxWait: 30_000,
+      }),
+    ),
+  );
+  const raceActive = await prisma.enrollment.count({ where: { classGroupId: race.id, status: "ACTIVE" } });
+  check(
+    "Five concurrent enrolments into max 3: exactly 3 enrolled, 2 classFull (the lock serialises them)",
+    raceActive === 3 && raced.filter((result) => !result.ok && result.error === "classFull").length === 2,
+    JSON.stringify(raced.map((result) => (result.ok ? result.kind : result.error))),
   );
 }
 

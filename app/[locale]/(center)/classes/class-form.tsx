@@ -299,8 +299,11 @@ export function NewClassDialogContent({
             lateThresholdMinutes: String(defaults.lateThresholdMinutes),
             acceptsNewStudents: true,
             requiresConfirmation: false,
-            sessionBookingMode: "OFF",
+            // Y6 (D-Y06): a new class takes single-session bookings Instantly.
+            sessionBookingMode: "INSTANT",
             maxBookingSeats: "",
+            overCapacityEnabled: false,
+            maxStudents: "",
             startDate: "",
             endDate: "",
           }}

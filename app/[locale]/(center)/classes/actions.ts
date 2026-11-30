@@ -1,6 +1,5 @@
 "use server";
 
-import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -14,7 +13,6 @@ import {
   deactivateClass,
   deleteClass,
   reactivateClass,
-  removeSessionsOnHoliday,
   updateClassWithSessions,
   type RepriceReport,
   writeClassSlot,
@@ -22,11 +20,12 @@ import {
   type ConflictRefusal,
   type SessionSyncReport,
 } from "@/lib/db/class-sessions";
+import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
 import { claimClassSeat } from "@/lib/db/reservations";
 import type { RoomSetError } from "@/lib/db/room-sets";
+import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
-import { scopedData } from "@/lib/db/tenant-scope";
 import { studentSearchWhere } from "@/lib/db/students";
 import { fullName, localName } from "@/lib/identity";
 import {
@@ -56,6 +55,10 @@ import {
   slotConfirmationSchema,
   holidaySchema,
   type ClassActionState,
+  type HolidayAddPreviewState,
+  type HolidayAddState,
+  type HolidayRemovalPreviewState,
+  type HolidayRemoveState,
 } from "@/lib/validation/classes";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
@@ -84,8 +87,12 @@ const MAX_SHOWN_CONFLICTS = 30;
 
 /** A room-set, period or money refusal, attached to the field that caused it. */
 function classFieldError(
-  error: RoomSetError | ClassPeriodError | WeeklySlotsError | ClassMoneyError,
+  error: RoomSetError | ClassPeriodError | WeeklySlotsError | ClassMoneyError | ClassSeatSettingsError,
 ): ClassActionState {
+  // Y6 — the over-capacity maximum against the room set (lib/rooms.ts).
+  if (error === "maxStudentsBelowRoom" || error === "invalidMaxStudents") {
+    return { fieldErrors: { maxStudents: error } };
+  }
   if (error === "endBeforeStart" || error === "periodTooLong") {
     return { fieldErrors: { endDate: error } };
   }
@@ -333,6 +340,8 @@ export async function createClassAction(
     requiresConfirmation,
     sessionBookingMode,
     maxBookingSeats,
+    overCapacityEnabled,
+    maxStudents,
     startDate,
     endDate,
     confirmConflicts,
@@ -368,6 +377,8 @@ export async function createClassAction(
       requiresConfirmation,
       sessionBookingMode,
       maxBookingSeats,
+      overCapacityEnabled,
+      maxStudents,
       startDate,
       endDate,
       slots: parsed.slots,
@@ -442,6 +453,8 @@ export async function createClassWithNewTeacherAction(
         requiresConfirmation: classData.requiresConfirmation,
         sessionBookingMode: classData.sessionBookingMode,
         maxBookingSeats: classData.maxBookingSeats,
+        overCapacityEnabled: classData.overCapacityEnabled,
+        maxStudents: classData.maxStudents,
         startDate: classData.startDate,
         endDate: classData.endDate,
       },
@@ -504,6 +517,8 @@ export async function updateClassAction(
     requiresConfirmation,
     sessionBookingMode,
     maxBookingSeats,
+    overCapacityEnabled,
+    maxStudents,
     startDate,
     endDate,
     confirmConflicts,
@@ -557,6 +572,8 @@ export async function updateClassAction(
       requiresConfirmation,
       sessionBookingMode,
       maxBookingSeats,
+      overCapacityEnabled,
+      maxStudents,
       startDate,
       endDate,
     },
@@ -929,63 +946,80 @@ export async function unblockEnrollmentAction(
   return { status: "deleted" };
 }
 
-// ── Holiday calendar ─────────────────────────────────────────────────────
+// ── Holiday calendar (Y6, D-Y06) ─────────────────────────────────────────
 
-export async function createHolidayAction(
-  _state: ClassActionState,
-  formData: FormData,
-): Promise<ClassActionState> {
+/**
+ * The holiday dialog's four steps. A holiday is part of the class calendar
+ * (`class.manage`, as before); adding one cancels that day's sessions and
+ * removing one can restore them, both in the data layer (`lib/db/holidays.ts`).
+ * The previews are read only and run the same selection as the writes.
+ */
+export async function previewHolidayAddAction(formData: FormData): Promise<HolidayAddPreviewState> {
   const scope = await classScope();
-  if (isPickBranch(scope)) return scope;
-  if (!scope) return FORBIDDEN;
-
+  if (isPickBranch(scope) || !scope) return { error: "forbidden" };
   const parsed = holidaySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-
-  const { locale, date, name } = parsed.data;
-  const centerId = scope.ctx.center.id;
-
-  // R4: sessions already exist for whole class periods, so a new holiday
-  // also removes that day's pristine sessions (same transaction); sessions
-  // with records or custom changes are kept and counted for staff to cancel.
-  let outcome: { deleted: number; kept: number };
-  try {
-    outcome = await prisma.$transaction(async (tx) => {
-      await tx.holiday.create({ data: scopedData(centerId, { date, name }) });
-      return removeSessionsOnHoliday(tx, centerId, date);
-    });
-  } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return { fieldErrors: { date: "duplicateDate" } };
-    }
-    throw error;
-  }
-
-  revalidateClassList(locale);
-  return {
-    status: "created",
-    sessions: { created: 0, deleted: outcome.deleted, updated: 0, kept: outcome.kept },
-  };
+  const preview = await previewHolidayAdd(prisma, scope.ctx.center.id, parsed.data.date, parsed.data.locale);
+  if (preview.duplicate) return { fieldErrors: { date: "duplicateDate" } };
+  return { preview };
 }
 
-export async function removeHolidayAction(
-  _state: ClassActionState,
-  formData: FormData,
-): Promise<ClassActionState> {
+export async function addHolidayAction(formData: FormData): Promise<HolidayAddState> {
   const scope = await classScope();
-  if (isPickBranch(scope)) return scope;
-  if (!scope) return FORBIDDEN;
+  if (isPickBranch(scope) || !scope) return { error: "forbidden" };
+  const parsed = holidaySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, date, name } = parsed.data;
+  const result = await addHoliday(prisma, {
+    centerId: scope.ctx.center.id,
+    date,
+    name,
+    actorUserId: scope.ctx.user.id,
+  });
+  if (!result.ok) return { fieldErrors: { date: result.error } };
+  revalidateHolidayReaders(locale);
+  return { added: { cancelled: result.cancelled, kept: result.kept, bookings: result.bookings } };
+}
 
+export async function previewHolidayRemovalAction(formData: FormData): Promise<HolidayRemovalPreviewState> {
+  const scope = await classScope();
+  if (isPickBranch(scope) || !scope) return { error: "forbidden" };
   const parsed = holidayDeleteSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return NOT_FOUND;
+  if (!parsed.success) return { error: "notFound" };
+  const preview = await previewHolidayRemoval(prisma, scope.ctx.center.id, parsed.data.id, parsed.data.locale);
+  if (!preview.ok) return { error: "notFound" };
+  return { preview };
+}
 
-  const holiday = await scope.db.holidays.findById(parsed.data.id);
-  if (!holiday) return NOT_FOUND;
+export async function removeHolidayAction(formData: FormData): Promise<HolidayRemoveState> {
+  const scope = await classScope();
+  if (isPickBranch(scope) || !scope) return { error: "forbidden" };
+  const parsed = holidayDeleteSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, id, mode, confirmConflicts } = parsed.data;
+  const result = await removeHoliday(prisma, {
+    centerId: scope.ctx.center.id,
+    holidayId: id,
+    restore: mode === "restore",
+    confirmConflicts,
+    actorUserId: scope.ctx.user.id,
+    locale,
+  });
+  if (!result.ok) {
+    if (result.error === "notFound") return { error: "notFound" };
+    return {
+      error: "conflictsNeedConfirmation",
+      conflicts: await describeConflicts(prisma, scope.ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflictPolicy: "WARN",
+    };
+  }
+  revalidateHolidayReaders(locale);
+  return { removed: { restored: result.restored, keptConflicts: result.keptConflicts, keptOther: result.keptOther } };
+}
 
-  await scope.db.holidays.remove(holiday.id);
-  revalidateClassList(parsed.data.locale);
-  return { status: "deleted" };
+/** A holiday changes the class list and the day's sessions everywhere staff read them. */
+function revalidateHolidayReaders(locale: string): void {
+  revalidateClassList(locale);
+  revalidatePath(`/${locale}${ROUTES.centerSessions}`);
+  revalidatePath(`/${locale}${ROUTES.centerReception}`);
 }

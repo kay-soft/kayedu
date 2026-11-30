@@ -60,7 +60,10 @@ export function discoverClassSelect(centerId: string) {
     },
     // A card's "full" state is hard-capped by the class's room set (M15,
     // revised R3 — the summed capacity of primary + extra rooms,
-    // `lib/db/room-sets.ts`'s `classRoomSetFrom`).
+    // `lib/db/room-sets.ts`'s `classRoomSetFrom`) — or, Y6, the class's own
+    // maximum when it accepts more than the room holds (`classSeatLimit`).
+    overCapacityEnabled: true,
+    maxStudents: true,
     roomId: true,
     room: { select: { id: true, name: true, capacity: true } },
     extraRooms: {

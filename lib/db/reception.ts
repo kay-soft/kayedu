@@ -6,6 +6,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
 import { fullName, localName } from "../identity.ts";
 import { dateKey, todayInTimezone, zonedClock } from "../scheduling.ts";
+import { effectiveCapacity } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
 import {
@@ -57,6 +58,12 @@ export type ReceptionSessionCard = {
   autoClosed: boolean;
   /** PRESENT + LATE on the roster — one grouped query for the whole list. */
   checkedIn: number;
+  /**
+   * Y6 — what this session's rooms hold (`effectiveCapacity`, 0 = no limit
+   * set). The desk never refuses past it (attendance is uncapped); the card
+   * shows "22 of 20 seats — over the room's capacity" in amber.
+   */
+  roomSeats: number;
   /** Piastres, straight from `Session.priceSnapshot` — what a payment would freeze. */
   price: number;
   /** Not closed, cancelled or rescheduled: a student can still be checked in. */
@@ -139,6 +146,11 @@ export async function loadReceptionSessions(
       closed,
       autoClosed: closed && row.closeMode === "AUTO",
       checkedIn: checkedInBySession.get(row.id) ?? 0,
+      roomSeats: effectiveCapacity(
+        [row.room, ...row.extraRooms.map((extra) => extra.room)].filter(
+          (room): room is NonNullable<typeof room> => room !== null,
+        ),
+      ),
       price: row.priceSnapshot,
       acceptsCheckIn,
       canAttend: acceptsCheckIn && permissions.checkIn,

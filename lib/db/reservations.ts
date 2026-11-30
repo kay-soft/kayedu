@@ -16,7 +16,8 @@ import { writeAuditRow } from "./audit-row.ts";
 import { claimStudentCode } from "./students.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
-import { cooldownUntil, enrollmentCap, isAtCapacity, isInCooldown } from "../capacity.ts";
+import { cooldownUntil, isAtCapacity, isInCooldown } from "../capacity.ts";
+import { classSeatLimit } from "../rooms.ts";
 import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
 import { firstOverflowingSession } from "./session-seats.ts";
 import { notifyReservationResolved } from "./notifications.ts";
@@ -146,7 +147,7 @@ export async function claimClassSeat(
   });
   if (!classGroup) return { ok: false, error: "notFound" };
 
-  const cap = enrollmentCap(classRoomSetFrom(classGroup).capacity);
+  const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
   const active = await tx.enrollment.count({
     where: scopedWhere(centerId, { classGroupId, status: ACTIVE_ENROLLMENT }),
   });
@@ -338,7 +339,7 @@ export async function reserveOrEnroll(
     // SEC-13: counted under the class's row lock, taken before the profile is
     // made, so a profile is only ever created for a seat that is available.
     await lockClassRow(tx, centerId, classGroupId);
-    const cap = enrollmentCap(classRoomSetFrom(classGroup).capacity);
+    const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
     const peek = await tx.enrollment.count({
       where: scopedWhere(centerId, { classGroupId, status: ACTIVE_ENROLLMENT }),
     });
@@ -424,7 +425,7 @@ export async function confirmReservation(
   // are refused. SEC-13: counted under the class's row lock, before the
   // profile is made; the seat itself is `claimClassSeat`'s.
   await lockClassRow(tx, centerId, classGroup.id);
-  const cap = enrollmentCap(classRoomSetFrom(classGroup).capacity);
+  const cap = classSeatLimit(classRoomSetFrom(classGroup).capacity, classGroup);
   const active = await tx.enrollment.count({
     where: scopedWhere(centerId, { classGroupId: classGroup.id, status: ACTIVE_ENROLLMENT }),
   });

@@ -64,6 +64,7 @@ export function Calendar({
   value,
   onChange,
   todayIso,
+  marked,
   className,
 }: {
   mode: "single" | "range";
@@ -71,6 +72,12 @@ export function Calendar({
   onChange: (next: CalendarRange) => void;
   /** Today, computed server-side so it cannot drift from the query's own "now". */
   todayIso: string;
+  /**
+   * Y6 — days to mark ("YYYY-MM-DD" → an accessible suffix, e.g. the
+   * holiday calendar's "holiday"). A marked day is tinted and its name ends
+   * with the suffix, so the mark is never colour alone.
+   */
+  marked?: ReadonlyMap<string, string>;
   className?: string;
 }) {
   const locale = useLocale();
@@ -202,6 +209,7 @@ export function Calendar({
             value.from === key || value.to === key || isSpanStart || isSpanEnd;
           const inSpan = hasSpan && day > spanStart! && day < spanEnd!;
           const isToday = key === todayIso;
+          const mark = marked?.get(key);
 
           return (
             <button
@@ -211,7 +219,7 @@ export function Calendar({
               role="gridcell"
               tabIndex={key === activeKey ? 0 : -1}
               aria-selected={isEndpoint || inSpan}
-              aria-label={formatFullDate(day, locale)}
+              aria-label={mark ? `${formatFullDate(day, locale)}, ${mark}` : formatFullDate(day, locale)}
               onClick={() => select(day)}
               onMouseEnter={() => setHovered(key)}
               onFocus={() => setFocusKey(key)}
@@ -242,6 +250,7 @@ export function Calendar({
                 "relative flex h-10 items-center justify-center text-sm tabular-nums transition-ui-fast focus-ring",
                 "hover:bg-surface-hover",
                 outside ? "text-text-muted/60" : "text-text-primary",
+                mark && !isEndpoint && "bg-danger-bg font-medium text-danger-fg",
                 // The span between the two ends reads as one continuous band:
                 // the cells inside it square off, and only its two ends round.
                 inSpan && "bg-brand/10 text-brand",

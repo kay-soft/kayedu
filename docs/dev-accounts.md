@@ -74,7 +74,7 @@ The teacher, workspace-only and assistant lists are the hand-written oracles in 
 - **Catalog** — three education systems (Egyptian National, American, IGCSE), 19 grades and **11 subjects, each once**, linked to the grades that teach them (71 subject–grade links — Mathematics alone to 14 grades across the three systems), all bilingual (U3).
 - **History** — the last five weeks of closed sessions (≈ 80% present, 10% late, 10% absent; payments over Cash / InstaPay / Vodafone Cash and the custom method; a few live absent-switch voids; one auto-closed, one cancelled session per branch), then **today, relative to when you ran the seed**: a live session (started earlier today, not ended), upcoming sessions, a one-time session, an extra session and one rescheduled session.
 - **Money and workflow** — settlements (one PAID, one APPROVED, one DRAFT per Center 60 branch), expenses in Rent / Salaries / Utilities / Supplies / Marketing, ratings inside the last seven days (the three signed-in students' own sessions are left unrated so the pop-up appears), reservations (pending, confirmed, and rejected inside the 7-day cooldown) and teacher change requests (NEW_CLASS, NEW_SESSION, and a zero-centre teacher's request to teach).
-- **Not signed-in people** — about 110 students, parents' phone numbers and the other teachers are real rows with no login. Their emails are `@example.com` too and mean nothing.
+- **Not signed-in people** — about 130 students (Y6 added 20 Secondary 1 students at Downtown), parents' phone numbers and the other teachers are real rows with no login. Their emails are `@example.com` too and mean nothing.
 - **Phones** are stored in E.164, `+201XXXXXXXXX` (010 / 011 / 012 / 015), produced through `lib/phone.ts`, and shown as `+20 1XX XXX XXXX`; you can search by any spelling (`0101…`, `+20 101…`); no photos exist (`photoUrl` is empty).
 
 ## Bookable classes — single-session attendance (F6, seeded since U3)
@@ -145,6 +145,16 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 - It works **once**. A re-run of `npm run db:seed` renews a waiting one's expiry (7 days, `expiresAt` only); an accepted, revoked or expired one is left as it is (`seed:verify` then reports it). To test again, invite a fresh address from Users & Roles.
 - `owner.invited@…` is not in the accounts table above: the seed creates no Auth account for it — registering creates it. **Never** seed this into a production project (the seed refuses a production target anyway).
 - On a throwaway **local** database (no Supabase Auth) the accounts have no login, so the two workspace invitations are not sent and `seed:verify` skips the checks that need a login.
+
+## A holiday ahead, and a class bigger than its room (Y6)
+
+| Branch | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown | **Founders' Day (demo)** — a holiday on the first day **4–13 days ahead** whose sessions are all plain class sessions (no extra or one-time session, booking, attendance or homework on them), added through the real writer, so that day's sessions are **cancelled and tagged** with it | Classes → **Holidays**: the date is marked in the calendar and listed. **Remove** → "Restore these N sessions?" → **Restore** brings exactly those back (a clash you add first is listed; Warn needs the tick, Block leaves it cancelled), **Keep cancelled** leaves them cancelled. Add another holiday on a day with sessions: the preview lists what it cancels and what has already started. |
+| Center 60 — Downtown | **Arabic · Secondary 1** (Mona, Saturdays 13:00–14:30) in the **Studio** (a new room, **20** seats), with **Allow more students than the room holds** on and **Maximum students 30** — every Secondary 1 student at Downtown (**22**) is enrolled | The class page: "22 of 20 seats — over the room's capacity" in amber, and "Maximum students: 30"; the Classes list shows 22 / 20 in amber. Enrol students from the roster until 30 — the 31st is refused as full. At the desk on a Saturday, checking in more than 20 shows the amber line on the card (never a refusal). |
+
+- A re-run of `npm run db:seed` leaves a future **Founders' Day (demo)** as it is; once it has passed, the next run adds a new one ahead. `seed:verify` checks the holiday (4–13 days ahead, its tagged sessions all cancelled, none of that day's sessions left scheduled) and the class (on, maximum 30, a 20-seat room, more than 20 and at most 30 enrolled).
+- Every other seeded class keeps the booking mode it was given (**Off** unless listed above), so the seed world reads as before; a class **you** create now opens with single-session attendance **Instant** (Y6).
 
 ## Running it
 

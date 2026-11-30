@@ -29,13 +29,13 @@ import {
   createOneOffSession,
   deactivateClass,
   deleteManualSession,
-  removeSessionsOnHoliday,
   updateClassWithSessions,
   writeClassSlot,
   type ClassInput,
   type ClassSlot,
   type ManualSessionSlot,
 } from "../lib/db/class-sessions.ts";
+import { addHoliday } from "../lib/db/holidays.ts";
 import {
   cancelSession,
   oneOffSessionShapeError,
@@ -715,16 +715,21 @@ async function main() {
     JSON.stringify(shrink.ok ? shrink.report && { ...shrink.report, kept: shrink.report.kept.length } : shrink),
   );
 
-  // (d) a holiday added on its date.
+  // (d) a holiday added on its date. Y6 (D-Y06, reversing R5's "a holiday
+  // never touches a manual session"): every not-started session of the day —
+  // the class's own and the extra one alike — is CANCELLED and tagged.
   const wedPristine = await prisma.session.findFirst({ where: { classGroupId: C1, isManual: false, date: day("2026-10-28") } });
-  const pruned = await prisma.$transaction(async (tx) => {
-    await tx.holiday.create({ data: scopedData(A, { date: day("2026-10-28") }) });
-    return removeSessionsOnHoliday(tx, A, day("2026-10-28"), NOW);
-  });
+  const pruned = await addHoliday(prisma, { centerId: A, date: day("2026-10-28"), name: null, actorUserId: null }, NOW);
+  const [wedAfter, e4After] = await Promise.all([
+    wedPristine ? prisma.session.findUnique({ where: { id: wedPristine.id } }) : null,
+    prisma.session.findUnique({ where: { id: E4.sessionId } }),
+  ]);
   check(
-    "(d) Holiday added later: the class's pristine session that day goes, the extra session stays (counted as kept)",
-    wedPristine !== null && !(await exists(wedPristine.id)) && (await exists(E4.sessionId)) && pruned.kept >= 1,
-    JSON.stringify(pruned),
+    "(d) Holiday added later: the class's session AND the extra session that day are cancelled and tagged, neither deleted",
+    pruned.ok && wedAfter !== null && e4After !== null &&
+      wedAfter.status === "CANCELLED" && e4After.status === "CANCELLED" &&
+      wedAfter.holidayId === pruned.holidayId && e4After.holidayId === pruned.holidayId,
+    JSON.stringify({ pruned, wed: wedAfter?.status, extra: e4After?.status }),
   );
   // V9 (FIXTURE): the approval runs on the gate's clock (`now: NOW`, like every
   // other write here). Without it the SEC-2b "no past date" rule read the real

@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { isOverRoomCapacity } from "@/lib/rooms";
+import { cn } from "@/lib/utils";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -124,11 +126,22 @@ export function ClassRow({
         <span className="text-xs text-text-secondary md:sr-only">
           {t("columns.enrolled")}
         </span>
-        <span className="text-sm whitespace-nowrap tabular-nums text-text-secondary">
+        <span
+          className={cn(
+            "text-sm whitespace-nowrap tabular-nums",
+            // Y6: above what the room holds — allowed, flagged amber (text too).
+            isOverRoomCapacity(classGroup.enrolledCount, classGroup.seats)
+              ? "font-medium text-warning-fg"
+              : "text-text-secondary",
+          )}
+        >
           {formatNumber(classGroup.enrolledCount, locale)}
           {classGroup.seats > 0
             ? ` / ${formatNumber(classGroup.seats, locale)}`
             : ""}
+          {isOverRoomCapacity(classGroup.enrolledCount, classGroup.seats) ? (
+            <span className="sr-only"> {t("fields.overRoomShort")}</span>
+          ) : null}
         </span>
       </div>
 

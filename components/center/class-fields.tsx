@@ -19,7 +19,7 @@ import { Select } from "@/components/ui/select";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { MAX_BOOKING_SEATS, MAX_LATE_THRESHOLD_MINUTES } from "@/lib/validation/classes";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
-import { effectiveCapacity, type RoomLinkPair } from "@/lib/rooms";
+import { classSeatLimit, effectiveCapacity, MAX_CLASS_STUDENTS, type RoomLinkPair } from "@/lib/rooms";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 
 export type SelectOption = { value: string; label: string };
@@ -42,6 +42,10 @@ export type ClassFieldsValues = {
   sessionBookingMode: SessionBookingMode;
   /** F6 — the per-session booking cap as typed ("" = none). */
   maxBookingSeats: string;
+  /** Y6 — "Allow more students than the room holds". */
+  overCapacityEnabled: boolean;
+  /** Y6 — the maximum as typed ("" while off; "0" = no limit). */
+  maxStudents: string;
   /** R4 — the class's period, "YYYY-MM-DD" ("" on a new class). */
   startDate: string;
   endDate: string;
@@ -156,7 +160,13 @@ export function ClassFields({
   const chosenRooms = roomSet.roomId
     ? rooms.filter((room) => room.id === roomSet.roomId || roomSet.extraRoomIds.includes(room.id))
     : [];
-  const seatLimit = effectiveCapacity(chosenRooms);
+  const roomSeats = effectiveCapacity(chosenRooms);
+  // Y6 — the seat limit shown follows the over-capacity switch and maximum,
+  // through the one rule the server applies (`classSeatLimit`).
+  const [overCapacity, setOverCapacity] = useState(values.overCapacityEnabled);
+  const [maxInput, setMaxInput] = useState(values.maxStudents);
+  const typedMax = maxInput.trim() !== "" && Number.isInteger(Number(maxInput)) ? Number(maxInput) : null;
+  const seatLimit = classSeatLimit(roomSeats, { overCapacityEnabled: overCapacity, maxStudents: typedMax });
   // Once the person types into shareValue themselves, the FIXED-default
   // auto-fill below stops touching it — an explicit edit always wins.
   const shareValueTouched = useRef(false);
@@ -420,16 +430,64 @@ export function ClassFields({
 
           <div className="flex flex-col gap-2">
             <span className="text-sm font-medium text-text-primary">{t("seatLimit")}</span>
-            <p className="flex h-11 md:dense:h-10 items-center rounded-lg bg-surface-subtle px-3 text-sm tabular-nums text-text-primary">
-              {roomSet.roomId
-                ? seatLimit > 0
-                  ? t("seatLimitValue", { count: formatNumber(seatLimit, locale) })
-                  : t("seatLimitUnlimited")
-                : t("seatLimitNoRoom")}
+            <p
+              aria-live="polite"
+              className="flex min-h-11 md:dense:min-h-10 items-center rounded-lg bg-surface-subtle px-3 py-1 text-sm tabular-nums text-text-primary"
+            >
+              {!roomSet.roomId
+                ? t("seatLimitNoRoom")
+                : roomSeats === 0
+                  ? t("seatLimitUnlimited")
+                  : overCapacity
+                    ? seatLimit > 0
+                      ? t("seatLimitOver", {
+                          count: formatNumber(seatLimit, locale),
+                          room: formatNumber(roomSeats, locale),
+                        })
+                      : t("seatLimitOverUnlimited", { room: formatNumber(roomSeats, locale) })
+                    : t("seatLimitValue", { count: formatNumber(seatLimit, locale) })}
             </p>
             <p className="-mt-1 text-xs text-text-muted">{t("seatLimitHint")}</p>
           </div>
         </FieldGrid>
+
+        {/* Y6 (D-Y06) — the room is a physical limit, not always the class's. */}
+        <ToggleRow
+          name="overCapacityEnabled"
+          label={t("overCapacity")}
+          description={t("overCapacityHint")}
+          checked={overCapacity}
+          onCheckedChange={setOverCapacity}
+        />
+        {overCapacity ? (
+          <FieldGrid cols={2}>
+            <Field
+              id={`${idPrefix}-maxStudents`}
+              label={t("maxStudents")}
+              hint={
+                roomSeats > 0
+                  ? t("maxStudentsHint", { count: formatNumber(roomSeats, locale) })
+                  : t("maxStudentsHintNoRoom")
+              }
+              error={error("maxStudents")}
+            >
+              <Input
+                id={`${idPrefix}-maxStudents`}
+                name="maxStudents"
+                type="number"
+                dir="ltr"
+                inputMode="numeric"
+                min={0}
+                max={MAX_CLASS_STUDENTS}
+                step={1}
+                required
+                value={maxInput}
+                onChange={(event) => setMaxInput(event.target.value)}
+                aria-invalid={fieldErrors?.maxStudents ? true : undefined}
+              />
+            </Field>
+          </FieldGrid>
+        ) : null}
         {/* A disabled input posts nothing; keep the stored cap while booking is off. */}
         {bookingMode === "OFF" ? (
           <input type="hidden" name="maxBookingSeats" value={values.maxBookingSeats} />

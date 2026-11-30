@@ -26,7 +26,8 @@ import {
   studentBlockedRefsByCenter,
   studentReservationStatusByClass,
 } from "@/lib/db/student-portal";
-import { enrollmentCap, isAtCapacity } from "@/lib/capacity";
+import { isAtCapacity } from "@/lib/capacity";
+import { classSeatLimit } from "@/lib/rooms";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { mapWithConcurrency } from "@/lib/concurrency";
@@ -145,7 +146,7 @@ export default async function StudentDiscoverPage({
       const isFull =
         !isEnrolled &&
         !row.requiresConfirmation &&
-        isAtCapacity(row._count.enrollments, enrollmentCap(classRoomSetFrom(row).capacity));
+        isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row));
 
       const status = discoverCardStatus({
         isEnrolled,

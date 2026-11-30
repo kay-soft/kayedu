@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarClock, Clock, DoorOpen, Play, Receipt, Search, UserRound, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, Clock, DoorOpen, Play, Receipt, Search, UserRound, Users } from "lucide-react";
+import { isOverRoomCapacity } from "@/lib/rooms";
 import { useLocale, useTranslations } from "next-intl";
 
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
@@ -31,6 +32,7 @@ export type SessionCardData = Pick<
   | "displayStatus"
   | "autoClosed"
   | "checkedIn"
+  | "roomSeats"
   | "canAttend"
   | "end"
   | "canViewReceipt"
@@ -196,6 +198,19 @@ export function SessionCards({
                       {formatNumber(card.checkedIn, locale)}
                     </dd>
                   </div>
+                  {/* Y6: more people than the room holds — never refused, flagged amber. */}
+                  {isOverRoomCapacity(card.checkedIn, card.roomSeats) ? (
+                    <div className="flex items-start gap-2 rounded-md bg-warning-bg px-2 py-1 text-xs font-medium text-warning-fg">
+                      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+                      <dt className="sr-only">{t("card.seats")}</dt>
+                      <dd>
+                        {t("card.overRoomCapacity", {
+                          count: formatNumber(card.checkedIn, locale),
+                          seats: formatNumber(card.roomSeats, locale),
+                        })}
+                      </dd>
+                    </div>
+                  ) : null}
                 </dl>
 
                 <div className="mt-auto flex flex-col gap-2 border-t border-border-subtle pt-3">

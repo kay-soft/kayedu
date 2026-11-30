@@ -112,3 +112,59 @@ export function isValidCombination(
   return combinationError(primaryId, extraIds, links) === null;
 }
 
+/**
+ * Y6 (D-Y06) — "Allow more students than the room holds". Stored on the
+ * class as `overCapacityEnabled` and `maxStudents` (null or 0 = no limit).
+ */
+export type ClassSeatSettings = {
+  overCapacityEnabled: boolean;
+  maxStudents: number | null;
+};
+
+/**
+ * **The class's seat limit — the one function** (Y6, D-Y06; CLAUDE.md rule
+ * 10). Every seat check calls it: instant enrolment, a reservation confirm,
+ * the staff Enrol action (all through `claimClassSeat`), single-session
+ * booking at request and at confirm, and the seat statuses Discover and
+ * Explore show. `0` means no limit (`lib/capacity.ts`'s `isAtCapacity`).
+ *
+ * - Off: the room set's summed capacity (`effectiveCapacity`; 0 = a room with
+ *   no capacity set, or no room — uncapped), as since R3.
+ * - On: `maxStudents`, or no limit when it is null or 0. Never **below** the
+ *   room set's capacity — the switch only ever allows more (a room enlarged
+ *   after the class was saved raises the limit with it) — and an uncapped
+ *   room set stays uncapped.
+ */
+export function classSeatLimit(roomSetCapacity: number, settings: ClassSeatSettings): number {
+  const rooms = roomSetCapacity > 0 ? roomSetCapacity : 0;
+  if (!settings.overCapacityEnabled || rooms === 0) return rooms;
+  const max = settings.maxStudents ?? 0;
+  if (max <= 0) return 0;
+  return Math.max(max, rooms);
+}
+
+/** Y6 — a count above what the room set physically holds (the amber "over the room's capacity"). */
+export function isOverRoomCapacity(count: number, roomSetCapacity: number): boolean {
+  return roomSetCapacity > 0 && count > roomSetCapacity;
+}
+
+/** The largest "Maximum students" a class may set. */
+export const MAX_CLASS_STUDENTS = 10_000;
+
+export type ClassSeatSettingsError = "maxStudentsBelowRoom" | "invalidMaxStudents";
+
+/**
+ * Why a class's over-capacity settings are refused, or null. With the switch
+ * on, `maxStudents` is a whole number, 0 (no limit) or at least the room
+ * set's capacity. Off, nothing is checked (the value is not stored).
+ */
+export function classSeatSettingsError(
+  roomSetCapacity: number,
+  settings: ClassSeatSettings,
+): ClassSeatSettingsError | null {
+  if (!settings.overCapacityEnabled) return null;
+  const max = settings.maxStudents;
+  if (max === null || !Number.isInteger(max) || max < 0 || max > MAX_CLASS_STUDENTS) return "invalidMaxStudents";
+  if (max > 0 && roomSetCapacity > 0 && max < roomSetCapacity) return "maxStudentsBelowRoom";
+  return null;
+}

@@ -42,6 +42,7 @@ export function SlotConflictNotice({
   idPrefix,
   className,
   workspaceId,
+  labels,
 }: {
   conflicts: SlotConflictInfo[];
   policy: "WARN" | "DENY";
@@ -51,6 +52,11 @@ export function SlotConflictNotice({
   className?: string;
   /** A PERSONAL workspace's form: link to the workspace's class and session pages. */
   workspaceId?: string;
+  /**
+   * Y6 — wording for a write that is not a create (restoring a holiday's
+   * sessions): what DENY means for it and what the WARN tick says.
+   */
+  labels?: { denyHint?: string; confirm?: string };
 }) {
   const t = useTranslations("RoomSets.conflicts");
   const tDays = useTranslations("Classes");
@@ -144,7 +150,7 @@ export function SlotConflictNotice({
         ))}
       </ul>
       {denied ? (
-        <p className="ps-6 text-xs">{t("denyHint")}</p>
+        <p className="ps-6 text-xs">{labels?.denyHint ?? t("denyHint")}</p>
       ) : (
         <label
           htmlFor={`${idPrefix}-confirm-conflicts`}
@@ -157,7 +163,7 @@ export function SlotConflictNotice({
             onCheckedChange={(checked) => onConfirmedChange(checked === true)}
           />
           <span className="flex flex-col">
-            <span className="font-medium">{t("confirm")}</span>
+            <span className="font-medium">{labels?.confirm ?? t("confirm")}</span>
             <span className="text-xs text-text-secondary">{t("confirmHint")}</span>
           </span>
         </label>

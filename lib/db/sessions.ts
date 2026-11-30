@@ -146,6 +146,12 @@ export async function cancelSession(
      * can tell a session nobody has touched since (lib/db/branch-admin.ts).
      */
     pause?: { id: string; stampedAt: Date };
+    /**
+     * Y6 (D-Y06) — a holiday cancelling this session: tagged with the
+     * holiday and stamped the same way, so removing the holiday can restore
+     * exactly what it cancelled (lib/db/holidays.ts).
+     */
+    holiday?: { id: string; stampedAt: Date };
   } = {},
 ): Promise<CancelSessionResult> {
   return runInTransaction(db, async (tx): Promise<CancelSessionResult> => {
@@ -164,6 +170,7 @@ export async function cancelSession(
       data: {
         status: CANCELLED_ENUM,
         ...(options.pause ? { pauseId: options.pause.id, updatedAt: options.pause.stampedAt } : {}),
+        ...(options.holiday ? { holidayId: options.holiday.id, updatedAt: options.holiday.stampedAt } : {}),
       },
     });
     // W1: enrolled students and confirmed bookers are told, in this
