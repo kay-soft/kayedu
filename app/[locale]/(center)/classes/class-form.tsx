@@ -9,8 +9,10 @@ import {
   createClassAction,
   createClassWithNewTeacherAction,
 } from "@/app/[locale]/(center)/classes/actions";
+import { approveClassRequestAction } from "@/app/[locale]/(center)/approvals/request-actions";
 import {
   ClassFields,
+  type ClassFieldsValues,
   type ClassPlacementInputs,
 } from "@/components/center/class-fields";
 import type { TermOption } from "@/components/center/class-period-fields";
@@ -47,6 +49,19 @@ const CONFLICT_ERRORS = new Set(["scheduleConflict", "conflictsNeedConfirmation"
 type TeacherMode = "select" | "new";
 
 /**
+ * Y9 (D-Y09) — the dialog opened by **Approve** on a teacher's class request:
+ * prefilled from the request (whatever it carries; an old request leaves the
+ * rest empty), the teacher fixed to the requester (shown, never posted), and
+ * the save approving the request in the same transaction as the class.
+ */
+export type ClassRequestPrefill = {
+  id: string;
+  teacher: { userId: string; name: string; member: boolean };
+  values: Partial<ClassFieldsValues>;
+  rows: WeeklySlotRow[];
+};
+
+/**
  * The New class dialog (R6, docs/04 §11.15) — class, weekly schedule rows and
  * every session of its period, created in ONE step, in the shared
  * `DialogShell` with the sectioned `ClassFields`.
@@ -79,9 +94,12 @@ export function NewClassDialogContent({
   terms,
   noneLabel,
   defaults,
+  request,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Y9 — approve a teacher's request with this class (see `ClassRequestPrefill`). */
+  request?: ClassRequestPrefill;
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
@@ -104,19 +122,28 @@ export function NewClassDialogContent({
     createClassWithNewTeacherAction,
     IDLE_CLASS_STATE,
   );
+  const [approveState, approveAction, approvePending] = useGuardedActionState(
+    approveClassRequestAction,
+    IDLE_CLASS_STATE,
+  );
   const [submittedMode, setSubmittedMode] = useState<TeacherMode>("select");
-  const state: ClassActionState = submittedMode === "new" ? newState : selectState;
-  const pending = selectPending || newPending;
+  const state: ClassActionState = request ? approveState : submittedMode === "new" ? newState : selectState;
+  const pending = selectPending || newPending || approvePending;
 
   const [mode, setMode] = useState<TeacherMode>("select");
   const [teacherId, setTeacherId] = useState("");
-  const [rows, setRows] = useState<WeeklySlotRow[]>([{ dayOfWeek: 6, startTime: "", endTime: "" }]);
+  const [rows, setRows] = useState<WeeklySlotRow[]>(
+    request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
+  );
   const [placement, setPlacement] = useState<ClassPlacementInputs>({
     roomId: null,
     extraRoomIds: [],
-    startDate: "",
-    endDate: "",
+    startDate: request?.values.startDate ?? "",
+    endDate: request?.values.endDate ?? "",
   });
+  // Y9: a request's teacher — a member is checked for clashes like any teacher;
+  // a non-member has no booking here yet (only the rooms are checked).
+  const requestTeacherId = request ? (request.teacher.member ? request.teacher.userId : null) : undefined;
   const [matchPending, setMatchPending] = useState(false);
 
   const checkable =
@@ -125,13 +152,13 @@ export function NewClassDialogContent({
     placement.startDate !== "" &&
     placement.endDate !== "" &&
     placement.startDate <= placement.endDate &&
-    (mode === "new" || teacherId !== "");
+    (request !== undefined || mode === "new" || teacherId !== "");
   const slotConflicts = useSlotConflicts(
     checkable
       ? {
           kind: "newClass",
           locale,
-          teacherId: mode === "select" ? teacherId : null,
+          teacherId: requestTeacherId !== undefined ? requestTeacherId : mode === "select" ? teacherId : null,
           roomId: placement.roomId!,
           extraRoomIds: placement.extraRoomIds,
           startDate: placement.startDate,
@@ -146,7 +173,8 @@ export function NewClassDialogContent({
   const periodKnown =
     placement.startDate !== "" && placement.endDate !== "" && placement.startDate <= placement.endDate;
   const busyRoomIds = effectiveRoomIds(placement.roomId, placement.extraRoomIds);
-  const busyTeacherId = mode === "select" && teacherId !== "" ? teacherId : null;
+  const busyTeacherId =
+    requestTeacherId !== undefined ? requestTeacherId : mode === "select" && teacherId !== "" ? teacherId : null;
   const busy = useBusyTimes(
     periodKnown && (busyRoomIds.length > 0 || busyTeacherId)
       ? {
@@ -167,7 +195,9 @@ export function NewClassDialogContent({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     setSubmittedMode(mode);
-    startTransition(() => (mode === "new" ? newAction(formData) : selectAction(formData)));
+    startTransition(() =>
+      request ? approveAction(formData) : mode === "new" ? newAction(formData) : selectAction(formData),
+    );
   }
 
   // The banner names the half that refused (R6): which part failed, and why.
@@ -190,7 +220,17 @@ export function NewClassDialogContent({
   const fieldError = (name: string) =>
     state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
 
-  const teacherSection = (
+  const requestTeacherSection = request ? (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+      <span className="text-xs font-medium text-text-muted">{t("fields.teacher")}</span>
+      <span className="font-medium text-text-primary">{request.teacher.name}</span>
+      <span className="text-xs text-text-secondary">
+        {request.teacher.member ? t("request.teacherMember") : t("request.teacherNew")}
+      </span>
+    </div>
+  ) : null;
+
+  const teacherSection = requestTeacherSection ?? (
     <div className="flex flex-col gap-3">
       <div
         role="group"
@@ -264,15 +304,16 @@ export function NewClassDialogContent({
       open={open}
       onOpenChange={onOpenChange}
       size="wide"
-      title={t("addTitle")}
-      description={t("addDescription")}
+      title={request ? t("request.title") : t("addTitle")}
+      description={request ? t("request.description") : t("addDescription")}
       formProps={{ onSubmit, noValidate: true }}
       cancelLabel={tCommon("cancel")}
-      submitLabel={t("add")}
+      submitLabel={request ? t("request.submit") : t("add")}
       submitPending={pending}
       submitDisabled={slotConflicts.blocked || (mode === "new" && matchPending)}
     >
       <input type="hidden" name="locale" value={locale} />
+      {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
         {teacherReason ? (
@@ -306,6 +347,8 @@ export function NewClassDialogContent({
             maxStudents: "",
             startDate: "",
             endDate: "",
+            // Y9: what the teacher proposed; staff edit any of it.
+            ...request?.values,
           }}
           catalog={catalog}
           educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
@@ -320,6 +363,7 @@ export function NewClassDialogContent({
             <div className="flex flex-col gap-3">
               <WeeklyScheduleRows
                 idPrefix="class-create-slot"
+                defaultRows={request?.rows}
                 onChange={setRows}
                 error={fieldError("slots")}
                 busyByDay={busy.byDay}

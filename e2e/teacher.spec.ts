@@ -104,9 +104,58 @@ test("zero centres: the teacher lands on the centre directory, never on student 
   await expect(page).toHaveURL(new RegExp(`/${appLocale}/teacher/centers$`));
   await expectHealthy(page, appLocale);
   await expect(page.getByRole("heading", { name: msg("TeacherCenters.title") })).toBeVisible();
-  // The request form expands in place, with its fields (one pending request per branch, D-18).
-  await page.getByRole("button", { name: msg("TeacherCenters.requestButton") }).first().click();
-  await expect(page.getByRole("button", { name: msg("TeacherCenters.request.submit") })).toBeVisible();
-  await page.getByRole("button", { name: msg("TeacherCenters.request.cancel") }).click();
-  await expect(page.getByRole("button", { name: msg("TeacherCenters.request.submit") })).toHaveCount(0);
+  // Y9: the full class form expands in place, with their contact (name and
+  // email read-only, a phone) — one pending request per branch (D-18).
+  await page.getByRole("button", { name: msg("TeacherCenters.requestClass") }).first().click();
+  await expect(page.getByRole("button", { name: msg("TeacherRequests.class.submit") })).toBeVisible();
+  await expect(page.getByText(msg("TeacherRequests.contact.title"), { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: msg("TeacherRequests.cancel") }).click();
+  await expect(page.getByRole("button", { name: msg("TeacherRequests.class.submit") })).toHaveCount(0);
+});
+
+// Y9 (D-Y09): the directory is every teacher's — a teacher with a branch sees it,
+// that branch marked (OLD -> NEW: the directory listed only for zero-centre teachers).
+test("a teacher with a branch sees the directory, their branch marked", async ({ as, appLocale, msg }) => {
+  const page = await as("teacherDowntown");
+  await page.goto(`/${appLocale}/teacher/centers`);
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/teacher/centers$`));
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(msg("TeacherCenters.memberBadge"), { exact: true }).first()).toBeVisible();
+});
+
+// Y9 (D-Y09): the teacher request journey — a teacher with no branch asks a
+// branch they don't teach at (Nasr City: the seed's pending request is at
+// Downtown) for a full class: a weekly row, a proposed price and a note.
+test("@write a teacher with no branch requests a full class at another branch", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const note = `e2e ${uniqueTag(E2E_USER_PREFIX).toLowerCase()}`;
+  try {
+    const page = await as("teacherNew");
+    await page.goto(`/${appLocale}/teacher/centers`);
+    const card = page
+      .locator("[data-slot='card']")
+      .filter({ hasText: SEED.nasrCity })
+      .filter({ has: page.getByRole("button", { name: msg("TeacherCenters.requestClass") }) })
+      .first();
+    await card.getByRole("button", { name: msg("TeacherCenters.requestClass") }).click();
+    const start = card.getByLabel(new RegExp(`^${msg("Classes.schedule.start")}`)).first();
+    await start.fill("16:00");
+    await start.press("Tab");
+    const end = card.getByLabel(new RegExp(`^${msg("Classes.schedule.end")}`)).first();
+    await end.fill("18:00");
+    await end.press("Tab");
+    await card.getByLabel(new RegExp(`^${msg("TeacherRequests.class.proposedPrice")}`)).fill("150");
+    await card.getByLabel(new RegExp(`^${msg("TeacherRequests.class.note")}`)).fill(note);
+    await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
+    await expect(page.getByText(msg("TeacherRequests.class.submittedTeachHere"))).toBeVisible();
+    const stored = await db.changeRequest.findFirst({ where: { payload: { path: ["note"], equals: note } } });
+    expect(stored?.status, "a PENDING NEW_CLASS request").toBe("PENDING");
+    expect((stored?.payload as { proposedPrice?: number } | undefined)?.proposedPrice, "the proposed price in piastres").toBe(15_000);
+  } finally {
+    try {
+      await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
 });

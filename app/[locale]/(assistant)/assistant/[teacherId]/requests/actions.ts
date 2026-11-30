@@ -20,14 +20,43 @@ import { classRequestSchema, sessionRequestSchema, type TeacherActionState } fro
  * with the session's user (`assistantActionScope`); `requests.manage` must be
  * granted where it is filed (`assistantCan`: the grant, the teacher's
  * `changeRequest.create` cell, their trusted flag, the branch setting). A
- * session request's branch comes from **the class**, never the posted
- * `centerId`; a class request's named branch is accepted only if it is one of
- * those. `fileRequestOnBehalf` re-checks it all in its transaction and stores
- * the request as the teacher's, "via assistant", audited with both people.
+ * class session's branch comes from **the class**, never the posted
+ * `centerId`; a class request's or a one-time session's named branch is
+ * accepted only if it is one of those. `fileRequestOnBehalf` re-checks it all
+ * in its transaction and stores the request as the teacher's, "via
+ * assistant", audited with both people. Y9 (D-Y09): the requests carry the
+ * teacher's full proposal; an assistant files only at the teacher's own
+ * branches (never the teach-here path).
  */
 
 const FORBIDDEN: TeacherActionState = { error: "forbidden" };
 const NOT_FOUND: TeacherActionState = { error: "notFound" };
+
+type Branch = ReturnType<typeof scopeBranches>[number];
+
+/** The teacher's own catalog rules (R8, U3): picked here, still offered, linked. */
+async function catalogRefusal(
+  branch: Branch,
+  ids: { educationSystemId?: string | null; subjectId: string | null; gradeId: string | null },
+): Promise<TeacherActionState | null> {
+  const db = scoped(branch.ctx);
+  if (ids.educationSystemId) {
+    const system = await db.educationSystems.findById(ids.educationSystemId);
+    if (!system || !system.active || !system.catalogActive) return { fieldErrors: { educationSystemId: "notFound" } };
+  }
+  if (ids.subjectId) {
+    const subject = await db.subjects.findById(ids.subjectId);
+    if (!subject || !subject.active || !subject.catalogActive) return { fieldErrors: { subjectId: "notFound" } };
+  }
+  if (ids.gradeId) {
+    const grade = await db.grades.findById(ids.gradeId);
+    if (!grade || !grade.active || !grade.catalogActive) return { fieldErrors: { gradeId: "notFound" } };
+  }
+  if (ids.subjectId && ids.gradeId && !(await isPairLinked(prisma, ids.gradeId, ids.subjectId))) {
+    return { fieldErrors: { subjectId: "subjectNotInGrade" } };
+  }
+  return null;
+}
 
 export async function assistantCreateSessionRequestAction(
   _state: TeacherActionState,
@@ -39,20 +68,37 @@ export async function assistantCreateSessionRequestAction(
   const parsed = sessionRequestSchema.safeParse(entries);
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { teacherId } = who.data;
-  const { locale, classGroupId, date, startTime, endTime, note } = parsed.data;
+  const { locale, centerId, details } = parsed.data;
 
   const scope = await assistantActionScope(teacherId);
   if (!scope) return FORBIDDEN;
-  const hit = await findAtBranches(scopeBranches(scope, "requests.manage"), (branch) =>
-    prisma.classGroup.findFirst({ where: scopedWhere(branch.centerId, { id: classGroupId, teacherId }), select: { id: true } }),
-  );
-  if (!hit) return NOT_FOUND;
+  const branches = scopeBranches(scope, "requests.manage");
+
+  let branch: Branch;
+  if (details.classGroupId) {
+    const classGroupId = details.classGroupId;
+    const hit = await findAtBranches(branches, (entry) =>
+      prisma.classGroup.findFirst({ where: scopedWhere(entry.centerId, { id: classGroupId, teacherId }), select: { id: true } }),
+    );
+    if (!hit) return NOT_FOUND;
+    branch = hit.branch;
+  } else {
+    const named = branches.find((entry) => entry.centerId === centerId);
+    if (!named) return FORBIDDEN;
+    branch = named;
+    const refused = await catalogRefusal(branch, details);
+    if (refused) return refused;
+  }
+  if (details.preferredRoomId) {
+    const room = await scoped(branch.ctx).rooms.findById(details.preferredRoomId);
+    if (!room || !room.active) return { fieldErrors: { preferredRoomId: "notFound" } };
+  }
 
   const result = await fileRequestOnBehalf(prisma, {
     assistantUserId: scope.user.id,
     teacherUserId: teacherId,
-    centerId: hit.branch.centerId,
-    request: { type: "NEW_SESSION", payload: { classGroupId: hit.found.id, date, startTime, endTime, note } },
+    centerId: branch.centerId,
+    request: { type: "NEW_SESSION", details },
   });
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
@@ -69,7 +115,7 @@ export async function assistantCreateClassRequestAction(
   const parsed = classRequestSchema.safeParse(entries);
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { teacherId } = who.data;
-  const { locale, centerId, ...payload } = parsed.data;
+  const { locale, centerId, details } = parsed.data;
 
   const scope = await assistantActionScope(teacherId);
   if (!scope) return FORBIDDEN;
@@ -77,26 +123,14 @@ export async function assistantCreateClassRequestAction(
   // only accepted when it is one the assistant may file at for this teacher.
   const branch = scopeBranches(scope, "requests.manage").find((entry) => entry.centerId === centerId);
   if (!branch) return FORBIDDEN;
-  const db = scoped(branch.ctx);
-
-  // The teacher's own catalog rules (R8, U3): picked here, still offered, linked.
-  if (payload.subjectId) {
-    const subject = await db.subjects.findById(payload.subjectId);
-    if (!subject || !subject.active || !subject.catalogActive) return { fieldErrors: { subjectId: "notFound" } };
-  }
-  if (payload.gradeId) {
-    const grade = await db.grades.findById(payload.gradeId);
-    if (!grade || !grade.active || !grade.catalogActive) return { fieldErrors: { gradeId: "notFound" } };
-  }
-  if (payload.subjectId && payload.gradeId && !(await isPairLinked(prisma, payload.gradeId, payload.subjectId))) {
-    return { fieldErrors: { subjectId: "subjectNotInGrade" } };
-  }
+  const refused = await catalogRefusal(branch, details);
+  if (refused) return refused;
 
   const result = await fileRequestOnBehalf(prisma, {
     assistantUserId: scope.user.id,
     teacherUserId: teacherId,
     centerId: branch.centerId,
-    request: { type: "NEW_CLASS", payload },
+    request: { type: "NEW_CLASS", details },
   });
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);

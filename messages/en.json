@@ -1102,7 +1102,16 @@
       "invalidMaxStudents": "Enter a whole number from 0 to 10,000.",
       "gradeMismatch": "Check the student's grade first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
-      "gradeNotOffered": "That grade isn't offered at this branch."
+      "gradeNotOffered": "That grade isn't offered at this branch.",
+      "notPending": "This request was already decided.",
+      "alreadyTeacher": "They already teach at this branch.",
+      "matchGone": "That account no longer exists.",
+      "matchFound": "That account no longer exists.",
+      "contactConflict": "That contact belongs to someone else.",
+      "contactInUse": "That contact belongs to someone else.",
+      "staffMember": "They hold another role at this branch.",
+      "privilegedPerson": "That account can't be added as a teacher.",
+      "rateLimited": "Too many attempts. Try again later."
     },
     "emptyHint": "A class pairs a teacher, a subject, a period and a weekly schedule. Add the first one and its sessions are created for the whole period.",
     "noMatchesHint": "Clear a filter to see the rest of this branch's classes.",
@@ -1142,6 +1151,13 @@
       "showingCover": "The card shows this cover.",
       "showingTeacher": "No cover — the card shows the teacher's photo at this branch.",
       "showingGenerated": "No cover and no teacher photo — the card keeps its usual look."
+    },
+    "request": {
+      "title": "Approve class request",
+      "description": "Edit anything the teacher proposed, then save — this creates the class and approves the request.",
+      "submit": "Create class and approve",
+      "teacherMember": "Teaches at this branch",
+      "teacherNew": "New to this branch — saving also adds them here as a trusted teacher."
     }
   },
   "RoomSets": {
@@ -1432,7 +1448,13 @@
       "oneOffNotToday": "Students are added to a one-time session on its day, at check-in.",
       "gradeMismatch": "Check the student's grade first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
-      "gradeNotOffered": "That grade isn't offered at this branch."
+      "gradeNotOffered": "That grade isn't offered at this branch.",
+      "notPending": "This request was already decided.",
+      "alreadyTeacher": "They already teach at this branch.",
+      "oneOffRequired": "Fill in the one-time session's title and price.",
+      "matchFound": "That account no longer exists.",
+      "staffMember": "They hold another role at this branch.",
+      "privilegedPerson": "That account can't be added as a teacher."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1487,7 +1509,14 @@
         "money": "Price & branch cut"
       },
       "zeroPriceConfirm": "I understand this session is free",
-      "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free."
+      "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free.",
+      "request": {
+        "title": "Approve session request",
+        "description": "Edit anything the teacher proposed, then save — this creates the session and approves the request.",
+        "submit": "Create session and approve",
+        "extraOn": "Extra session on {class}",
+        "oneOff": "One-time session"
+      }
     },
     "deleteSession": {
       "button": "Delete session",
@@ -1831,7 +1860,7 @@
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
       "notFound": "That request no longer exists.",
-      "notPending": "That request has already been resolved.",
+      "notPending": "This request was already decided.",
       "studentBlocked": "This student cannot be enrolled in this class.",
       "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "classNotFound": "The class this request was for no longer exists or has been deactivated.",
@@ -1844,7 +1873,9 @@
       "invalidDate": "The requested date isn't a valid date.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — decline the request, or ask for another time.",
-      "branchPaused": "This branch is paused on that date. Contact KayEdu to change the pause."
+      "branchPaused": "This branch is paused on that date. Contact KayEdu to change the pause.",
+      "memberNotBlockable": "They teach here — turn off their trusted switch on their page instead.",
+      "needsClass": "Approve it by creating the class."
     },
     "emptyHint": "Class requests, session requests and student reservations all land here. Nothing needs a decision right now.",
     "kinds": {
@@ -1853,11 +1884,12 @@
       "reservation": "Joining a class",
       "onboarding": "New teacher",
       "accountClaim": "Account claim",
-      "booking": "One session"
+      "booking": "One session",
+      "oneOff": "One-time session"
     },
     "onboarding": {
       "headline": "Wants to teach at this branch",
-      "hint": "This teacher has no record at this branch yet. Approving is a decision about the class, not about hiring — create their teacher record at Teachers."
+      "hint": "Not a teacher here yet. Approving creates the class or session and adds them as this branch's teacher (trusted), in one step."
     },
     "accountClaims": {
       "title": "Account claims",
@@ -1905,7 +1937,49 @@
         "failed": "Something went wrong. Try again."
       }
     },
-    "viaAssistant": "via assistant"
+    "viaAssistant": "via assistant",
+    "teacherRequests": {
+      "aboutTeacher": "About the teacher",
+      "email": "Email",
+      "phone": "Phone",
+      "here": "At this branch",
+      "memberTrusted": "Teaches here · trusted",
+      "memberNotTrusted": "Teaches here · not trusted",
+      "notMember": "Not a teacher here",
+      "rating": "Rating",
+      "noRating": "No ratings yet",
+      "classesHere": "Classes here",
+      "weekly": "Weekly",
+      "period": "Class period",
+      "proposedPrice": "Proposed price",
+      "enrolment": "Enrolment",
+      "enrolmentInstant": "Instant",
+      "enrolmentApproval": "Needs approval",
+      "bookingMode": "Single sessions online",
+      "booking": {
+        "OFF": "Off",
+        "INSTANT": "Instant",
+        "APPROVAL": "Needs approval"
+      },
+      "seatCap": "{count, plural, one {# seat} other {# seats}} per session",
+      "preferredRoom": "Preferred room",
+      "oneOffHeadline": "Requests a one-time session",
+      "emptyFiltered": "No requests from this teacher here",
+      "needsPermission": "Approving needs Manage classes (or Manage sessions) — and Manage teachers for someone new to this branch.",
+      "blockLabel": "Block requests from this teacher",
+      "blockHint": "They can't send this branch requests until you remove the block in Settings → General."
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filters",
+      "done": "Done",
+      "reset": "Reset filters",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "sort": "Sort",
+      "oldest": "Oldest first",
+      "newest": "Newest first"
+    }
   },
   "Refunds": {
     "title": "Refunds",
@@ -2100,7 +2174,20 @@
       "conflictPolicyLabel": "When there is a clash",
       "policyWarn": "Warn",
       "policyBlock": "Block",
-      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved."
+      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved.",
+      "teacherRequestsTitle": "Teacher requests",
+      "teacherRequestsDescription": "Who can ask this branch for a new class or session.",
+      "teacherRequestsLabel": "Any teacher can send class and session requests",
+      "teacherRequestsHint": "On: any teacher account can ask, including teachers who don't work here yet. Off: only your trusted teachers can.",
+      "requestBlocks": {
+        "title": "Blocked from sending requests",
+        "description": "Teachers you blocked when declining a request. Remove one to let them ask again.",
+        "empty": "No one is blocked.",
+        "since": "Blocked on {date}",
+        "remove": "Remove",
+        "removeTitle": "Let {name} send requests again?",
+        "removeBody": "They can ask this branch for classes and sessions again while it takes requests."
+      }
     },
     "catalog": {
       "title": "Academic catalog",
@@ -2480,7 +2567,7 @@
     },
     "request": {
       "title": "Request a new session",
-      "description": "A one-off session on one of your classes at this branch. A branch manager reviews it before it's added to the calendar.",
+      "description": "An extra session on one of your classes, or a one-time session. The branch reviews it before it's added to the calendar.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
       "noClasses": "You do not teach any class at this branch yet.",
@@ -2923,7 +3010,7 @@
     },
     "request": {
       "title": "Request a new class",
-      "description": "Subject, grade, timing and attendance settings — a branch manager reviews this before it becomes a real class.",
+      "description": "Everything you'd set for the class — the branch reviews it, sets the rooms and price, and can change anything before it becomes a real class.",
       "subject": "Subject",
       "grade": "Grade",
       "none": "Not set",
@@ -2995,40 +3082,33 @@
     "title": "Find a centre to teach at",
     "subtitle": "You are not connected to any centre yet. Browse active centres and request to teach a class at one — the centre reviews your request.",
     "empty": "No active centres yet.",
-    "request": {
-      "title": "Request to teach at {center}",
-      "description": "Subject, grade, timing and attendance settings — this centre reviews the request before it becomes a real class.",
-      "subject": "Subject",
-      "grade": "Grade",
-      "none": "Not set",
-      "day": "Day",
-      "start": "Start",
-      "end": "End",
-      "lateThreshold": "Late threshold (minutes)",
-      "note": "Note to the centre",
-      "notePlaceholder": "Anything else the centre should know",
-      "submit": "Send request",
-      "submitted": "Request sent — the centre will review it.",
-      "cancel": "Cancel"
-    },
-    "requestButton": "Request to teach here",
-    "errors": {
-      "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
-      "alreadyTeaching": "You already teach at a branch. Ask for new classes from your Classes screen.",
-      "rateLimited": "Too many requests. Try again later.",
-      "forbidden": "You need to sign in to do this.",
-      "notFound": "That centre is no longer available.",
-      "required": "This field is required.",
-      "tooLong": "This value is too long.",
-      "invalidDay": "Choose a day of the week.",
-      "invalidTime": "Enter a valid time.",
-      "invalidTimeRange": "The end time must be after the start time.",
-      "invalidNumber": "Enter a whole number.",
-      "subjectNotInGrade": "This subject isn’t taught in that grade. Pick a subject listed under the grade."
-    },
     "emptyHint": "No branch on the platform is open to new teachers right now.",
     "workspacesHint": "You have premium: you can also run classes of your own in a private workspace.",
-    "workspacesLink": "Open Workspaces"
+    "workspacesLink": "Open Workspaces",
+    "subtitleMember": "Every active branch. Ask any branch that takes requests for a class or a session; the branches you teach at are marked.",
+    "memberBadge": "You teach here",
+    "memberHint": "Ask for classes and sessions here from your Classes and Sessions pages.",
+    "notTrusted": "This branch has switched off your requests.",
+    "closed": "This branch isn't taking requests right now.",
+    "requestHint": "Ask for a class or a one-time session. If the branch approves, you become a teacher there.",
+    "requestClass": "Request a class",
+    "requestSession": "Request a session",
+    "classTitle": "Request a class at {center}",
+    "sessionTitle": "Request a session at {center}",
+    "ownRequests": {
+      "title": "Your requests to other branches",
+      "description": "Requests you sent to branches you don't teach at, newest first.",
+      "none": "You haven't sent a request to another branch yet.",
+      "type": {
+        "NEW_CLASS": "Class",
+        "NEW_SESSION": "Session"
+      },
+      "status": {
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "DECLINED": "Declined"
+      }
+    }
   },
   "StudentActions": {
     "leave": {
@@ -5233,6 +5313,96 @@
       "alreadyInWorkspace": "You already have a record in this workspace, so this code can't be used. Ask the teacher.",
       "alreadyLinked": "This record is already linked to an account. Ask the teacher.",
       "required": "Enter the code."
+    }
+  },
+  "TeacherRequests": {
+    "notMemberTag": "you don't teach here yet",
+    "cancel": "Cancel",
+    "class": {
+      "sectionWhat": "What",
+      "sectionWhen": "When",
+      "sectionWhenHint": "The weekly times and the class period — the branch can change any of it.",
+      "sectionTerms": "Price and attendance",
+      "sectionJoining": "Joining",
+      "none": "Not set",
+      "proposedPrice": "Proposed price per session (EGP)",
+      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "lateThreshold": "Late threshold (minutes)",
+      "enrolment": "Enrolment",
+      "enrolmentInstant": "Instant",
+      "enrolmentApproval": "Needs approval",
+      "bookingMode": "Single sessions online",
+      "bookingInstant": "Instant",
+      "bookingApproval": "Needs approval",
+      "bookingOff": "Off",
+      "maxBookingSeats": "Single-session seats per session",
+      "maxBookingSeatsHint": "Empty = as many as the rooms allow.",
+      "note": "Note to the branch",
+      "notePlaceholder": "Anything else the branch should know",
+      "branchDecides": "The branch chooses the rooms and its share, and can change anything before it creates the class.",
+      "submit": "Send request",
+      "submitted": "Request sent.",
+      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there."
+    },
+    "session": {
+      "modeLabel": "What kind of session",
+      "modeClass": "One of my classes",
+      "modeOneOff": "One-time session",
+      "modeClassHint": "An extra session on one of your classes at this branch.",
+      "modeOneOffHint": "A session that belongs to no class — its own title, grade and subject.",
+      "modeOneOffTeachHereHint": "You don't teach here yet, so you can ask for a one-time session.",
+      "class": "Class",
+      "classPlaceholder": "Choose a class",
+      "titleField": "Title",
+      "none": "Not set",
+      "proposedPrice": "Proposed price (EGP)",
+      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "date": "Date",
+      "start": "Start",
+      "end": "End",
+      "preferredRoom": "Preferred room",
+      "preferredRoomHint": "A wish — the branch picks the rooms.",
+      "preferredRoomNone": "No preference",
+      "note": "Note to the branch",
+      "notePlaceholder": "Anything else the branch should know",
+      "submit": "Send request",
+      "submitted": "Request sent.",
+      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there."
+    },
+    "contact": {
+      "title": "Your contact details",
+      "description": "The branch sees these with your request. Your name and email come from your account.",
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "phoneHint": "A number the branch can call you on."
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "notFound": "That option is no longer available.",
+      "required": "This field is required.",
+      "tooLong": "This value is too long.",
+      "invalidDay": "Choose a day of the week.",
+      "invalidTime": "Enter a valid time.",
+      "invalidTimeRange": "The end time must be after the start time.",
+      "invalidNumber": "Enter a whole number.",
+      "invalidAmount": "Enter an amount in EGP, like 150 or 150.50.",
+      "invalidPhone": "Enter an Egyptian mobile number, like 010 1234 5678.",
+      "invalidDate": "Enter a valid date.",
+      "endBeforeStart": "The end date must be on or after the start date.",
+      "periodTooLong": "A class period can be at most a year long.",
+      "invalidBookingMode": "Choose how single sessions are booked.",
+      "invalidBookingSeats": "Enter a whole number from 1, or leave it empty.",
+      "slotsRequired": "Add at least one weekly time.",
+      "slotOverlap": "Two times on the same day overlap.",
+      "tooManySlots": "That is too many weekly times.",
+      "notTrusted": "This branch has switched off your requests. Ask the branch to mark you as a trusted teacher.",
+      "closed": "This branch isn't taking requests right now.",
+      "blocked": "This branch isn't taking requests right now.",
+      "subjectNotInGrade": "This subject isn't taught in that grade. Pick a subject listed under the grade.",
+      "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
+      "rateLimited": "Too many requests. Try again later.",
+      "branchPaused": "The branch is paused on that date. Choose another date."
     }
   }
 }

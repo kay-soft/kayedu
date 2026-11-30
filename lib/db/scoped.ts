@@ -1257,6 +1257,20 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
 
       findById: (id: string) => scopedFindById(prisma.changeRequest, centerId, id),
 
+      /**
+       * Y9 — who has a PENDING class or session request here: the Approvals
+       * Teacher filter's options. One grouped read, ids only (no list loaded).
+       */
+      pendingRequesterIds: async () => {
+        const groups = await prisma.changeRequest.groupBy({
+          by: ["requestedBy"],
+          where: scopedWhere(centerId, { status: PENDING_CHANGE_REQUEST }),
+          take: 200,
+          orderBy: { requestedBy: "asc" },
+        });
+        return groups.map((group) => group.requestedBy);
+      },
+
       create: (data: Omit<Prisma.ChangeRequestUncheckedCreateInput, "centerId">) =>
         prisma.changeRequest.create({ data: scopedData(centerId, data) }),
 

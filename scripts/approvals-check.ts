@@ -7,7 +7,11 @@
  * Run with:  npm run check:approvals
  *
  * Exercises the real production functions — `lib/db/approvals.ts`'s
- * `resolveChangeRequest` (the NEW_CLASS status flip), `resolveSessionRequest`
+ * `approveClassRequest` (Y9: approving a NEW_CLASS request creates its class,
+ * and the requester's membership when they are new, in one transaction),
+ * `approveSessionRequest`, `declineTeacherRequest` (with the optional block),
+ * `resolveChangeRequest` (a plain decline; it refuses to approve a NEW_CLASS
+ * without its class), `resolveSessionRequest`
  * (M10, the NEW_SESSION status flip that also creates the `Session` —
  * approve/decline, duplicate-slot, WARN/DENY conflict handling and
  * cross-center isolation) and `lib/db/reservations.ts`'s
@@ -19,7 +23,22 @@
 import { gatePrisma } from "./lib/gate-db.ts";
 import { type ChangeRequestStatus, type ReservationStatus } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
-import { resolveChangeRequest, resolveSessionRequest } from "../lib/db/approvals.ts";
+import { readFileSync } from "node:fs";
+import {
+  approveClassRequest,
+  approveSessionRequest,
+  declineTeacherRequest,
+  resolveChangeRequest,
+  resolveSessionRequest,
+} from "../lib/db/approvals.ts";
+import {
+  listRequestBranches,
+  removeTeacherRequestBlock,
+  requestRefusal,
+  teacherRequestStanding,
+} from "../lib/db/teacher-requests.ts";
+import { classRequestPayload, readClassRequest, sessionRequestPayload } from "../lib/teacher-requests.ts";
+import { classRequestSchema } from "../lib/validation/teacher.ts";
 import { confirmReservation, rejectReservation, reserveOrEnroll } from "../lib/db/reservations.ts";
 import { can } from "../lib/auth/permissions.ts";
 import { cancelBookingByStaff, confirmBooking, rejectBooking, requestBooking } from "../lib/db/session-bookings.ts";
@@ -44,6 +63,8 @@ function mondayOnOrAfter(day: Date): Date {
 
 const SLUG_A = "approvals-check-a";
 const SLUG_B = "approvals-check-b";
+const SLUG_C = "approvals-check-c";
+const SLUG_D = "approvals-check-d";
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string`. */
 const PENDING_CHANGE_REQUEST: ChangeRequestStatus = "PENDING";
 const PENDING_RESERVATION: ReservationStatus = "PENDING";
@@ -60,7 +81,9 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
+  const centers = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C, SLUG_D] } }, select: { id: true } });
+  if (centers.length > 0) await deleteAuditRows(prisma, { centerId: { in: centers.map((center) => center.id) } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C, SLUG_D] } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "approvals-check-" } } });
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "Approvals-Check" } } });
@@ -129,19 +152,56 @@ async function main() {
   const teacherB = await makeTeacher(centerB.id, "teacherB");
 
   // ── 1. ChangeRequest accept/decline ───────────────────────────────────────
+  // Y9 (D-Y09), OLD -> NEW: "approving NEW_CLASS flips its status and creates
+  // nothing" -> "creates the class (and the membership for a non-member) in
+  // one transaction". A plain status flip refuses to approve one.
   const requestToApprove = await makeChangeRequest(centerA.id, teacherA.id);
-  const approved = await resolveChangeRequest(prisma, centerA.id, requestToApprove.id, "APPROVED", managerA.id);
+  const plainFlip = await resolveChangeRequest(prisma, centerA.id, requestToApprove.id, "APPROVED", managerA.id);
   check(
-    "resolveChangeRequest(APPROVED) flips a PENDING request to APPROVED and stamps resolvedBy/resolvedAt",
+    "resolveChangeRequest(APPROVED) refuses a NEW_CLASS request (needsClass) — approving one creates its class",
+    !plainFlip.ok && plainFlip.error === "needsClass" &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: requestToApprove.id } })).status === "PENDING",
+    JSON.stringify(plainFlip),
+  );
+  const roomA = await prisma.room.create({ data: scopedData(centerA.id, { name: "Approvals A Room", capacity: 20 }) });
+  let approveSaturday = addDays(FIXTURE_TODAY, 2);
+  while (approveSaturday.getUTCDay() !== 6) approveSaturday = addDays(approveSaturday, 1);
+  const approved = await approveClassRequest(
+    prisma,
+    centerA.id,
+    requestToApprove.id,
+    {
+      subjectId: null,
+      gradeId: null,
+      educationSystemId: null,
+      roomId: roomA.id,
+      extraRoomIds: [],
+      price: 10_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 15,
+      lateThresholdMinutes: 10,
+      acceptsNewStudents: true,
+      requiresConfirmation: false,
+      startDate: approveSaturday,
+      endDate: addDays(approveSaturday, 28),
+      slots: [{ dayOfWeek: 6, startTime: "18:00", endTime: "19:30" }],
+    },
+    { actorUserId: managerA.id, confirmConflicts: false, can: () => true },
+  );
+  const approvedRow = await prisma.changeRequest.findUniqueOrThrow({ where: { id: requestToApprove.id } });
+  check(
+    "approveClassRequest creates the class and marks the request APPROVED with resolvedBy/resolvedAt, in one transaction",
     approved.ok &&
-      approved.changeRequest.status === "APPROVED" &&
-      approved.changeRequest.resolvedBy === managerA.id &&
-      approved.changeRequest.resolvedAt !== null,
+      approvedRow.status === "APPROVED" &&
+      approvedRow.resolvedBy === managerA.id &&
+      approvedRow.resolvedAt !== null &&
+      (await prisma.classGroup.count({ where: scopedWhere(centerA.id, { id: approved.classGroupId, teacherId: teacherA.id }) })) === 1,
     JSON.stringify(approved),
   );
   check(
-    "Approving a ChangeRequest does not create a ClassGroup (status flip only, docs/00 §4.1 item 9)",
-    (await prisma.classGroup.count({ where: { centerId: centerA.id } })) === 0,
+    "Approving a member's request adds no membership (they already teach here)",
+    approved.ok && !approved.membershipAdded &&
+      (await prisma.membership.count({ where: scopedWhere(centerA.id, { userId: teacherA.id }) })) === 1,
   );
 
   const alreadyResolved = await resolveChangeRequest(prisma, centerA.id, requestToApprove.id, "APPROVED", managerA.id);
@@ -429,8 +489,313 @@ async function main() {
       !can("STUDENT", "reservation.manage.own"),
   );
 
+  await checkOpenRequests(managerA.id);
   await checkBookingQueues(centerA.id, centerB.id, teacherA.id, managerA.id);
   await checkPendingCounts(centerA.id, centerB.id, teacherA.id, teacherB.id, managerA.id);
+}
+
+/**
+ * Y9 (D-Y09) — open requests and approve with edits, in two throwaway
+ * branches of their own (C, D) so nothing above sees their classes:
+ * - approving a non-member's class request with an edited time creates the
+ *   class (with the edited time), adds their own account as a trusted teacher
+ *   and approves the request — one transaction, every audit row;
+ * - a refused approval (an unconfirmed WARN clash) writes nothing — no class,
+ *   no membership, the request still PENDING;
+ * - adding a teacher needs `teacher.manage`; the writer needs its own right;
+ * - a non-member's one-time session request becomes a session and a membership;
+ * - Decline + block: DECLINED, the block row and its audit; a blocked requester
+ *   is refused; a member is never blockable; Remove lifts it;
+ * - Off refuses non-members and leaves trusted members alone;
+ * - an old payload still reads; another branch can neither approve nor see it.
+ */
+async function checkOpenRequests(managerId: string): Promise<void> {
+  console.log("\nY9 — open requests, approve with edits, block, Off");
+  const centerC = await prisma.center.create({
+    data: { slug: SLUG_C, name: "Approvals Check C", organization: { create: { name: "Approvals Check C" } } },
+  });
+  const centerD = await prisma.center.create({
+    data: { slug: SLUG_D, name: "Approvals Check D", organization: { create: { name: "Approvals Check D" } } },
+  });
+  await prisma.centerSettings.create({ data: { centerId: centerC.id, scheduleConflictPolicy: "WARN" } });
+  const room = await prisma.room.create({ data: scopedData(centerC.id, { name: "C Room 1", capacity: 20 }) });
+  const roomD = await prisma.room.create({ data: scopedData(centerD.id, { name: "D Room 1", capacity: 20 }) });
+  const member = await makeTeacher(centerC.id, "y9member");
+  const outsider = await prisma.user.create({
+    data: { firstName: "Nour", lastName: "Outsider", email: "approvals-check-y9outsider@kayedu.test", locale: "en" },
+  });
+  const outsider2 = await prisma.user.create({
+    data: { firstName: "Omar", lastName: "Second", email: "approvals-check-y9outsider2@kayedu.test", locale: "en" },
+  });
+  const outsider3 = await prisma.user.create({
+    data: { firstName: "Hala", lastName: "Third", email: "approvals-check-y9outsider3@kayedu.test", locale: "en" },
+  });
+  const all = () => true;
+  let saturday = addDays(FIXTURE_TODAY, 2);
+  while (saturday.getUTCDay() !== 6) saturday = addDays(saturday, 1);
+  const period = { startDate: saturday, endDate: addDays(saturday, 56) };
+
+  // Old payloads still read (a pre-Y9 request: one row, nothing else).
+  const legacy = readClassRequest({ dayOfWeek: 1, startTime: "16:00", endTime: "18:00", capacity: 10, lateThresholdMinutes: 10 });
+  check(
+    "A pre-Y9 class payload reads as one weekly row with every new field empty (the dialog opens with them empty)",
+    legacy.slots.length === 1 && legacy.slots[0].dayOfWeek === 1 && legacy.startDate === null && legacy.proposedPrice === null && legacy.sessionBookingMode === null,
+    JSON.stringify(legacy),
+  );
+  const parsedLegacyPost = classRequestSchema.safeParse({ locale: "en", centerId: centerC.id, dayOfWeek: "2", startTime: "10:00", endTime: "11:00" });
+  check(
+    "classRequestSchema still accepts a pre-Y9 post (one day/start/end) as one weekly row",
+    parsedLegacyPost.success && parsedLegacyPost.data.details.slots.length === 1 && parsedLegacyPost.data.details.slots[0].dayOfWeek === 2,
+    parsedLegacyPost.success ? "" : JSON.stringify(parsedLegacyPost.error.issues),
+  );
+
+  // ── Rule 1: who may ask ──
+  check("A non-member may ask an open branch", requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider.id)) === null);
+  check("A trusted member may ask", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null);
+  await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: false } });
+  check("An untrusted member is refused (notTrusted)", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === "notTrusted");
+  await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: true } });
+  await prisma.centerSettings.update({ where: { centerId: centerC.id }, data: { openToTeacherRequests: false } });
+  check(
+    "Off: a non-member is refused (closed); a trusted member still may ask",
+    requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider.id)) === "closed" &&
+      requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null,
+  );
+  await prisma.centerSettings.update({ where: { centerId: centerC.id }, data: { openToTeacherRequests: true } });
+
+  // ── Approve with an edit: a non-member's class request ──
+  const asked = await prisma.changeRequest.create({
+    data: scopedData(centerC.id, {
+      type: "NEW_CLASS",
+      requestedBy: outsider.id,
+      payload: classRequestPayload({
+        educationSystemId: null,
+        subjectId: null,
+        gradeId: null,
+        slots: [{ dayOfWeek: 6, startTime: "17:00", endTime: "18:30" }],
+        startDate: dateKey(period.startDate),
+        endDate: dateKey(period.endDate),
+        proposedPrice: 12_000,
+        lateThresholdMinutes: 10,
+        requiresConfirmation: false,
+        sessionBookingMode: "INSTANT",
+        maxBookingSeats: null,
+        note: null,
+        contactPhone: "+201001234567",
+      }) as never,
+    }),
+  });
+  const classInput = (slots: { dayOfWeek: number; startTime: string; endTime: string }[]) => ({
+    subjectId: null,
+    gradeId: null,
+    educationSystemId: null,
+    roomId: room.id,
+    extraRoomIds: [],
+    price: 15_000,
+    centerShareType: "PERCENTAGE" as const,
+    centerShareValue: 20,
+    lateThresholdMinutes: 10,
+    acceptsNewStudents: true,
+    requiresConfirmation: false,
+    ...period,
+    slots,
+  });
+  const noTeacherRight = await approveClassRequest(prisma, centerC.id, asked.id, classInput([{ dayOfWeek: 6, startTime: "18:00", endTime: "19:30" }]), {
+    actorUserId: managerId,
+    confirmConflicts: false,
+    can: (permission) => permission !== "teacher.manage",
+  });
+  check(
+    "Approving a non-member's request needs teacher.manage (it adds a teacher) — refused, nothing written",
+    !noTeacherRight.ok && noTeacherRight.error === "forbidden" &&
+      (await prisma.membership.count({ where: { centerId: centerC.id, userId: outsider.id } })) === 0,
+    JSON.stringify(noTeacherRight),
+  );
+  const approvedClass = await approveClassRequest(
+    prisma,
+    centerC.id,
+    asked.id,
+    // The manager edits the time: 17:00 → 18:00.
+    classInput([{ dayOfWeek: 6, startTime: "18:00", endTime: "19:30" }]),
+    { actorUserId: managerId, confirmConflicts: false, can: all },
+  );
+  const createdClass = approvedClass.ok
+    ? await prisma.classGroup.findFirst({ where: scopedWhere(centerC.id, { id: approvedClass.classGroupId }), include: { schedules: true } })
+    : null;
+  const outsiderMembership = await prisma.membership.findFirst({ where: scopedWhere(centerC.id, { userId: outsider.id, role: "TEACHER" as const }) });
+  const askedAfter = await prisma.changeRequest.findUniqueOrThrow({ where: { id: asked.id } });
+  check(
+    "Approving with an edit creates the class with the EDITED time, the requester as its teacher",
+    approvedClass.ok && createdClass?.teacherId === outsider.id &&
+      createdClass.schedules.length === 1 && createdClass.schedules[0].startTime === "18:00" &&
+      (await prisma.session.count({ where: scopedWhere(centerC.id, { classGroupId: createdClass.id }) })) > 0,
+    JSON.stringify(approvedClass),
+  );
+  check(
+    "…adds the requester's own account as this branch's teacher, trusted, with the phone their request gave",
+    approvedClass.ok && approvedClass.membershipAdded && outsiderMembership?.active === true &&
+      outsiderMembership.isTrustedTeacher && outsiderMembership.phone === "+201001234567" &&
+      (await prisma.user.count({ where: { email: "approvals-check-y9outsider@kayedu.test" } })) === 1,
+  );
+  check(
+    "…and marks the request APPROVED, stamped with the approver",
+    askedAfter.status === "APPROVED" && askedAfter.resolvedBy === managerId && askedAfter.resolvedAt !== null,
+  );
+  const approveAudit = await prisma.auditLog.findFirst({ where: { centerId: centerC.id, action: "changeRequest.approve", entityId: asked.id } });
+  const approveAfter = (approveAudit?.after ?? {}) as Record<string, unknown>;
+  check(
+    "Audited in the same transaction: changeRequest.approve (with the class id), membership.create (via changeRequest.approve) and classGroup.create",
+    approvedClass.ok && approveAfter.classGroupId === approvedClass.classGroupId && approveAfter.membershipAdded === true &&
+      (await prisma.auditLog.count({ where: { centerId: centerC.id, action: "membership.create", entityId: outsiderMembership?.id ?? "" } })) === 1 &&
+      (await prisma.auditLog.count({ where: { centerId: centerC.id, action: "classGroup.create", entityId: approvedClass.classGroupId } })) === 1,
+    JSON.stringify(approveAudit),
+  );
+  const twice = await approveClassRequest(prisma, centerC.id, asked.id, classInput([{ dayOfWeek: 0, startTime: "10:00", endTime: "11:00" }]), {
+    actorUserId: managerId,
+    confirmConflicts: true,
+    can: all,
+  });
+  check("An approved request cannot be approved again (notPending)", !twice.ok && twice.error === "notPending", JSON.stringify(twice));
+  check(
+    "resolveChangeRequest refuses to approve a NEW_CLASS request without its class (needsClass)",
+    await (async () => {
+      const plain = await prisma.changeRequest.create({ data: scopedData(centerC.id, { type: "NEW_CLASS", requestedBy: member.id, payload: { dayOfWeek: 2, startTime: "09:00", endTime: "10:00" } }) });
+      const flipped = await resolveChangeRequest(prisma, centerC.id, plain.id, "APPROVED", managerId);
+      const still = await prisma.changeRequest.findUniqueOrThrow({ where: { id: plain.id } });
+      await prisma.changeRequest.delete({ where: { id: plain.id } });
+      return !flipped.ok && flipped.error === "needsClass" && still.status === "PENDING";
+    })(),
+  );
+
+  // ── A refused approval writes nothing (the membership rolls back with the class) ──
+  const clashing = await prisma.changeRequest.create({
+    data: scopedData(centerC.id, {
+      type: "NEW_CLASS",
+      requestedBy: outsider2.id,
+      payload: { dayOfWeek: 6, startTime: "18:00", endTime: "19:30", lateThresholdMinutes: 10 },
+    }),
+  });
+  const classesBefore = await prisma.classGroup.count({ where: scopedWhere(centerC.id) });
+  const refused = await approveClassRequest(prisma, centerC.id, clashing.id, classInput([{ dayOfWeek: 6, startTime: "18:30", endTime: "19:30" }]), {
+    actorUserId: managerId,
+    confirmConflicts: false,
+    can: all,
+  });
+  check(
+    "An unconfirmed WARN clash refuses the approval and writes nothing: no class, no membership, the request PENDING",
+    !refused.ok && refused.error === "conflictsNeedConfirmation" &&
+      (await prisma.classGroup.count({ where: scopedWhere(centerC.id) })) === classesBefore &&
+      (await prisma.membership.count({ where: scopedWhere(centerC.id, { userId: outsider2.id }) })) === 0 &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: clashing.id } })).status === "PENDING",
+    JSON.stringify(refused),
+  );
+  const crossBranch = await approveClassRequest(prisma, centerD.id, clashing.id, { ...classInput([{ dayOfWeek: 1, startTime: "09:00", endTime: "10:00" }]), roomId: roomD.id }, {
+    actorUserId: managerId,
+    confirmConflicts: true,
+    can: all,
+  });
+  check(
+    "Another branch cannot approve this branch's request by id (notFound), and writes nothing there",
+    !crossBranch.ok && crossBranch.error === "notFound" && (await prisma.classGroup.count({ where: scopedWhere(centerD.id) })) === 0,
+    JSON.stringify(crossBranch),
+  );
+
+  // ── A non-member's one-time session request ──
+  const oneOffRequest = await prisma.changeRequest.create({
+    data: scopedData(centerC.id, {
+      type: "NEW_SESSION",
+      requestedBy: outsider3.id,
+      payload: sessionRequestPayload({
+        classGroupId: null,
+        title: "Revision day",
+        subjectId: null,
+        gradeId: null,
+        proposedPrice: 8_000,
+        date: dateKey(addDays(saturday, 1)),
+        startTime: "12:00",
+        endTime: "13:00",
+        preferredRoomId: room.id,
+        note: null,
+        contactPhone: null,
+      }) as never,
+    }),
+  });
+  const approvedSession = await approveSessionRequest(
+    prisma,
+    centerC.id,
+    oneOffRequest.id,
+    {
+      roomId: room.id,
+      extraRoomIds: [],
+      date: addDays(saturday, 1),
+      startTime: "12:00",
+      endTime: "13:30",
+      oneOff: { title: "Revision day", subjectId: null, gradeId: null, price: 9_000, centerShareType: "PERCENTAGE", centerShareValue: 25 },
+    },
+    { actorUserId: managerId, confirmConflicts: false, can: all },
+  );
+  const session = approvedSession.ok ? await prisma.session.findUnique({ where: { id: approvedSession.sessionId } }) : null;
+  check(
+    "A non-member's one-time session request: the session (staff's price and cut), the membership and APPROVED, in one step",
+    approvedSession.ok && approvedSession.membershipAdded && session?.teacherId === outsider3.id && session.isManual &&
+      session.priceSnapshot === 9_000 && session.classGroupId === null &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: oneOffRequest.id } })).status === "APPROVED",
+    JSON.stringify(approvedSession),
+  );
+
+  // ── Decline + block, and the block's effect ──
+  const memberDecline = await prisma.changeRequest.create({
+    data: scopedData(centerC.id, { type: "NEW_CLASS", requestedBy: member.id, payload: { dayOfWeek: 3, startTime: "09:00", endTime: "10:00" } }),
+  });
+  const memberBlocked = await declineTeacherRequest(prisma, centerC.id, memberDecline.id, { actorUserId: managerId, block: true });
+  check(
+    "A member is never blocked from Decline (memberNotBlockable) — the request stays PENDING",
+    !memberBlocked.ok && memberBlocked.error === "memberNotBlockable" &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: memberDecline.id } })).status === "PENDING",
+  );
+  await declineTeacherRequest(prisma, centerC.id, memberDecline.id, { actorUserId: managerId, block: false });
+  const declinedBlocked = await declineTeacherRequest(prisma, centerC.id, clashing.id, { actorUserId: managerId, block: true });
+  const blockRow = await prisma.teacherRequestBlock.findFirst({ where: scopedWhere(centerC.id, { userId: outsider2.id }) });
+  check(
+    "Decline + 'Block requests from this teacher': DECLINED, a block row, audited (teacherRequestBlock.create, changeRequest.decline blocked: true)",
+    declinedBlocked.ok && declinedBlocked.blocked && blockRow !== null &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: clashing.id } })).status === "DECLINED" &&
+      (await prisma.auditLog.count({ where: { centerId: centerC.id, action: "teacherRequestBlock.create", entityId: blockRow?.id ?? "" } })) === 1 &&
+      (await prisma.auditLog.count({ where: { centerId: centerC.id, action: "changeRequest.decline", entityId: clashing.id } })) === 1,
+  );
+  check(
+    "A blocked requester is refused (blocked); the block is this branch's only — branch D still takes their requests",
+    requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider2.id)) === "blocked" &&
+      requestRefusal(await teacherRequestStanding(prisma, centerD.id, outsider2.id)) === null,
+  );
+  const listed = await listRequestBranches(prisma, outsider2.id);
+  check(
+    "The directory lists every accessible branch for the account, the blocked one as not requestable",
+    listed.some((branch) => branch.id === centerC.id && !branch.canRequest) && listed.some((branch) => branch.id === centerD.id && branch.canRequest),
+  );
+  const removed = blockRow ? await removeTeacherRequestBlock(prisma, centerC.id, blockRow.id, managerId) : { ok: false };
+  const removedElsewhere = blockRow ? await removeTeacherRequestBlock(prisma, centerD.id, blockRow.id, managerId) : { ok: false };
+  check(
+    "Remove lifts the block (audited teacherRequestBlock.delete); another branch cannot remove it",
+    removedElsewhere.ok === false && removed.ok &&
+      requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider2.id)) === null &&
+      (await prisma.auditLog.count({ where: { centerId: centerC.id, action: "teacherRequestBlock.delete" } })) === 1,
+  );
+
+  // ── Static: the teach-here path keeps D-18 and applies the rule ──
+  const teachHere = readFileSync("app/[locale]/(teacher)/teacher/centers/actions.ts", "utf8");
+  const memberClass = readFileSync("app/[locale]/(teacher)/teacher/classes/actions.ts", "utf8");
+  const memberSession = readFileSync("app/[locale]/(teacher)/teacher/sessions/actions.ts", "utf8");
+  check(
+    "requestToTeachAction applies the rule (teacherRequestStanding → requestRefusal) before and inside its transaction",
+    (teachHere.match(/teacherRequestStanding\(/g) ?? []).length >= 2 && (teachHere.match(/requestRefusal\(/g) ?? []).length >= 2,
+  );
+  check(
+    "The member forms hand a non-member branch to requestToTeachAction (one teach-here path)",
+    /if \(!ctx\) return requestToTeachAction\(/.test(memberClass) && /if \(!ctx\) return requestToTeachAction\(/.test(memberSession),
+  );
+
+  await deleteAuditRows(prisma, { centerId: { in: [centerC.id, centerD.id] } });
 }
 
 /**

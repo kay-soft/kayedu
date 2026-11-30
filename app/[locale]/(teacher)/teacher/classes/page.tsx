@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { BookOpen } from "lucide-react";
 
-import { ClassRequestForm } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
+import { ClassRequestForm, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -16,7 +16,15 @@ import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teach
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { scoped } from "@/lib/db/scoped";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
+import { prisma } from "@/lib/db/client";
+import { listRequestBranches } from "@/lib/db/teacher-requests";
 import { formatDate, formatTimeRange } from "@/lib/format";
+import { readClassRequest } from "@/lib/teacher-requests";
+import {
+  branchRequestExtras,
+  globalRequestCatalog,
+  requestContactFor,
+} from "@/lib/teacher-request-options";
 import { EmptyState } from "@/components/shared/empty-state";
 
 const STATUS_BADGE = {
@@ -24,17 +32,6 @@ const STATUS_BADGE = {
   APPROVED: "success",
   DECLINED: "danger",
 } as const;
-
-type RequestPayload = {
-  subjectId?: string | null;
-  gradeId?: string | null;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  // R3: pre-R3 requests may still carry `capacity` in their JSON — ignored.
-  lateThresholdMinutes: number;
-  note?: string | null;
-};
 
 /**
  * "Request a new class at a center where they're a trusted teacher" (spec
@@ -92,9 +89,36 @@ export default async function TeacherClassesPage({
   );
   const dayNames = tDays.raw("dayNames") as string[];
 
-  const requestBranches = perBranch
-    .filter((entry) => entry.branch.membership?.isTrustedTeacher ?? false)
-    .map((entry) => ({ id: entry.branch.center.id, name: entry.branch.center.name, catalog: entry.catalog }));
+  // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
+  // they teach at that trust them (their own picks), and every other branch
+  // open to requests (the global catalog; the branch decides at approval).
+  const trusted = perBranch.filter((entry) => entry.branch.membership?.isTrustedTeacher ?? false);
+  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
+  const others = (await listRequestBranches(prisma, ctx.user.id)).filter(
+    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
+  );
+  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
+  const requestBranches: ClassRequestBranch[] = [
+    ...(await Promise.all(
+      trusted.map(async (entry) => ({
+        id: entry.branch.center.id,
+        name: entry.branch.center.name,
+        member: true,
+        catalog: entry.catalog,
+        terms: (await branchRequestExtras(entry.branch.center.id)).terms,
+      })),
+    )),
+    ...(await Promise.all(
+      others.map(async (branch) => ({
+        id: branch.id,
+        name: branch.name,
+        member: false,
+        catalog: globalCatalog!,
+        terms: (await branchRequestExtras(branch.id)).terms,
+      })),
+    )),
+  ];
+  const contact = others.length > 0 ? await requestContactFor(ctx.user.id) : undefined;
   const requests = perBranch
     .flatMap((entry) => entry.requests.map((request) => ({ request, entry })))
     .sort((a, b) => b.request.createdAt.getTime() - a.request.createdAt.getTime());
@@ -113,7 +137,7 @@ export default async function TeacherClassesPage({
             <CardDescription>{t("request.description")}</CardDescription>
           </CardHeader>
           <CardContent>
-            <ClassRequestForm branches={requestBranches} />
+            <ClassRequestForm branches={requestBranches} contact={contact} />
           </CardContent>
         </Card>
       ) : null}
@@ -135,7 +159,7 @@ export default async function TeacherClassesPage({
           ) : (
             <ul className="flex flex-col gap-2">
               {requests.map(({ request, entry }) => {
-                const payload = request.payload as unknown as RequestPayload;
+                const payload = readClassRequest(request.payload);
                 const subject = payload.subjectId ? entry.subjectNameById.get(payload.subjectId) : undefined;
                 const grade = payload.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined;
                 return (
@@ -150,8 +174,11 @@ export default async function TeacherClassesPage({
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                         {withBranch ? <span className="font-medium text-text-secondary">{entry.branch.center.name}</span> : null}
-                        <span>{dayNames[payload.dayOfWeek]}</span>
-                        <span>{formatTimeRange(payload.startTime, payload.endTime, locale)}</span>
+                        {payload.slots.map((slot) => (
+                          <span key={`${slot.dayOfWeek}-${slot.startTime}`}>
+                            {dayNames[slot.dayOfWeek]} {formatTimeRange(slot.startTime, slot.endTime, locale)}
+                          </span>
+                        ))}
                         <span>{formatDate(request.createdAt, locale)}</span>
                       </p>
                     </div>

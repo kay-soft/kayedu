@@ -100,6 +100,10 @@ export const TEACHER_NAV: NavDef[] = [
     icon: "classes",
     permission: "changeRequest.create",
   },
+  // Y9 (D-Y09): the centre directory, for every teacher — ask any branch open
+  // to requests for a class or a session. No permission: a non-member has no
+  // cell at that branch, and the action applies the branch's own rule.
+  { href: ROUTES.teacherCenters, labelKey: "centers", icon: "centers" },
   // W2 (D-W30): the teacher's own exams and homework — the page asserts
   // `assessment.manage.own`, in TEACHER's baseline.
   {

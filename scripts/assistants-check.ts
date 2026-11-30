@@ -64,6 +64,7 @@
  *
  * Writes throwaway rows under the `assistants-check` stem and cleans up.
  */
+import { readClassRequest, readSessionRequest } from "../lib/teacher-requests.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -1400,23 +1401,24 @@ async function checkActingOnBehalf(input: {
   // ── 16. Requests on behalf ────────────────────────────────────────────
   console.log("\n16. Requests on behalf: stored as the teacher's, via assistant");
   const tomorrow = new Date(now.getTime() + 3 * DAY_MS).toISOString().slice(0, 10);
-  const sessionPayload = { classGroupId: c1.id, date: tomorrow, startTime: "18:00", endTime: "19:00", note: "Private note text" };
-  const classPayload = { subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null };
-  const sessionReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: sessionPayload }, now });
-  const classReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b2.id, request: { type: "NEW_CLASS", payload: classPayload }, now });
+  // Y9: the teacher's request shapes, read through the one payload reader (a pre-Y9 payload still reads).
+  const sessionPayload = readSessionRequest({ classGroupId: c1.id, date: tomorrow, startTime: "18:00", endTime: "19:00", note: "Private note text" });
+  const classPayload = readClassRequest({ subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null });
+  const sessionReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: sessionPayload }, now });
+  const classReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b2.id, request: { type: "NEW_CLASS", details: classPayload }, now });
   const stored = sessionReq.ok ? await prisma.changeRequest.findUniqueOrThrow({ where: { id: sessionReq.id } }) : null;
   check(
     "Co-teacher files a NEW_SESSION and a NEW_CLASS request; each is the teacher's (requestedBy) with viaAssistantUserId = the assistant, PENDING",
     sessionReq.ok && classReq.ok && stored?.requestedBy === t.id && stored.viaAssistantUserId === co.id && stored.status === "PENDING",
   );
   const requestRefusals = [
-    await fileRequestOnBehalf(prisma, { assistantUserId: grader.assistant.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: sessionPayload }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: { ...sessionPayload, classGroupId: cU.id } }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: x.id, request: { type: "NEW_SESSION", payload: { ...sessionPayload, classGroupId: cX.id } }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: u.id, centerId: b1.id, request: { type: "NEW_CLASS", payload: classPayload }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: grader.assistant.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: sessionPayload }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: { ...sessionPayload, classGroupId: cU.id } }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: x.id, request: { type: "NEW_SESSION", details: { ...sessionPayload, classGroupId: cX.id } }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: u.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }),
   ];
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: false } });
-  requestRefusals.push(await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_CLASS", payload: classPayload }, now }));
+  requestRefusals.push(await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }));
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: true } });
   check(
     "Refused: a Grader, another teacher's class, another centre, a swapped teacher, the teacher not trusted",

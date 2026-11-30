@@ -1,74 +1,96 @@
-import { redirect } from "next/navigation";
-import { BriefcaseBusiness, Building2 } from "lucide-react";
+import { BriefcaseBusiness, Building2, ClipboardList } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeachAtCenterCard } from "@/app/[locale]/(teacher)/teacher/centers/teach-at-center-card";
 import { PageHeader } from "@/components/shared/page-header";
-import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LinkButton } from "@/components/shared/link-button";
 import { isPremium } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
-import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
-import { prisma } from "@/lib/db/client";
 import { catalogLabel } from "@/lib/catalog";
-import { buildCatalogPicker } from "@/lib/catalog-picker";
+import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
+import { prisma } from "@/lib/db/client";
+import { listRequestBranches } from "@/lib/db/teacher-requests";
+import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centerLogoSrc } from "@/lib/storage-paths";
+import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
+import { branchRequestExtras, globalRequestCatalog, requestContactFor } from "@/lib/teacher-request-options";
 import { EmptyState } from "@/components/shared/empty-state";
-import { listAccessibleCenters } from "@/lib/db/platform";
+
+const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger" } as const;
 
 /**
- * The centre directory (M15, spec §4.2 item 7 / §5.1 "Teacher onboarding"):
- * a teacher with **zero** centres browses active centres and requests to
- * teach a class at one, pending that centre's approval — the teacher-side
- * counterpart to Discover's self-serve first connection for students. Goes
- * through the existing `ChangeRequest`/`/approvals` machinery
- * (`requestToTeachAction`), never a parallel workflow.
+ * The centre directory (M15, spec §4.2 item 7 / §5.1 "Teacher onboarding";
+ * Y9, D-Y09): **every** teacher — with branches or with none — sees every
+ * active branch (`ACCESSIBLE_CENTER`, so never a PERSONAL workspace), the
+ * branches they already teach at marked, and asks any branch open to requests
+ * for a class or a one-time session (`requestToTeachAction` through the shared
+ * forms). Under it, their own requests to branches they don't teach at, with
+ * each one's status. Goes through the existing `ChangeRequest`/`/approvals`
+ * machinery — never a parallel workflow.
  */
 export default async function TeacherCentersPage() {
   const session = await requireTeacherUser();
-  // A teacher who already teaches somewhere has their own dashboard/classes
-  // screens for finding more work; this screen exists specifically to get a
-  // zero-centre teacher unstuck.
-  if (session.hasCenter) redirect(ROUTES.teacherDashboard);
 
   const t = await getTranslations("TeacherCenters");
+  const tDays = await getTranslations("Classes");
+  const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
+  const dayNames = tDays.raw("dayNames") as string[];
 
-  const [centers, systems, subjects, grades] = await Promise.all([
-    listAccessibleCenters(prisma),
-    listCatalogEducationSystems(prisma),
-    listCatalogSubjects(prisma),
-    listCatalogGrades(prisma),
+  const branches = await listRequestBranches(prisma, session.user.id);
+  const requestable = branches.filter((branch) => branch.canRequest && !branch.member);
+  const [catalog, contact, extras] = await Promise.all([
+    globalRequestCatalog(locale),
+    requestContactFor(session.user.id),
+    // One branch's own terms and rooms per branch, unioned (CLAUDE.md rule 1).
+    Promise.all(requestable.map(async (branch) => [branch.id, await branchRequestExtras(branch.id)] as const)),
   ]);
+  const extrasById = new Map(extras);
 
-  // The active global catalog (no branch's picks — this teacher belongs to
-  // none), system → grade → subject with each subject under its linked
-  // grades (U3). The action re-checks the pair against the catalog.
-  const byLabel = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const pick = <T extends { nameAr: string; nameEn: string }>(row: T) => ({
-    ...row,
-    name: catalogLabel(locale, row),
-    active: true,
-    catalogActive: true,
-  });
-  const catalog = buildCatalogPicker(
-    {
-      systems: systems.map(pick).sort(byLabel),
-      grades: grades.map(pick).sort(byLabel),
-      subjects: subjects.map(pick).sort(byLabel),
-    },
-    (name) => name,
-  );
+  // The teacher's own requests at branches they don't teach at — their own
+  // rows (`requestedBy`), one read per such branch.
+  const nameById = new Map(branches.map((branch) => [branch.id, branch.name]));
+  const elsewhere = branches.filter((branch) => !branch.member);
+  const ownRequests = (
+    await Promise.all(
+      elsewhere.map((branch) =>
+        prisma.changeRequest.findMany({
+          where: { centerId: branch.id, requestedBy: session.user.id },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: { id: true, centerId: true, type: true, status: true, payload: true, createdAt: true },
+        }),
+      ),
+    )
+  )
+    .flat()
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 20);
+  const subjectIds = new Set<string>();
+  const gradeIds = new Set<string>();
+  for (const request of ownRequests) {
+    const details = request.type === "NEW_CLASS" ? readClassRequest(request.payload) : readSessionRequest(request.payload);
+    if (details.subjectId) subjectIds.add(details.subjectId);
+    if (details.gradeId) gradeIds.add(details.gradeId);
+  }
+  const [subjects, grades] = await Promise.all([
+    subjectIds.size > 0 ? catalogSubjectsByIds(prisma, [...subjectIds]) : [],
+    gradeIds.size > 0 ? catalogGradesByIds(prisma, [...gradeIds]) : [],
+  ]);
+  const subjectName = new Map(subjects.map((row) => [row.id, catalogLabel(locale, row)]));
+  const gradeName = new Map(grades.map((row) => [row.id, catalogLabel(locale, row)]));
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader title={t("title")} description={session.hasCenter ? t("subtitleMember") : t("subtitle")} />
 
       {/* W8a (D-W38): a premium account with no branch can run its own
           workspace instead — the only way in from here, since this shell's
           nav stays the directory alone (M15). */}
-      {isPremium(session.user) ? (
+      {!session.hasCenter && isPremium(session.user) ? (
         <Card>
           <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-text-secondary">{t("workspacesHint")}</p>
@@ -80,7 +102,7 @@ export default async function TeacherCentersPage() {
         </Card>
       ) : null}
 
-      {centers.length === 0 ? (
+      {branches.length === 0 ? (
         <Card>
           <CardContent>
             <EmptyState icon={<Building2 />} title={t("empty")} description={t("emptyHint")} />
@@ -88,19 +110,85 @@ export default async function TeacherCentersPage() {
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {centers.map((center) => (
+          {branches.map((branch) => (
             <TeachAtCenterCard
-              key={center.id}
-              center={{
-                id: center.id,
-                name: center.name,
-                themeColor: center.themeColor,
-                logoUrl: centerLogoSrc(center),
+              key={branch.id}
+              branch={{
+                id: branch.id,
+                name: branch.name,
+                themeColor: branch.themeColor,
+                logoUrl: centerLogoSrc(branch),
+                member: branch.member,
+                trusted: branch.trusted,
+                canRequest: branch.canRequest,
+                terms: extrasById.get(branch.id)?.terms ?? [],
+                rooms: extrasById.get(branch.id)?.rooms ?? [],
               }}
               catalog={catalog}
+              contact={contact}
             />
           ))}
         </div>
+      )}
+
+      {ownRequests.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle as="h2">{t("ownRequests.title")}</CardTitle>
+            <CardDescription>{t("ownRequests.description")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-2">
+              {ownRequests.map((request) => {
+                const isClass = request.type === "NEW_CLASS";
+                const klass = isClass ? readClassRequest(request.payload) : null;
+                const one = isClass ? null : readSessionRequest(request.payload);
+                const details = klass ?? one!;
+                const headline =
+                  [one?.title, details.subjectId ? subjectName.get(details.subjectId) : null, details.gradeId ? gradeName.get(details.gradeId) : null]
+                    .filter(Boolean)
+                    .join(" · ") || tCommon("none");
+                return (
+                  <li
+                    key={request.id}
+                    className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
+                        <span>{headline}</span>
+                        <Badge variant="neutral">{t(`ownRequests.type.${request.type}`)}</Badge>
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+                        <span className="font-medium text-text-secondary">{nameById.get(request.centerId)}</span>
+                        {klass
+                          ? klass.slots.map((slot) => (
+                              <span key={`${slot.dayOfWeek}-${slot.startTime}`}>
+                                {dayNames[slot.dayOfWeek]} <span dir="ltr">{formatTimeRange(slot.startTime, slot.endTime, locale)}</span>
+                              </span>
+                            ))
+                          : one?.date
+                            ? (
+                                <span>
+                                  {formatDay(new Date(`${one.date}T00:00:00.000Z`), locale)}{" "}
+                                  <span dir="ltr">{formatTimeRange(one.startTime, one.endTime, locale)}</span>
+                                </span>
+                              )
+                            : null}
+                        <span>{formatDate(request.createdAt, locale)}</span>
+                      </p>
+                    </div>
+                    <Badge variant={STATUS_BADGE[request.status]}>{t(`ownRequests.status.${request.status}`)}</Badge>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      ) : (
+        <p className="flex items-center gap-2 text-xs text-text-muted">
+          <ClipboardList className="size-4" aria-hidden />
+          {t("ownRequests.none")}
+        </p>
       )}
     </div>
   );

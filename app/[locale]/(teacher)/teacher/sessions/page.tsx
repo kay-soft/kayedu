@@ -2,7 +2,10 @@ import { CalendarClock, CalendarSearch, ChevronDown } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeacherSessionFilters } from "@/app/[locale]/(teacher)/teacher/sessions/session-filters";
-import { SessionRequestForm } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
+import {
+  SessionRequestForm,
+  type RequestBranchOption,
+} from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import { searchOwnSessionStudentsTypeAheadAction } from "@/app/[locale]/(teacher)/teacher/sessions/actions";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
@@ -20,8 +23,15 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { scoped } from "@/lib/db/scoped";
+import { listRequestBranches } from "@/lib/db/teacher-requests";
+import {
+  branchRequestCatalog,
+  branchRequestExtras,
+  globalRequestCatalog,
+  ownClassOptions,
+  requestContactFor,
+} from "@/lib/teacher-request-options";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { teacherPortalHistoryFloor, teacherSessionListWhere } from "@/lib/db/teacher-portal";
@@ -130,28 +140,42 @@ export default async function TeacherSessionsPage({
     }),
   );
 
-  // "Request a session" goes to one branch: only branches that grant
-  // `changeRequest.create` and mark this teacher trusted (M10), each with its
-  // own classes. The action re-resolves the branch it is sent.
+  // "Request a session" goes to one branch (U7). Y9 (D-Y09): the branches this
+  // teacher teaches at that grant `changeRequest.create` and trust them (M10),
+  // each with its own classes, picks and rooms; and every other branch open to
+  // requests (a one-time session only, the global catalog). The action
+  // re-resolves the branch it is sent.
   const requestBranches = scope.inView.filter(
     (ctx) => ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher ?? false),
   );
-  const requestOptions = await Promise.all(
-    requestBranches.map(async (ctx) => ({
-      id: ctx.center.id,
-      name: ctx.center.name,
-      classes: (await scoped(ctx).classGroups.list({ teacherId: ctx.user.id, active: true })).map((classGroup) => ({
-        value: classGroup.id,
-        label:
-          [
-            classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-            classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ") || tCommon("none"),
-      })),
-    })),
+  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
+  const others = (await listRequestBranches(prisma, scope.user.id)).filter(
+    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
   );
+  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
+  const requestOptions: RequestBranchOption[] = [
+    ...(await Promise.all(
+      requestBranches.map(async (ctx) => ({
+        id: ctx.center.id,
+        name: ctx.center.name,
+        member: true,
+        classes: await ownClassOptions(ctx, locale, tCommon("none")),
+        catalog: await branchRequestCatalog(ctx, tCommon("inactive")),
+        rooms: (await branchRequestExtras(ctx.center.id)).rooms,
+      })),
+    )),
+    ...(await Promise.all(
+      others.map(async (branch) => ({
+        id: branch.id,
+        name: branch.name,
+        member: false,
+        classes: [],
+        catalog: globalCatalog!,
+        rooms: (await branchRequestExtras(branch.id)).rooms,
+      })),
+    )),
+  ];
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id) : undefined;
 
   const withStatus = perBranch
     .flatMap((entry) => entry.rows)
@@ -232,7 +256,7 @@ export default async function TeacherSessionsPage({
               />
             </summary>
             <div className="border-t border-border px-4 py-4 md:px-5">
-              <SessionRequestForm branches={requestOptions} />
+              <SessionRequestForm branches={requestOptions} contact={contact} />
             </div>
           </details>
         </Card>

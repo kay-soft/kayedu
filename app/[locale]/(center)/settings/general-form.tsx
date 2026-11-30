@@ -46,6 +46,8 @@ export type GeneralSettingsValues = {
   centerDataVisibilityDays: number;
   teacherDataVisibilityDays: number;
   publicListing: boolean;
+  /** Y9 (D-Y09) — "Any teacher can send class and session requests". */
+  openToTeacherRequests: boolean;
 };
 
 export function GeneralSettingsForm({
@@ -393,6 +395,21 @@ export function GeneralSettingsForm({
             label={t("publicListingLabel")}
             description={t("publicListingHint")}
             defaultChecked={values.publicListing}
+          />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
+          <CardDescription>{t("teacherRequestsDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ToggleRow
+            name="openToTeacherRequests"
+            label={t("teacherRequestsLabel")}
+            description={t("teacherRequestsHint")}
+            defaultChecked={values.openToTeacherRequests}
           />
         </CardContent>
       </Card>

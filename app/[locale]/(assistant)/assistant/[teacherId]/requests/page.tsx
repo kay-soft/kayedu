@@ -16,6 +16,8 @@ import { listTeacherRequestsAt } from "@/lib/db/assistant-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
+import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
+import { branchRequestExtras } from "@/lib/teacher-request-options";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.work.requests");
@@ -23,16 +25,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const STATUS_BADGE = { PENDING: "warning", APPROVED: "success", DECLINED: "danger" } as const;
-
-type Payload = {
-  classGroupId?: string;
-  date?: string;
-  subjectId?: string | null;
-  gradeId?: string | null;
-  dayOfWeek?: number;
-  startTime: string;
-  endTime: string;
-};
 
 /**
  * Requests for the teacher, by their assistant (W7b, D-W37 item 5; docs/04
@@ -69,6 +61,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
         db.classGroups.list({ teacherId, active: true }),
         listTeacherRequestsAt(prisma, { centerId: branch.centerId, teacherUserId: teacherId, floor: branch.floor }),
       ]);
+      const extras = await branchRequestExtras(branch.centerId);
       return {
         branch,
         catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
@@ -85,6 +78,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
               .join(" · ") || tCommon("none"),
         })),
         requests,
+        extras,
       };
     }),
   );
@@ -106,7 +100,14 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
           <CardContent>
             <SessionRequestForm
               teacherId={teacherId}
-              branches={perBranch.map((entry) => ({ id: entry.branch.centerId, name: entry.branch.centerName, classes: entry.classes }))}
+              branches={perBranch.map((entry) => ({
+                id: entry.branch.centerId,
+                name: entry.branch.centerName,
+                member: true,
+                classes: entry.classes,
+                catalog: entry.catalog,
+                rooms: entry.extras.rooms,
+              }))}
             />
           </CardContent>
         </Card>
@@ -118,7 +119,13 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
           <CardContent>
             <ClassRequestForm
               teacherId={teacherId}
-              branches={perBranch.map((entry) => ({ id: entry.branch.centerId, name: entry.branch.centerName, catalog: entry.catalog }))}
+              branches={perBranch.map((entry) => ({
+                id: entry.branch.centerId,
+                name: entry.branch.centerName,
+                member: true,
+                catalog: entry.catalog,
+                terms: entry.extras.terms,
+              }))}
             />
           </CardContent>
         </Card>
@@ -135,22 +142,20 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
           ) : (
             <ul className="flex flex-col gap-2">
               {requests.map(({ request, entry }) => {
-                const payload = request.payload as unknown as Payload;
-                const headline =
-                  request.type === "NEW_SESSION"
-                    ? (payload.classGroupId ? classLabelById.get(payload.classGroupId) : undefined) ?? tCommon("none")
-                    : [
-                        payload.subjectId ? entry.subjectNameById.get(payload.subjectId) : undefined,
-                        payload.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ") || tCommon("none");
-                const when =
-                  request.type === "NEW_SESSION" && payload.date
-                    ? formatDay(new Date(`${payload.date}T00:00:00.000Z`), locale)
-                    : payload.dayOfWeek !== undefined
-                      ? dayNames[payload.dayOfWeek]
-                      : null;
+                // Y9: the one payload reader — a pre-Y9 request still reads.
+                const session = request.type === "NEW_SESSION" ? readSessionRequest(request.payload) : null;
+                const klass = request.type === "NEW_CLASS" ? readClassRequest(request.payload) : null;
+                const headline = session
+                  ? (session.classGroupId ? classLabelById.get(session.classGroupId) : session.title) ?? tCommon("none")
+                  : [
+                      klass?.subjectId ? entry.subjectNameById.get(klass.subjectId) : undefined,
+                      klass?.gradeId ? entry.gradeNameById.get(klass.gradeId) : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || tCommon("none");
+                const times = session
+                  ? [{ key: "session", when: session.date ? formatDay(new Date(`${session.date}T00:00:00.000Z`), locale) : null, start: session.startTime, end: session.endTime }]
+                  : (klass?.slots ?? []).map((slot) => ({ key: `${slot.dayOfWeek}-${slot.startTime}`, when: dayNames[slot.dayOfWeek], start: slot.startTime, end: slot.endTime }));
                 return (
                   <li
                     key={request.id}
@@ -164,8 +169,12 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                         {several ? <span className="font-medium text-text-secondary">{entry.branch.centerName}</span> : null}
-                        {when ? <span>{when}</span> : null}
-                        <span dir="ltr">{formatTimeRange(payload.startTime, payload.endTime, locale)}</span>
+                        {times.map((slot) => (
+                          <span key={slot.key}>
+                            {slot.when ? `${slot.when} ` : null}
+                            <span dir="ltr">{formatTimeRange(slot.start, slot.end, locale)}</span>
+                          </span>
+                        ))}
                         <span>{t("filedOn", { date: formatDate(request.createdAt, locale) })}</span>
                       </p>
                     </div>

@@ -204,6 +204,8 @@ export const generalSettingsSchema = z
     teacherDataVisibilityDays: visibilityWindowField(DEFAULT_TEACHER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS),
     // F5: whether this branch appears on the public Explore pages.
     publicListing: checkbox,
+    // Y9 (D-Y09): "Any teacher can send class and session requests".
+    openToTeacherRequests: checkbox,
     // Y5 (D-Y05): `allowTeacherAssistants` is not here — only a platform admin
     // changes it (`setTeacherAssistantsAllowed`, /admin/centers/[id]).
   })
@@ -278,6 +280,7 @@ export const generalSettingsSchema = z
       centerDataVisibilityDays: value.centerDataVisibilityDays,
       teacherDataVisibilityDays: value.teacherDataVisibilityDays,
       publicListing: value.publicListing,
+      openToTeacherRequests: value.openToTeacherRequests,
     };
   });
 

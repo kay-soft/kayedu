@@ -117,6 +117,8 @@ import { ensureCatalog, type Catalog, type SystemKey } from "./seed-data/catalog
 import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./seed-data/helpers.ts";
 import { generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
+import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-requests.ts";
+import { normalizePhone } from "../lib/phone.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
@@ -1566,17 +1568,60 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
         note: "Revision before the unit test.",
       });
     }
-    // A teacher with no centre at all asking to teach here (from the centre directory).
+    // A teacher with no centre at all asking to teach here (from the centre
+    // directory). Y9 (D-Y09): the full proposal a non-member sends — two weekly
+    // rows, a period, a proposed price, joining options and their phone — the
+    // payload `requestToTeachAction` writes (`classRequestPayload`).
     const walid = await ensurePerson(ZERO_CENTRE_TEACHER);
-    await request("NEW_CLASS", walid.id, {
+    const periodStart = skipFriday(addDays(today, 14));
+    await request("NEW_CLASS", walid.id, classRequestPayload({
+      educationSystemId: catalog.systemIds.EG,
       ...catalog.pair("EG", "Secondary 3", "Physics"),
-      dayOfWeek: 4,
-      startTime: "13:00",
-      endTime: "15:00",
+      slots: [
+        { dayOfWeek: 4, startTime: "13:00", endTime: "15:00" },
+        { dayOfWeek: 0, startTime: "13:00", endTime: "14:30" },
+      ],
+      startDate: dateKey(periodStart),
+      endDate: dateKey(addDays(periodStart, 90)),
+      proposedPrice: 18_000,
       lateThresholdMinutes: 10,
-      note: "Ten years teaching Thanaweya Amma physics; available on Thursdays.",
-    });
-    line("  change requests: pending NEW_CLASS, NEW_SESSION, and a zero-centre teacher's request to teach");
+      requiresConfirmation: true,
+      sessionBookingMode: "APPROVAL",
+      maxBookingSeats: 4,
+      note: "Ten years teaching Thanaweya Amma physics; available on Thursdays and Sundays.",
+      contactPhone: normalizePhone("01011112233"),
+    }) as Prisma.InputJsonObject);
+    line("  change requests: pending NEW_CLASS, NEW_SESSION, and a zero-centre teacher's full request to teach (Y9)");
+  }
+  // Y9 (D-Y09): a member's pending session request at Nasr City — Salma asks
+  // for an extra session on her Secondary 2 English class, with a preferred room.
+  if (ctx.branch.key === "nasrcity") {
+    const salmaId = ctx.teacherIds.salma;
+    const english = ctx.classes.find((row) => row.def.key === "nc-english-s2");
+    const pending = await prisma.changeRequest.count({ where: { centerId, type: "NEW_SESSION", requestedBy: salmaId } });
+    if (salmaId && english && pending === 0) {
+      await prisma.changeRequest.create({
+        data: {
+          centerId,
+          type: "NEW_SESSION",
+          requestedBy: salmaId,
+          payload: sessionRequestPayload({
+            classGroupId: english.group.id,
+            title: null,
+            subjectId: null,
+            gradeId: null,
+            proposedPrice: null,
+            date: dateKey(skipFriday(addDays(today, 8))),
+            startTime: "18:00",
+            endTime: "19:30",
+            preferredRoomId: ctx.rooms[2]?.id ?? null,
+            note: "Revision before the mid-term — the class asked for it.",
+            contactPhone: null,
+          }) as Prisma.InputJsonObject,
+        },
+      });
+    }
+    line("  change requests: Salma's pending session request (Y9)");
   }
 }
 

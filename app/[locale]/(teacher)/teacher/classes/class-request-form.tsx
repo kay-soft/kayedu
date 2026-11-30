@@ -1,70 +1,106 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateClassRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { createClassRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
-import { TimeRangeFields } from "@/components/center/time-range-fields";
-import { Field } from "@/components/shared/field";
+import { ClassPeriodFields, type TermOption } from "@/components/center/class-period-fields";
+import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
+import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
+import { RequestFormSection } from "@/components/teacher/request-form-section";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
-import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
+import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type SelectOption = { value: string; label: string };
 
-const DAY_INDEXES = [0, 1, 2, 3, 4, 5, 6] as const;
-
-export type ClassRequestBranch = { id: string; name: string; catalog: CatalogPickerData };
+export type ClassRequestBranch = {
+  id: string;
+  name: string;
+  /** An active teacher here — otherwise the request is "teach here" and carries a phone (Y9). */
+  member: boolean;
+  /** A member: the branch's own picks. A non-member: the active global catalog (the branch decides at approval). */
+  catalog: CatalogPickerData;
+  /** The branch's active term presets — a term only fills the two dates. */
+  terms: TermOption[];
+};
 
 /**
- * U7: the request names its branch. `branches` lists only the branches where
- * this teacher may request (trusted, `changeRequest.create`), each with its
- * own catalog picks; with more than one, a Branch select comes first and the
- * catalog follows it. The action re-resolves the posted branch.
+ * "Request a new class" (spec §4.2 item 4; Y9, D-Y09): everything a teacher
+ * can propose from the New class dialog — education system, grade, subject,
+ * the weekly rows, the class period (or a term), a proposed price per session
+ * (a proposal only — the branch sets the price and its cut), the joining
+ * options and a note. Never a room set or a centre cut. A branch where the
+ * teacher is not a member also shows their contact (name and email read-only,
+ * a phone they can edit).
+ *
+ * U7: the request names its branch; with more than one, a Branch select comes
+ * first and the rest follows it (keyed by branch, so each branch's own catalog
+ * and terms load). The form keeps what was typed after a refusal (Y1): it
+ * submits through `startTransition`, not a `<form action>`.
  */
 export function ClassRequestForm({
   branches,
   teacherId,
+  contact,
+  onCancel,
 }: {
   branches: ClassRequestBranch[];
   /** W7b: set on an assistant's page — the request is filed for this teacher (D-W37). */
   teacherId?: string;
+  /** The signed-in teacher's own account details, for a branch where they are not a member. */
+  contact?: RequestContact;
+  onCancel?: () => void;
 }) {
-  const t = useTranslations("TeacherClasses.request");
+  const t = useTranslations("TeacherRequests.class");
+  const tShared = useTranslations("TeacherRequests");
   const tScope = useTranslations("TeacherScope");
-  const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
-  const catalog = branches.find((branch) => branch.id === branchId)?.catalog ?? null;
-  const tClasses = useTranslations("Classes");
-  const tErrors = useTranslations("TeacherClasses.errors");
+  const tErrors = useTranslations("TeacherRequests.errors");
   const locale = useLocale();
-  const dayNames = tClasses.raw("dayNames") as string[];
+  const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
+  const branch = branches.find((entry) => entry.id === branchId) ?? null;
+  const [round, setRound] = useState(0);
 
-  const [state, formAction] = useGuardedActionState(
-    teacherId ? assistantCreateClassRequestAction : createClassRequestAction,
-    IDLE_TEACHER_STATE,
-  );
+  const send = teacherId ? assistantCreateClassRequestAction : createClassRequestAction;
+  const [state, formAction] = useGuardedActionState(async (previous: TeacherActionState, formData: FormData) => {
+    const next = await send(previous, formData);
+    // A sent request clears the form (a fresh mount); a refusal keeps it.
+    if (next.status === "created") setRound((value) => value + 1);
+    return next;
+  }, IDLE_TEACHER_STATE);
+
+  const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => formAction(formData));
+  }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form key={round} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="kind" value="class" />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "created" ? (
-        <FormMessage tone="success">{t("submitted")}</FormMessage>
+        <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
 
       {branches.length > 1 ? (
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field id="request-centerId" label={tScope("branch")}>
+        <FieldGrid>
+          <Field id="request-centerId" label={tScope("branch")} error={error("centerId")}>
             <Select
               id="request-centerId"
               name="centerId"
@@ -72,64 +108,121 @@ export function ClassRequestForm({
               onValueChange={setBranchId}
               placeholder={tScope("branchPlaceholder")}
               required
-              options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+              options={branches.map((entry) => ({
+                value: entry.id,
+                label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
+              }))}
             />
           </Field>
-        </div>
+        </FieldGrid>
       ) : null}
 
-      {/* Keyed by branch: each branch offers its own catalog picks. */}
-      <div key={branchId} className="grid gap-4 sm:grid-cols-3">
-        <CatalogPickerFields
-          idPrefix="request"
-          data={catalog ?? { systems: [], grades: [], subjects: [] }}
-          systemName={null}
-          noneLabel={t("none")}
-          errors={{
-            gradeId: state.fieldErrors?.gradeId ? tErrors(state.fieldErrors.gradeId) : undefined,
-            subjectId: state.fieldErrors?.subjectId ? tErrors(state.fieldErrors.subjectId) : undefined,
-          }}
-        />
-      </div>
+      {/* Keyed by branch: each branch offers its own catalog picks and terms. */}
+      <div key={branchId} className="flex flex-col gap-4">
+        {branch && !branch.member && contact ? (
+          <RequestContactFields idPrefix="request" contact={contact} error={error("contactPhone")} />
+        ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field id="request-dayOfWeek" label={t("day")} error={state.fieldErrors?.dayOfWeek ? tErrors(state.fieldErrors.dayOfWeek) : undefined}>
-          <Select id="request-dayOfWeek" name="dayOfWeek" defaultValue="0">
-            {DAY_INDEXES.map((day) => (
-              <option key={day} value={day}>
-                {dayNames[day]}
-              </option>
-            ))}
-          </Select>
+        <RequestFormSection title={t("sectionWhat")}>
+          <FieldGrid cols={3}>
+            <CatalogPickerFields
+              idPrefix="request"
+              data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
+              noneLabel={t("none")}
+              errors={{
+                educationSystemId: error("educationSystemId"),
+                gradeId: error("gradeId"),
+                subjectId: error("subjectId"),
+              }}
+            />
+          </FieldGrid>
+        </RequestFormSection>
+
+        <RequestFormSection title={t("sectionWhen")} description={t("sectionWhenHint")}>
+          <WeeklyScheduleRows idPrefix="request-slot" error={error("slots")} />
+          <ClassPeriodFields
+            idPrefix="request-period"
+            terms={branch?.terms ?? []}
+            withTerms={(branch?.terms.length ?? 0) > 0}
+            defaultValue={{ startDate: "", endDate: "" }}
+            startError={error("startDate")}
+            endError={error("endDate")}
+          />
+        </RequestFormSection>
+
+        <RequestFormSection title={t("sectionTerms")}>
+          <FieldGrid>
+            <Field
+              id="request-proposedPrice"
+              label={t("proposedPrice")}
+              hint={t("proposedPriceHint")}
+              optional
+              error={error("proposedPrice")}
+            >
+              <Input
+                id="request-proposedPrice"
+                name="proposedPrice"
+                type="number"
+                dir="ltr"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+              />
+            </Field>
+            <Field id="request-lateThresholdMinutes" label={t("lateThreshold")} error={error("lateThresholdMinutes")}>
+              <Input
+                id="request-lateThresholdMinutes"
+                name="lateThresholdMinutes"
+                type="number"
+                dir="ltr"
+                min={0}
+                defaultValue={10}
+              />
+            </Field>
+          </FieldGrid>
+        </RequestFormSection>
+
+        <RequestFormSection title={t("sectionJoining")}>
+          <FieldGrid cols={3}>
+            <Field id="request-requiresConfirmation" label={t("enrolment")}>
+              <Select id="request-requiresConfirmation" name="requiresConfirmation" defaultValue="false">
+                <option value="false">{t("enrolmentInstant")}</option>
+                <option value="true">{t("enrolmentApproval")}</option>
+              </Select>
+            </Field>
+            <Field id="request-sessionBookingMode" label={t("bookingMode")} error={error("sessionBookingMode")}>
+              <Select id="request-sessionBookingMode" name="sessionBookingMode" defaultValue="INSTANT">
+                <option value="INSTANT">{t("bookingInstant")}</option>
+                <option value="APPROVAL">{t("bookingApproval")}</option>
+                <option value="OFF">{t("bookingOff")}</option>
+              </Select>
+            </Field>
+            <Field
+              id="request-maxBookingSeats"
+              label={t("maxBookingSeats")}
+              hint={t("maxBookingSeatsHint")}
+              optional
+              error={error("maxBookingSeats")}
+            >
+              <Input id="request-maxBookingSeats" name="maxBookingSeats" type="number" dir="ltr" min={1} />
+            </Field>
+          </FieldGrid>
+        </RequestFormSection>
+
+        <Field id="request-note" label={t("note")} optional error={error("note")}>
+          <Textarea id="request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />
         </Field>
-
-        <TimeRangeFields
-          idPrefix="request-time"
-          startLabel={t("start")}
-          endLabel={t("end")}
-          defaultStart="16:00"
-          defaultEnd="18:00"
-          error={
-            state.fieldErrors?.startTime || state.fieldErrors?.endTime
-              ? tErrors((state.fieldErrors.startTime ?? state.fieldErrors.endTime)!)
-              : undefined
-          }
-          required
-          className="sm:col-span-2"
-        />
+        <p className="text-xs text-text-muted">{t("branchDecides")}</p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="request-lateThresholdMinutes" label={t("lateThreshold")} error={state.fieldErrors?.lateThresholdMinutes ? tErrors(state.fieldErrors.lateThresholdMinutes) : undefined}>
-          <Input id="request-lateThresholdMinutes" name="lateThresholdMinutes" type="number" min={0} defaultValue={10} />
-        </Field>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <SubmitButton className="w-full sm:w-auto">{t("submit")}</SubmitButton>
+        {onCancel ? (
+          <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>
+            {tShared("cancel")}
+          </Button>
+        ) : null}
       </div>
-
-      <Field id="request-note" label={t("note")} optional>
-        <Textarea id="request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />
-      </Field>
-
-      <SubmitButton className="self-start">{t("submit")}</SubmitButton>
     </form>
   );
 }

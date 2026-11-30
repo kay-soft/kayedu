@@ -28,7 +28,7 @@
 | `teacher.downtown@example.com` | Mona El-Sayed | Teacher | Center 60 — Downtown |
 | `teacher.nasrcity@example.com` | Salma Reda | Teacher | Center 60 — Nasr City |
 | `teacher.crossorg@example.com` | Mahmoud Gaber | Teacher | Center 60 — Nasr City + Al Nokhba Academy |
-| `teacher.new@example.com` | Walid Ashour | Teacher (no centre yet — requests to teach) | — |
+| `teacher.new@example.com` | Walid Ashour | Teacher (no centre yet — a full pending class request at Downtown, Y9) | — |
 | `student.downtown@example.com` | Youssef Hassan | Student | Center 60 — Downtown |
 | `student.both@example.com` | Farida Salah | Student (studies at both organizations) | Center 60 — Downtown + Al Nokhba Academy |
 | `student.nasrcity@example.com` | Mariam Ibrahim | Student | Center 60 — Nasr City |
@@ -175,6 +175,17 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 | Center 60 — Downtown (`manager.downtown@…`) | Any class session on a later day (Sessions → a future date) | Add a student → the panel reads **Book this session** (no price, no method) or **Enrol**; a booked student appears under **Booked — not arrived** with **Cancel booking**, whatever the class's booking mode (try **Physics · Secondary 3**, booking Off). |
 
 - The seed sets the account grade through the student's own writer (`setAccountGrade`) and only when the account has none, so a re-run is a no-op. `seed:verify` checks the student (both grades, in Arabic · Secondary 1, not in Physics · Secondary 3).
+
+## Teacher requests from any teacher; approve with edits (Y9)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown (`manager.downtown@…`) | **Walid Ashour's** (`teacher.new@…`, no branch) pending class request: Physics · Secondary 3, Thursdays 13:00–15:00 and Sundays 13:00–14:30, a period two weeks ahead for 90 days, 180 EGP proposed, enrolment needs approval, single sessions online with 4 seats, his phone | Approvals → Class requests: the card's **About the teacher** (Not a teacher here, his phone, no ratings, 0 classes here). **Approve** → the New class dialog prefilled; change a time, pick a room, set the price → **Create class and approve**: the class exists, the request is approved and Walid is a teacher at Downtown (Teachers list). Or **Decline** with **Block requests from this teacher**, then see him in Settings → General → Blocked from sending requests |
+| Center 60 — Nasr City (`manager.nasrcity@…`) | **Salma Reda's** (`teacher.nasrcity@…`) pending session request: an extra session on her English · Secondary 2 class, 8 days ahead, 18:00–19:30, preferred room Room C | Approvals → Session requests: **Approve** → the New session dialog with the room prefilled → **Create session and approve** |
+| `/teacher/centers` as `teacher.downtown@…` | Every active branch, Downtown marked **You teach here** | Request a class or a one-time session at Nasr City or Al Nokhba (approving makes them a teacher there) |
+| Settings → General (`manager.downtown@…`) | **Teacher requests** switch (on) | Turn it off: a teacher who doesn't work at Downtown sees "This branch isn't taking requests right now"; Downtown's trusted teachers still can |
+
+- Both requests are written with the shared payload builders (`classRequestPayload` / `sessionRequestPayload`), once per teacher and type — a re-run is a no-op. `seed:verify` checks both. Walid's request at Downtown is pending, so the directory's one-pending-per-branch rule refuses him a second one there; ask Nasr City instead.
 
 ## Running it
 

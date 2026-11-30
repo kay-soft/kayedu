@@ -113,6 +113,18 @@ const CANCELLED: SessionStatus = "CANCELLED";
 
 export type ClassSlot = { dayOfWeek: number; startTime: string; endTime: string };
 
+/**
+ * Y9 (D-Y09): writes a caller adds to a create's own transaction — approving
+ * a teacher's request locks and resolves the request (`before`, which may also
+ * add the requester as this branch's teacher) and marks it approved (`after`).
+ * A hook refuses by throwing; the whole transaction, the class or session
+ * included, rolls back.
+ */
+export type WriteHooks = {
+  before?: (tx: Tx) => Promise<void>;
+  after?: (tx: Tx, createdId: string) => Promise<void>;
+};
+
 /** The R3 confirmation contract, required on every write here (R4). */
 export type ClassSessionsOptions = {
   confirmConflicts: boolean;
@@ -892,6 +904,8 @@ export async function createClassWithSessions(
   centerId: string,
   input: ClassInput & { slots: ClassSlot[] },
   options: ClassSessionsOptions,
+  /** Y9: extra writes on the SAME transaction — approving a request (`lib/db/approvals.ts`). */
+  hooks?: WriteHooks,
 ): Promise<CreateClassResult> {
   const periodError = classPeriodError(input.startDate, input.endDate);
   if (periodError) return { ok: false, error: periodError };
@@ -904,7 +918,12 @@ export async function createClassWithSessions(
   const seatError = seatSettingsError(input, rooms.set.rooms);
   if (seatError) return { ok: false, error: seatError };
 
-  return inClassTransaction(db, (tx) => writeClassWithSessions(tx, centerId, input, rooms.set.roomIds, options));
+  return inClassTransaction(db, async (tx) => {
+    await hooks?.before?.(tx);
+    const created = await writeClassWithSessions(tx, centerId, input, rooms.set.roomIds, options);
+    await hooks?.after?.(tx, created.classGroupId);
+    return created;
+  });
 }
 
 // ── Create, with a brand-new teacher (R6) ──────────────────────────────────
@@ -1773,8 +1792,10 @@ export type CreateManualSessionResult =
   | ConflictRefusal
   | { ok: false; error: ManualSessionError };
 
-type ManualSessionOptions = {
+export type ManualSessionOptions = {
   confirmConflicts: boolean;
+  /** Y9: extra writes on the SAME transaction (approving a request). */
+  hooks?: WriteHooks;
   actorUserId?: string | null;
   /** Injectable clock — the gate pins it; the app passes nothing. */
   now?: Date;
@@ -1888,6 +1909,8 @@ async function writeManualSession(
 ): Promise<CreateManualSessionResult> {
   try {
     return await db.$transaction(async (tx): Promise<CreateManualSessionResult> => {
+      // Y9: first, so a request's new teacher exists before the slot checks.
+      await options.hooks?.before?.(tx);
       const resolved = await data(tx);
       if (!resolved.ok) throw new ManualSessionRefusal(resolved);
       const shapeError = oneOffSessionShapeError({
@@ -1940,6 +1963,7 @@ async function writeManualSession(
           holiday,
         },
       });
+      await options.hooks?.after?.(tx, session.id);
       return { ok: true, sessionId: session.id, conflicts: options.confirmConflicts ? conflicts : [], holiday };
     }, WRITE_TRANSACTION_OPTIONS);
   } catch (error) {

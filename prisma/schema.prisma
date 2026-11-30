@@ -518,6 +518,8 @@ model Center {
   reservations      Reservation[]
   sessionBookings   SessionBooking[]
   changeRequests    ChangeRequest[]
+  // Y9 (D-Y09): teachers this branch no longer takes requests from.
+  teacherRequestBlocks TeacherRequestBlock[]
   studentBlocks     StudentBlock[]
   holidays          Holiday[]
   terms             CenterTerm[]
@@ -619,6 +621,11 @@ model CenterSettings {
   // every assistant page and read on the next request; the teacher is
   // unaffected. Edited in Settings → General (`center.settings.edit`).
   allowTeacherAssistants   Boolean        @default(true)
+  // Y9 (D-Y09): "Any teacher can send class and session requests". On, any
+  // teacher account may request here — this branch's trusted teachers and
+  // teachers who are not members (minus `TeacherRequestBlock`). Off, only this
+  // branch's trusted teachers. Edited in Settings → General.
+  openToTeacherRequests    Boolean        @default(true)
   createdAt                DateTime       @default(now())
   updatedAt                DateTime       @updatedAt
 }
@@ -1828,6 +1835,23 @@ model ChangeRequest {
   resolvedAt  DateTime?
   createdAt   DateTime            @default(now())
 
+  @@index([centerId])
+}
+
+/// Y9 (D-Y09): a teacher who is not a member here and whose requests this
+/// branch declined for good ("Block requests from this teacher" on Decline).
+/// While a row exists, the branch refuses every request from that account
+/// (`teacherRequestEligibility`); removing it in Settings → General lifts it.
+model TeacherRequestBlock {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // The requesting teacher's `User` id — a plain id, like `ChangeRequest.requestedBy`.
+  userId    String
+  createdBy String
+  createdAt DateTime @default(now())
+
+  @@unique([centerId, userId])
   @@index([centerId])
 }
 

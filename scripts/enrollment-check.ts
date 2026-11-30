@@ -18,7 +18,7 @@
  * `lib/capacity.ts`, `lib/db/sessions.ts` (`rescheduleSession`),
  * `lib/db/attendance.ts` (`createAttendance`/`updateAttendanceStatus`,
  * M15's `SessionClosedError`), `lib/db/payments.ts` (`recordPayment`) and
- * `lib/db/approvals.ts` (`resolveChangeRequest`) — against a throwaway
+ * `lib/db/approvals.ts` (`resolveChangeRequest`, `approveClassRequest`) — against a throwaway
  * center. Needs a reachable database and cleans up after itself.
  */
 import { readFileSync } from "node:fs";
@@ -45,10 +45,11 @@ import {
 } from "../lib/db/payment-methods.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { cancelBookingByStaff, requestBooking } from "../lib/db/session-bookings.ts";
-import { resolveChangeRequest } from "../lib/db/approvals.ts";
+import { approveClassRequest, resolveChangeRequest } from "../lib/db/approvals.ts";
+import { readClassRequest } from "../lib/teacher-requests.ts";
 import { changeStudentGradeHere, enrolAndCheckIn, enrolStudent, studentGradeCheck } from "../lib/db/staff-add.ts";
 import { gradeMismatches } from "../lib/grade-warning.ts";
-import { DEFAULT_TIMEZONE, todayInTimezone } from "../lib/scheduling.ts";
+import { DEFAULT_TIMEZONE, addDays, todayInTimezone } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
 
@@ -638,15 +639,51 @@ async function main() {
     "A zero-centre teacher's onboarding request is a plain PENDING NEW_CLASS ChangeRequest — no parallel table",
     onboardingRequest.status === "PENDING" && onboardingRequest.requestedBy === wanderingTeacher.id,
   );
-  const onboardingApproved = await resolveChangeRequest(prisma, centerId, onboardingRequest.id, "APPROVED", managerId);
+  // Y9 (D-Y09), OLD -> NEW: approving a NEW_CLASS request creates its class
+  // and, for a requester who is not a member, their membership — one
+  // transaction. A plain status flip refuses (needsClass).
+  const plainFlip = await resolveChangeRequest(prisma, centerId, onboardingRequest.id, "APPROVED", managerId);
   check(
-    "The centre resolves it through the exact same resolveChangeRequest path any other NEW_CLASS request uses",
-    onboardingApproved.ok && onboardingApproved.changeRequest.status === "APPROVED",
+    "A plain status flip no longer approves an onboarding request (needsClass) — it stays PENDING",
+    !plainFlip.ok && plainFlip.error === "needsClass",
+    JSON.stringify(plainFlip),
+  );
+  const onboardingRoom = await prisma.room.create({ data: scopedData(centerId, { name: "Onboarding room", capacity: 12 }) });
+  const onboardingStart = addDays(todayInTimezone(DEFAULT_TIMEZONE), 3);
+  const onboardingApproved = await approveClassRequest(
+    prisma,
+    centerId,
+    onboardingRequest.id,
+    {
+      subjectId: null,
+      gradeId: null,
+      educationSystemId: null,
+      roomId: onboardingRoom.id,
+      extraRoomIds: [],
+      price: 10_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 10,
+      lateThresholdMinutes: 5,
+      acceptsNewStudents: true,
+      requiresConfirmation: false,
+      startDate: onboardingStart,
+      endDate: addDays(onboardingStart, 21),
+      // The old payload reads as its one weekly row (Y9 readers).
+      slots: readClassRequest(onboardingRequest.payload).slots,
+    },
+    { actorUserId: managerId, confirmConflicts: true, can: () => true },
+  );
+  check(
+    "The centre approves it through approveClassRequest — the same path any other NEW_CLASS request uses",
+    onboardingApproved.ok &&
+      (await prisma.changeRequest.findUniqueOrThrow({ where: { id: onboardingRequest.id } })).status === "APPROVED",
     JSON.stringify(onboardingApproved),
   );
   check(
-    "Approving it does not create a Membership — staff still add the teacher through the ordinary flow (spec §4.1 item 9's decision record, unchanged by onboarding)",
-    (await prisma.membership.count({ where: { userId: wanderingTeacher.id } })) === 0,
+    "Approving it creates the requester's own Membership here (trusted) and the class, with no second User",
+    onboardingApproved.ok && onboardingApproved.membershipAdded &&
+      (await prisma.membership.count({ where: { centerId, userId: wanderingTeacher.id, role: "TEACHER", active: true, isTrustedTeacher: true } })) === 1 &&
+      (await prisma.classGroup.count({ where: { centerId, teacherId: wanderingTeacher.id } })) === 1,
   );
 
   await checkBookingSeats(centerId, teacher.id, managerId);

@@ -1,141 +1,254 @@
 "use client";
 
-import { BookOpen } from "lucide-react";
-import { useState } from "react";
+import { startTransition, useState, type FormEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateSessionRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { createSessionRequestAction } from "@/app/[locale]/(teacher)/teacher/sessions/actions";
+import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
-import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
+import { Field, FieldGrid } from "@/components/shared/field";
+import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
-import { EmptyState } from "@/components/shared/empty-state";
+import type { CatalogPickerData } from "@/lib/catalog-picker";
+import { cn } from "@/lib/utils";
+import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type TeacherClassOption = { value: string; label: string };
-export type RequestBranchOption = { id: string; name: string; classes: TeacherClassOption[] };
+
+export type RequestBranchOption = {
+  id: string;
+  name: string;
+  /** An active teacher here (Y9) — only a member has classes to ask an extra session on. */
+  member: boolean;
+  /** The teacher's own classes here. */
+  classes: TeacherClassOption[];
+  /** For a one-time session: a member's branch picks, else the active global catalog. */
+  catalog: CatalogPickerData;
+  /** The branch's active rooms — a preferred room is optional and only a wish. */
+  rooms: { value: string; label: string }[];
+};
+
+type Mode = "class" | "oneOff";
 
 /**
- * "Request new session" (spec §4.2 item 2, M10): a one-off session on one of
- * the teacher's own classes at one branch — free room/time is a center
- * manager's call at `/approvals`, same shape as the class-request form.
+ * "Request a new session" (spec §4.2 item 2; Y9, D-Y09): an extra session on
+ * one of the teacher's classes at a branch where they teach, or a one-time
+ * session (title, grade and subject, a proposed price), with the date, the
+ * time and an optional preferred room. The room set and the centre cut are
+ * never the teacher's to set — the branch decides both when it approves. A
+ * branch where the teacher is not a member offers only the one-time session
+ * and asks for their contact.
  *
- * U7: the form names its branch. `branches` lists only the branches where
- * this teacher may request (trusted, `changeRequest.create`); with more than
- * one, a Branch select comes first and the class list follows it. The action
- * re-resolves the posted branch and re-checks the class there.
+ * U7: the form names its branch; with more than one, a Branch select comes
+ * first and the rest follows it. The action re-resolves the posted branch and
+ * re-checks the class there. The form keeps what was typed after a refusal.
  */
 export function SessionRequestForm({
   branches,
   teacherId,
+  contact,
+  onCancel,
 }: {
   branches: RequestBranchOption[];
   /** W7b: set on an assistant's page — the request is filed for this teacher (D-W37). */
   teacherId?: string;
+  contact?: RequestContact;
+  onCancel?: () => void;
 }) {
-  const t = useTranslations("TeacherSessions.request");
+  const t = useTranslations("TeacherRequests.session");
+  const tShared = useTranslations("TeacherRequests");
   const tScope = useTranslations("TeacherScope");
-  const tErrors = useTranslations("TeacherSessions.errors");
+  const tErrors = useTranslations("TeacherRequests.errors");
   const locale = useLocale();
   const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
-  const classes = branches.find((branch) => branch.id === branchId)?.classes ?? [];
+  const branch = branches.find((entry) => entry.id === branchId) ?? null;
+  const hasClasses = Boolean(branch && branch.member && branch.classes.length > 0);
+  const [chosenMode, setMode] = useState<Mode>("class");
+  const mode: Mode = hasClasses ? chosenMode : "oneOff";
+  const [round, setRound] = useState(0);
 
-  const [state, formAction] = useGuardedActionState(
-    teacherId ? assistantCreateSessionRequestAction : createSessionRequestAction,
-    IDLE_TEACHER_STATE,
-  );
+  const send = teacherId ? assistantCreateSessionRequestAction : createSessionRequestAction;
+  const [state, formAction] = useGuardedActionState(async (previous: TeacherActionState, formData: FormData) => {
+    const next = await send(previous, formData);
+    // A sent request clears the form (a fresh mount); a refusal keeps it.
+    if (next.status === "created") setRound((value) => value + 1);
+    return next;
+  }, IDLE_TEACHER_STATE);
 
-  if (branches.every((branch) => branch.classes.length === 0)) {
-    return <EmptyState compact icon={<BookOpen />} title={t("noClasses")} description={t("noClassesHint")} />;
+  const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => formAction(formData));
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-3" noValidate>
+    <form key={round} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
       <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="kind" value="session" />
+      <input type="hidden" name="mode" value={mode} />
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "created" ? (
-        <FormMessage tone="success">{t("submitted")}</FormMessage>
+        <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
 
       {branches.length > 1 ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="session-request-branch" className="text-xs font-medium text-text-secondary">
-            {tScope("branch")}
-          </label>
-          <Select
-            id="session-request-branch"
-            name="centerId"
-            value={branchId}
-            onValueChange={setBranchId}
-            placeholder={tScope("branchPlaceholder")}
-            required
-            options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
-          />
-        </div>
+        <FieldGrid>
+          <Field id="session-request-branch" label={tScope("branch")}>
+            <Select
+              id="session-request-branch"
+              name="centerId"
+              value={branchId}
+              onValueChange={setBranchId}
+              placeholder={tScope("branchPlaceholder")}
+              required
+              options={branches.map((entry) => ({
+                value: entry.id,
+                label: entry.member ? entry.name : `${entry.name} · ${tShared("notMemberTag")}`,
+              }))}
+            />
+          </Field>
+        </FieldGrid>
       ) : null}
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="session-request-class" className="text-xs font-medium text-text-secondary">
-          {t("class")}
-        </label>
-        {/* Keyed by branch: picking another branch clears the class. */}
-        <Select key={branchId} id="session-request-class" name="classGroupId" required disabled={!branchId}>
-          <option value="" disabled>
-            {t("classPlaceholder")}
-          </option>
-          {classes.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
+      <div key={branchId} className="flex flex-col gap-4">
+        {branch && !branch.member && contact ? (
+          <RequestContactFields idPrefix="session-request" contact={contact} error={error("contactPhone")} />
+        ) : null}
+
+        <div
+          role="group"
+          aria-label={t("modeLabel")}
+          className="flex h-11 items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:max-w-md"
+        >
+          {(["class", "oneOff"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={mode === value}
+              disabled={value === "class" && !hasClasses}
+              onClick={() => setMode(value)}
+              className={cn(
+                "flex h-full min-w-11 flex-1 items-center justify-center rounded-md px-3 text-sm font-medium",
+                "transition-ui focus-ring disabled:cursor-not-allowed disabled:opacity-50",
+                mode === value
+                  ? "bg-surface text-text-primary shadow-card"
+                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary active:bg-surface-active",
+              )}
+            >
+              {value === "class" ? t("modeClass") : t("modeOneOff")}
+            </button>
           ))}
-        </Select>
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="session-request-date" className="text-xs font-medium text-text-secondary">
-            {t("date")}
-          </label>
-          <DatePicker id="session-request-date" name="date" required />
-          {state.fieldErrors?.date ? (
-            <FieldError>{tErrors(state.fieldErrors.date)}</FieldError>
-          ) : null}
         </div>
-        <TimeRangeFields
-          idPrefix="session-request-time"
-          startLabel={t("start")}
-          endLabel={t("end")}
-          error={
-            state.fieldErrors?.startTime || state.fieldErrors?.endTime
-              ? tErrors((state.fieldErrors.startTime ?? state.fieldErrors.endTime)!)
-              : undefined
-          }
-          required
-          className="sm:col-span-2"
-        />
+        <p className="-mt-2 text-xs text-text-muted">
+          {mode === "class" ? t("modeClassHint") : branch && !branch.member ? t("modeOneOffTeachHereHint") : t("modeOneOffHint")}
+        </p>
+
+        {mode === "class" ? (
+          <FieldGrid>
+            <Field id="session-request-class" label={t("class")} error={error("classGroupId")}>
+              <Select id="session-request-class" name="classGroupId" defaultValue="" required>
+                <option value="" disabled>
+                  {t("classPlaceholder")}
+                </option>
+                {(branch?.classes ?? []).map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </FieldGrid>
+        ) : (
+          <FieldGrid cols={3}>
+            <Field id="session-request-title" label={t("titleField")} error={error("title")} className="col-span-full">
+              <Input id="session-request-title" name="title" maxLength={80} required />
+            </Field>
+            <CatalogPickerFields
+              idPrefix="session-request"
+              data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
+              systemName={null}
+              noneLabel={t("none")}
+              errors={{ gradeId: error("gradeId"), subjectId: error("subjectId") }}
+            />
+            <Field
+              id="session-request-proposedPrice"
+              label={t("proposedPrice")}
+              hint={t("proposedPriceHint")}
+              optional
+              error={error("proposedPrice")}
+            >
+              <Input
+                id="session-request-proposedPrice"
+                name="proposedPrice"
+                type="number"
+                dir="ltr"
+                inputMode="decimal"
+                min={0}
+                step="0.01"
+              />
+            </Field>
+          </FieldGrid>
+        )}
+
+        <FieldGrid cols={3}>
+          <Field id="session-request-date" label={t("date")} error={error("date")}>
+            <DatePicker id="session-request-date" name="date" required />
+          </Field>
+          <TimeRangeFields
+            idPrefix="session-request-time"
+            startLabel={t("start")}
+            endLabel={t("end")}
+            error={error("startTime") ?? error("endTime")}
+            required
+            className="@lg:col-span-2"
+          />
+        </FieldGrid>
+
+        <FieldGrid>
+          <Field
+            id="session-request-room"
+            label={t("preferredRoom")}
+            hint={t("preferredRoomHint")}
+            optional
+            error={error("preferredRoomId")}
+          >
+            <Select id="session-request-room" name="preferredRoomId" defaultValue="">
+              <option value="">{t("preferredRoomNone")}</option>
+              {(branch?.rooms ?? []).map((room) => (
+                <option key={room.value} value={room.value}>
+                  {room.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </FieldGrid>
+
+        <Field id="session-request-note" label={t("note")} optional error={error("note")}>
+          <Textarea id="session-request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />
+        </Field>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="session-request-note" className="text-xs font-medium text-text-secondary">
-          {t("note")}
-        </label>
-        <Textarea
-          id="session-request-note"
-          name="note"
-          maxLength={300}
-          placeholder={t("notePlaceholder")}
-          rows={2}
-        />
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <SubmitButton className="w-full sm:w-auto">{t("submit")}</SubmitButton>
+        {onCancel ? (
+          <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>
+            {tShared("cancel")}
+          </Button>
+        ) : null}
       </div>
-
-      <SubmitButton className="self-start">{t("submit")}</SubmitButton>
     </form>
   );
 }

@@ -4,8 +4,9 @@
  * `check:permissions` and `seed:verify` fail until this list is updated too.
  * Shared so the two cannot drift apart (they did, at U9 — `profile`).
  * W7a (D-W36): + "assistants". W8a (D-W38): + "workspaces". W8d (D-W41): + "earnings".
+ * Y9 (D-Y09): + "centers" (the centre directory, for every teacher).
  */
-export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "assessments", "approvals", "earnings", "settlements", "assistants", "workspaces", "profile"];
+export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "centers", "assessments", "approvals", "earnings", "settlements", "assistants", "workspaces", "profile"];
 
 /**
  * The minimal shell of a teacher with no branch but a PERSONAL workspace —

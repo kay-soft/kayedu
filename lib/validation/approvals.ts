@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { localeSchema } from "./auth";
-import { confirmConflictsField, type SlotConflictState } from "./room-set";
+import type { SlotConflictState } from "./room-set";
 
 /**
  * The Approvals screen's schemas (M6/M7/M8 gap, closed at this milestone —
@@ -18,9 +18,16 @@ export const approvalIdSchema = z.object({
   id: recordId,
 });
 
-/** Accepting a NEW_SESSION request (R3: may need a double-booking confirmed). */
-export const approveSessionRequestSchema = approvalIdSchema.extend({
-  confirmConflicts: confirmConflictsField,
+/**
+ * Declining a teacher's class or session request (Y9, D-Y09): `block` —
+ * "Block requests from this teacher", offered for a non-member only (the data
+ * layer refuses it for a member).
+ */
+export const declineRequestSchema = approvalIdSchema.extend({
+  block: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
 });
 
 export type ApprovalsActionState = SlotConflictState & {

@@ -2183,7 +2183,9 @@ async function sec2cAssertions() {
     const bookingCountBody = scopedSource.slice(bookingCountStart, scopedSource.indexOf("listConfirmedForSession", bookingCountStart));
     const changeRequestLists = page.match(/changeRequests\.list\(/g) ?? [];
     return [
-      ["a requester who already teaches somewhere is refused on the server (alreadyTeaching)", /roles\.includes\("TEACHER"\)/.test(action) && /alreadyTeaching/.test(action)],
+      // Y9 (D-Y09), OLD -> NEW: "teach-here refused to anyone who already teaches" -> allowed.
+      // What still holds: the branch's own rule (open, not blocked, a member uses their own forms).
+      ["a teacher who teaches elsewhere may ask (no alreadyTeaching); the branch's rule is applied on the server", !/alreadyTeaching/.test(action) && /requestRefusal\(/.test(action) && /teacherRequestStanding\(/.test(action)],
       ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in RATE_LIMITS && "teachRequestPerIp" in RATE_LIMITS],
       ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
       [

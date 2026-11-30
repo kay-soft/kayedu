@@ -1,6 +1,7 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -57,6 +58,7 @@ import { setCenterLogoPath } from "@/lib/db/platform";
 import { readRasterImage, removeStoredObject, uploadCenterLogo } from "@/lib/db/storage";
 import { LOGOS_BUCKET, MAX_LOGO_BYTES } from "@/lib/storage-paths";
 import { localeSchema } from "@/lib/validation/auth";
+import { removeTeacherRequestBlock } from "@/lib/db/teacher-requests";
 
 /**
  * Center configuration (M2). Every action follows docs/02 §7:
@@ -736,6 +738,7 @@ export async function saveGeneralSettingsAction(
     centerDataVisibilityDays,
     teacherDataVisibilityDays,
     publicListing,
+    openToTeacherRequests,
   } = parsed.data;
 
   const before = await scope.db.settings.get();
@@ -750,6 +753,7 @@ export async function saveGeneralSettingsAction(
     centerDataVisibilityDays,
     teacherDataVisibilityDays,
     publicListing,
+    openToTeacherRequests,
   });
 
   // The default center cut is money configuration, so the change is audited
@@ -773,6 +777,7 @@ export async function saveGeneralSettingsAction(
           teacherDataVisibilityDays: before.teacherDataVisibilityDays,
           teacherEditDeadlineHours: before.teacherEditDeadlineHours,
           publicListing: before.publicListing,
+          openToTeacherRequests: before.openToTeacherRequests,
         }
       : null,
     after: {
@@ -788,12 +793,42 @@ export async function saveGeneralSettingsAction(
       teacherEditDeadlineHours,
       // F5: listing on the public Explore pages.
       publicListing,
+      // Y9: who may send this branch class and session requests.
+      openToTeacherRequests,
       // Y5: allowTeacherAssistants left this form — the admin writer audits it.
     },
   });
 
   revalidateSettings(locale);
   return { status: "saved" };
+}
+
+// ── Teacher request blocks (Y9, D-Y09) ────────────────────────────────────
+
+const removeRequestBlockSchema = z.object({ locale: localeSchema, id: z.string().trim().min(1).max(64) });
+
+/**
+ * Settings → General → "Blocked from sending requests": lifts one block, so
+ * that teacher may ask this branch again (while it is open to requests). The
+ * same right as the rest of the page (`center.settings.edit`); audited
+ * `teacherRequestBlock.delete` by the data layer, ids only.
+ */
+export async function removeTeacherRequestBlockAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const scope = await editorScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = removeRequestBlockSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+
+  const result = await removeTeacherRequestBlock(prisma, scope.ctx.center.id, parsed.data.id, scope.ctx.user.id);
+  if (!result.ok) return { error: result.error };
+
+  revalidateSettings(parsed.data.locale);
+  return { status: "deleted" };
 }
 
 // ── ID-card customization ──────────────────────────────────────────────────

@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ShareType } from "@prisma/client";
 
 import { createSessionAction } from "@/app/[locale]/(center)/sessions/actions";
+import { approveSessionRequestAction } from "@/app/[locale]/(center)/approvals/request-actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { RoomSetPicker, type RoomOption } from "@/components/center/room-set-picker";
 import {
@@ -51,6 +52,33 @@ export type NewSessionClassOption = {
 };
 
 type Mode = "class" | "oneOff";
+
+/**
+ * Y9 (D-Y09) — the dialog opened by **Approve** on a teacher's session
+ * request: its kind (an extra session on the requester's class, or one-time)
+ * and its class are the request's; the teacher is the requester (shown, never
+ * posted); everything else — date, times, rooms, and a one-time session's
+ * title, catalog pick, price and cut — is prefilled and editable. Saving
+ * approves the request in the same transaction as the session.
+ */
+export type SessionRequestPrefill = {
+  id: string;
+  mode: Mode;
+  teacher: { userId: string; name: string; member: boolean };
+  classGroupId: string | null;
+  classLabel: string | null;
+  date: string;
+  startTime: string;
+  endTime: string;
+  /** The teacher's preferred room, else (an extra session) the class's primary room. */
+  roomId: string | null;
+  extraRoomIds: string[];
+  title: string;
+  subjectId: string;
+  gradeId: string;
+  /** EGP as typed — the teacher's proposal, "" when none. */
+  price: string;
+};
 
 /** Errors the conflict notice already explains — never shown twice. */
 const CONFLICT_ERRORS = new Set(["conflict", "conflictsNeedConfirmation"]);
@@ -110,7 +138,7 @@ export function NewSessionDialog(props: NewSessionProps) {
   );
 }
 
-function NewSessionDialogContent({
+export function NewSessionDialogContent({
   open,
   onOpenChange,
   classes,
@@ -121,7 +149,13 @@ function NewSessionDialogContent({
   defaultCut,
   todayIso,
   noneLabel,
-}: NewSessionProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  request,
+}: NewSessionProps & {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Y9 — approve a teacher's request with this session (see `SessionRequestPrefill`). */
+  request?: SessionRequestPrefill;
+}) {
   const t = useTranslations("Sessions.newSession");
   const tPickers = useTranslations("Pickers.class");
   const tClasses = useTranslations("Classes");
@@ -130,17 +164,23 @@ function NewSessionDialogContent({
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
   const router = useRouter();
-  const [state, formAction, pending] = useGuardedActionState(createSessionAction, IDLE_SESSION_STATE);
+  const [state, formAction, pending] = useGuardedActionState(
+    request ? approveSessionRequestAction : createSessionAction,
+    IDLE_SESSION_STATE,
+  );
 
   const hasClasses = classes.length > 0;
-  const [mode, setMode] = useState<Mode>(hasClasses ? "class" : "oneOff");
-  const [classGroupId, setClassGroupId] = useState("");
-  const [teacherId, setTeacherId] = useState("");
-  const [date, setDate] = useState(todayIso);
-  const [time, setTime] = useState({ start: "", end: "" });
+  const [mode, setMode] = useState<Mode>(request?.mode ?? (hasClasses ? "class" : "oneOff"));
+  const [classGroupId, setClassGroupId] = useState(request?.classGroupId ?? "");
+  // Y9: a request's teacher is the requester. A non-member has no booking
+  // here yet; the live preview then checks nothing for them (the save, which
+  // adds them first, still checks the rooms and refuses with the list).
+  const [teacherId, setTeacherId] = useState(request?.teacher.userId ?? "");
+  const [date, setDate] = useState(request?.date || todayIso);
+  const [time, setTime] = useState({ start: request?.startTime ?? "", end: request?.endTime ?? "" });
   const [roomSet, setRoomSet] = useState<{ roomId: string | null; extraRoomIds: string[] }>({
-    roomId: null,
-    extraRoomIds: [],
+    roomId: request?.roomId ?? null,
+    extraRoomIds: request?.extraRoomIds ?? [],
   });
   // Bumped whenever a class fills the room set, so the picker remounts on it.
   const [roomKey, setRoomKey] = useState(0);
@@ -150,7 +190,7 @@ function NewSessionDialogContent({
       ? piastresToInputValue(defaultCut.centerShareValue)
       : String(defaultCut.centerShareValue),
   );
-  const [price, setPrice] = useState("");
+  const [price, setPrice] = useState(request?.price ?? "");
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
   const [confirmZeroPrice, setConfirmZeroPrice] = useState(false);
 
@@ -234,7 +274,15 @@ function NewSessionDialogContent({
 
   // The teacher belongs with the session itself (Y4, docs/04 §15: a card of one
   // field is not a card), so it is drawn inside "Session" in both modes.
-  const teacherField = (
+  const teacherField = request ? (
+    <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+      <span className="text-xs font-medium text-text-muted">{tClasses("fields.teacher")}</span>
+      <span className="font-medium text-text-primary">{request.teacher.name}</span>
+      <span className="text-xs text-text-secondary">
+        {request.teacher.member ? tClasses("request.teacherMember") : tClasses("request.teacherNew")}
+      </span>
+    </div>
+  ) : (
     <Field
       id="new-session-teacher"
       label={tClasses("fields.teacher")}
@@ -260,16 +308,17 @@ function NewSessionDialogContent({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      title={t("title")}
-      description={t("description")}
+      title={request ? t("request.title") : t("title")}
+      description={request ? t("request.description") : t("description")}
       formProps={{ onSubmit, noValidate: true }}
       cancelLabel={tCommon("cancel")}
-      submitLabel={t("submit")}
+      submitLabel={request ? t("request.submit") : t("submit")}
       submitPending={pending}
       submitDisabled={conflicts.blocked}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="mode" value={mode} />
+      {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
         {state.error && !CONFLICT_ERRORS.has(state.error) ? (
@@ -278,6 +327,13 @@ function NewSessionDialogContent({
 
         <DialogSections>
           <FormSection title={tSections("session")} icon={<Layers />} wide>
+            {request ? (
+              <p className="text-sm font-medium text-text-primary">
+                {request.mode === "class"
+                  ? t("request.extraOn", { class: request.classLabel ?? noneLabel })
+                  : t("request.oneOff")}
+              </p>
+            ) : (
             <div
               role="group"
               aria-label={t("modeLabel")}
@@ -302,11 +358,14 @@ function NewSessionDialogContent({
                 </button>
               ))}
             </div>
+            )}
             <p className="-mt-1 text-xs text-text-muted">
               {mode === "class" ? t("modeClassHint") : t("modeOneOffHint")}
             </p>
 
-            {mode === "class" ? (
+            {mode === "class" && request ? (
+              teacherField
+            ) : mode === "class" ? (
               <FieldGrid>
               <Field id="new-session-class" label={t("class")} error={error("classGroupId")}>
                 <Combobox
@@ -338,6 +397,7 @@ function NewSessionDialogContent({
                     id="new-session-title"
                     name="title"
                     maxLength={80}
+                    defaultValue={request?.title}
                     required
                     aria-invalid={state.fieldErrors?.title ? true : undefined}
                   />
@@ -345,6 +405,7 @@ function NewSessionDialogContent({
                 <CatalogPickerFields
                   idPrefix="new-session"
                   data={catalog}
+                  defaultValues={request ? { educationSystemId: "", gradeId: request.gradeId, subjectId: request.subjectId } : undefined}
                   systemName={null}
                   noneLabel={noneLabel}
                   errors={{ gradeId: error("gradeId"), subjectId: error("subjectId") }}
@@ -360,7 +421,7 @@ function NewSessionDialogContent({
               <DatePicker
                 id="new-session-date"
                 name="date"
-                defaultValue={todayIso}
+                defaultValue={request?.date || todayIso}
                 todayIso={todayIso}
                 onValueChange={setDate}
                 required

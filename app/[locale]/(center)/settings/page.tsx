@@ -1,6 +1,10 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { GeneralSettingsForm } from "@/app/[locale]/(center)/settings/general-form";
+import { TeacherRequestBlocks } from "@/app/[locale]/(center)/settings/teacher-request-blocks";
+import { prisma } from "@/lib/db/client";
+import { listTeacherRequestBlocks } from "@/lib/db/teacher-requests";
+import { formatDate } from "@/lib/format";
 import { SectionHeader } from "@/components/shared/section-header";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -18,8 +22,12 @@ export default async function GeneralSettingsPage() {
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "center.settings.edit");
 
-  const settings = await scoped(ctx).settings.get();
+  const [settings, blocks] = await Promise.all([
+    scoped(ctx).settings.get(),
+    listTeacherRequestBlocks(prisma, ctx.center.id),
+  ]);
   const t = await getTranslations("Settings.general");
+  const locale = await getLocale();
 
   return (
     <div className="flex flex-col gap-6">
@@ -39,7 +47,19 @@ export default async function GeneralSettingsPage() {
           centerDataVisibilityDays: settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
           teacherDataVisibilityDays: settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS,
           publicListing: settings?.publicListing ?? true,
+          openToTeacherRequests: settings?.openToTeacherRequests ?? true,
         }}
+      />
+
+      {/* Y9 (D-Y09): teachers this branch declined for good — outside the
+          general form (its own Remove per row). */}
+      <TeacherRequestBlocks
+        blocks={blocks.map((block) => ({
+          id: block.id,
+          name: block.name,
+          email: block.email,
+          since: formatDate(block.createdAt, locale),
+        }))}
       />
     </div>
   );

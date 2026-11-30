@@ -83,6 +83,7 @@ import { hashAssistantCode } from "../lib/db/assistants.ts";
 import { ownedWorkspaceSources, sourceEarnings } from "../lib/db/teacher-earnings.ts";
 import { ownedWorkspaceWhere } from "../lib/db/workspaces.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { readClassRequest, readSessionRequest } from "../lib/teacher-requests.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   FIXTURE_STALE_AFTER_MS,
@@ -280,6 +281,32 @@ async function main() {
   if (walid) {
     const relations = await resolveCenterRelations(prisma, walid.id);
     check("The zero-centre teacher resolves no centre (lands on the centre directory)", relations.length === 0);
+    // Y9 (D-Y09): their pending teach-here request at Downtown carries the full proposal.
+    const teachHere = await prisma.changeRequest.findFirst({
+      where: { requestedBy: walid.id, type: "NEW_CLASS", status: "PENDING", center: { slug: "center-60-downtown" } },
+    });
+    const details = teachHere ? readClassRequest(teachHere.payload) : null;
+    check(
+      "Y9: teacher.new has a PENDING full class request at Downtown (two weekly rows, a period, a proposed price, joining, a phone)",
+      details !== null && details.slots.length === 2 && details.startDate !== null && details.proposedPrice !== null &&
+        details.sessionBookingMode !== null && details.contactPhone !== null,
+      details ? JSON.stringify(details) : "missing",
+    );
+  }
+  const salma = byEmail.get(mail("teacher.nasrcity"));
+  if (salma) {
+    const sessionRequest = await prisma.changeRequest.findFirst({
+      where: { requestedBy: salma.id, type: "NEW_SESSION", status: "PENDING", center: { slug: "center-60-nasr-city" } },
+    });
+    const details = sessionRequest ? readSessionRequest(sessionRequest.payload) : null;
+    const ownClass = details?.classGroupId
+      ? await prisma.classGroup.count({ where: { id: details.classGroupId, teacherId: salma.id, centerId: sessionRequest!.centerId } })
+      : 0;
+    check(
+      "Y9: teacher.nasrcity has a PENDING session request at Nasr City on her own class, with a preferred room",
+      details !== null && ownClass === 1 && details.preferredRoomId !== null,
+      details ? JSON.stringify(details) : "missing",
+    );
   }
 
   const studentAccounts = accounts.filter((account) => account.role.startsWith("Student"));

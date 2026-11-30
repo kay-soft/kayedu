@@ -1,0 +1,114 @@
+import type { TermOption } from "@/components/center/class-period-fields";
+import type { RequestContact } from "@/components/teacher/request-contact-fields";
+import type { TenantContext } from "@/lib/auth/tenant";
+import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { buildCatalogPicker, type CatalogPickerData } from "@/lib/catalog-picker";
+import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
+import { listCenterTerms } from "@/lib/db/terms";
+import { prisma } from "@/lib/db/client";
+import { scoped } from "@/lib/db/scoped";
+import { scopedWhere } from "@/lib/db/tenant-scope";
+import { formatPhone } from "@/lib/phone";
+import { dateKey } from "@/lib/scheduling";
+
+/**
+ * What the teacher's request forms offer per branch (Y9, D-Y09). Every read
+ * is one branch's own, run per branch and unioned in memory (CLAUDE.md rule
+ * 1) — never a `where` across branches. A branch where the teacher is a member
+ * offers its own catalog picks, terms, rooms and the teacher's classes; a
+ * branch where they are not offers the active **global** catalog (the branch
+ * decides at approval, as the M15 directory did) and its terms and rooms.
+ */
+
+const byLabel = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+/** The active global catalog, system → grade → subject (U3). */
+export async function globalRequestCatalog(locale: string): Promise<CatalogPickerData> {
+  const [systems, subjects, grades] = await Promise.all([
+    listCatalogEducationSystems(prisma),
+    listCatalogSubjects(prisma),
+    listCatalogGrades(prisma),
+  ]);
+  const pick = <T extends { nameAr: string; nameEn: string }>(row: T) => ({
+    ...row,
+    name: catalogLabel(locale, row),
+    active: true,
+    catalogActive: true,
+  });
+  return buildCatalogPicker(
+    {
+      systems: systems.map(pick).sort(byLabel),
+      // Y7: grades keep their year order.
+      grades: grades.map(pick),
+      subjects: subjects.map(pick).sort(byLabel),
+    },
+    (name) => name,
+  );
+}
+
+/** A member branch's own catalog picks (only entries still on offer are choosable). */
+export async function branchRequestCatalog(ctx: TenantContext, inactiveLabel: string): Promise<CatalogPickerData> {
+  const db = scoped(ctx);
+  const [systems, subjects, grades] = await Promise.all([
+    db.educationSystems.list(),
+    db.subjects.list(),
+    db.grades.list(),
+  ]);
+  return buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${inactiveLabel}`);
+}
+
+/** One branch's active terms and rooms — the period presets and the preferred-room list. */
+export async function branchRequestExtras(
+  centerId: string,
+): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[] }> {
+  const [terms, rooms] = await Promise.all([
+    listCenterTerms(prisma, centerId, { activeOnly: true }),
+    prisma.room.findMany({
+      where: scopedWhere(centerId, { active: true }),
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+    }),
+  ]);
+  return {
+    terms: terms.map((term) => ({
+      id: term.id,
+      name: term.name,
+      startDate: dateKey(term.startDate),
+      endDate: dateKey(term.endDate),
+    })),
+    rooms: rooms.map((room) => ({ value: room.id, label: room.name })),
+  };
+}
+
+/** The teacher's own active classes at one branch (an extra-session request names one). */
+export async function ownClassOptions(
+  ctx: TenantContext,
+  locale: string,
+  noneLabel: string,
+): Promise<{ value: string; label: string }[]> {
+  const classes = await scoped(ctx).classGroups.list({ teacherId: ctx.user.id, active: true });
+  return classes.map((classGroup) => ({
+    value: classGroup.id,
+    label:
+      [
+        classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
+        classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ") || noneLabel,
+  }));
+}
+
+/** The signed-in account's own name, email and phone, for a request to a branch they don't teach at. */
+export async function requestContactFor(userId: string): Promise<RequestContact> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { firstName: true, lastName: true, email: true, contactPhone: true, phone: true },
+  });
+  const phone = user?.contactPhone ?? user?.phone ?? null;
+  return {
+    name: user ? `${user.firstName} ${user.lastName}`.trim() : "",
+    email: user?.email ?? null,
+    phone: phone ? formatPhone(phone) : "",
+  };
+}

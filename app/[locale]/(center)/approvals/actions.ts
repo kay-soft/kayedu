@@ -5,19 +5,13 @@ import { revalidatePath } from "next/cache";
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
 import { approveAccountClaim, rejectAccountClaim } from "@/lib/db/account-claims";
-import { resolveChangeRequest, resolveSessionRequest } from "@/lib/db/approvals";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { confirmReservation, rejectReservation } from "@/lib/db/reservations";
 import { cancelBookingByStaff, confirmBooking, rejectBooking } from "@/lib/db/session-bookings";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { describeConflicts } from "@/lib/db/slot-conflicts";
-import {
-  approvalIdSchema,
-  approveSessionRequestSchema,
-  type ApprovalsActionState,
-} from "@/lib/validation/approvals";
+import { approvalIdSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 
 /**
@@ -46,63 +40,9 @@ function revalidateApprovals(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerApprovals}`);
 }
 
-export async function approveChangeRequestAction(
-  _state: ApprovalsActionState,
-  formData: FormData,
-): Promise<ApprovalsActionState> {
-  const ctx = await approvalsScope();
-  if (isPickBranch(ctx)) return ctx;
-  if (!ctx) return FORBIDDEN;
-
-  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id } = parsed.data;
-
-  const result = await resolveChangeRequest(prisma, ctx.center.id, id, "APPROVED", ctx.user.id);
-  if (!result.ok) return { error: result.error };
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "changeRequest.approve",
-    entityType: "ChangeRequest",
-    entityId: id,
-    before: { status: "PENDING" },
-    after: { status: "APPROVED" },
-  });
-
-  revalidateApprovals(locale);
-  return { status: "approved" };
-}
-
-export async function declineChangeRequestAction(
-  _state: ApprovalsActionState,
-  formData: FormData,
-): Promise<ApprovalsActionState> {
-  const ctx = await approvalsScope();
-  if (isPickBranch(ctx)) return ctx;
-  if (!ctx) return FORBIDDEN;
-
-  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id } = parsed.data;
-
-  const result = await resolveChangeRequest(prisma, ctx.center.id, id, "DECLINED", ctx.user.id);
-  if (!result.ok) return { error: result.error };
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "changeRequest.decline",
-    entityType: "ChangeRequest",
-    entityId: id,
-    before: { status: "PENDING" },
-    after: { status: "DECLINED" },
-  });
-
-  revalidateApprovals(locale);
-  return { status: "declined" };
-}
+// Y9 (D-Y09): approving a class or session request opens the New class / New
+// session dialog and posts to `request-actions.ts`; declining (with the
+// optional block) is there too.
 
 export async function approveReservationAction(
   _state: ApprovalsActionState,
@@ -237,101 +177,6 @@ export async function cancelBookingAction(
   revalidateApprovals(locale);
   revalidatePath(`/${locale}${ROUTES.centerSession(result.booking.sessionId)}`);
   return { status: "cancelled" };
-}
-
-// ── ChangeRequest type NEW_SESSION (M10) ────────────────────────────────────
-// Unlike NEW_CLASS, accepting immediately creates the `Session` — the
-// request's own `ClassGroup` already has its price/cut decided, so there is
-// no missing-money problem to defer (see the decision record in
-// lib/db/approvals.ts).
-
-export async function approveSessionRequestAction(
-  _state: ApprovalsActionState,
-  formData: FormData,
-): Promise<ApprovalsActionState> {
-  const ctx = await approvalsScope();
-  if (isPickBranch(ctx)) return ctx;
-  if (!ctx) return FORBIDDEN;
-
-  const parsed = approveSessionRequestSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id, confirmConflicts } = parsed.data;
-
-  // R3: a double-booking is refused with its conflict list — DENY always,
-  // WARN until the approver ticks "I understand" (audited by the data layer).
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
-  const result = await resolveSessionRequest(
-    prisma,
-    ctx.center.id,
-    id,
-    "APPROVED",
-    ctx.user.id,
-    policy,
-    locale,
-    { confirmConflicts, actorUserId: ctx.user.id },
-  );
-  if (!result.ok) {
-    if ("conflicts" in result) {
-      return {
-        error: result.error,
-        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, 30)),
-        conflictPolicy: policy,
-      };
-    }
-    return { error: result.error };
-  }
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "changeRequest.approve",
-    entityType: "ChangeRequest",
-    entityId: id,
-    before: { status: "PENDING" },
-    after: { status: "APPROVED", sessionId: result.session?.id },
-  });
-
-  revalidateApprovals(locale);
-  return { status: "approved" };
-}
-
-export async function declineSessionRequestAction(
-  _state: ApprovalsActionState,
-  formData: FormData,
-): Promise<ApprovalsActionState> {
-  const ctx = await approvalsScope();
-  if (isPickBranch(ctx)) return ctx;
-  if (!ctx) return FORBIDDEN;
-
-  const parsed = approvalIdSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, id } = parsed.data;
-
-  const result = await resolveSessionRequest(
-    prisma,
-    ctx.center.id,
-    id,
-    "DECLINED",
-    ctx.user.id,
-    ctx.settings?.scheduleConflictPolicy ?? "WARN",
-    locale,
-    // Declining writes no slot; the flag is required but has nothing to confirm.
-    { confirmConflicts: false, actorUserId: ctx.user.id },
-  );
-  if (!result.ok) return { error: result.error };
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "changeRequest.decline",
-    entityType: "ChangeRequest",
-    entityId: id,
-    before: { status: "PENDING" },
-    after: { status: "DECLINED" },
-  });
-
-  revalidateApprovals(locale);
-  return { status: "declined" };
 }
 
 // ── Account claims (SEC-2a, D-01) ───────────────────────────────────────────

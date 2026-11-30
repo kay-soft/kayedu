@@ -2,32 +2,43 @@ import { ClipboardCheck } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AccountClaimActions } from "@/app/[locale]/(center)/approvals/account-claim-actions";
-import { ChangeRequestActions } from "@/app/[locale]/(center)/approvals/change-request-actions";
+import { ApprovalFilters } from "@/app/[locale]/(center)/approvals/approval-filters";
 import { ReservationActions } from "@/app/[locale]/(center)/approvals/reservation-actions";
-import { SessionRequestActions } from "@/app/[locale]/(center)/approvals/session-request-actions";
+import {
+  TeacherRequestActions,
+  type ApproveDialogData,
+} from "@/app/[locale]/(center)/approvals/teacher-request-actions";
 import { approveBookingAction, declineBookingAction } from "@/app/[locale]/(center)/approvals/actions";
+import type { ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
+import type { NewSessionClassOption, SessionRequestPrefill } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { BookingActions } from "@/components/center/booking-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
-import { RequestCard } from "@/components/shared/request-card";
+import { RequestCard, type RequestDetail } from "@/components/shared/request-card";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { SectionHeader } from "@/components/shared/section-header";
 import { getPendingApprovalCounts } from "@/lib/auth/approval-counts";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
-import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { pendingClaimsForCenter } from "@/lib/db/account-claims";
 import { APPROVALS_PAGE_SIZE } from "@/lib/db/approvals";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { formatDate, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
+import { requesterProfiles, type RequesterProfile } from "@/lib/db/teacher-requests";
+import { formatDate, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
+import { fullName } from "@/lib/identity";
+import { piastresToInputValue } from "@/lib/money";
+import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
-import { usersByIds } from "@/lib/db/identity";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { sessionDisplayName } from "@/lib/session-label";
+import { readClassRequest, readSessionRequest } from "@/lib/teacher-requests";
 import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
 
 /** The `?type=` tabs (F7), in the order they are drawn. */
@@ -41,60 +52,38 @@ const APPROVALS_TABS = [
 ] as const;
 type ApprovalsTab = (typeof APPROVALS_TABS)[number];
 
-type ChangeRequestPayload = {
-  subjectId?: string | null;
-  gradeId?: string | null;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  // R3: a pre-R3 request may still carry a `capacity` key in its JSON. It is
-  // ignored — a class's seats come from its room set, chosen by the centre.
-  lateThresholdMinutes: number;
-  note?: string | null;
-};
-
-type SessionRequestPayload = {
-  classGroupId: string;
-  date: string;
-  startTime: string;
-  endTime: string;
-  note?: string | null;
-};
-
 /**
  * The Approvals queue (spec §4.1 item 9): every PENDING `ChangeRequest`
- * (types NEW_CLASS and NEW_SESSION) and PENDING `Reservation` at the active
- * center, combined into one screen. OWNER/MANAGER only — `approvals.manage`
- * is not in RECEPTIONIST's baseline or grantable set (`lib/auth/permissions.ts`),
- * so a receptionist cannot reach this by UI or URL, the same pattern as
- * Analytics/Expenses (spec §7 acceptance criterion 9, M6).
+ * (types NEW_CLASS and NEW_SESSION), `Reservation`, single-session booking and
+ * account claim at the active branch. OWNER/MANAGER only — `approvals.manage`
+ * is not in RECEPTIONIST's baseline or grantable set (`lib/auth/permissions.ts`).
  *
- * Accepting a NEW_CLASS `ChangeRequest` only flips its status — it does not
- * auto-create a `ClassGroup`. The request payload has no price, center-cut,
- * or room (`lib/validation/teacher.ts`'s `classRequestSchema`), all of which
- * only a center decides; auto-creating a class would mean guessing at money,
- * which CLAUDE.md rule 2 forbids outright. An approved request is staff's
- * cue to create the real class at `/classes`, reading these details off this
- * screen — see `docs/00-master-product-spec.md` §4.1 item 9 for the decision
- * record. A NEW_SESSION request (M10) is different: its `ClassGroup` already
- * exists with a decided price/cut, so accepting immediately creates the
- * `Session` (`lib/db/approvals.ts`'s `resolveSessionRequest`) — no money to
- * guess at, the same "approve == act" shape M8's `confirmReservation` uses.
+ * Y9 (D-Y09) — **approve with edits.** A teacher's class or session request
+ * shows who asked (name, email, the phone they gave, member here or not,
+ * trusted, rating average — never a count — and the classes they teach at
+ * THIS branch; never another centre's, M12) and everything they proposed.
+ * **Approve** opens the New class / New session dialog prefilled from it; the
+ * save creates the class or session, approves the request and — for a
+ * non-member — adds them as this branch's teacher, in one transaction.
+ * **Decline** may also block a non-member's future requests. F7's tabs stay;
+ * the teacher queues gain a **Teacher** filter and a **newest / oldest** sort
+ * (`?teacher=`, `?sort=newest`; oldest first by default).
  */
 export default async function ApprovalsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string }>;
+  searchParams: Promise<{ type?: string; teacher?: string; sort?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "approvals.manage");
   const db = scoped(ctx);
 
-  const { type: rawType } = await searchParams;
+  const { type: rawType, teacher: rawTeacher, sort: rawSort } = await searchParams;
   const tab: ApprovalsTab = APPROVALS_TABS.find((key) => key === rawType) ?? "all";
   // Only the queues the selected tab shows are read; "All" reads every one.
   const shows = (...kinds: ApprovalsTab[]) => tab === "all" || kinds.includes(tab);
+  const newest = rawSort === "newest";
 
   const t = await getTranslations("Approvals");
   const tDays = await getTranslations("Classes");
@@ -107,29 +96,44 @@ export default async function ApprovalsPage({
   // badge shows, so none of them can disagree with the rows below.
   const counts = await getPendingApprovalCounts(ctx);
 
-  // Oldest first in every queue: the request that has waited longest is on top.
+  // Y9: the Teacher filter's options — whoever has a request waiting here.
+  const requesterIds = shows("classRequests", "sessionRequests") ? await db.changeRequests.pendingRequesterIds() : [];
+  const teacherFilter = rawTeacher && requesterIds.includes(rawTeacher) ? rawTeacher : null;
+  const byTeacher = teacherFilter ? { requestedBy: teacherFilter } : {};
+
+  // Oldest first in every queue by default: the request that has waited
+  // longest is on top. Y9: the teacher queues can be read newest first.
   const page = { take: APPROVALS_PAGE_SIZE };
   const oldestFirst = { ...page, order: "asc" as const };
+  const newestFirst = { ...page, order: "desc" as const };
   const [
     changeRequests,
     sessionRequests,
     reservations,
     subjects,
     grades,
+    systems,
     classGroups,
+    rooms,
+    roomLinks,
+    terms,
     accountClaims,
     allBookings,
   ] = await Promise.all([
     shows("classRequests")
-      ? db.changeRequests.list({ status: "PENDING", type: "NEW_CLASS" }, oldestFirst)
+      ? db.changeRequests.list({ status: "PENDING", type: "NEW_CLASS", ...byTeacher }, newest ? newestFirst : oldestFirst)
       : [],
     shows("sessionRequests")
-      ? db.changeRequests.list({ status: "PENDING", type: "NEW_SESSION" }, oldestFirst)
+      ? db.changeRequests.list({ status: "PENDING", type: "NEW_SESSION", ...byTeacher }, newest ? newestFirst : oldestFirst)
       : [],
     shows("enrolments") ? db.reservations.listPending(page) : [],
     shows("classRequests", "sessionRequests") ? db.subjects.list() : [],
     shows("classRequests", "sessionRequests") ? db.grades.list() : [],
-    shows("sessionRequests") ? db.classGroups.list() : [],
+    shows("classRequests", "sessionRequests") ? db.educationSystems.list() : [],
+    shows("sessionRequests") ? db.classGroups.listForNewSession() : [],
+    shows("classRequests", "sessionRequests") ? db.rooms.list() : [],
+    shows("classRequests", "sessionRequests") ? db.roomLinks.list() : [],
+    shows("classRequests") ? db.terms.listActive() : [],
     shows("accountClaims") ? pendingClaimsForCenter(prisma, ctx.center.id) : [],
     // F6 — pending single-session bookings; an expired one is left out.
     shows("bookings") ? db.sessionBookings.listPending() : [],
@@ -141,51 +145,43 @@ export default async function ApprovalsPage({
       <p className="text-sm text-text-secondary">{t("pageCapped", { shown, total })}</p>
     ) : null;
 
-  const teacherIds = [
-    ...new Set(
-      [...changeRequests, ...sessionRequests].map((request) => request.requestedBy),
-    ),
-  ];
-  const teacherMemberships = teacherIds.length > 0 ? await db.teachers.list({ userId: { in: teacherIds } }) : [];
-  const teacherNameById = new Map(
-    teacherMemberships.map((membership) => [
-      membership.userId,
-      fullName(localName(membership, membership.user)),
-    ]),
-  );
-  // A teacher requesting to teach here for the first time (M15's centre
-  // directory, `/teacher/centers`) has no local `Membership` record yet — the
-  // lookup above only covers requesters who already teach at this centre —
-  // so fall back to the person's global `User` name for anyone still missing.
-  const unresolvedTeacherIds = teacherIds.filter((id) => !teacherNameById.has(id));
-  if (unresolvedTeacherIds.length > 0) {
-    const users = await usersByIds(prisma, unresolvedTeacherIds);
-    for (const user of users) teacherNameById.set(user.id, fullName(user));
-  }
+  // Y9 decision 5 — what staff see about each requester (this branch's own
+  // reads only; the rating is the published, average-only aggregate).
+  const profiles = await requesterProfiles(prisma, ctx.center.id, [
+    ...requesterIds,
+    ...changeRequests.map((request) => request.requestedBy),
+    ...sessionRequests.map((request) => request.requestedBy),
+  ]);
+  const requesterName = (id: string) => {
+    const profile = profiles.get(id);
+    return profile ? fullName(profile) : tCommon("none");
+  };
+
   // `subjects`/`grades` come from `scoped(ctx)`'s catalog collections, which
   // already resolve `.name` to this centre's own display-name override (or
-  // the catalog entry's bilingual name) — `catalogLabel` is for a raw
-  // ClassGroup relation include below, which has no such override baked in.
+  // the catalog entry's bilingual name).
   const subjectNameById = new Map(subjects.map((subject) => [subject.id, subject.name]));
   const gradeNameById = new Map(grades.map((grade) => [grade.id, grade.name]));
-  // A centre directory request (M15) may name a subject/grade this centre
-  // has not picked into its own catalog yet — fall back to the canonical
-  // global entry's own bilingual name rather than showing "none".
-  const requestedSubjectIds = changeRequests
-    .map((request) => (request.payload as unknown as ChangeRequestPayload).subjectId)
+  const systemNameById = new Map(systems.map((system) => [system.id, system.name]));
+  // A request from a non-member may name a subject/grade this branch has not
+  // picked into its own catalog — fall back to the global entry's own name.
+  const classDetails = changeRequests.map((request) => ({ request, details: readClassRequest(request.payload) }));
+  const sessionDetails = sessionRequests.map((request) => ({ request, details: readSessionRequest(request.payload) }));
+  const wantedSubjects = [...classDetails, ...sessionDetails]
+    .map((entry) => entry.details.subjectId)
     .filter((id): id is string => Boolean(id) && !subjectNameById.has(id!));
-  const requestedGradeIds = changeRequests
-    .map((request) => (request.payload as unknown as ChangeRequestPayload).gradeId)
+  const wantedGrades = [...classDetails, ...sessionDetails]
+    .map((entry) => entry.details.gradeId)
     .filter((id): id is string => Boolean(id) && !gradeNameById.has(id!));
-  if (requestedSubjectIds.length > 0) {
-    const rows = await catalogSubjectsByIds(prisma, requestedSubjectIds);
-    for (const row of rows) subjectNameById.set(row.id, catalogLabel(locale, row));
+  if (wantedSubjects.length > 0) {
+    for (const row of await catalogSubjectsByIds(prisma, wantedSubjects)) subjectNameById.set(row.id, catalogLabel(locale, row));
   }
-  if (requestedGradeIds.length > 0) {
-    const rows = await catalogGradesByIds(prisma, requestedGradeIds);
-    for (const row of rows) gradeNameById.set(row.id, catalogLabel(locale, row));
+  if (wantedGrades.length > 0) {
+    for (const row of await catalogGradesByIds(prisma, wantedGrades)) gradeNameById.set(row.id, catalogLabel(locale, row));
   }
   const classGroupById = new Map(classGroups.map((classGroup) => [classGroup.id, classGroup]));
+  const roomNameById = new Map(rooms.map((room) => [room.id, room.name]));
+  const activeRoomIds = new Set(rooms.filter((room) => room.active).map((room) => room.id));
 
   const totalPending = counts.total;
   const tabCounts: Record<ApprovalsTab, number> = {
@@ -197,16 +193,74 @@ export default async function ApprovalsPage({
     accountClaims: counts.accountClaims,
   };
 
-  // A NEW_CLASS request from someone with no local `Membership` is a teacher
-  // asking to work at this branch at all (M15's centre directory), not an
-  // existing teacher proposing another class. Same row in the database,
-  // genuinely different decision — so it gets its own card kind and its own
-  // note (docs/04 §11.3).
-  const localTeacherIds = new Set(
-    teacherMemberships.map((membership) => membership.userId),
-  );
-
   const timeRange = (start: string, end: string) => formatTimeRange(start, end, locale);
+  const money = (piastres: number | null) => (piastres === null ? null : formatMoney(piastres, locale));
+
+  // The approve dialogs' shared inputs (the New class / New session dialogs'
+  // own): this branch's offered catalog, rooms, terms, classes and defaults.
+  const inactiveLabel = (name: string) => `${name} · ${tCommon("inactive")}`;
+  const dialogData: ApproveDialogData = {
+    catalog: buildCatalogPicker({ systems, grades, subjects }, inactiveLabel),
+    educationSystemDefaultFixedShare: Object.fromEntries(systems.map((system) => [system.id, system.defaultFixedCenterShare])),
+    rooms: rooms.map((room) => ({ id: room.id, name: room.name, capacity: room.capacity, active: room.active })),
+    roomLinks,
+    terms: terms.map((term) => ({
+      id: term.id,
+      name: term.name,
+      startDate: dateKey(term.startDate),
+      endDate: dateKey(term.endDate),
+    })),
+    classes: classGroups.map((classGroup): NewSessionClassOption => ({
+      id: classGroup.id,
+      label: sessionDisplayName(locale, { classGroup }),
+      teacherId: classGroup.teacherId,
+      roomId: classGroup.roomId ?? "",
+      extraRoomIds: classGroup.roomId ? classGroup.extraRooms.map((extra) => extra.roomId) : [],
+      slots: classGroup.schedules,
+    })),
+    defaults: {
+      centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
+      centerShareValue: ctx.settings?.defaultShareValue ?? 15,
+      lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
+    },
+    todayIso: dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date())),
+    noneLabel: tCommon("none"),
+  };
+  const canApproveClass = ctxCan(ctx, "class.manage");
+  const canApproveSession = ctxCan(ctx, "session.manage");
+
+  /** Who asked (Y9 decision 5) — and the phone a non-member gave with the request. */
+  const teacherFacts = (profile: RequesterProfile | undefined, givenPhone: string | null): RequestDetail[] => {
+    if (!profile) return [];
+    const phone = profile.member ? profile.phone : givenPhone;
+    return [
+      { label: t("teacherRequests.email"), value: profile.email ?? tCommon("none"), ltr: true },
+      { label: t("teacherRequests.phone"), value: phone ? formatPhone(phone) : tCommon("none"), ltr: true },
+      {
+        label: t("teacherRequests.here"),
+        value: profile.member
+          ? profile.trusted
+            ? t("teacherRequests.memberTrusted")
+            : t("teacherRequests.memberNotTrusted")
+          : t("teacherRequests.notMember"),
+      },
+      {
+        label: t("teacherRequests.rating"),
+        value: profile.ratingAverage === null ? t("teacherRequests.noRating") : formatNumber(profile.ratingAverage, locale),
+      },
+      { label: t("teacherRequests.classesHere"), value: formatNumber(profile.classesHere, locale) },
+    ];
+  };
+  const withValue = (details: (RequestDetail | null)[]) => details.filter((detail): detail is RequestDetail => detail !== null);
+  const teacherOptions = requesterIds
+    .map((id) => ({ value: id, label: requesterName(id) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  // The Teacher filter and the sort are the teacher queues' (All, Class and Session requests).
+  const showFilters = shows("classRequests", "sessionRequests");
+
+  const needsPermission = (
+    <p className="text-xs text-text-secondary lg:w-64">{t("teacherRequests.needsPermission")}</p>
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -222,7 +276,17 @@ export default async function ApprovalsPage({
         basePath={ROUTES.centerApprovals}
         label={t("tabsLabel")}
         selectLabel={t("tabsSelectLabel")}
+        keep={{ teacher: teacherFilter, sort: newest ? "newest" : null }}
       />
+
+      {showFilters ? (
+        <ApprovalFilters
+          teacher={teacherFilter ?? ""}
+          sort={newest ? "newest" : "oldest"}
+          teachers={teacherOptions}
+          resetHref={tab === "all" ? ROUTES.centerApprovals : `${ROUTES.centerApprovals}?type=${tab}`}
+        />
+      ) : null}
 
       <ResultsRegion>
       {tab === "all" && totalPending === 0 ? (
@@ -278,63 +342,113 @@ export default async function ApprovalsPage({
               title={t("changeRequests.title")}
               description={t("changeRequests.description")}
             />
-            {changeRequests.length === 0 ? (
+            {classDetails.length === 0 ? (
               <EmptyState
                 compact
                 icon={<ClipboardCheck />}
-                title={t("changeRequests.empty")}
+                title={teacherFilter ? t("teacherRequests.emptyFiltered") : t("changeRequests.empty")}
                 description={t("changeRequests.emptyHint")}
               />
             ) : (
-              changeRequests.map((request) => {
-                const payload = request.payload as unknown as ChangeRequestPayload;
-                const onboarding = !localTeacherIds.has(request.requestedBy);
-                const subjectAndGrade = [
-                  payload.subjectId ? subjectNameById.get(payload.subjectId) : null,
-                  payload.gradeId ? gradeNameById.get(payload.gradeId) : null,
+              classDetails.map(({ request, details }) => {
+                const profile = profiles.get(request.requestedBy);
+                const member = profile?.member ?? false;
+                const name = requesterName(request.requestedBy);
+                const catalogLine = [
+                  details.educationSystemId ? systemNameById.get(details.educationSystemId) : null,
+                  details.subjectId ? subjectNameById.get(details.subjectId) : null,
+                  details.gradeId ? gradeNameById.get(details.gradeId) : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");
+                const prefill: ClassRequestPrefill = {
+                  id: request.id,
+                  teacher: { userId: request.requestedBy, name, member },
+                  rows: details.slots,
+                  values: {
+                    ...(details.educationSystemId ? { educationSystemId: details.educationSystemId } : {}),
+                    ...(details.subjectId ? { subjectId: details.subjectId } : {}),
+                    ...(details.gradeId ? { gradeId: details.gradeId } : {}),
+                    ...(details.proposedPrice !== null ? { price: piastresToInputValue(details.proposedPrice) } : {}),
+                    ...(details.lateThresholdMinutes !== null ? { lateThresholdMinutes: String(details.lateThresholdMinutes) } : {}),
+                    ...(details.requiresConfirmation !== null ? { requiresConfirmation: details.requiresConfirmation } : {}),
+                    ...(details.sessionBookingMode ? { sessionBookingMode: details.sessionBookingMode } : {}),
+                    ...(details.maxBookingSeats !== null ? { maxBookingSeats: String(details.maxBookingSeats) } : {}),
+                    ...(details.startDate && details.endDate ? { startDate: details.startDate, endDate: details.endDate } : {}),
+                  },
+                };
 
                 return (
                   <div key={request.id} className="flex flex-col gap-2">
                     <RequestCard
-                      kind={onboarding ? "onboarding" : "class"}
-                      kindLabel={t(onboarding ? "kinds.onboarding" : "kinds.class")}
-                      requesterName={
-                        teacherNameById.get(request.requestedBy) ?? tCommon("none")
-                      }
+                      kind={member ? "class" : "onboarding"}
+                      kindLabel={t(member ? "kinds.class" : "kinds.onboarding")}
+                      requesterName={name}
                       viaAssistantLabel={request.viaAssistant ? t("viaAssistant") : null}
-                      headline={[
-                        onboarding
-                          ? t("onboarding.headline")
-                          : t("changeRequests.headline"),
-                        subjectAndGrade,
-                      ]
+                      headline={[member ? t("changeRequests.headline") : t("onboarding.headline"), catalogLine]
                         .filter(Boolean)
                         .join(" — ")}
                       requestedOn={t("changeRequests.requestedOn", {
                         date: formatDate(request.createdAt, locale),
                       })}
-                      details={[
+                      details={withValue([
                         {
-                          label: t("changeRequests.fields.day"),
-                          value: dayNames[payload.dayOfWeek],
+                          label: t("teacherRequests.weekly"),
+                          value:
+                            details.slots
+                              .map((slot) => `${dayNames[slot.dayOfWeek]} ${timeRange(slot.startTime, slot.endTime)}`)
+                              .join(" · ") || tCommon("none"),
                         },
-                        {
-                          label: t("changeRequests.fields.time"),
-                          value: timeRange(payload.startTime, payload.endTime),
-                          ltr: true,
-                        },
-                        {
-                          label: t("changeRequests.fields.lateThreshold"),
-                          value: formatNumber(payload.lateThresholdMinutes, locale),
-                        },
-                      ]}
-                      note={payload.note ?? null}
-                      actions={<ChangeRequestActions id={request.id} />}
+                        details.startDate && details.endDate
+                          ? {
+                              label: t("teacherRequests.period"),
+                              value: formatDayRange(
+                                new Date(`${details.startDate}T00:00:00.000Z`),
+                                new Date(`${details.endDate}T00:00:00.000Z`),
+                                locale,
+                              ),
+                            }
+                          : null,
+                        details.proposedPrice !== null
+                          ? { label: t("teacherRequests.proposedPrice"), value: money(details.proposedPrice)! }
+                          : null,
+                        details.lateThresholdMinutes !== null
+                          ? {
+                              label: t("changeRequests.fields.lateThreshold"),
+                              value: formatNumber(details.lateThresholdMinutes, locale),
+                            }
+                          : null,
+                        details.requiresConfirmation !== null
+                          ? {
+                              label: t("teacherRequests.enrolment"),
+                              value: details.requiresConfirmation
+                                ? t("teacherRequests.enrolmentApproval")
+                                : t("teacherRequests.enrolmentInstant"),
+                            }
+                          : null,
+                        details.sessionBookingMode
+                          ? {
+                              label: t("teacherRequests.bookingMode"),
+                              value:
+                                t(`teacherRequests.booking.${details.sessionBookingMode}`) +
+                                (details.maxBookingSeats !== null
+                                  ? ` · ${t("teacherRequests.seatCap", { count: details.maxBookingSeats })}`
+                                  : ""),
+                            }
+                          : null,
+                      ])}
+                      requester={teacherFacts(profile, details.contactPhone)}
+                      requesterTitle={t("teacherRequests.aboutTeacher")}
+                      note={details.note}
+                      actions={
+                        canApproveClass && (member || ctxCan(ctx, "teacher.manage")) ? (
+                          <TeacherRequestActions kind="class" prefill={prefill} data={dialogData} />
+                        ) : (
+                          needsPermission
+                        )
+                      }
                     />
-                    {onboarding ? (
+                    {!member ? (
                       <FormMessage tone="info" className="text-xs">
                         {t("onboarding.hint")}
                       </FormMessage>
@@ -343,7 +457,7 @@ export default async function ApprovalsPage({
                 );
               })
             )}
-            {moreNote(changeRequests.length, counts.classRequests)}
+            {moreNote(classDetails.length, counts.classRequests)}
           </section>
           ) : null}
 
@@ -353,64 +467,103 @@ export default async function ApprovalsPage({
               title={t("sessionRequests.title")}
               description={t("sessionRequests.description")}
             />
-            {sessionRequests.length === 0 ? (
+            {sessionDetails.length === 0 ? (
               <EmptyState
                 compact
                 icon={<ClipboardCheck />}
-                title={t("sessionRequests.empty")}
+                title={teacherFilter ? t("teacherRequests.emptyFiltered") : t("sessionRequests.empty")}
                 description={t("sessionRequests.emptyHint")}
               />
             ) : (
-              sessionRequests.map((request) => {
-                const payload = request.payload as unknown as SessionRequestPayload;
-                const classGroup = classGroupById.get(payload.classGroupId);
+              sessionDetails.map(({ request, details }) => {
+                const profile = profiles.get(request.requestedBy);
+                const member = profile?.member ?? false;
+                const name = requesterName(request.requestedBy);
+                const classGroup = details.classGroupId ? classGroupById.get(details.classGroupId) : undefined;
                 const classLabel = classGroup
                   ? [
-                      classGroup.subject
-                        ? catalogLabelWithSelection(locale, classGroup.subject)
-                        : null,
-                      classGroup.grade
-                        ? catalogLabelWithSelection(locale, classGroup.grade)
-                        : null,
+                      classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
+                      classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : t("sessionRequests.classGone");
+                  : null;
+                const oneOff = !details.classGroupId;
+                const headlineTarget = oneOff
+                  ? [details.title, details.subjectId ? subjectNameById.get(details.subjectId) : null, details.gradeId ? gradeNameById.get(details.gradeId) : null]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : classLabel ?? t("sessionRequests.classGone");
+                const preferred = details.preferredRoomId && activeRoomIds.has(details.preferredRoomId) ? details.preferredRoomId : null;
+                const prefill: SessionRequestPrefill = {
+                  id: request.id,
+                  mode: oneOff ? "oneOff" : "class",
+                  teacher: { userId: request.requestedBy, name, member },
+                  classGroupId: details.classGroupId,
+                  classLabel,
+                  date: details.date,
+                  startTime: details.startTime,
+                  endTime: details.endTime,
+                  roomId: preferred ?? (classGroup?.roomId || null),
+                  extraRoomIds: preferred ? [] : classGroup?.roomId ? classGroup.extraRooms.map((extra) => extra.roomId) : [],
+                  title: details.title ?? "",
+                  subjectId: details.subjectId ?? "",
+                  gradeId: details.gradeId ?? "",
+                  price: details.proposedPrice !== null ? piastresToInputValue(details.proposedPrice) : "",
+                };
 
                 return (
                   <RequestCard
                     key={request.id}
-                    kind="session"
-                    kindLabel={t("kinds.session")}
-                    requesterName={
-                      teacherNameById.get(request.requestedBy) ?? tCommon("none")
-                    }
+                    kind={member ? "session" : "onboarding"}
+                    kindLabel={t(member ? (oneOff ? "kinds.oneOff" : "kinds.session") : "kinds.onboarding")}
+                    requesterName={name}
                     viaAssistantLabel={request.viaAssistant ? t("viaAssistant") : null}
-                    headline={[t("sessionRequests.headline"), classLabel].join(" — ")}
+                    headline={[oneOff ? t("teacherRequests.oneOffHeadline") : t("sessionRequests.headline"), headlineTarget]
+                      .filter(Boolean)
+                      .join(" — ")}
                     requestedOn={t("changeRequests.requestedOn", {
                       date: formatDate(request.createdAt, locale),
                     })}
-                    details={[
-                      {
-                        label: t("sessionRequests.fields.date"),
-                        value: formatDate(
-                          new Date(payload.date + "T00:00:00.000Z"),
-                          locale,
-                        ),
-                      },
-                      {
-                        label: t("changeRequests.fields.time"),
-                        value: timeRange(payload.startTime, payload.endTime),
-                        ltr: true,
-                      },
-                    ]}
-                    note={payload.note ?? null}
-                    actions={<SessionRequestActions id={request.id} />}
+                    details={withValue([
+                      details.date
+                        ? {
+                            label: t("sessionRequests.fields.date"),
+                            value: formatDate(new Date(`${details.date}T00:00:00.000Z`), locale),
+                          }
+                        : null,
+                      details.startTime && details.endTime
+                        ? {
+                            label: t("changeRequests.fields.time"),
+                            value: timeRange(details.startTime, details.endTime),
+                            ltr: true,
+                          }
+                        : null,
+                      details.preferredRoomId
+                        ? {
+                            label: t("teacherRequests.preferredRoom"),
+                            value: roomNameById.get(details.preferredRoomId) ?? tCommon("none"),
+                          }
+                        : null,
+                      details.proposedPrice !== null
+                        ? { label: t("teacherRequests.proposedPrice"), value: money(details.proposedPrice)! }
+                        : null,
+                    ])}
+                    requester={teacherFacts(profile, details.contactPhone)}
+                    requesterTitle={t("teacherRequests.aboutTeacher")}
+                    note={details.note}
+                    actions={
+                      canApproveSession && (member || ctxCan(ctx, "teacher.manage")) ? (
+                        <TeacherRequestActions kind="session" prefill={prefill} data={dialogData} />
+                      ) : (
+                        needsPermission
+                      )
+                    }
                   />
                 );
               })
             )}
-            {moreNote(sessionRequests.length, counts.sessionRequests)}
+            {moreNote(sessionDetails.length, counts.sessionRequests)}
           </section>
           ) : null}
 

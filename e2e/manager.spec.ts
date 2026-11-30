@@ -1,6 +1,9 @@
 import type { Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
 
-import { uniqueTag } from "./support/accounts";
+import { E2E_USER_PREFIX, e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { classRequestPayload } from "../lib/teacher-requests";
+import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t } from "./support/i18n";
@@ -199,6 +202,94 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await page.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
   await page.getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/teachers(\\?.*)?$`));
+});
+
+// Y9 (D-Y09) — approve with edits: a teacher who is not a member here asks
+// Downtown for a class (a fixture request, as the teach-here form writes it);
+// the manager filters the queue to that teacher, opens Approve (the New class
+// dialog, prefilled), edits the time and saves — the class is created with the
+// edited time, the request APPROVED and the teacher added, in one step.
+test("@write approvals: a non-member's class request is approved with an edited time", async ({ as, appLocale, msg }) => {
+  const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
+  const db = new PrismaClient();
+  let classGroupId: string | null = null;
+  try {
+    const manager = await db.membership.findFirstOrThrow({
+      where: { user: { email: ACCOUNTS.manager.email }, role: "MANAGER", active: true },
+      select: { centerId: true },
+    });
+    const teacher = await db.user.create({
+      data: { firstName: "Rana", lastName: `Requester ${tag}`, email: e2eEmail(tag, "teacher"), locale: "en" },
+    });
+    const day = dayFromToday(2);
+    const request = await db.changeRequest.create({
+      data: {
+        centerId: manager.centerId,
+        type: "NEW_CLASS",
+        requestedBy: teacher.id,
+        payload: classRequestPayload({
+          educationSystemId: null,
+          subjectId: null,
+          gradeId: null,
+          slots: [{ dayOfWeek: day.getUTCDay(), startTime: "05:00", endTime: "05:30" }],
+          startDate: isoDayFromToday(2),
+          endDate: isoDayFromToday(16),
+          proposedPrice: 12_000,
+          lateThresholdMinutes: 10,
+          requiresConfirmation: false,
+          sessionBookingMode: "INSTANT",
+          maxBookingSeats: null,
+          note: `e2e ${tag}`,
+          contactPhone: "+201001112233",
+        }) as never,
+      },
+    });
+
+    const page = await as("manager");
+    await page.goto(`/${appLocale}/approvals?type=classRequests&teacher=${teacher.id}`);
+    await expectHealthy(page, appLocale);
+    const card = page.locator("article").filter({ hasText: `Requester ${tag}` }).first();
+    await expect(card).toBeVisible();
+    // Who asked (decision 5): not a member here.
+    await expect(card.getByText(msg("Approvals.teacherRequests.notMember"), { exact: true })).toBeVisible();
+    await card.getByRole("button", { name: msg("Approvals.approve"), exact: true }).click();
+    const dialog = openDialog(page);
+    await expect(dialog.getByText(msg("Classes.request.teacherNew"), { exact: true })).toBeVisible();
+    // The proposed price arrives prefilled; staff edit the time and pick a room.
+    await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
+    await start.fill("06:00");
+    await start.press("Tab");
+    const end = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
+    await end.fill("06:45");
+    await end.press("Tab");
+    await choose(dialog, msg("RoomSets.room"), /.+/);
+    await submitConfirmingConflicts(dialog, appLocale, msg("Classes.request.submit"));
+    await expect(dialog).toBeHidden();
+
+    const after = await db.changeRequest.findUniqueOrThrow({ where: { id: request.id } });
+    expect(after.status, "the request is approved").toBe("APPROVED");
+    const created = await db.classGroup.findFirst({
+      where: { centerId: manager.centerId, teacherId: teacher.id },
+      include: { schedules: true },
+    });
+    classGroupId = created?.id ?? null;
+    expect(created?.schedules[0]?.startTime, "the class carries the EDITED time").toBe("06:00");
+    const membership = await db.membership.findFirst({ where: { centerId: manager.centerId, userId: teacher.id, role: "TEACHER" } });
+    expect(Boolean(membership?.active && membership.isTrustedTeacher), "the requester is now a trusted teacher here").toBe(true);
+  } finally {
+    try {
+      if (classGroupId) {
+        await db.session.deleteMany({ where: { classGroupId } });
+        await db.classGroup.delete({ where: { id: classGroupId } });
+      }
+      const users = await db.user.findMany({ where: { email: e2eEmail(tag, "teacher") }, select: { id: true } });
+      await db.changeRequest.deleteMany({ where: { requestedBy: { in: users.map((user) => user.id) } } });
+      await removeE2eUsers(db, tag);
+    } finally {
+      await db.$disconnect();
+    }
+  }
 });
 
 test("@write expense: add one, then void it with a reason", async ({ as, appLocale, msg }) => {
