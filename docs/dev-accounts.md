@@ -166,6 +166,16 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - The seed writes the order only when it differs (`reorderCatalogGrades` is no write — and no audit row — for the same order), so a re-run is a no-op; a grade added by hand to a seeded system stays after the seeded ones. `seed:verify` checks each system's order, the 1..n numbering and `nextGrade` along it.
 
+## Adding a student who isn't enrolled, and the grade warning (Y8)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown (`manager.downtown@…`) | **The grade-warning student**: the lowest-numbered generated **Secondary 1** student (the seed prints the name — "grade warning: <name> — Secondary 1 here, Secondary 2 on the account"), enrolled in **Arabic · Secondary 1** like every Secondary 1 student, whose own account grade is **Secondary 2** | Classes → **Physics · Secondary 3** → search the student → **Enroll**: "Is this the right student?" names both grades; **Change their grade here to Secondary 3 and continue** is refused, listing Arabic · Secondary 1; **Continue anyway** enrols. The same from the student's page → **Enrol in a class**. On Students the chip **Grade differs from account** counts one more. |
+| Center 60 — Downtown (`receptionist.downtown@…` / `manager.downtown@…`) | Any student who isn't enrolled, at the desk (session mode) on today's class session | The confirm panel shows **This session only / Enrol in the class** beside the payment method; the receptionist sees Enrol disabled ("needs the Manage classes permission"); the manager's Enrol enrols, checks in as **Enrolled** and takes the payment. A one-time session shows no choice. |
+| Center 60 — Downtown (`manager.downtown@…`) | Any class session on a later day (Sessions → a future date) | Add a student → the panel reads **Book this session** (no price, no method) or **Enrol**; a booked student appears under **Booked — not arrived** with **Cancel booking**, whatever the class's booking mode (try **Physics · Secondary 3**, booking Off). |
+
+- The seed sets the account grade through the student's own writer (`setAccountGrade`) and only when the account has none, so a re-run is a no-op. `seed:verify` checks the student (both grades, in Arabic · Secondary 1, not in Physics · Secondary 3).
+
 ## Running it
 
 ```text

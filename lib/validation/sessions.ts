@@ -16,6 +16,8 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { gradeDecisionField, joinAsField } from "./staff-add.ts";
+import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 
 /**
  * Session, attendance, payment and Reception Desk schemas (M5). Every Server
@@ -150,6 +152,8 @@ export const addNewAttendeeSchema = z.object({
   status: noClientStatus,
   /** Present only after the duplicate-match panel has been confirmed. */
   linkUserId: optionalRef,
+  /** Y8 — "This session only" (default) or "Enrol in the class" (a class session only). */
+  joinAs: joinAsField,
 });
 
 // ── Payment ──────────────────────────────────────────────────────────────
@@ -407,6 +411,23 @@ export const receptionCheckInSchema = z.object({
   status: noClientStatus,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
+  /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */
+  joinAs: joinAsField,
+  /** Y8 — the answer to the grade warning, once staff have seen it. */
+  gradeDecision: gradeDecisionField,
+});
+
+/**
+ * Y8 — adding a student who isn't enrolled to a **future** session from the
+ * session page: "This session only" is a staff-made CONFIRMED booking; "Enrol
+ * in the class" is the enrolment alone. No money either way.
+ */
+export const futureSessionAddSchema = z.object({
+  ...base,
+  sessionId: recordId,
+  studentProfileId: recordId,
+  joinAs: joinAsField,
+  gradeDecision: gradeDecisionField,
 });
 
 // ── Action state ────────────────────────────────────────────────────────────
@@ -450,6 +471,14 @@ export type SessionActionState = SlotConflictState & {
   attendanceStatus?: "PRESENT" | "LATE" | "ABSENT";
   /** Reception check-in (R7): the roster row already existed, so no new attendance was written. */
   alreadyCheckedIn?: boolean;
+  /** Y8 — a formatted date for `error` ("sessionFull": the first full session). */
+  errorDate?: string;
+  /** Y8 — what the add did: checked in (as before), enrolled (and checked in), or booked one session. */
+  added?: "checkedIn" | "enrolled" | "enrolledCheckedIn" | "booked";
+  /** Y8 — the grade warning step (error "gradeMismatch", or a refused change: "gradeHasClasses"). */
+  gradeWarning?: GradeWarning;
+  /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
+  gradeChanged?: GradeChanged;
 };
 
 export const IDLE_SESSION_STATE: SessionActionState = {};

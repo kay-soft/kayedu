@@ -45,7 +45,7 @@ import { effectiveCapacity } from "@/lib/rooms";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
-import { centreTimeZone, dateKey } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -268,9 +268,20 @@ export default async function SessionDetailPage({
   const canDelete = deleteBlockers !== null && deleteBlockers.length === 0;
   const canEnd = !rosterReadOnly && displayStatus === "LIVE" && ctxCan(ctx, "session.close");
 
+  // Y8 — a session on a later day is not checked in to: a student who isn't
+  // enrolled is booked for it (`approvals.manage`) or enrolled in its class
+  // (`class.manage`), with no money. Its roster has no Check in buttons.
+  const future = dateKey(session.date) > zonedClock(new Date(), timeZone).dayKey;
+  const canBook = ctxCan(ctx, "approvals.manage");
+  const canEnrol = ctxCan(ctx, "class.manage");
+
   // T2 — a check-in here is reception's `checkInAction`, so it needs what that
   // action checks: `reception.use` as well as `attendance.record`.
-  const canCheckIn = ctxCan(ctx, "attendance.record") && ctxCan(ctx, "reception.use");
+  const canSearch = ctxCan(ctx, "attendance.record") && ctxCan(ctx, "reception.use");
+  const canCheckIn = canSearch && !future;
+  // What the Add-a-student section may do here: check in today; on a later
+  // day, book or enrol — never on a one-time session (it has no class).
+  const canAdd = future ? canSearch && session.classGroupId !== null && (canBook || canEnrol) : canCheckIn;
   const canRecordPayment = ctxCan(ctx, "payment.record");
 
   // The confirm panel's photo (the anti-impersonation control, spec §5.1) must
@@ -278,7 +289,7 @@ export default async function SessionDetailPage({
   // rows that can still be checked in, and the search candidates, get one.
   const signPhoto = (path: string | null | undefined) =>
     path && storageConfigured() ? signedUrlFor(ctx.center.id, AVATARS_BUCKET, path) : Promise.resolve(null);
-  const candidateRows = canCheckIn && !rosterReadOnly ? (candidateProfiles ?? []) : [];
+  const candidateRows = canAdd && !rosterReadOnly ? (candidateProfiles ?? []) : [];
   const canCheckInHere = canCheckIn && !rosterReadOnly;
   // T7 — cancelling a booked no-show is the same gate as confirming it.
   const canCancelBooking = ctxCan(ctx, "approvals.manage") && !rosterReadOnly;
@@ -472,6 +483,10 @@ export default async function SessionDetailPage({
             paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
             canRecordPayment={canRecordPayment}
             bookedStudentIds={bookedProfiles.map((profile) => profile.id)}
+            mode={future ? "future" : "checkIn"}
+            hasClass={session.classGroupId !== null}
+            canEnrol={canEnrol}
+            canBook={canBook}
           >
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <SessionRoster
@@ -497,17 +512,33 @@ export default async function SessionDetailPage({
                 <p className="mb-2 text-sm font-medium text-text-primary">
                   {t("addAttendee.title")}
                 </p>
-                {canCheckIn ? <AddAttendeeSearch sessionId={session.id} value={query} /> : null}
-                <div className="mt-4">
-                  <ResultsRegion>
-                    <AddAttendeePanel
-                      sessionId={session.id}
-                      candidates={candidates}
-                      hasQuery={query.length > 0}
-                      canCheckIn={canCheckIn}
-                    />
-                  </ResultsRegion>
-                </div>
+                {future ? (
+                  <p className="mb-3 text-xs text-text-muted">
+                    {session.classGroupId ? t("addAttendee.futureHint") : t("addAttendee.oneOffFuture")}
+                  </p>
+                ) : null}
+                {canAdd ? <AddAttendeeSearch sessionId={session.id} value={query} /> : null}
+                {future && !session.classGroupId ? null : (
+                  <div className="mt-4">
+                    <ResultsRegion>
+                      <AddAttendeePanel
+                        sessionId={session.id}
+                        candidates={candidates}
+                        hasQuery={query.length > 0}
+                        canCheckIn={canAdd}
+                        future={future}
+                        joinChoice={
+                          session.classGroupId
+                            ? canEnrol
+                              ? "enabled"
+                              : "noPermission"
+                            : "hidden"
+                        }
+                        canBook={canBook}
+                      />
+                    </ResultsRegion>
+                  </div>
+                )}
               </div>
             )}
           </DetailCard>

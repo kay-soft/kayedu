@@ -13,6 +13,7 @@ import {
 } from "@/app/[locale]/(center)/students/[id]/parent-access";
 import { deleteStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
+import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
@@ -74,6 +75,7 @@ export default async function StudentDetailPage({
   const locale = await getLocale();
   const t = await getTranslations("Students");
   const tCommon = await getTranslations("Settings.common");
+  const tEnrol = await getTranslations("Students.enrol");
   const tTeachers = await getTranslations("Teachers");
   const tFamily = await getTranslations("Family.branch");
 
@@ -187,6 +189,23 @@ export default async function StudentDetailPage({
   const leftEnrollments = enrollments
     .filter((e) => e.status === "REMOVED" && e.leftByStudentAt !== null)
     .sort((a, b) => b.leftByStudentAt!.getTime() - a.leftByStudentAt!.getTime());
+
+  // Y8 — "Enrol in a class" from here (`class.manage`, the class page's own
+  // gate): this branch's active classes the student is not in (or blocked from).
+  const canEnrol = ctxCan(ctx, "class.manage") && student.active;
+  const joinedClassIds = enrollments.filter((e) => e.status !== "REMOVED").map((e) => e.classGroupId);
+  const enrolOptions = canEnrol
+    ? (await db.classGroups.list({ active: true, id: { notIn: joinedClassIds } })).map((classGroup) => ({
+        id: classGroup.id,
+        label:
+          [
+            catalogLabelWithSelection(locale, classGroup.subject),
+            catalogLabelWithSelection(locale, classGroup.grade),
+          ]
+            .filter(Boolean)
+            .join(" · ") || tCommon("none"),
+      }))
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -318,6 +337,16 @@ export default async function StudentDetailPage({
                     </li>
                   ))}
                 </ul>
+              ) : null}
+              {canEnrol ? (
+                <div className="flex flex-col gap-2 border-t border-border pt-3">
+                  <p className="text-sm font-medium text-text-primary">{tEnrol("title")}</p>
+                  {enrolOptions.length > 0 ? (
+                    <EnrolForm studentProfileId={student.id} source="student" classes={enrolOptions} />
+                  ) : (
+                    <p className="text-xs text-text-muted">{tEnrol("none")}</p>
+                  )}
+                </div>
               ) : null}
             </DetailCard>
 

@@ -29,7 +29,14 @@ import {
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import { refundPayment } from "@/lib/db/refunds";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
-import { closeSession, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { validateReceptionSession } from "@/lib/db/reception";
+import { staffBookSession } from "@/lib/db/session-bookings";
+import { enrolAndCheckIn, enrolStudent } from "@/lib/db/staff-add";
+import { formatDate } from "@/lib/format";
+import type { GradeChanged } from "@/lib/grade-warning";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
@@ -54,6 +61,7 @@ import {
   cancelSessionSchema,
   deleteSessionSchema,
   endSessionSchema,
+  futureSessionAddSchema,
   newClassSessionSchema,
   newOneOffSessionSchema,
   recordPaymentSchema,
@@ -320,12 +328,28 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, email, phone, linkUserId } =
+  const { locale, sessionId, firstName, lastName, email, phone, linkUserId, joinAs } =
     parsed.data;
   const centerId = ctx.center.id;
 
   const session = await db.sessions.findById(sessionId);
   if (!session) return NOT_FOUND;
+
+  // Y8 — where the new student goes: today's session (a check-in, as before,
+  // or enrolled and checked in) or a future one (a staff booking, or the
+  // enrolment alone). Decided and permission-checked BEFORE anyone is created.
+  const today = await validateReceptionSession(prisma, {
+    centerId,
+    sessionId,
+    timeZone: ctx.settings?.timezone ?? DEFAULT_TIMEZONE,
+    now: new Date(),
+  });
+  const future = !today.ok && today.reason === "notToday";
+  if (!today.ok && !future) return { error: TODAY_REFUSAL_ERROR[today.reason] };
+  const enrol = joinAs === "enrol" && session.classGroupId !== null;
+  if (enrol && !ctxCan(ctx, "class.manage")) return FORBIDDEN;
+  if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return FORBIDDEN;
+  if (future && !session.classGroupId) return { error: "oneOffNotToday" };
 
   const contact = { email, phone };
   const resolution = await resolveContact(
@@ -409,17 +433,52 @@ export async function addNewAttendeeAction(
     return { error: "studentBlocked" };
   }
 
-  const attendanceResult = await writeAttendance(() =>
-    createAttendance(prisma, {
+  // A brand-new registration has no grade at this branch (the form takes
+  // none), so there is no grade to compare here (Y8, D-Y08).
+  let added: NonNullable<SessionActionState["added"]>;
+  if (enrol && !future) {
+    const result = await enrolAndCheckIn(prisma, {
       centerId,
-      sessionId,
+      session,
       studentProfileId,
-      enrollmentId: null,
-      isDropIn: true,
-      recordedBy: ctx.user.id,
-    }),
-  );
-  if (!attendanceResult.ok) return attendanceResult.error;
+      actorUserId: ctx.user.id,
+      paymentMethodId: null,
+    });
+    if (!result.ok) return futureOrDeskError(result, locale);
+    added = "enrolledCheckedIn";
+  } else if (enrol) {
+    const result = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, {
+        centerId,
+        classGroupId: session.classGroupId!,
+        studentProfileId,
+        actorUserId: ctx.user.id,
+        source: "session",
+        sessionId,
+      }),
+    );
+    if (!result.ok) return futureOrDeskError(result, locale);
+    added = "enrolled";
+  } else if (future) {
+    const result = await runInTransaction(prisma, (tx) =>
+      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
+    );
+    if (!result.ok) return { error: result.error };
+    added = "booked";
+  } else {
+    const attendanceResult = await writeAttendance(() =>
+      createAttendance(prisma, {
+        centerId,
+        sessionId,
+        studentProfileId,
+        enrollmentId: null,
+        isDropIn: true,
+        recordedBy: ctx.user.id,
+      }),
+    );
+    if (!attendanceResult.ok) return attendanceResult.error;
+    added = "checkedIn";
+  }
 
   await writeAuditLog({
     centerId,
@@ -427,13 +486,122 @@ export async function addNewAttendeeAction(
     action: "student.create",
     entityType: "StudentProfile",
     entityId: studentProfileId,
-    after: { linked: resolution.kind === "matched", dropIn: true, sessionId },
+    after: { linked: resolution.kind === "matched", dropIn: added === "checkedIn", sessionId },
   });
 
   revalidateSessionDetail(locale, sessionId);
   revalidateSessionList(locale);
   revalidateReceptionDesk(locale);
-  return { status: "created" };
+  if (session.classGroupId && added.startsWith("enrolled")) {
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+  }
+  return { status: "created", added };
+}
+
+/** A refused staff enrolment or desk enrol-and-check-in, as the session page shows it. */
+function futureOrDeskError(
+  result:
+    | { ok: false; error: string; date?: Date; paymentError?: string },
+  locale: string,
+): SessionActionState {
+  if (result.error === "sessionFull" && result.date) {
+    return { error: "sessionFull", errorDate: formatDate(result.date, locale) };
+  }
+  if (result.error === "payment" && result.paymentError) return { error: result.paymentError };
+  if (result.error === "alreadyCheckedIn") return { error: "alreadyOnRoster" };
+  return { error: result.error };
+}
+
+/** The desk's refusals of a session that is not today's open one (`validateReceptionSession`). */
+const TODAY_REFUSAL_ERROR: Record<string, string> = {
+  notFound: "notFound",
+  inactive: "notFound",
+  notToday: "sessionNotToday",
+  cancelled: "sessionCancelled",
+  rescheduled: "sessionRescheduled",
+  closed: "sessionClosed",
+  branchPaused: "branchPaused",
+};
+
+// ── Add a student to a FUTURE session (Y8, D-Y08) ───────────────────────────
+
+/**
+ * The session page's confirm panel on a session that is not today's: "This
+ * session only" books the one session for the student — a staff-made
+ * CONFIRMED booking (`staffBookSession`, `approvals.manage` — the gate that
+ * confirms and cancels bookings), whatever the class's booking mode, F6's
+ * seats, no money — and "Enrol in the class" is the enrolment alone
+ * (`enrolStudent`, `class.manage`, audited `enrollment.create` source
+ * `session`). The grade warning step comes first, as everywhere. A one-time
+ * session has no class: nothing can be added to it before its day.
+ */
+export async function addToFutureSessionAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx, db } = scope;
+  const centerId = ctx.center.id;
+
+  const parsed = futureSessionAddSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+  const { locale, sessionId, studentProfileId, joinAs, gradeDecision } = parsed.data;
+
+  const session = await prisma.session.findFirst({
+    where: { id: sessionId, centerId },
+    select: { id: true, classGroupId: true, teacherId: true, classGroup: { select: { gradeId: true } } },
+  });
+  if (!session || !(await db.sessions.findById(sessionId))) return NOT_FOUND;
+  if (!session.classGroupId) return { error: "oneOffNotToday" };
+  const enrol = joinAs === "enrol";
+  if (!ctxCan(ctx, enrol ? "class.manage" : "approvals.manage")) return FORBIDDEN;
+
+  const student = await db.students.findById(studentProfileId);
+  if (!student) return NOT_FOUND;
+  if (!student.active) return { error: "studentInactive" };
+  if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
+    return { error: "studentBlocked" };
+  }
+  if (await db.enrollments.findExisting(session.classGroupId, studentProfileId)) {
+    return { error: "alreadyEnrolled" };
+  }
+
+  const step = await runGradeStep(ctx, {
+    studentProfileId,
+    targetGradeId: session.classGroup?.gradeId ?? null,
+    targetKind: "class",
+    decision: gradeDecision,
+    locale,
+  });
+  if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+  const changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
+  if (step.changed) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+
+  if (enrol) {
+    const result = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, {
+        centerId,
+        classGroupId: session.classGroupId!,
+        studentProfileId,
+        actorUserId: ctx.user.id,
+        source: "session",
+        sessionId,
+      }),
+    );
+    if (!result.ok) return { ...futureOrDeskError(result, locale), ...changed };
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+  } else {
+    const result = await runInTransaction(prisma, (tx) =>
+      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
+    );
+    if (!result.ok) return { error: result.error, ...changed };
+  }
+
+  revalidateSessionDetail(locale, sessionId);
+  revalidateSessionList(locale);
+  return { status: "created", added: enrol ? "enrolled" : "booked", ...changed };
 }
 
 // ── Payment (money-critical) ────────────────────────────────────────────────

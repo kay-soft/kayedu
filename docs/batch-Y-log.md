@@ -13,7 +13,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
 | Y5 | Time picker, busy times, conflict links, General settings | done | — |
 | Y6 | Holidays from Classes, cancelled and restorable; Instant booking by default; classes bigger than their room | done | `20261130100000_y6_holiday_tags_over_capacity` |
 | Y7 | Grade order, one-year promotion, Students and Teachers list filters | done | `20261130120000_y7_catalog_grade_order` |
-| Y8 | *(title set when the prompt lands)* | pending | — |
+| Y8 | Adding a student who isn't enrolled: this session only or enrol, and the grade check | done | `20261130140000_y8_staff_session_booking` |
 | Y9 | *(title set when the prompt lands)* | pending | — |
 | Y10 | *(title set when the prompt lands)* | pending | — |
 | Y11 | *(title set when the prompt lands)* | pending | — |
@@ -382,3 +382,55 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
   - **Systemless grades** are one ordered group with Move up/down too (decision 1). The prompt said "within each education system"; say if systemless grades should have no next grade instead.
   - The **teacher filters' options** come from the branch's classes; a class whose subject the branch later un-picked is not offered (its teachers are still found through another subject/grade or with no filter).
   - The F4 gates now build their grades inside throwaway education systems (`People-Check F4 System 1–3`, `Isolation-Check System`), cleaned up by name prefix like the grades.
+
+---
+
+## Y8 — Adding a student who isn't enrolled: this session only or enrol, and the grade check
+- Status: done
+- Testing items: 28, 37 (the grade check), plus this prompt's "This session only / Enrol in the class" items.
+- What changed:
+  - **At the desk and on the session page**, a student who isn't enrolled in a class session gets a choice beside the payment method: **This session only** (the default, a drop-in as before) or **Enrol in the class** — enrolled, checked in as *Enrolled* and paid in one step; if anything is refused (class full, a later session full of bookings, a blocked student, a bad payment method) nothing is written and the panel keeps the choice and the method. Not shown for an enrolled student or a one-time session. The student-first desk flow and the session page's "Register a new student" form have it too.
+  - **On a later day's session page**, adding a student books that one session for them (a confirmed booking — no money, whatever the class's online booking setting) or enrols them. The booking shows under **Booked — not arrived** and can be cancelled there. The roster has no Check in buttons before the day; a future one-time session says students are added on its day.
+  - **The grade check.** Before staff add a student to a class or a session, a different grade — here, or on the student's own account — stops at **"Is this the right student?"** naming both grades and the class's: **Cancel · Continue anyway · Change their grade here to X and continue**. The change is refused, with the classes listed, while the student is in classes of their current grade here; after a change staff are told to ask the student to update their own grade in Account → Study details.
+  - **The class page's Enrol** and a new **Enrol in a class** on the student's page (the "assign to class" the spec promised) run the same grade step.
+  - A receptionist sees **Enrol in the class** disabled with the reason (it needs the Manage classes permission); booking a later session needs the Approvals permission.
+- Decisions taken (D-Y08): see `docs/00-master-product-spec.md` §5.1 "Y-batch" — D-Y08 (1)–(12). The choices this prompt left open, in short:
+  1. **Permissions** (no new permission, none widened): Enrol = `class.manage` (every staff enrolment's existing gate), shown disabled with the reason without it; a later day's "This session only" = `approvals.manage` (the gate that confirms and cancels bookings, T7); "Change their grade here" = `student.promote` (the student page's gate).
+  2. **The rule:** either *graded* layer differing warns; a layer with no grade is no difference; a class/session with no grade, an enrolled student checking in to their own class, a "Not arrived" row checked in again and a brand-new registration are not checked. A blocked student is refused before the warning. "Change …" is offered only when the grade **here** is the one that differs.
+  3. **The grade change commits on its own**, before the add; if the add is then refused the grade stays changed and the panel says so (the answer is kept, so the warning does not come back).
+  4. **"Classes of her current grade"** = ACTIVE enrolments in **active** classes whose grade is the current one, at this branch.
+  5. **Today vs later:** the session's date against today in its own timezone; today → check-in rules (`validateReceptionSession`), later → booking/enrolment rules. A past day is closed anyway (R2).
+  6. **Enrol with a "Not arrived" row:** that same roster row becomes the enrolled student's and is checked in again (T5's path), all inside the one transaction.
+  7. **Staff booking:** not limited by "accepts new students" or the per-account cap/rate limit (self-service only); an open (pending or confirmed) booking for the pair is `alreadyBooked`; a started session `sessionUnavailable`; no notice is sent to the student (the booking is on their schedule and in My requests).
+  8. **Every staff enrolment is now audited** `enrollment.create` with `source` (`class` · `student` · `session` · `desk`) — the class page's Enrol was not audited before.
+  9. **"Assign to class" did not exist** on the students page; it is built as **Enrol in a class** on the student's page (Enrolments card), not in the Add student dialog.
+  10. Reception's header **Add student** adds no one to a session, so it has no choice; the student-first desk flow gets it once a session is picked.
+  11. **Revision sessions (Y16)** don't exist yet — Y16 must hide the control for them.
+  12. The new-student form's "Enrol" today checks in with no payment (as that form always did; Record payment on the roster takes it).
+  13. **Seed:** an existing generated student, not a new special — a new special would consume the name generator's random stream and rename every generated student.
+- Migration: `20261130140000_y8_staff_session_booking` — `SessionBooking.createdByStaffId TEXT` (additive, no backfill). The read-only diff against the dev database held no `DROP INDEX` to remove. Applied to staging and dev (`npm run db:deploy:staging`, then `npx prisma migrate deploy` with `KAYEDU_ENV` unset, then `npx prisma generate`; all succeeded).
+- Seed: the lowest-numbered generated Downtown **Secondary 1** student gets the account grade **Secondary 2** through `setAccountGrade` (resumable: an account already graded is left). `seed:verify` gains one check. `docs/dev-accounts.md` has a Y8 section. The seed was not run.
+- Checks run: `npx prisma validate` -> pass; `npx tsc --noEmit` -> pass; `npx eslint .` -> pass. Edited, not run: `check:enrollment` (`scripts/enrollment-check.ts` — new `checkDeskEnrol`), `check:reception` (`scripts/reception-check.ts` — the reception check-in gate), `check:student-portal` (`scripts/student-portal-check.ts` — the single-session booking gate), `seed:verify` (`scripts/seed-verify.ts`); E2E `e2e/reception.spec.ts` (@write "the daily loop").
+- Assertions changed:
+  - None of the existing assertions changed; every gate edit is new assertions only.
+  - `e2e/reception.spec.ts` @write daily loop: the new student's grade is now picked as **Primary 4** (was "the first grade") so the new grade-warning step is deterministic — a fixture input, not an assertion. New steps: the one-time session's confirm panel shows no "Enrol in the class"; the manager's Enrol in a class from the student page stops at the grade warning, offers Continue anyway and Change, and Cancel writes nothing.
+  - No money, permission, tenant-isolation, reveal or audit-content assertion changed.
+- Docs changed: `docs/00` (§4.1 items 4, 7 and 8; §5.1 "Single-session booking" — Staff booking, "Grade has two layers"; D-Y08; "Delivered so far"), `docs/01` (SessionBooking `createdByStaffId`, Enrollment's one staff writer and its audit), `docs/02` (tree: `lib/grade-warning.ts`, `lib/staff-add-step.ts`, `lib/db/staff-add.ts`, `staffBookSession`; §11 Staff booking), `docs/03` (Y8), `docs/04` (§14.5: the choice control and the grade warning step), `docs/dev-accounts.md`, `docs/batch-Y-log.md`.
+- Manual checks (EN, then AR; 375px and 1280px):
+  1. As `receptionist.downtown@…`, Reception → **Start attending** a class session today → search a student of another class: the panel shows **How they join**: **This session only** (selected) and **Enrol in the class** (disabled, with "Enrolling needs the Manage classes permission."). Check in → as before ("checked in — Present").
+  2. As `manager.downtown@…`, same desk: pick **Enrol in the class** → the button reads **Enrol and check in**, the hint changes → confirm → "… enrolled in the class and checked in — Present"; the class page lists them; the session page shows them **Enrolled** with the payment. At 375px the two choice buttons wrap like the payment methods (48px).
+  3. Make it refuse: on a class whose rooms are full, **Enrol and check in** → "This class is full…" in the panel, the choice still Enrol and the method still selected; nothing on the roster.
+  4. The grade-warning student (see `docs/dev-accounts.md` Y8): Classes → **Physics · Secondary 3** → search → **Enroll**: the amber "Is this the right student?" opens in the row: "… is in Secondary 1 here (their account says Secondary 2). This class is Secondary 3." → **Change their grade here to Secondary 3 and continue** → refused with **Arabic · Secondary 1** listed and the hint; only Cancel / Continue anyway remain. **Continue anyway** → enrolled (toast).
+  5. A Primary 4 student (no Primary 4 classes): their page → **Enrol in a class** → pick a class → **Enrol** → the warning → **Change …** → enrolled, a toast "Ask … to update their own grade in Account → Study details" (when the account grade differs); the student page now shows the new grade.
+  6. Sessions → a class session **next week** → Add a student → search → pick: the dialog says **Book this session** (no price line, no payment method, "Nothing is paid now…") → confirm → "… is booked for this session"; the student is under **Booked — not arrived** with **Cancel booking**; the roster has no Check in buttons. Try it on a class with online booking **Off** (Physics · Secondary 3): it still books. **Enrol** instead → enrolled, no check-in.
+  7. A one-time session next week: the Add a student section reads "Students are added to a one-time session on its day, at check-in." with no search.
+  8. Session page today → **Register a new student** → the form shows the choice; Enrol → the new student is on the roster as Enrolled (Record payment on the row takes the money).
+  9. Desk, student-first (no session picked): pick a student → pick a session they aren't enrolled in → the choice appears; pick their own class's session → it disappears.
+  10. Arabic at 375px for 1, 4, 6: the choice row and the warning read right-to-left, the buttons stack full width with the primary last; the grade names are the branch's Arabic names.
+- For review:
+  - **Nothing was looked at in a browser** (batch rule). The warning step inside a class page candidate row (`has-[[role=alertdialog]]:basis-full` to take the full row) and the session page dialog's height with the step open are the layout guesses — check manual items 4 and 6 first.
+  - **Permissions (decision 1):** a receptionist cannot enrol from the desk (Enrol shown disabled) and cannot book a later session. That keeps the baseline as it is; if receptionists should do either, it is a matrix grant (`class.manage` / `approvals.manage`) per branch, or a new decision.
+  - **New audit rows:** every staff enrolment now writes `enrollment.create` (the class page's Enrol did not audit before). `check:audit`-style counts that assume no row per enrolment could notice at CP1.
+  - **The grade change commits before the add (decision 3)** — say if it should roll back with a refused add instead (it would need the drop-in check-in inside an interactive transaction, which R7 deliberately avoided for the desk rush).
+  - **`check:enrollment`'s Y8 section creates catalog grades** (`Enrollment-Check Y8 …`, cleaned up by name prefix) and a session dated **today** (00:00–23:59) for the enrol-and-check-in fixtures.
+  - The seed's grade-warning student adds one to Downtown's **Grade differs from account** count.

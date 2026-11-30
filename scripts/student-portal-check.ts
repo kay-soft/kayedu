@@ -34,6 +34,7 @@ import {
   confirmBooking,
   rejectBooking,
   requestBooking,
+  staffBookSession,
   upcomingBookableSessions,
 } from "../lib/db/session-bookings.ts";
 import { generateFamilyCode, hashFamilyCode } from "../lib/db/parents.ts";
@@ -1464,6 +1465,111 @@ async function checkSessionBookings(
   check(
     "...and a booking confirmed before the switch is unaffected (still CONFIRMED, still on the schedule)",
     standing?.status === "CONFIRMED" && (await scheduleOf(standingUser.id)).length === 1,
+  );
+
+  // ── Y8 — staff book one future session for a student (D-Y08) ─────────────
+  console.log(`
+Y8 — a staff-made booking: seats, no money, any booking mode, staff cancel`);
+  const y8Profile = async (tag: string) => {
+    const user = await makeStudentUser(tag);
+    const profile = await prisma.studentProfile.create({
+      data: scopedData(centerA.id, { userId: user.id, studentCode: `Y8-${tag}`, firstName: "S", lastName: tag }),
+    });
+    return { user, profile };
+  };
+  const staffBook = (sessionId: string, studentProfileId: string, centerId = centerA.id) =>
+    prisma.$transaction((tx) => staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: teacherA.id }));
+
+  // Allowed whatever the class's booking mode — staff decide (OFF included).
+  const y8Off = await bookingClass("OFF", { capacity: 2 });
+  const y8Session = await session(y8Off.id, 5);
+  const y8A = await y8Profile("y8-a");
+  const paymentsBefore = await prisma.payment.count({ where: { centerId: centerA.id } });
+  const y8Booked = await staffBook(y8Session.id, y8A.profile.id);
+  check(
+    "Y8: staff book a session of a class with booking OFF — CONFIRMED at once, stamped createdByStaffId",
+    y8Booked.ok &&
+      y8Booked.booking.status === "CONFIRMED" &&
+      y8Booked.booking.createdByStaffId === teacherA.id &&
+      y8Booked.booking.studentId === y8A.user.id,
+    JSON.stringify(y8Booked),
+  );
+  check(
+    "Y8: a staff booking records no money (no payment row anywhere)",
+    (await prisma.payment.count({ where: { centerId: centerA.id } })) === paymentsBefore,
+  );
+  const y8BookedId = y8Booked.ok ? y8Booked.booking.id : "";
+  const y8Audit = await prisma.auditLog.findFirst({
+    where: { centerId: centerA.id, action: "sessionBooking.staffCreate", entityId: y8BookedId },
+  });
+  check(
+    "Y8: audited sessionBooking.staffCreate on the same transaction — status and session id only (D-20)",
+    y8Audit !== null &&
+      y8Audit.actorUserId === teacherA.id &&
+      JSON.stringify(y8Audit.after) === JSON.stringify({ status: "CONFIRMED", sessionId: y8Session.id }) &&
+      forbiddenAuditKey(y8Audit.after) === null,
+  );
+  check(
+    "Y8: it reads like any CONFIRMED booking — on the student's schedule",
+    (await scheduleOf(y8A.user.id)).some((row) => row.session.id === y8Session.id),
+  );
+  check("Y8: booking the same student twice is refused (alreadyBooked)", !(await staffBook(y8Session.id, y8A.profile.id)).ok);
+
+  // F6's seat rule: the class's seat limit (room of 2) — enrolments + confirmed bookings.
+  const y8B = await y8Profile("y8-b");
+  const y8C = await y8Profile("y8-c");
+  const y8SecondSeat = await staffBook(y8Session.id, y8B.profile.id);
+  const y8NoSeat = await staffBook(y8Session.id, y8C.profile.id);
+  check(
+    "Y8: F6's seats apply — the second seat books, the third is refused (sessionFull)",
+    y8SecondSeat.ok && !y8NoSeat.ok && y8NoSeat.error === "sessionFull",
+    JSON.stringify(y8NoSeat),
+  );
+  const y8Capped = await bookingClass("INSTANT", { maxBookingSeats: 1 });
+  const y8CappedSession = await session(y8Capped.id, 5);
+  await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-1")).profile.id);
+  const y8CapRefused = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  check(
+    "Y8: …and the class's single-session seat cap (bookingSeatsFull)",
+    !y8CapRefused.ok && y8CapRefused.error === "bookingSeatsFull",
+  );
+
+  // Staff cancel (T7) frees the seat.
+  const y8Cancelled = await prisma.$transaction((tx) => cancelBookingByStaff(tx, centerA.id, y8BookedId, teacherA.id));
+  const y8AfterCancel = await staffBook(y8Session.id, y8C.profile.id);
+  check(
+    "Y8: staff can cancel a staff-made booking (T7: STAFF, audited) and the seat is free again",
+    y8Cancelled.ok &&
+      y8Cancelled.booking.cancelReason === "STAFF" &&
+      (await prisma.auditLog.count({ where: { centerId: centerA.id, action: "sessionBooking.cancel", entityId: y8BookedId } })) === 1 &&
+      y8AfterCancel.ok,
+    JSON.stringify(y8AfterCancel),
+  );
+
+  // Refusals: enrolled, blocked, started, another branch.
+  const y8Enrolled = await y8Profile("y8-enrolled");
+  await prisma.enrollment.create({
+    data: scopedData(centerA.id, { classGroupId: y8Off.id, studentProfileId: y8Enrolled.profile.id, status: "ACTIVE" }),
+  });
+  const y8EnrolledResult = await staffBook(y8Session.id, y8Enrolled.profile.id);
+  check("Y8: an enrolled student is not booked (alreadyEnrolled)", !y8EnrolledResult.ok && y8EnrolledResult.error === "alreadyEnrolled");
+  const y8Blocked = await y8Profile("y8-blocked");
+  await prisma.studentBlock.create({
+    data: scopedData(centerA.id, { scope: "CLASS", refId: y8Off.id, blockedUserId: y8Blocked.user.id }),
+  });
+  const y8BlockedResult = await staffBook(y8Session.id, y8Blocked.profile.id);
+  check("Y8: a blocked student is refused (studentBlocked)", !y8BlockedResult.ok && y8BlockedResult.error === "studentBlocked");
+  const y8Past = await session(y8Off.id, -2);
+  const y8PastResult = await staffBook(y8Past.id, (await y8Profile("y8-past")).profile.id);
+  check("Y8: a session that has started is not bookable (sessionUnavailable)", !y8PastResult.ok && y8PastResult.error === "sessionUnavailable");
+  const y8Foreign = await staffBook(y8Session.id, (await y8Profile("y8-foreign")).profile.id, centerB.id);
+  check("Y8: another branch cannot book this branch's session (notFound)", !y8Foreign.ok && y8Foreign.error === "notFound");
+
+  // The column itself: additive, no backfill.
+  const y8Migration = readFileSync("prisma/migrations/20261130140000_y8_staff_session_booking/migration.sql", "utf8");
+  check(
+    "Y8: the migration adds SessionBooking.createdByStaffId only — no table, column or row is dropped or rewritten",
+    /ADD COLUMN\s+"createdByStaffId" TEXT/.test(y8Migration) && !/DROP|UPDATE\s+"SessionBooking"/i.test(y8Migration),
   );
 
   // ── G1 — "today" is the centre's day, not the UTC day ─────────────────────

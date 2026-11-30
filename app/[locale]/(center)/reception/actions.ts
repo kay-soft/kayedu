@@ -22,9 +22,12 @@ import {
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
 import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { enrolAndCheckIn } from "@/lib/db/staff-add";
+import { runGradeStep } from "@/lib/staff-add-step";
+import type { GradeChanged } from "@/lib/grade-warning";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
-import { formatClockTime } from "@/lib/format";
+import { formatClockTime, formatDate } from "@/lib/format";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -133,6 +136,12 @@ export type ReceptionResolution =
       enrolled: boolean;
       /** F6 — booked this session online: "Booked" instead of Drop-in. */
       booked: boolean;
+      /**
+       * Y8 — the "This session only / Enrol in the class" choice: hidden for an
+       * enrolled student and a one-time session; shown but disabled for a role
+       * that may not enrol (`class.manage`).
+       */
+      joinChoice: JoinChoice;
     }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "already"; name: string; time: string; status: "PRESENT" | "LATE" | "ABSENT" }
@@ -146,6 +155,14 @@ export type ReceptionResolution =
   | { kind: "forbidden" };
 
 const MAX_INPUT_LENGTH = 200;
+
+/** Y8 — whether the confirm panel offers "Enrol in the class". */
+export type JoinChoice = "hidden" | "enabled" | "noPermission";
+
+function joinChoiceFor(ctx: TenantContext, enrolled: boolean, classGroupId: string | null): JoinChoice {
+  if (enrolled || !classGroupId) return "hidden";
+  return ctxCan(ctx, "class.manage") ? "enabled" : "noPermission";
+}
 
 async function describeStudent(
   ctx: TenantContext,
@@ -178,6 +195,7 @@ async function describeStudent(
     student: { id: student.id, name: student.name, code: student.code, photoUrl },
     enrolled: state.enrolled,
     booked: state.booked,
+    joinChoice: joinChoiceFor(ctx, state.enrolled, session.classGroupId),
   };
 }
 
@@ -281,7 +299,7 @@ export async function checkInAction(
 
   const parsed = receptionCheckInSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, paymentMethodId } = parsed.data;
+  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision } = parsed.data;
 
   // R7: the desk only ever checks in to *today's* open sessions of this
   // centre — re-checked here for every submit, not just hidden in the UI.
@@ -300,6 +318,62 @@ export async function checkInAction(
   let attendee = await findAttendee(prisma, centerId, sessionId, studentProfileId);
   let alreadyCheckedIn = attendee !== null && attendee.attendanceStatus !== "ABSENT";
 
+  // A one-time session (R5) has no class: everyone is a drop-in.
+  const enrollment = session.classGroupId
+    ? await db.enrollments.findExisting(session.classGroupId, studentProfileId)
+    : null;
+  const enrolled = enrollment?.status === "ACTIVE";
+
+  // Y8 — "Enrol in the class": only for a student who isn't enrolled, on a
+  // class session, not already checked in. Enrolment, check-in and payment in
+  // one transaction (`enrolAndCheckIn`); every refusal rolls all of it back.
+  if (joinAs === "enrol" && !enrolled && session.classGroupId && !alreadyCheckedIn) {
+    if (!ctxCan(ctx, "attendance.record") || !ctxCan(ctx, "class.manage")) return FORBIDDEN;
+    if (paymentMethodId && !ctxCan(ctx, "payment.record")) return FORBIDDEN;
+    if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
+      return { error: "studentBlocked" };
+    }
+    let enrolGradeChanged: GradeChanged | null = null;
+    if (!attendee) {
+      const step = await runGradeStep(ctx, {
+        studentProfileId,
+        targetGradeId: session.gradeId,
+        targetKind: "class",
+        decision: gradeDecision,
+        locale,
+      });
+      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+      enrolGradeChanged = step.changed;
+    }
+    const result = await enrolAndCheckIn(prisma, {
+      centerId,
+      session,
+      studentProfileId,
+      actorUserId: ctx.user.id,
+      paymentMethodId,
+    });
+    revalidateReception(locale);
+    revalidateAffectedSession(locale, sessionId);
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+    const changed = enrolGradeChanged ? { gradeChanged: enrolGradeChanged } : {};
+    if (!result.ok) {
+      if (result.error === "sessionFull") {
+        return { error: "sessionFull", errorDate: formatDate(result.date, locale), ...changed };
+      }
+      if (result.error === "payment") return { error: result.paymentError, ...changed };
+      if (result.error === "alreadyCheckedIn") return { error: "alreadyOnRoster", ...changed };
+      return { error: result.error, ...changed };
+    }
+    return {
+      status: "saved",
+      attendanceStatus: result.attendee.attendanceStatus,
+      added: "enrolledCheckedIn",
+      ...changed,
+    };
+  }
+
+  let gradeChanged: GradeChanged | null = null;
   if (attendee && attendee.attendanceStatus === "ABSENT") {
     // T5 — "Not arrived" (a void or refund reset them, or a drop-in who never
     // came): the same row is checked in again, Present or Late decided by the
@@ -330,24 +404,34 @@ export async function checkInAction(
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    // A one-time session (R5) has no class: everyone is a drop-in.
-    const enrollment = session.classGroupId
-      ? await db.enrollments.findExisting(session.classGroupId, studentProfileId)
-      : null;
-    const active = enrollment?.status === "ACTIVE";
+    // Y8 — a student who isn't enrolled is being added to this session: the
+    // grade check runs first (an enrolled student is not "added").
+    if (!enrolled) {
+      const step = await runGradeStep(ctx, {
+        studentProfileId,
+        targetGradeId: session.gradeId,
+        targetKind: session.classGroupId ? "class" : "session",
+        decision: gradeDecision,
+        locale,
+      });
+      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+      gradeChanged = step.changed;
+    }
     try {
       attendee = await createAttendance(prisma, {
         centerId,
         sessionId,
         studentProfileId,
-        enrollmentId: active ? enrollment!.id : null,
-        isDropIn: !active,
+        enrollmentId: enrolled ? enrollment!.id : null,
+        isDropIn: !enrolled,
         recordedBy: ctx.user.id,
       });
     } catch (error) {
       // Cancelled, rescheduled or closed session (M15/R2) — refused
       // server-side here too, not just hidden in the Reception UI.
-      if (error instanceof SessionClosedError) return { error: error.reason };
+      if (error instanceof SessionClosedError) {
+        return { error: error.reason, ...(gradeChanged ? { gradeChanged } : {}) };
+      }
       // Two desks scanned the same card at once: the unique (session, student)
       // key let one row in. The other is a duplicate — report it, never a 500.
       const raced = await findAttendee(prisma, centerId, sessionId, studentProfileId);
@@ -377,11 +461,18 @@ export async function checkInAction(
       // succeeded, they simply already have an active payment on file.
       revalidateReception(locale);
       revalidateAffectedSession(locale, sessionId);
-      return { error: result.error };
+      return { error: result.error, ...(gradeChanged ? { gradeChanged } : {}) };
     }
   }
 
   revalidateReception(locale);
   revalidateAffectedSession(locale, sessionId);
-  return { status: "saved", attendanceStatus: attendee.attendanceStatus, alreadyCheckedIn };
+  if (gradeChanged) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+  return {
+    status: "saved",
+    attendanceStatus: attendee.attendanceStatus,
+    alreadyCheckedIn,
+    added: "checkedIn",
+    ...(gradeChanged ? { gradeChanged } : {}),
+  };
 }

@@ -484,6 +484,23 @@ export const DEV_Y_OWNER_INVITE = {
 export const DEV_Y_HOLIDAY = { branch: "downtown" as BranchKey, name: "Founders' Day (demo)", fromDays: 4, toDays: 13 } as const;
 
 /** Y6 (D-Y06): the over-capacity class (its room holds 20, it takes 30). */
+/**
+ * Y8 (D-Y08): a Downtown student who shows the grade warning — the
+ * lowest-numbered generated Secondary 1 student, enrolled in Arabic ·
+ * Secondary 1 like every Secondary 1 student, whose own account grade is set
+ * (through the real writer) to Secondary 2. Enrolling them in Physics ·
+ * Secondary 3 warns (both grades differ), and "Change their grade here" is
+ * refused while Arabic · Secondary 1 is active.
+ */
+export const DEV_Y_GRADE_WARNING = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  branchGrade: "Secondary 1",
+  accountGrade: "Secondary 2",
+  classKey: "dt-physics-s3",
+  holdingClassKey: "dt-arabic-s1",
+} as const;
+
 export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
 
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */

@@ -1,14 +1,14 @@
 "use client";
 
-import { Ban, ShieldOff, UserMinus, UserPlus, UserX, Users } from "lucide-react";
+import { Ban, ShieldOff, UserMinus, UserX, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   blockEnrollmentAction,
-  enrollStudentAction,
   removeEnrollmentAction,
   unblockEnrollmentAction,
 } from "@/app/[locale]/(center)/classes/actions";
+import { EnrolForm } from "@/components/center/enrol-form";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
@@ -44,7 +44,9 @@ export type EnrollCandidate = {
  * A class's roster (spec §5 "Reservations / enrollment", "Blocking"): who is
  * actively enrolled, who is blocked from this specific class, and the
  * search-to-enroll surface — capacity and duplicate-enrollment are enforced
- * server-side in `enrollStudentAction`, never trusted from this form.
+ * server-side in `enrollStudentAction`, never trusted from this form. Y8: each
+ * candidate's Enrol is the shared `EnrolForm`, with the grade warning step in
+ * the row itself and its own errors under it.
  */
 export function ClassRoster({
   classGroupId,
@@ -63,10 +65,6 @@ export function ClassRoster({
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
 
-  const [enrollState, enrollAction] = useGuardedActionState(
-    enrollStudentAction,
-    IDLE_CLASS_STATE,
-  );
   const [removeState, removeAction] = useGuardedActionState(
     removeEnrollmentAction,
     IDLE_CLASS_STATE,
@@ -80,23 +78,15 @@ export function ClassRoster({
     IDLE_CLASS_STATE,
   );
   const tToast = useTranslations("Toasts");
-  useActionFeedback(enrollState, { success: tToast("enrolled") });
   useActionFeedback(removeState, { success: tToast("enrollmentRemoved") });
   useActionFeedback(blockState, { success: tToast("studentBlocked") });
   useActionFeedback(unblockState, { success: tToast("studentUnblocked") });
 
-  const error =
-    enrollState.error ?? removeState.error ?? blockState.error ?? unblockState.error;
+  const error = removeState.error ?? blockState.error ?? unblockState.error;
 
   return (
     <div className="flex flex-col gap-6">
-      {error ? (
-        <FormMessage>
-          {error === "sessionFull" && enrollState.errorDate
-            ? tErrors("sessionFull", { date: enrollState.errorDate })
-            : tErrors(error)}
-        </FormMessage>
-      ) : null}
+      {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
 
       <div>
         <p className="mb-2 text-sm font-medium text-text-primary">
@@ -211,7 +201,7 @@ export function ClassRoster({
               {candidates.map((candidate) => (
                 <li
                   key={candidate.studentProfileId}
-                  className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-text-primary">
@@ -221,19 +211,13 @@ export function ClassRoster({
                       {candidate.studentCode}
                     </p>
                   </div>
-                  <form action={enrollAction} className="shrink-0">
-                    <input type="hidden" name="locale" value={locale} />
-                    <input type="hidden" name="classGroupId" value={classGroupId} />
-                    <input
-                      type="hidden"
-                      name="studentProfileId"
-                      value={candidate.studentProfileId}
-                    />
-                    <SubmitButton className="w-full sm:w-auto">
-                      <UserPlus className="size-4" />
-                      {t("enroll")}
-                    </SubmitButton>
-                  </form>
+                  {/* Grows to the row's full width when the grade warning opens in it. */}
+                  <EnrolForm
+                    studentProfileId={candidate.studentProfileId}
+                    classGroupId={classGroupId}
+                    source="class"
+                    className="shrink-0 has-[[role=alertdialog]]:basis-full"
+                  />
                 </li>
               ))}
             </ul>

@@ -285,6 +285,97 @@ export async function requestBooking(
   return { ok: true, kind: instant ? "confirmed" : "pending", booking };
 }
 
+// ── Staff booking (Y8) ──────────────────────────────────────────────────────
+
+export type StaffBookingError =
+  | "notFound"
+  | "sessionUnavailable"
+  | "studentBlocked"
+  | "alreadyEnrolled"
+  | "alreadyCheckedIn"
+  | "alreadyBooked"
+  | "sessionFull"
+  | "bookingSeatsFull";
+
+export type StaffBookingResult =
+  | { ok: true; booking: SessionBooking }
+  | { ok: false; error: StaffBookingError };
+
+/**
+ * Y8 (D-Y08) — staff book **one future session** for a student who is not
+ * enrolled ("This session only" on the session page). CONFIRMED at once and
+ * stamped `createdByStaffId`; **allowed whatever the class's booking mode**
+ * (staff decide — OFF included) and whether or not it accepts new students,
+ * but every F6 seat rule applies (`lockAndCheckSeat`: the class's seat limit
+ * and `maxBookingSeats`, under the class then session row locks). A class
+ * session that has not started; both `StudentBlock` scopes; an active student
+ * of this branch, not enrolled, not checked in, no open booking for it. No
+ * money and no per-account cap (D-18 limits self-service only). A cancelled
+ * or rejected row for the pair is reused. Audited `sessionBooking.staffCreate`
+ * (ids and statuses only) on the caller's transaction. It then reads exactly
+ * like any CONFIRMED booking: "Booked — not arrived", the desk's "Booked",
+ * and staff can cancel it (T7, `cancelBookingByStaff`).
+ */
+export async function staffBookSession(
+  tx: Prisma.TransactionClient,
+  params: { centerId: string; sessionId: string; studentProfileId: string; staffUserId: string; now?: Date },
+): Promise<StaffBookingResult> {
+  const { centerId, sessionId, studentProfileId, staffUserId } = params;
+  const now = params.now ?? new Date();
+
+  const session = await loadSession(tx, centerId, sessionId, false);
+  const classGroup = session?.classGroup;
+  if (!session || !classGroup || !classGroup.active) return { ok: false, error: "notFound" };
+  if (!isBookableNow(session, now)) return { ok: false, error: "sessionUnavailable" };
+
+  const profile = await tx.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId }),
+    select: { id: true, userId: true, active: true },
+  });
+  if (!profile) return { ok: false, error: "notFound" };
+  if (!profile.active) return { ok: false, error: "studentBlocked" };
+  if (await isBlockedFromClass(tx, centerId, classGroup, profile.userId)) {
+    return { ok: false, error: "studentBlocked" };
+  }
+  const already = await enrolledOrCheckedIn(tx, centerId, session, profile.id);
+  if (already) return { ok: false, error: already };
+
+  const existing = await tx.sessionBooking.findFirst({
+    where: scopedWhere(centerId, { sessionId, studentId: profile.userId }),
+  });
+  if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
+
+  const seat = await lockAndCheckSeat(tx, centerId, session, classGroup);
+  if (seat) return { ok: false, error: seat };
+
+  const fields = {
+    status: CONFIRMED,
+    requestedAt: now,
+    resolvedAt: now,
+    resolvedBy: staffUserId,
+    createdByStaffId: staffUserId,
+    cancelledAt: null,
+    cancelReason: null,
+    sessionAttendeeId: null,
+  };
+  const booking = existing
+    ? await tx.sessionBooking.update({ where: { id: existing.id }, data: fields })
+    : await tx.sessionBooking.create({
+        data: scopedData(centerId, { sessionId, studentId: profile.userId, ...fields }),
+      });
+
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId: staffUserId,
+    action: "sessionBooking.staffCreate",
+    entityType: "SessionBooking",
+    entityId: booking.id,
+    before: existing ? { status: existing.status } : null,
+    after: { status: CONFIRMED, sessionId },
+  });
+  return { ok: true, booking };
+}
+
 // ── Resolve (the two approvals queues) ──────────────────────────────────────
 
 export type ResolveBookingError =

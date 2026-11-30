@@ -64,6 +64,7 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
+  DEV_Y_GRADE_WARNING,
   DEV_Y_HOLIDAY,
   DEV_Y_OVER_CAPACITY,
   DEV_Y_OWNER_INVITE,
@@ -929,6 +930,32 @@ async function verifyWWorld(input: {
     overClass
       ? `on=${overClass.overCapacityEnabled} max=${overClass.maxStudents} room=${overClass.room?.capacity} enrolled=${overClass._count.enrollments}`
       : "missing",
+  );
+
+  // Y8 (D-Y08): a Downtown student who shows the grade warning, and whose
+  // grade change here is refused while a class of their grade is active.
+  const gwBranch = BRANCHES.find((branch) => branch.key === DEV_Y_GRADE_WARNING.branch)!;
+  const gwTarget = gwBranch.classes.find((def) => def.key === DEV_Y_GRADE_WARNING.classKey)!;
+  const gwHolding = gwBranch.classes.find((def) => def.key === DEV_Y_GRADE_WARNING.holdingClassKey)!;
+  const gwStudent = await prisma.studentProfile.findFirst({
+    where: {
+      center: { slug: gwBranch.slug },
+      grade: { nameEn: DEV_Y_GRADE_WARNING.branchGrade },
+      user: { grade: { nameEn: DEV_Y_GRADE_WARNING.accountGrade } },
+    },
+    include: {
+      enrollments: {
+        where: { status: "ACTIVE" },
+        select: { classGroup: { select: { active: true, subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } } } },
+      },
+    },
+  });
+  const gwIn = (def: { subject: string; grade: string }) =>
+    gwStudent?.enrollments.some((row) => row.classGroup.subject?.nameEn === def.subject && row.classGroup.grade?.nameEn === def.grade) ?? false;
+  check(
+    `${gwBranch.slug}: a student who is ${DEV_Y_GRADE_WARNING.branchGrade} here and ${DEV_Y_GRADE_WARNING.accountGrade} on their account, in ${DEV_Y_GRADE_WARNING.holdingClassKey} and not in ${DEV_Y_GRADE_WARNING.classKey} (the grade warning)`,
+    gwStudent !== null && gwIn(gwHolding) && !gwIn(gwTarget),
+    gwStudent ? `code ${gwStudent.studentCode}` : "missing",
   );
 
   // Assistants: links, grants, effective experiences, nav and the three-way intersection.

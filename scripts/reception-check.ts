@@ -13,7 +13,9 @@
  * start at 1001), with an injected clock in the centre's timezone. Plus a
  * static sweep of the page, the actions and the shared type-ahead. Needs a
  * reachable database; cleans up after itself (fixture centres and users only
- * — never a reset).
+ * — never a reset). Y8 adds the static shape of "This session only / Enrol
+ * in the class" and the grade step (the writers themselves are exercised by
+ * `check:enrollment`).
  */
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -312,6 +314,43 @@ function staticChecks() {
   check(
     "Cancelling stores nothing: the provider holds the pick in React state only (no storage, no cookie, no action)",
     !/localStorage|sessionStorage|document\.cookie|"use server"/.test(provider + panelSource),
+  );
+
+  // Y8 (D-Y08) — "This session only / Enrol in the class" and the grade check.
+  const staffAdd = read("lib/db/staff-add.ts");
+  const checkIn = actions.slice(actions.indexOf("export async function checkInAction"));
+  check(
+    "Y8: the confirm panel draws the choice beside the payment method and the grade warning step",
+    panelSource.includes("<JoinChoiceSelector") &&
+      panelSource.includes("<GradeWarningStep") &&
+      panelSource.includes("<PaymentMethodSelector") &&
+      read(`${receptionDir}/checkin-form.tsx`).includes("<JoinChoiceSelector"),
+  );
+  check(
+    "Y8: the choice is offered only to a student who isn't enrolled, on a class session (joinChoiceFor), and disabled without class.manage",
+    /function joinChoiceFor\([\s\S]*?if \(enrolled \|\| !classGroupId\) return "hidden";[\s\S]*?ctxCan\(ctx, "class\.manage"\) \? "enabled" : "noPermission"/.test(actions),
+  );
+  check(
+    "Y8: checkInAction runs the grade step before any write, on both paths (enrol, drop-in)",
+    (checkIn.match(/runGradeStep\(ctx, \{/g) ?? []).length === 2 &&
+      checkIn.indexOf("runGradeStep(ctx") < checkIn.indexOf("enrolAndCheckIn(prisma") &&
+      checkIn.lastIndexOf("runGradeStep(ctx") < checkIn.indexOf("createAttendance(prisma"),
+  );
+  check(
+    "Y8: \"Enrol in the class\" needs class.manage (and payment.record to take money), and is ONE transaction in lib/db/staff-add.ts",
+    /joinAs === "enrol"[\s\S]*?ctxCan\(ctx, "class\.manage"\)[\s\S]*?ctxCan\(ctx, "payment\.record"\)[\s\S]*?enrolAndCheckIn\(prisma/.test(checkIn) &&
+      /export async function enrolAndCheckIn[\s\S]*?db\.\$transaction\(/.test(staffAdd),
+  );
+  check(
+    "Y8: the desk enrolment records money only through lib/db/payments.ts (no lib/money, no inline split)",
+    staffAdd.includes("recordPayment(tx, centerId, attendee.id, paymentMethodId, actorUserId)") &&
+      staffAdd.includes("writePaymentRecordAudit(tx, centerId, actorUserId, recorded.payment)") &&
+      !/lib\/money|splitShare|centerShare\s*[=:+*\-/]|teacherShare\s*[=:+*\-/]/.test(staffAdd),
+  );
+  check(
+    "Y8: the grade change writes StudentProfile.gradeId only — never User.gradeId (the account grade is the student's)",
+    staffAdd.includes("tx.studentProfile.update({ where: { id: studentProfileId }, data: { gradeId: toGradeId } })") &&
+      !/user\.update\(/.test(staffAdd),
   );
 
   // Wiring.
@@ -787,6 +826,14 @@ async function main() {
   check("A rescheduled session is refused (rescheduled)", JSON.stringify(await validate(S_resched.id)) === JSON.stringify({ ok: false, reason: "rescheduled" }));
   check("A deactivated class's session is refused (inactive)", JSON.stringify(await validate(S_inactive.id)) === JSON.stringify({ ok: false, reason: "inactive" }));
   check("A one-time session is accepted", (await validate(S_one)).ok);
+  // Y8 — the grade the desk's grade check compares: the class's, or a one-time session's own.
+  const liveClass = await prisma.classGroup.findUniqueOrThrow({ where: { id: S_live.classGroupId! }, select: { gradeId: true } });
+  const oneRow = await prisma.session.findUniqueOrThrow({ where: { id: S_one }, select: { gradeId: true } });
+  const oneValid = await validate(S_one);
+  check(
+    "Y8: the validated session carries the grade the grade check compares (the class's; a one-time session's own)",
+    okLive.ok && okLive.session.gradeId === liveClass.gradeId && oneValid.ok && oneValid.session.gradeId === oneRow.gradeId,
+  );
   check(
     "The date is the centre's: 00:30 Cairo on 12 Oct accepts 12 Oct's session",
     (await validate(S_up.id, NOW_EARLY)).ok,

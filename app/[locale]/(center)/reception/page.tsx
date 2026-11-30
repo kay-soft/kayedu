@@ -357,7 +357,10 @@ export default async function ReceptionPage({
                       label: card.label,
                       teacherName: card.teacherName,
                       startTime: card.startTime,
+                      enrolled: studentSessions.enrolledIds.includes(card.id),
+                      hasClass: card.kind !== "oneOff",
                     }))}
+                    canEnrol={ctxCan(ctx, "class.manage")}
                     preselectSessionId={studentSessions.preselectId}
                     paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                   />

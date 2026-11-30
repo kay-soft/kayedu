@@ -7,7 +7,9 @@
  * window ends is refused; a cancelled (and an already-rescheduled) session
  * refuses attendance and payment by direct call, not just in the UI; and a
  * zero-membership teacher's onboarding request goes through the same
- * `ChangeRequest`/approvals machinery as any other.
+ * `ChangeRequest`/approvals machinery as any other. Y8 adds the staff
+ * enrolment (`lib/db/staff-add.ts`): seat, blocks, reactivation, the desk's
+ * enrol-and-check-in as one transaction, and the grade change refusal.
  *
  * Run with:  npm run check:enrollment
  *
@@ -44,6 +46,9 @@ import {
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { cancelBookingByStaff, requestBooking } from "../lib/db/session-bookings.ts";
 import { resolveChangeRequest } from "../lib/db/approvals.ts";
+import { changeStudentGradeHere, enrolAndCheckIn, enrolStudent, studentGradeCheck } from "../lib/db/staff-add.ts";
+import { gradeMismatches } from "../lib/grade-warning.ts";
+import { DEFAULT_TIMEZONE, todayInTimezone } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
 
@@ -64,6 +69,8 @@ async function fixtureMethodId(centerId: string): Promise<string> {
 }
 
 const SLUG = "enrollment-check";
+/** Y8 — throwaway catalog grades, cleaned up by name. */
+const GRADE_PREFIX = "Enrollment-Check Y8";
 const TEACHER_SCOPE: BlockScope = "TEACHER";
 const CLASS_SCOPE: BlockScope = "CLASS";
 
@@ -81,6 +88,7 @@ function check(name: string, passed: boolean, detail = "") {
 async function cleanup() {
   await prisma.center.deleteMany({ where: { slug: SLUG } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "enrollment-check-" } } });
+  await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: GRADE_PREFIX } } });
 }
 
 async function makeTeacher(centerId: string, tag: string) {
@@ -643,6 +651,7 @@ async function main() {
 
   await checkBookingSeats(centerId, teacher.id, managerId);
   await checkOverCapacity(centerId, teacher.id, managerId);
+  await checkDeskEnrol(centerId, teacher.id, managerId);
 }
 
 /**
@@ -915,6 +924,258 @@ async function checkOverCapacity(centerId: string, teacherId: string, managerId:
     raceActive === 3 && raced.filter((result) => !result.ok && result.error === "classFull").length === 2,
     JSON.stringify(raced.map((result) => (result.ok ? result.kind : result.error))),
   );
+}
+
+/**
+ * Y8 (D-Y08) — staff adding a student who isn't enrolled, through the REAL
+ * writers in `lib/db/staff-add.ts`: the one staff enrolment (`enrolStudent` —
+ * the seat through `claimClassSeat`, both block scopes, a REMOVED row
+ * reactivated with `leftByStudentAt` cleared, the `enrollment.create` audit
+ * row with its source); the desk's enrol-and-check-in in ONE transaction (an
+ * enrolled attendee, not a drop-in, and the payment; a payment refusal or a
+ * full class rolls everything back); and the grade check — the pure rule, and
+ * "Change their grade here" refused while a class of the current grade is
+ * active, otherwise this branch's grade only (never the account's), audited
+ * `student.promote`.
+ */
+async function checkDeskEnrol(centerId: string, teacherId: string, managerId: string): Promise<void> {
+  console.log("\nY8 — staff enrol, enrol-and-check-in in one transaction, the grade check");
+
+  // Pure — the grade rule.
+  check(
+    "gradeMismatches: no target grade → never; a layer with no grade is no difference; either graded layer differing → yes",
+    !gradeMismatches(null, "a", "b") &&
+      !gradeMismatches("t", null, null) &&
+      !gradeMismatches("t", "t", null) &&
+      !gradeMismatches("t", null, "t") &&
+      gradeMismatches("t", "a", null) &&
+      gradeMismatches("t", null, "a") &&
+      gradeMismatches("t", "t", "a") &&
+      gradeMismatches("t", "a", "t"),
+  );
+
+  const room = await prisma.room.create({ data: scopedData(centerId, { name: "Y8 one-seat room", capacity: 1 }) });
+  const today = todayInTimezone(DEFAULT_TIMEZONE);
+  const openClass = async (roomId: string | null = null) => makeClass(centerId, teacherId, { roomId });
+  const todaySession = (classGroupId: string, roomId: string | null = null) =>
+    makeSession(centerId, classGroupId, teacherId, roomId, today, "00:00", "23:59");
+  const enrol = (classGroupId: string, studentProfileId: string, source: "class" | "desk" = "class") =>
+    prisma.$transaction((tx) => enrolStudent(tx, { centerId, classGroupId, studentProfileId, actorUserId: managerId, source }));
+
+  // enrolStudent — seat, blocks, reactivation, audit.
+  const seatClass = await openClass(room.id);
+  const first = await makeStudentProfile(centerId, "y8-seat-1");
+  const second = await makeStudentProfile(centerId, "y8-seat-2");
+  const firstEnrol = await enrol(seatClass.id, first.profile.id);
+  const secondEnrol = await enrol(seatClass.id, second.profile.id);
+  check(
+    "enrolStudent: the one-seat class takes the first student and refuses the second (classFull) — the seat is claimClassSeat's",
+    firstEnrol.ok && !secondEnrol.ok && secondEnrol.error === "classFull",
+    JSON.stringify(secondEnrol),
+  );
+  const audit = firstEnrol.ok
+    ? await prisma.auditLog.findFirst({ where: { centerId, action: "enrollment.create", entityId: firstEnrol.enrollment.id } })
+    : null;
+  check(
+    "…audited enrollment.create on the same transaction: ids, status and source only (D-20)",
+    audit !== null &&
+      audit.actorUserId === managerId &&
+      JSON.stringify(audit.after) ===
+        JSON.stringify({ status: "ACTIVE", classGroupId: seatClass.id, studentProfileId: first.profile.id, source: "class" }),
+    JSON.stringify(audit?.after),
+  );
+  check("…a second enrolment of the same student is refused (alreadyEnrolled)", !(await enrol(seatClass.id, first.profile.id)).ok);
+
+  const blockedClass = await openClass();
+  const blocked = await makeStudentProfile(centerId, "y8-blocked");
+  await prisma.studentBlock.create({
+    data: scopedData(centerId, { scope: TEACHER_SCOPE, refId: teacherId, blockedUserId: blocked.user.id }),
+  });
+  const blockedResult = await enrol(blockedClass.id, blocked.profile.id);
+  check(
+    "enrolStudent: a student blocked by the class's teacher is refused (studentBlocked) and nothing is written",
+    !blockedResult.ok &&
+      blockedResult.error === "studentBlocked" &&
+      (await prisma.enrollment.count({ where: { classGroupId: blockedClass.id } })) === 0,
+  );
+
+  const backClass = await openClass();
+  const back = await makeStudentProfile(centerId, "y8-back");
+  const left = await prisma.enrollment.create({
+    data: scopedData(centerId, {
+      classGroupId: backClass.id,
+      studentProfileId: back.profile.id,
+      status: "REMOVED",
+      leftByStudentAt: new Date("2026-10-01T10:00:00Z"),
+    }),
+  });
+  const backResult = await enrol(backClass.id, back.profile.id, "desk");
+  const reactivated = await prisma.enrollment.findUniqueOrThrow({ where: { id: left.id } });
+  check(
+    "enrolStudent: a REMOVED enrolment is reactivated in place (same row, ACTIVE, leftByStudentAt cleared), audited with before { status: REMOVED }",
+    backResult.ok &&
+      backResult.reactivated &&
+      backResult.enrollment.id === left.id &&
+      reactivated.status === "ACTIVE" &&
+      reactivated.leftByStudentAt === null &&
+      (await prisma.enrollment.count({ where: { classGroupId: backClass.id, studentProfileId: back.profile.id } })) === 1 &&
+      (await prisma.auditLog.count({
+        where: { action: "enrollment.create", entityId: left.id, before: { equals: { status: "REMOVED" } } },
+      })) === 1,
+  );
+
+  // enrolAndCheckIn — one transaction.
+  const methodId = await fixtureMethodId(centerId);
+  const deskClass = await openClass();
+  const deskSession = await todaySession(deskClass.id);
+  const walkIn = await makeStudentProfile(centerId, "y8-desk");
+  const desk = await enrolAndCheckIn(prisma, {
+    centerId,
+    session: { id: deskSession.id, classGroupId: deskClass.id },
+    studentProfileId: walkIn.profile.id,
+    actorUserId: managerId,
+    paymentMethodId: methodId,
+  });
+  const deskEnrolment = await prisma.enrollment.findFirst({ where: { classGroupId: deskClass.id, studentProfileId: walkIn.profile.id } });
+  check(
+    "enrolAndCheckIn: an ACTIVE enrolment, the check-in as an ENROLLED attendee (not a drop-in) and the payment, together",
+    desk.ok &&
+      deskEnrolment?.status === "ACTIVE" &&
+      desk.attendee.isDropIn === false &&
+      desk.attendee.enrollmentId === deskEnrolment.id &&
+      desk.payment !== null &&
+      desk.payment.sessionAttendeeId === desk.attendee.id,
+    JSON.stringify(desk),
+  );
+  check(
+    "…audited enrollment.create (source desk, the session) and payment.record",
+    deskEnrolment !== null &&
+      (await prisma.auditLog.count({
+        where: {
+          action: "enrollment.create",
+          entityId: deskEnrolment.id,
+          after: { equals: { status: "ACTIVE", classGroupId: deskClass.id, studentProfileId: walkIn.profile.id, source: "desk", sessionId: deskSession.id } },
+        },
+      })) === 1 &&
+      desk.ok &&
+      desk.payment !== null &&
+      (await prisma.auditLog.count({ where: { action: "payment.record", entityId: desk.payment.id } })) === 1,
+  );
+
+  const rollClass = await openClass();
+  const rollSession = await todaySession(rollClass.id);
+  const roll = await makeStudentProfile(centerId, "y8-roll");
+  const rolled = await enrolAndCheckIn(prisma, {
+    centerId,
+    session: { id: rollSession.id, classGroupId: rollClass.id },
+    studentProfileId: roll.profile.id,
+    actorUserId: managerId,
+    paymentMethodId: "not-a-method",
+  });
+  check(
+    "enrolAndCheckIn is ONE transaction: a refused payment rolls back the enrolment, the roster row and their audit rows",
+    !rolled.ok &&
+      rolled.error === "payment" &&
+      (await prisma.enrollment.count({ where: { classGroupId: rollClass.id } })) === 0 &&
+      (await prisma.sessionAttendee.count({ where: { sessionId: rollSession.id } })) === 0 &&
+      (await prisma.auditLog.count({ where: { centerId, action: "enrollment.create", after: { path: ["classGroupId"], equals: rollClass.id } } })) === 0,
+    JSON.stringify(rolled),
+  );
+
+  const fullClass = await openClass(room.id);
+  await enrol(fullClass.id, (await makeStudentProfile(centerId, "y8-full-1")).profile.id);
+  const fullSession = await todaySession(fullClass.id, room.id);
+  const late = await makeStudentProfile(centerId, "y8-full-2");
+  const fullResult = await enrolAndCheckIn(prisma, {
+    centerId,
+    session: { id: fullSession.id, classGroupId: fullClass.id },
+    studentProfileId: late.profile.id,
+    actorUserId: managerId,
+    paymentMethodId: methodId,
+  });
+  check(
+    "enrolAndCheckIn on a full class: classFull, and no roster row (a drop-in stays possible — attendance is uncapped)",
+    !fullResult.ok && fullResult.error === "classFull" && (await prisma.sessionAttendee.count({ where: { sessionId: fullSession.id } })) === 0,
+  );
+  const blockedDesk = await enrolAndCheckIn(prisma, {
+    centerId,
+    session: { id: (await todaySession(blockedClass.id)).id, classGroupId: blockedClass.id },
+    studentProfileId: blocked.profile.id,
+    actorUserId: managerId,
+    paymentMethodId: methodId,
+  });
+  check("enrolAndCheckIn: a blocked student is refused (studentBlocked)", !blockedDesk.ok && blockedDesk.error === "studentBlocked");
+
+  // The grade check and "Change their grade here".
+  const [gradeFrom, gradeTo] = await Promise.all(
+    ["From", "To"].map((tag) =>
+      prisma.catalogGrade.create({ data: { nameAr: `${GRADE_PREFIX} ${tag}`, nameEn: `${GRADE_PREFIX} ${tag}` } }),
+    ),
+  );
+  for (const grade of [gradeFrom, gradeTo]) {
+    await prisma.centerCatalogSelection.create({ data: scopedData(centerId, { kind: "GRADE", gradeId: grade.id }) });
+  }
+  const graded = await makeStudentProfile(centerId, "y8-graded");
+  await prisma.studentProfile.update({ where: { id: graded.profile.id }, data: { gradeId: gradeFrom.id } });
+  await prisma.user.update({ where: { id: graded.user.id }, data: { gradeId: gradeFrom.id } });
+  const layers = await studentGradeCheck(prisma, centerId, graded.profile.id, gradeTo.id);
+  check(
+    "studentGradeCheck: both layers differ from the class's grade → the two grades; the same grade or none → no check",
+    layers?.branchGradeId === gradeFrom.id &&
+      layers.accountGradeId === gradeFrom.id &&
+      (await studentGradeCheck(prisma, centerId, graded.profile.id, gradeFrom.id)) === null &&
+      (await studentGradeCheck(prisma, centerId, graded.profile.id, null)) === null,
+  );
+
+  const fromClass = await prisma.classGroup.update({ where: { id: (await openClass()).id }, data: { gradeId: gradeFrom.id } });
+  await enrol(fromClass.id, graded.profile.id);
+  const refusedChange = await changeStudentGradeHere(prisma, {
+    centerId,
+    studentProfileId: graded.profile.id,
+    toGradeId: gradeTo.id,
+    actorUserId: managerId,
+  });
+  check(
+    "changeStudentGradeHere: refused (gradeHasClasses, naming the class) while an active class of the current grade holds the student — nothing written",
+    !refusedChange.ok &&
+      refusedChange.error === "gradeHasClasses" &&
+      refusedChange.classGroupIds.includes(fromClass.id) &&
+      (await prisma.studentProfile.findUniqueOrThrow({ where: { id: graded.profile.id } })).gradeId === gradeFrom.id,
+    JSON.stringify(refusedChange),
+  );
+  await prisma.enrollment.updateMany({ where: { classGroupId: fromClass.id }, data: { status: "REMOVED" } });
+  const changed = await changeStudentGradeHere(prisma, {
+    centerId,
+    studentProfileId: graded.profile.id,
+    toGradeId: gradeTo.id,
+    actorUserId: managerId,
+  });
+  const afterProfile = await prisma.studentProfile.findUniqueOrThrow({ where: { id: graded.profile.id } });
+  const afterUser = await prisma.user.findUniqueOrThrow({ where: { id: graded.user.id } });
+  check(
+    "…once those classes are left: this branch's grade moves, the ACCOUNT grade is untouched (the student's own)",
+    changed.ok && changed.changed && afterProfile.gradeId === gradeTo.id && afterUser.gradeId === gradeFrom.id,
+    JSON.stringify(changed),
+  );
+  check(
+    "…audited student.promote with the student page's own payload ({ gradeId } before and after)",
+    (await prisma.auditLog.count({
+      where: {
+        action: "student.promote",
+        entityId: graded.profile.id,
+        before: { equals: { gradeId: gradeFrom.id } },
+        after: { equals: { gradeId: gradeTo.id } },
+      },
+    })) === 1,
+  );
+  const unoffered = await prisma.catalogGrade.create({ data: { nameAr: `${GRADE_PREFIX} Off`, nameEn: `${GRADE_PREFIX} Off` } });
+  const notOffered = await changeStudentGradeHere(prisma, {
+    centerId,
+    studentProfileId: graded.profile.id,
+    toGradeId: unoffered.id,
+    actorUserId: managerId,
+  });
+  check("changeStudentGradeHere: a grade this branch doesn't offer is refused (gradeNotOffered)", !notOffered.ok && notOffered.error === "gradeNotOffered");
 }
 
 main()

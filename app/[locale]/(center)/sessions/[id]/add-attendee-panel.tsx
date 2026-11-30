@@ -6,7 +6,9 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { addNewAttendeeAction } from "@/app/[locale]/(center)/sessions/actions";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
+import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
 import { ContactFields } from "@/components/center/contact-fields";
+import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { FormMessage } from "@/components/shared/form-message";
@@ -14,6 +16,7 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import type { JoinAs } from "@/lib/validation/staff-add";
 
 export type AttendeeCandidate = {
   studentProfileId: string;
@@ -40,18 +43,32 @@ export type AttendeeCandidate = {
  * explicit form with its own Add button, which is its confirm; it registers the
  * person and checks them in as a drop-in, and the payment is then recorded from
  * the roster row ("Record payment").
+ *
+ * Y8 (D-Y08): on a class session both carry **This session only / Enrol in the
+ * class** — the confirm panel for an existing student, the form itself for a
+ * new one (enrolled and checked in today; on a later day booked, or enrolled).
+ * A brand-new registration has no grade here, so it has no grade check.
  */
 export function AddAttendeePanel({
   sessionId,
   candidates,
   hasQuery,
   canCheckIn,
+  future = false,
+  joinChoice = "hidden",
+  canBook = true,
 }: {
   sessionId: string;
   candidates: AttendeeCandidate[];
   hasQuery: boolean;
-  /** `attendance.record` and `reception.use` — what the check-in itself needs. */
+  /** `attendance.record` and `reception.use` — what the check-in itself needs (Y8: or a booking/enrolment on a later day). */
   canCheckIn: boolean;
+  /** Y8 — a session on a later day: the new student is booked or enrolled, not checked in. */
+  future?: boolean;
+  /** Y8 — "Enrol in the class" on offer (a class session), or disabled without `class.manage`. */
+  joinChoice?: JoinChoice;
+  /** Y8 — `approvals.manage`: book a later session. */
+  canBook?: boolean;
 }) {
   const t = useTranslations("Sessions.addAttendee");
   const [showNewForm, setShowNewForm] = useState(false);
@@ -71,7 +88,13 @@ export function AddAttendeePanel({
       ) : null}
 
       {showNewForm ? (
-        <NewAttendeeForm sessionId={sessionId} onDone={() => setShowNewForm(false)} />
+        <NewAttendeeForm
+          sessionId={sessionId}
+          onDone={() => setShowNewForm(false)}
+          future={future}
+          joinChoice={joinChoice}
+          canBook={canBook}
+        />
       ) : (
         <Button type="button" onClick={() => setShowNewForm(true)} variant="outline" className="h-11 px-4 border-dashed w-fit">
           <UserPlus className="size-4" aria-hidden />
@@ -119,15 +142,22 @@ function ExistingCandidateRow({ candidate }: { candidate: AttendeeCandidate }) {
 function NewAttendeeForm({
   sessionId,
   onDone,
+  future,
+  joinChoice,
+  canBook,
 }: {
   sessionId: string;
   onDone: () => void;
+  future: boolean;
+  joinChoice: JoinChoice;
+  canBook: boolean;
 }) {
   const t = useTranslations("Sessions.addAttendee");
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(addNewAttendeeAction, IDLE_SESSION_STATE);
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
+  const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
 
   useEffect(() => {
     if (state.status === "created") onDone();
@@ -150,10 +180,26 @@ function NewAttendeeForm({
       <input type="hidden" name="sessionId" value={sessionId} />
       {match ? <input type="hidden" name="linkUserId" value={match.userId} /> : null}
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error ? (
+        <FormMessage>
+          {state.error === "sessionFull" && state.errorDate
+            ? tErrors("sessionFullOn", { date: state.errorDate })
+            : tErrors(state.error)}
+        </FormMessage>
+      ) : null}
 
       <PersonFields idPrefix="new-attendee" fieldErrors={state.fieldErrors} autoFocus />
       <ContactFields idPrefix="new-attendee" fieldErrors={state.fieldErrors} />
+
+      {joinChoice !== "hidden" ? (
+        <JoinChoiceSelector
+          value={joinAs}
+          onChange={setJoinAs}
+          future={future}
+          sessionDisabled={future && !canBook}
+          enrolDisabled={joinChoice === "noPermission"}
+        />
+      ) : null}
 
       {match ? (
         <MatchPanel

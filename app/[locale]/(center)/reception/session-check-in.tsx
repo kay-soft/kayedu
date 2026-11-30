@@ -19,7 +19,9 @@ import {
   TypeAheadSearch,
   type TypeAheadHandle,
 } from "@/components/center/type-ahead-search";
+import { GradeChangedNote } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
+import type { GradeChanged } from "@/lib/grade-warning";
 import { Ltr } from "@/components/shared/ltr";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
 import type { SessionActionState } from "@/lib/validation/sessions";
@@ -32,7 +34,7 @@ type Panel =
   | { kind: "ready"; ready: ReadyResolution }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "notice"; tone: "info" | "warning" | "error"; message: string }
-  | { kind: "done"; message: string };
+  | { kind: "done"; message: string; gradeChanged?: GradeChanged };
 
 /**
  * Session mode (R7): the selected session is fixed, so a scan or a typed
@@ -80,7 +82,8 @@ export function SessionCheckIn({
   // The brief confirmation fades on its own; the next scan replaces it anyway.
   useEffect(() => {
     if (panel.kind !== "done") return;
-    const timer = setTimeout(() => setPanel({ kind: "idle" }), 5000);
+    // Y8: the "ask them to update their account grade" note stays long enough to read aloud.
+    const timer = setTimeout(() => setPanel({ kind: "idle" }), panel.gradeChanged ? 12000 : 5000);
     return () => clearTimeout(timer);
   }, [panel]);
 
@@ -113,7 +116,10 @@ export function SessionCheckIn({
       kind: "done",
       message: result.alreadyCheckedIn
         ? t("sessionMode.alreadyCheckedInShort", { name })
-        : t("sessionMode.checkedInAs", { name, status }),
+        : result.added === "enrolledCheckedIn"
+          ? t("joinChoice.doneEnrolledCheckedIn", { name, status })
+          : t("sessionMode.checkedInAs", { name, status }),
+      gradeChanged: result.gradeChanged,
     });
     controlRef.current?.clear();
   }
@@ -237,6 +243,7 @@ export function SessionCheckIn({
         ) : null}
 
         {panel.kind === "done" ? <FormMessage tone="success">{panel.message}</FormMessage> : null}
+        {panel.kind === "done" && panel.gradeChanged ? <GradeChangedNote changed={panel.gradeChanged} /> : null}
 
         {panel.kind === "candidates" ? (
           <div className="flex flex-col gap-2">
@@ -274,6 +281,7 @@ export function SessionCheckIn({
           student={panel.ready.student}
           enrolled={panel.ready.enrolled}
           booked={panel.ready.booked}
+          joinChoice={panel.ready.joinChoice}
           priceLabel={priceLabel}
           paymentMethods={paymentMethods}
           defaultMethodId={lastMethodId}

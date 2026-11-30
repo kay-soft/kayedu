@@ -90,6 +90,7 @@ import {
 } from "../lib/db/session-lifecycle.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
+import { setAccountGrade } from "../lib/db/account-study.ts";
 import {
   approveSettlement,
   cancelSettlement,
@@ -119,6 +120,7 @@ import { seedWWorld } from "./seed-data/w-world.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
+  DEV_Y_GRADE_WARNING,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
   DISCOVER_STUDENT,
@@ -1105,6 +1107,37 @@ async function seedHoliday(ctx: Centre, today: Date) {
   line("  holiday: no plain class day in the window — skipped");
 }
 
+// ── Y8: a student who shows the grade warning ──────────────────────────────
+
+/**
+ * Y8 (D-Y08): the lowest-numbered generated Secondary 1 student at Downtown
+ * gets an account grade of Secondary 2 through the student's own writer
+ * (`setAccountGrade` — it touches `User.gradeId` only). Their branch grade
+ * stays Secondary 1 and they stay in Arabic · Secondary 1, so enrolling them
+ * in Physics · Secondary 3 shows the warning and "Change their grade here" is
+ * refused. RESUMABLE: an account grade already set is left as it is.
+ */
+async function seedGradeWarning(ctx: Centre, catalog: Catalog) {
+  if (ctx.branch.key !== DEV_Y_GRADE_WARNING.branch) return;
+  const branchGradeId = catalog.grade(DEV_Y_GRADE_WARNING.system, DEV_Y_GRADE_WARNING.branchGrade).id;
+  const accountGradeId = catalog.grade(DEV_Y_GRADE_WARNING.system, DEV_Y_GRADE_WARNING.accountGrade).id;
+  const student = ctx.students
+    .filter((row) => row.gradeId === branchGradeId && row.key.startsWith(`${ctx.branch.key}:student:`))
+    .sort((a, b) => a.key.localeCompare(b.key))[0];
+  if (!student) {
+    line("  grade warning: no generated Secondary 1 student — skipped");
+    return;
+  }
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: student.userId }, select: { gradeId: true, firstName: true, lastName: true } });
+  if (user.gradeId) {
+    line(`  grade warning: ${user.firstName} ${user.lastName} already has an account grade`);
+    return;
+  }
+  const result = await setAccountGrade(prisma, student.userId, accountGradeId);
+  if (!result.ok) throw new Error(`Grade warning fixture: ${result.error}`);
+  line(`  grade warning: ${user.firstName} ${user.lastName} — ${DEV_Y_GRADE_WARNING.branchGrade} here, ${DEV_Y_GRADE_WARNING.accountGrade} on the account`);
+}
+
 // ── Today, upcoming, and the one-offs ────────────────────────────────────────
 
 /** Friday is the weekend: a hand-made session is moved on to Saturday. */
@@ -1730,6 +1763,7 @@ async function main() {
     if (ctx.branch.rooms.length === 0) continue;
     line(`\n■ ${ctx.branch.name} — classes & calendar`);
     await ensureClasses(ctx, catalog, terms, today, historyStart);
+    await seedGradeWarning(ctx, catalog);
     await seedHistory(ctx, today, historyStart, holidayKeys);
     await seedToday(ctx, today);
     await seedSpecialSessions(ctx, catalog, today);

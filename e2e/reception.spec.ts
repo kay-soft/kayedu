@@ -9,7 +9,9 @@ import { choose, field, dayFromToday, openDialog, pickDate, submitConfirmingConf
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
  * search, confirm, auto Present/Late), add a student, the roster's
  * absent-switch that voids a payment, End session, and the receipt + print.
- * The profit denial (spec §7 criterion 9) by URL.
+ * The profit denial (spec §7 criterion 9) by URL. Y8: a one-time session's
+ * confirm panel offers no "Enrol in the class" (always this session only), and
+ * enrolling a student of another grade stops at the grade warning step first.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -83,7 +85,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await add.getByLabel(field(msg("People.fields.firstName"))).fill("Eetoo");
   await add.getByLabel(field(msg("People.fields.lastName"))).fill(last);
   await add.getByLabel(field(msg("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
-  await choose(add, msg("Students.fields.grade"), /.+/);
+  // Y8: Primary 4 — a grade Downtown offers but no Downtown class teaches, so
+  // enrolling this student in any class below meets the grade warning.
+  await choose(add, msg("Students.fields.grade"), /^(Primary 4|الصف الرابع الابتدائي)$/);
   await add.getByRole("button", { name: msg("Students.add"), exact: true }).click();
   await expect(add).toBeHidden();
 
@@ -95,6 +99,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const input = desk.getByPlaceholder(msg("Reception.sessionMode.placeholder"));
   await input.fill(last);
   await desk.getByText(new RegExp(last)).first().click();
+  // Y8: a one-time session has no class — the panel offers no "Enrol in the class".
+  await expect(desk.getByRole("button", { name: msg("Reception.submit"), exact: true })).toBeVisible();
+  await expect(desk.getByRole("button", { name: msg("Reception.joinChoice.enrol"), exact: true })).toHaveCount(0);
   await desk.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
   // Attendance and payment are one action — wait for its answer before leaving the page.
   await expect(desk.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
@@ -126,4 +133,23 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // The print view renders on its own.
   await desk.goto(`${sessionPath}/print`.replace(`/${appLocale}/sessions`, `/${appLocale}/sessions`));
   await expectHealthy(desk, appLocale);
+
+  // Y8: the manager enrols the new student from their page — a class of another
+  // grade stops at "Is this the right student?" before anything is written.
+  await manager.goto(`/${appLocale}/students?q=${encodeURIComponent(last)}`);
+  await manager.getByRole("link", { name: new RegExp(last) }).first().click();
+  await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
+  const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
+  await choose(manager, msg("Students.enrol.classLabel"), /.+/);
+  await manager.getByRole("button", { name: msg("Students.enrol.submit"), exact: true }).click();
+  const warning = manager.getByRole("alertdialog");
+  await expect(warning.getByText(msg("Reception.gradeWarning.title"))).toBeVisible();
+  await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
+  // No class of Primary 4 holds them, so changing their grade here is offered.
+  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeVisible();
+  await warning.getByRole("button", { name: msg("Reception.gradeWarning.cancel"), exact: true }).click();
+  await expect(warning).toBeHidden();
+  // Cancel wrote nothing: still no enrolment.
+  await manager.reload();
+  await expect(manager.getByText(msg("Students.enrollments.empty"))).toHaveCount(enrolledBefore);
 });

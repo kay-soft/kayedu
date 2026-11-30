@@ -194,6 +194,8 @@ export type ReceptionSessionCheck =
         teacherId: string;
         classGroupId: string | null;
         priceSnapshot: number;
+        /** Y8 — the grade the grade check compares with: the class's, or a one-time session's own. */
+        gradeId: string | null;
       };
     }
   | { ok: false; reason: ReceptionSessionRefusal };
@@ -224,7 +226,8 @@ export async function validateReceptionSession(
       classGroupId: true,
       priceSnapshot: true,
       timezone: true,
-      classGroup: { select: { active: true } },
+      gradeId: true,
+      classGroup: { select: { active: true, gradeId: true } },
     },
   });
   if (!row) return { ok: false, reason: "notFound" };
@@ -252,6 +255,7 @@ export async function validateReceptionSession(
       teacherId: row.teacherId,
       classGroupId: row.classGroupId,
       priceSnapshot: row.priceSnapshot,
+      gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
     },
   };
 }
@@ -422,10 +426,10 @@ export async function studentSessionState(
 export async function openSessionsForStudent(
   db: Db,
   params: { centerId: string; studentProfileId: string; cards: ReceptionSessionCard[] },
-): Promise<{ options: ReceptionSessionCard[]; preselectId: string | null }> {
+): Promise<{ options: ReceptionSessionCard[]; preselectId: string | null; enrolledIds: string[] }> {
   const { centerId, studentProfileId, cards } = params;
   const options = cards.filter((card) => card.canAttend);
-  if (options.length === 0) return { options, preselectId: null };
+  if (options.length === 0) return { options, preselectId: null, enrolledIds: [] };
 
   const enrolled = await db.session.findMany({
     where: {
@@ -435,7 +439,12 @@ export async function openSessionsForStudent(
     },
     select: { id: true },
   });
-  return { options, preselectId: enrolled.length === 1 ? enrolled[0].id : null };
+  return {
+    options,
+    preselectId: enrolled.length === 1 ? enrolled[0].id : null,
+    // Y8 — the sessions whose class the student is in: no "Enrol in the class" choice there.
+    enrolledIds: enrolled.map((row) => row.id),
+  };
 }
 
 // ── Recent check-ins on the selected session ────────────────────────────────

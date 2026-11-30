@@ -1794,6 +1794,11 @@ model SessionBooking {
   requestedAt       DateTime                    @default(now())
   resolvedAt        DateTime?
   resolvedBy        String?
+  // Y8 (D-Y08): the staff member who booked this one session for the student
+  // from the session page ("This session only" on a future session) — a
+  // CONFIRMED booking made at once, whatever the class's booking mode. Null
+  // for every booking the student made online. A plain id, like `resolvedBy`.
+  createdByStaffId  String?
   cancelledAt       DateTime?
   cancelReason      SessionBookingCancelReason?
   // Set by check-in (lib/db/attendance.ts's `createAttendance`) when this

@@ -21,7 +21,8 @@ import {
   type SessionSyncReport,
 } from "@/lib/db/class-sessions";
 import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
-import { claimClassSeat } from "@/lib/db/reservations";
+import { enrolStudent } from "@/lib/db/staff-add";
+import { runGradeStep } from "@/lib/staff-add-step";
 import type { RoomSetError } from "@/lib/db/room-sets";
 import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
@@ -781,7 +782,7 @@ export async function enrollStudentAction(
   const parsed = enrollmentCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
 
-  const { locale, classGroupId, studentProfileId } = parsed.data;
+  const { locale, classGroupId, studentProfileId, gradeDecision, source } = parsed.data;
 
   const classGroup = await scope.db.classGroups.findById(classGroupId);
   if (!classGroup) return NOT_FOUND;
@@ -794,6 +795,7 @@ export async function enrollStudentAction(
   // Blocking (spec §5 "Blocking", M15: both StudentBlock scopes, checked here
   // exactly as at request/approval time) — a student blocked from this class
   // OR from its teacher cannot be enrolled, full stop, staff override or not.
+  // Checked before the grade step, so a blocked student is never warned about.
   const [classBlocked, teacherBlocked] = await Promise.all([
     scope.db.studentBlocks.isBlocked("CLASS", classGroupId, student.userId),
     scope.db.studentBlocks.isBlocked("TEACHER", classGroup.teacherId, student.userId),
@@ -806,23 +808,42 @@ export async function enrollStudentAction(
     return { error: "alreadyEnrolled" };
   }
 
-  // Hard-capped by the class's room set — the summed capacity of its primary
-  // and extra rooms (M15, revised R3, spec §5.1 "Capacity") — staff cannot
-  // manually add past the cap. Enrolments already above a reduced cap stay.
-  // SEC-13: the seat is claimed under the class's row lock, in a transaction,
-  // through the one function every enrolment path shares (reactivating this
-  // pair's removed row, if any, rather than inserting a second one).
+  // Y8 — the grade warning step before anything is written.
+  const step = await runGradeStep(scope.ctx, {
+    studentProfileId,
+    targetGradeId: classGroup.gradeId,
+    targetKind: "class",
+    decision: gradeDecision,
+    locale,
+  });
+  if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+  const changed = step.changed ? { gradeChanged: step.changed } : {};
+
+  // Hard-capped by the class's seat limit (M15, revised R3 and Y6, spec §5.1
+  // "Seats — the rule") — staff cannot manually add past it. Enrolments
+  // already above a reduced cap stay. SEC-13: the seat is claimed under the
+  // class's row lock, in a transaction, through the one staff enrolment
+  // (`enrolStudent` → `claimClassSeat`, reactivating this pair's removed row,
+  // if any), audited `enrollment.create` with where it was pressed (Y8).
   const seat = await runInTransaction(prisma, (tx) =>
-    claimClassSeat(tx, scope.ctx.center.id, classGroupId, studentProfileId),
+    enrolStudent(tx, {
+      centerId: scope.ctx.center.id,
+      classGroupId,
+      studentProfileId,
+      actorUserId: scope.ctx.user.id,
+      source,
+    }),
   );
+  revalidateStudentDetail(locale, studentProfileId);
   if (!seat.ok) {
-    if (seat.error === "sessionFull") return { error: "sessionFull", errorDate: formatDate(seat.date, locale) };
-    return seat.error === "classFull" ? { error: "classFull" } : NOT_FOUND;
+    if (seat.error === "sessionFull") {
+      return { error: "sessionFull", errorDate: formatDate(seat.date, locale), ...changed };
+    }
+    return { error: seat.error === "notFound" ? "notFound" : seat.error, ...changed };
   }
 
   revalidateClassDetail(locale, classGroupId);
-  revalidateStudentDetail(locale, studentProfileId);
-  return { status: "created" };
+  return { status: "created", ...changed };
 }
 
 export async function removeEnrollmentAction(
