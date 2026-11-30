@@ -9,7 +9,7 @@ export type CatalogAdminActionState = {
   usage?: CatalogUsage;
   /** Set with `error: "linkInUse"` (U3) — the grade links an edit tried to remove while active classes use them. */
   linksInUse?: CatalogLinkInUse[];
-  status?: "created" | "saved" | "deactivated" | "reactivated" | "deleted";
+  status?: "created" | "saved" | "deactivated" | "reactivated" | "deleted" | "moved";
 };
 
 export const IDLE_CATALOG_ADMIN_ACTION_STATE: CatalogAdminActionState = {};

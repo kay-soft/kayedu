@@ -2,7 +2,7 @@ import type { EnrollmentStatus, Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose: `check:people` and `check:isolation` call these
 // directly outside Next, so the gates test the REAL promotion, not a copy.
-import { centerGradeById } from "./catalog.ts";
+import { centerGradeById, nextGrade } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { isWithinUndoWindow, MAX_PROMOTION_STUDENTS } from "../promotion.ts";
@@ -14,6 +14,11 @@ import { isWithinUndoWindow, MAX_PROMOTION_STUDENTS } from "../promotion.ts";
  * - It changes `StudentProfile.gradeId` for the students ticked, at this
  *   `centerId`, and nothing else: never an enrolment, class, session, money
  *   row, another branch, or `User.gradeId`.
+ * - **Y7 (D-Y07): one year at a time.** The To grade is the From grade's
+ *   `nextGrade` (the catalog order) and nothing else — a confirm naming any
+ *   other grade is refused `notNextGrade`; a last grade has no promotion
+ *   (`noNextGrade`), and a next grade this branch does not offer, or the
+ *   platform has switched off, is refused `notFound` as before.
  * - A confirm re-reads the world: only students who are *still* active and
  *   *still* in the From grade move (rows are locked `FOR UPDATE` first), so a
  *   stale preview cannot move someone who changed in the meantime.
@@ -33,7 +38,16 @@ const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 } as const;
 
 export type PromotionRefusal = {
   ok: false;
-  error: "notFound" | "samePromotionGrade" | "noStudentsToPromote" | "tooMany" | "notLatest" | "expired" | "alreadyUndone";
+  error:
+    | "notFound"
+    | "samePromotionGrade"
+    | "noNextGrade"
+    | "notNextGrade"
+    | "noStudentsToPromote"
+    | "tooMany"
+    | "notLatest"
+    | "expired"
+    | "alreadyUndone";
 };
 
 // ── Preview ──────────────────────────────────────────────────────────────
@@ -122,6 +136,12 @@ export async function confirmGradePromotion(
   if (fromGradeId === toGradeId) return { ok: false, error: "samePromotionGrade" };
   if (studentIds.length === 0) return { ok: false, error: "noStudentsToPromote" };
   if (studentIds.length > MAX_PROMOTION_STUDENTS) return { ok: false, error: "tooMany" };
+
+  // Y7: the destination is the From grade's next grade in the catalog order —
+  // never one the caller chose. Read from the global order (no centre data).
+  const next = await nextGrade(db, fromGradeId);
+  if (!next) return { ok: false, error: "noNextGrade" };
+  if (next.id !== toGradeId) return { ok: false, error: "notNextGrade" };
 
   // Both grades are resolved through this branch's own catalog picks — a
   // grade id it never picked is not a grade as far as this branch knows. The

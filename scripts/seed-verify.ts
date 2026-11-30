@@ -56,7 +56,9 @@ import { baselineGrantKeys, centerBaselineGaps, hasFullBaseline } from "../lib/d
 import { splitShare } from "../lib/money.ts";
 import { CENTER_NAV, TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV, navForExperience } from "../components/shell/nav.ts";
 import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV, EXPECTED_WORKSPACE_ONLY_TEACHER_NAV } from "./lib/expected-nav.ts";
-import { seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
+import { SYSTEMS, seedGradeOrder, seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
+import { nextGrade } from "../lib/db/catalog.ts";
+import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
 import {
   BRANCHES,
@@ -588,6 +590,27 @@ async function main() {
       `${rows.length} row(s)${rows[0] ? `, ${rows[0]._count.gradeLinks} link(s)` : ""}`,
     );
   }
+  // Y7 (D-Y07): each seeded system's grades are in their real order, numbered
+  // 1..n, and nextGrade walks it one year at a time, ending on the last grade.
+  for (const [key, expected] of Object.entries(seedGradeOrder()) as [keyof typeof SYSTEMS, string[]][]) {
+    const system = await prisma.catalogEducationSystem.findFirst({ where: { nameEn: SYSTEMS[key].en } });
+    const grades = system
+      ? (await prisma.catalogGrade.findMany({ where: { educationSystemId: system.id } })).sort(compareGradeOrder)
+      : [];
+    const seededOrder = grades.map((grade) => grade.nameEn).filter((name) => expected.includes(name));
+    check(
+      `${SYSTEMS[key].en}: grades in order ${expected[0]} → ${expected.at(-1)}, numbered 1..n`,
+      seededOrder.join("|") === expected.join("|") && grades.every((grade, index) => grade.sortOrder === index + 1),
+      seededOrder.join(", "),
+    );
+    const steps = await Promise.all(grades.map((grade) => nextGrade(prisma, grade.id)));
+    check(
+      `${SYSTEMS[key].en}: nextGrade is the following grade, and null after the last`,
+      grades.length > 0 &&
+        steps.every((next, index) => (index === grades.length - 1 ? next === null : next?.id === grades[index + 1].id)),
+    );
+  }
+
   const unlinkedPairs = `NOT EXISTS (SELECT 1 FROM "CatalogSubjectGrade" l WHERE l."subjectId" = x."subjectId" AND l."gradeId" = x."gradeId")`;
   check(
     "Every class with a subject has a grade, and the pair is linked: 0 unlinked",

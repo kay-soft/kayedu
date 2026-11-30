@@ -18,6 +18,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { catalogGradeById } from "@/lib/db/account-study";
+import { nextGrade } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { promotionActorNames, promotionPreview } from "@/lib/db/promotion";
 import { scoped } from "@/lib/db/scoped";
@@ -30,7 +31,10 @@ import { ROUTES } from "@/lib/routes";
  * Promote students (F4, docs/00 §4.1 item 4, docs/04 §11.23) — a bulk grade
  * promotion you can see before it happens, leave people out of, and undo.
  * `student.promote` (Manager baseline; Owner always). The preview is plain URL
- * state (`?from=&to=`); the only writes are the confirm and the undo actions.
+ * state (`?from=`); the only writes are the confirm and the undo actions.
+ * **Y7 (D-Y07):** the To grade is not chosen — it is the From grade's next
+ * grade in the catalog order (`nextGrade`), shown read-only; a last grade, or
+ * a next grade this branch does not offer, says so and previews nothing.
  * It moves this branch's grade on file for the ticked students and nothing
  * else — never enrolments, classes, sessions, money, other branches or a
  * student's own account grade.
@@ -38,13 +42,13 @@ import { ROUTES } from "@/lib/routes";
 export default async function PromoteStudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ from?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "student.promote");
 
-  const { from: fromParam, to: toParam } = await searchParams;
+  const { from: fromParam } = await searchParams;
   const db = scoped(ctx);
   const [t, tCommon, locale, grades, batches, latestOpen] = await Promise.all([
     getTranslations("Students.promote"),
@@ -58,16 +62,18 @@ export default async function PromoteStudentsPage({
   const label = (grade: (typeof grades)[number]) =>
     grade.active && grade.catalogActive ? grade.name : `${grade.name} · ${tCommon("inactive")}`;
   // From: any grade the branch holds students in (even one the platform has
-  // since deactivated). To: only grades still on offer (R8).
+  // since deactivated). To: the From grade's next grade, and only while it is
+  // still on offer here (R8) — never chosen (Y7).
   const fromGrades = grades.map((grade) => ({ value: grade.id, label: label(grade) }));
-  const toGrades = grades
-    .filter((grade) => grade.active && grade.catalogActive)
-    .map((grade) => ({ value: grade.id, label: grade.name }));
 
   const from = grades.find((grade) => grade.id === fromParam);
-  const to = toGrades.find((grade) => grade.value === toParam);
-  const same = Boolean(from && to && from.id === to.value);
-  const ready = Boolean(from && to && !same);
+  const next = from ? await nextGrade(prisma, from.id) : null;
+  const nextHere = next ? grades.find((grade) => grade.id === next.id) : undefined;
+  const nextOnOffer = Boolean(nextHere && nextHere.active && nextHere.catalogActive);
+  const to = next && nextHere && nextOnOffer ? { value: next.id, label: nextHere.name } : null;
+  // The next grade's name even where this branch does not offer it — its rename here, else the catalog's.
+  const nextLabel = next ? (nextHere?.name ?? catalogLabel(locale, next)) : null;
+  const ready = Boolean(from && to);
 
   const rows = ready ? await promotionPreview(prisma, ctx.center.id, from!.id) : [];
   // The account grade shown beside a student whose own account says otherwise
@@ -110,17 +116,15 @@ export default async function PromoteStudentsPage({
           <CardDescription>{t("chooseDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {toGrades.length < 1 || grades.length < 2 ? (
+          {grades.length < 2 ? (
             <FormMessage tone="info">{t("needsGrades")}</FormMessage>
           ) : (
-            <PromoteSelectors
-              from={from?.id ?? ""}
-              to={to?.value ?? ""}
-              fromGrades={fromGrades}
-              toGrades={toGrades}
-            />
+            <PromoteSelectors from={from?.id ?? ""} toLabel={from ? nextLabel : null} fromGrades={fromGrades} />
           )}
-          {same ? <FormMessage tone="warning">{t("sameGrade")}</FormMessage> : null}
+          {from && !next ? <FormMessage tone="warning">{t("lastGrade", { from: from.name })}</FormMessage> : null}
+          {from && next && !nextOnOffer ? (
+            <FormMessage tone="warning">{t("nextNotOffered", { to: nextLabel ?? "" })}</FormMessage>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -138,6 +142,7 @@ export default async function PromoteStudentsPage({
                 toId={to!.value}
                 fromLabel={from!.name}
                 toLabel={to!.label}
+                branchName={ctx.center.name}
               />
             </CardContent>
           </Card>

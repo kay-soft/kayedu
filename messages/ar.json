@@ -518,7 +518,25 @@
       "promotionExpired": "انتهت مدة التراجع عن هذه الترقية.",
       "promotionAlreadyUndone": "تم التراجع عن هذه الترقية من قبل.",
       "tooManyStudents": "هذا عدد طلاب أكبر مما تتحمله ترقية واحدة.",
-      "accountGradeNotOffered": "هذا الفرع لا يقدّم الصف المسجَّل في حساب الطالب."
+      "accountGradeNotOffered": "هذا الفرع لا يقدّم الصف المسجَّل في حساب الطالب.",
+      "promotionNoNextGrade": "هذا الصف هو آخر صف في نظامه التعليمي — لا يوجد صف تالٍ للترقية إليه.",
+      "promotionNotNextGrade": "لا يمكن نقل الطلاب إلا إلى الصف التالي. ربما تغيّر ترتيب الصفوف — أعد تحميل الصفحة وراجع المعاينة مرة أخرى."
+    },
+    "listFilters": {
+      "open": "عوامل التصفية",
+      "title": "تصفية القائمة",
+      "done": "تم",
+      "reset": "إعادة ضبط التصفية",
+      "status": "الحالة",
+      "statusActive": "نشط",
+      "statusInactive": "غير نشط",
+      "statusAll": "الكل",
+      "grade": "الصف",
+      "allGrades": "كل الصفوف",
+      "taughtSubject": "المادة التي يدرّسها هنا",
+      "taughtGrade": "الصف الذي يدرّسه هنا",
+      "allSubjects": "كل المواد",
+      "currentOnly": "الحصص الحالية فقط"
     }
   },
   "Teachers": {
@@ -611,7 +629,10 @@
     "photo": {
       "title": "الصورة",
       "description": "تظهر على صفحة المعلّم وبطاقات الحصص والصفحات العامة. ويمكن للمعلّم تعيينها من بوابته أيضًا."
-    }
+    },
+    "clearFilters": "مسح التصفية",
+    "noFilterMatches": "لا يوجد مدرّسون يطابقون هذه التصفية.",
+    "noFilterMatchesHint": "غيّر عوامل التصفية، أو أعد ضبطها لرؤية كل المدرّسين النشطين."
   },
   "Students": {
     "title": "الطلاب",
@@ -659,14 +680,12 @@
       "description": "انقل الطلاب من صف إلى الصف التالي. ترى من سينتقل قبل أن يتغيّر أي شيء، ويمكنك استثناء من تشاء، ويمكنك التراجع خلال {days} يومًا.",
       "open": "ترقية الطلاب",
       "backToStudents": "العودة إلى الطلاب",
-      "chooseTitle": "اختر الصفوف",
-      "chooseDescription": "اختر الصف الذي فيه الطلاب الآن والصف الذي سينتقلون إليه.",
+      "chooseTitle": "اختر الصف",
+      "chooseDescription": "اختر الصف الذي فيه الطلاب الآن. سينتقلون إلى الصف التالي في نظامه التعليمي.",
       "from": "من صف",
       "to": "إلى صف",
       "chooseGrade": "اختر صفًا",
-      "preview": "معاينة",
       "needsGrades": "أضف صفّين على الأقل في الإعدادات قبل الترقية.",
-      "sameGrade": "اختر صفًا مختلفًا للترقية إليه.",
       "previewTitle": "الانتقال من {from} إلى {to}",
       "previewDescription": "كل طالب نشط في صف «من» محدَّد. ألغِ تحديد من سيبقى في صفّه.",
       "noStudents": "لا يوجد طلاب نشطون في {from}.",
@@ -699,7 +718,15 @@
       "undoConfirm": "تراجع عن الترقية",
       "undoDone": "{reverted, plural, one {أُعيد طالب واحد} two {أُعيد طالبان} few {أُعيد {reverted, number, arab} طلاب} many {أُعيد {reverted, number, arab} طالبًا} other {أُعيد {reverted, number, arab} طالب}}. {skipped, plural, =0 {} one {وتُرك واحد كما هو.} other {وتُرك {skipped, number, arab} كما هم.}}",
       "bannerTitle": "ترقية بتاريخ {date}: {from} ← {to}، {count, plural, one {طالب واحد} two {طالبان} few {{count, number, arab} طلاب} many {{count, number, arab} طالبًا} other {{count, number, arab} طالب}}",
-      "bannerHint": "يمكنك التراجع عنها حتى {date}."
+      "bannerHint": "يمكنك التراجع عنها حتى {date}.",
+      "toFixedHint": "صف «إلى» هو دائمًا الصف التالي في ترتيب الكتالوج — ينتقل الطلاب سنة واحدة في كل مرة.",
+      "lastGrade": "{from} هو آخر صف في نظامه التعليمي، لذا لا يوجد صف تالٍ للترقية إليه.",
+      "nextNotOffered": "الصف التالي، {to}، غير متاح في هذا الفرع، لذا لا يمكن ترقية هؤلاء الطلاب بعد. أضِفه أولًا من الإعدادات ← الكتالوج الأكاديمي.",
+      "confirmTitle": "ترقية هؤلاء الطلاب؟",
+      "confirmSentence": "نقل {count, plural, one {طالب واحد} two {طالبين} few {{count, number, arab} طلاب} many {{count, number, arab} طالبًا} other {{count, number, arab} طالب}} من {from} إلى {to} في {branch}. تبقى تسجيلاتهم كما هي. يمكنك التراجع خلال {days} يومًا.",
+      "checkedList": "راجعتُ هذه القائمة",
+      "confirmYes": "ترقية",
+      "confirmBack": "العودة إلى القائمة"
     },
     "photo": {
       "title": "الصورة",
@@ -778,7 +805,11 @@
       "says": "الحساب يقول: {grade}",
       "use": "استخدم صف الحساب",
       "notOffered": "هذا الفرع لا يقدّم ذلك الصف."
-    }
+    },
+    "subtitleFilters": "{count, plural, =0 {لا يوجد طلاب يطابقون هذه التصفية.} one {طالب واحد يطابق هذه التصفية.} two {طالبان يطابقان هذه التصفية.} few {{count, number, arab} طلاب يطابقون هذه التصفية.} many {{count, number, arab} طالبًا يطابقون هذه التصفية.} other {{count, number, arab} طالب يطابقون هذه التصفية.}}",
+    "clearFilters": "مسح التصفية",
+    "noFilterMatches": "لا يوجد طلاب يطابقون هذه التصفية.",
+    "noFilterMatchesHint": "غيّر عوامل التصفية، أو أعد ضبطها لرؤية كل الطلاب النشطين."
   },
   "Classes": {
     "title": "المجموعات",
@@ -3333,7 +3364,7 @@
       },
       "grade": {
         "title": "الصفوف",
-        "description": "الصفوف الدراسية، ويمكن ربطها بنظام تعليمي.",
+        "description": "الصفوف الدراسية تحت نظام تعليمي، بالترتيب — وهو الترتيب الذي تتبعه ترقية الطلاب من صف إلى الصف التالي.",
         "empty": "لا توجد صفوف بعد."
       },
       "subject": {
@@ -3425,13 +3456,21 @@
       "invalidShare": "أدخل مبلغًا صحيحًا بالجنيه.",
       "invalidAmount": "أدخل مبلغًا صحيحًا بالجنيه.",
       "linkInUse": "لم يُحفظ شيء. هذه الصفوف ما زالت تدرّسها فصول نشطة، لذا تبقى مربوطة:",
-      "gradeNotFound": "أحد الصفوف المختارة لم يعد موجودًا."
+      "gradeNotFound": "أحد الصفوف المختارة لم يعد موجودًا.",
+      "orderMismatch": "تغيّرت الصفوف أثناء إعادة الترتيب. أعد تحميل الصفحة وحاول مرة أخرى.",
+      "cannotMove": "لا يمكن نقل هذا الصف أكثر من ذلك."
     },
     "gradeFilter": "تصفية المواد حسب الصف",
     "allGrades": "كل الصفوف",
     "noGrades": "غير مربوطة بأي صف بعد",
     "noGradesYet": "لا توجد صفوف في الكتالوج بعد.",
-    "linkInUseRow": "{grade}: {count, plural, one {فصل نشط واحد} two {فصلان نشطان} few {{count, number, arab} فصول نشطة} many {{count, number, arab} فصلًا نشطًا} other {{count, number, arab} فصل نشط}}"
+    "linkInUseRow": "{grade}: {count, plural, one {فصل نشط واحد} two {فصلان نشطان} few {{count, number, arab} فصول نشطة} many {{count, number, arab} فصلًا نشطًا} other {{count, number, arab} فصل نشط}}",
+    "order": {
+      "label": "ترتيب {name}",
+      "position": "{position} من {total}",
+      "up": "نقل {name} لأعلى",
+      "down": "نقل {name} لأسفل"
+    }
   },
   "AdminPlatform": {
     "title": "المنصة",

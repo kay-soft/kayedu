@@ -518,7 +518,25 @@
       "promotionExpired": "This promotion is past its undo period.",
       "promotionAlreadyUndone": "This promotion was already undone.",
       "tooManyStudents": "That is more students than one promotion can carry.",
-      "accountGradeNotOffered": "This branch does not offer the grade on the student's account."
+      "accountGradeNotOffered": "This branch does not offer the grade on the student's account.",
+      "promotionNoNextGrade": "That grade is the last of its education system — there is no next grade to promote to.",
+      "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again."
+    },
+    "listFilters": {
+      "open": "Filters",
+      "title": "Filter the list",
+      "done": "Done",
+      "reset": "Reset filters",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Inactive",
+      "statusAll": "All",
+      "grade": "Grade",
+      "allGrades": "All grades",
+      "taughtSubject": "Subject taught here",
+      "taughtGrade": "Grade taught here",
+      "allSubjects": "All subjects",
+      "currentOnly": "Current classes only"
     }
   },
   "Teachers": {
@@ -611,7 +629,10 @@
     "photo": {
       "title": "Photo",
       "description": "Shown on this teacher's page, on class cards and on the public pages. The teacher can also set it from their portal."
-    }
+    },
+    "clearFilters": "Clear filters",
+    "noFilterMatches": "No teachers match these filters.",
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher."
   },
   "Students": {
     "title": "Students",
@@ -659,14 +680,12 @@
       "description": "Move students from one grade to the next. You see who moves before anything changes, you can leave students out, and you can undo it for {days} days.",
       "open": "Promote students",
       "backToStudents": "Back to students",
-      "chooseTitle": "Choose the grades",
-      "chooseDescription": "Pick the grade students are in now and the grade they move to.",
+      "chooseTitle": "Choose the grade",
+      "chooseDescription": "Pick the grade students are in now. They move to the next grade of its education system.",
       "from": "From grade",
       "to": "To grade",
       "chooseGrade": "Choose a grade",
-      "preview": "Preview",
       "needsGrades": "Add at least two grades in settings before promoting.",
-      "sameGrade": "Choose a different grade to promote to.",
       "previewTitle": "Moving from {from} to {to}",
       "previewDescription": "Every active student in the From grade is ticked. Untick anyone who stays where they are.",
       "noStudents": "No active students are in {from}.",
@@ -699,7 +718,15 @@
       "undoConfirm": "Undo promotion",
       "undoDone": "{reverted, plural, one {# student put back} other {# students put back}}. {skipped, plural, =0 {} one {# was left as it is.} other {# were left as they are.}}",
       "bannerTitle": "Promotion on {date}: {from} → {to}, {count, plural, one {# student} other {# students}}",
-      "bannerHint": "You can undo it until {date}."
+      "bannerHint": "You can undo it until {date}.",
+      "toFixedHint": "The To grade is always the next grade in the catalog's order — students move one year at a time.",
+      "lastGrade": "{from} is the last grade of its education system, so there is no next grade to promote to.",
+      "nextNotOffered": "The next grade, {to}, isn't offered at this branch, so these students can't be promoted yet. Add it in Settings → Academic catalog first.",
+      "confirmTitle": "Promote these students?",
+      "confirmSentence": "Move {count, plural, one {# student} other {# students}} from {from} to {to} at {branch}. Their enrolments stay. You can undo this for {days} days.",
+      "checkedList": "I've checked this list",
+      "confirmYes": "Promote",
+      "confirmBack": "Back to the list"
     },
     "photo": {
       "title": "Photo",
@@ -778,7 +805,11 @@
       "says": "Account says: {grade}",
       "use": "Use account grade",
       "notOffered": "This branch does not offer that grade."
-    }
+    },
+    "subtitleFilters": "{count, plural, =0 {No students match these filters.} one {# student matches these filters.} other {# students match these filters.}}",
+    "clearFilters": "Clear filters",
+    "noFilterMatches": "No students match these filters.",
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active student."
   },
   "Classes": {
     "title": "Classes",
@@ -3333,7 +3364,7 @@
       },
       "grade": {
         "title": "Grades",
-        "description": "Year groups, optionally under an education system.",
+        "description": "Year groups under an education system, in order — the order Promote students follows, one grade to the next.",
         "empty": "No grades yet."
       },
       "subject": {
@@ -3425,13 +3456,21 @@
       "invalidShare": "Enter a valid amount in EGP.",
       "invalidAmount": "Enter a valid amount in EGP.",
       "linkInUse": "Nothing was saved. These grades are still taught by active classes, so they stay linked:",
-      "gradeNotFound": "One of the chosen grades no longer exists."
+      "gradeNotFound": "One of the chosen grades no longer exists.",
+      "orderMismatch": "The grades changed while you were reordering. Reload the page and try again.",
+      "cannotMove": "That grade can't move any further."
     },
     "gradeFilter": "Filter subjects by grade",
     "allGrades": "All grades",
     "noGrades": "Not linked to any grade yet",
     "noGradesYet": "There are no grades in the catalog yet.",
-    "linkInUseRow": "{grade}: {count, plural, one {# active class} other {# active classes}}"
+    "linkInUseRow": "{grade}: {count, plural, one {# active class} other {# active classes}}",
+    "order": {
+      "label": "Order of {name}",
+      "position": "{position} of {total}",
+      "up": "Move {name} up",
+      "down": "Move {name} down"
+    }
   },
   "AdminPlatform": {
     "title": "Platform",

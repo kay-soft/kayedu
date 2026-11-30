@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Library, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Library, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -9,6 +9,7 @@ import { formatMoney, formatNumber } from "@/lib/format";
 import {
   createCatalogEntryAction,
   deleteCatalogEntryAction,
+  moveCatalogGradeAction,
   toggleCatalogEntryAction,
   updateCatalogEntryAction,
 } from "@/app/[locale]/(admin)/admin/catalog/actions";
@@ -206,6 +207,24 @@ export function CatalogManager({
             <EmptyState compact icon={<Library />} title={t(`sections.${key}.empty`)} description={t("emptyHint")} />
           ) : visible.length === 0 ? (
             <EmptyState compact icon={<Search />} title={t("noMatches")} description={t("noMatchesHint")} />
+          ) : kind === "GRADE" ? (
+            // Y7: grades sit under their education system, in grade order.
+            <div className="flex flex-col gap-5">
+              {gradeGroups(visible).map((group) => (
+                <section key={group.parentId ?? "none"} className="flex flex-col gap-2" aria-labelledby={`grade-group-${group.parentId ?? "none"}`}>
+                  <h3 id={`grade-group-${group.parentId ?? "none"}`} className="text-sm font-semibold text-text-primary">
+                    {group.rows[0].parentNameAr !== null && group.rows[0].parentNameEn !== null
+                      ? catalogLabel(tabLocale, { nameAr: group.rows[0].parentNameAr, nameEn: group.rows[0].parentNameEn })
+                      : t("noEducationSystem")}
+                  </h3>
+                  <ul className="flex flex-col gap-3">
+                    {group.rows.map((row) => (
+                      <CatalogRow key={row.id} row={row} systems={systems} grades={grades} />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
           ) : (
             <ul className="flex flex-col gap-3">
               {visible.map((row) => (
@@ -217,6 +236,17 @@ export function CatalogManager({
       </Card>
     </div>
   );
+}
+
+/** Consecutive grade rows of one system (the rows arrive grouped and in order — `listCatalogAdminRows`). */
+function gradeGroups(rows: CatalogAdminRow[]): { parentId: string | null; rows: CatalogAdminRow[] }[] {
+  const groups: { parentId: string | null; rows: CatalogAdminRow[] }[] = [];
+  for (const row of rows) {
+    const last = groups.at(-1);
+    if (last && last.parentId === row.parentId) last.rows.push(row);
+    else groups.push({ parentId: row.parentId, rows: [row] });
+  }
+  return groups;
 }
 
 // ── One entry ───────────────────────────────────────────────────────────────
@@ -329,6 +359,9 @@ function CatalogRow({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {row.kind === "GRADE" && row.position !== null && row.groupSize !== null ? (
+            <GradeOrderControls row={row} position={row.position} groupSize={row.groupSize} />
+          ) : null}
           <Badge variant={row.active ? "success" : "neutral"}>{row.active ? t("active") : t("inactive")}</Badge>
           <DialogLauncher
             button={(openDialog) => (
@@ -428,6 +461,74 @@ function CatalogRow({
       ) : null}
       {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
     </li>
+  );
+}
+
+// ── Y7: a grade's place in its system ───────────────────────────────────────
+
+/**
+ * "3 of 12" with a Move up and a Move down button (D-Y07): each is a real
+ * button posting one swap with the neighbour, so Tab reaches it and Enter or
+ * Space moves the grade. After a move the row re-renders in its new place and
+ * the button pressed gets focus back, so a keyboard user can press it again.
+ * The first grade has no Move up, the last no Move down (disabled, still
+ * announced).
+ */
+function GradeOrderControls({ row, position, groupSize }: { row: CatalogAdminRow; position: number; groupSize: number }) {
+  const t = useTranslations("AdminCatalog");
+  const tErrors = useTranslations("AdminCatalog.errors");
+  const locale = useLocale();
+  const name = catalogLabel(locale, row);
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label={t("order.label", { name })}>
+      <span className="pe-1 text-xs tabular-nums text-text-secondary">
+        {t("order.position", { position: formatNumber(position, locale), total: formatNumber(groupSize, locale) })}
+      </span>
+      <MoveGradeButton id={row.id} direction="up" disabled={position <= 1} label={t("order.up", { name })} errorLabel={tErrors} />
+      <MoveGradeButton id={row.id} direction="down" disabled={position >= groupSize} label={t("order.down", { name })} errorLabel={tErrors} />
+    </div>
+  );
+}
+
+function MoveGradeButton({
+  id,
+  direction,
+  disabled,
+  label,
+  errorLabel,
+}: {
+  id: string;
+  direction: "up" | "down";
+  disabled: boolean;
+  label: string;
+  errorLabel: ReturnType<typeof useTranslations>;
+}) {
+  const locale = useLocale();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [state, action, pending] = useGuardedActionState(moveCatalogGradeAction, IDLE_CATALOG_ADMIN_ACTION_STATE);
+  useEffect(() => {
+    // The row moved in the list; keep the keyboard where it was.
+    if (state.status === "moved") buttonRef.current?.focus();
+  }, [state]);
+  const Icon = direction === "up" ? ChevronUp : ChevronDown;
+  return (
+    <form action={action}>
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="direction" value={direction} />
+      <Button
+        ref={buttonRef}
+        type="submit"
+        variant="outline"
+        size="icon"
+        className="size-11 md:size-9"
+        disabled={disabled || pending}
+        aria-label={label}
+        title={state.error ? errorLabel(state.error) : label}
+      >
+        <Icon className="size-4" aria-hidden />
+      </Button>
+    </form>
   );
 }
 

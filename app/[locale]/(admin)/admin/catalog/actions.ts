@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db/client";
 import {
   createCatalogEntry,
   deleteCatalogEntry,
+  moveCatalogGrade,
   setCatalogEntryActive,
   updateCatalogEntry,
   type CatalogWriteError,
@@ -18,13 +19,15 @@ import {
   catalogEntryDeleteSchema,
   catalogEntryToggleSchema,
   catalogEntryUpdateSchema,
+  catalogGradeMoveSchema,
 } from "@/lib/validation/admin";
 import type { CatalogAdminActionState } from "@/app/[locale]/(admin)/admin/catalog/action-state";
 
 /**
  * The platform admin's write path to the global academic catalog (R8,
  * docs/00-master-product-spec.md §4.4): add, edit, deactivate, reactivate and
- * delete an education system, grade or subject. Every action is
+ * delete an education system, grade or subject, and (Y7) move a grade up or
+ * down inside its education system. Every action is
  * `requirePlatformAdmin()` → zod → `lib/db/catalog-admin.ts` (which re-checks
  * the acting user is a platform admin, enforces the rules, and writes the
  * `platform.catalog.*` audit row in the same transaction) → `revalidatePath`.
@@ -136,4 +139,22 @@ export async function deleteCatalogEntryAction(
 
   revalidatePath(catalogPath(locale));
   return { status: "deleted" };
+}
+
+/** Y7 (D-Y07) — move a grade one place up or down inside its education system. */
+export async function moveCatalogGradeAction(
+  _prevState: CatalogAdminActionState,
+  formData: FormData,
+): Promise<CatalogAdminActionState> {
+  const admin = await requirePlatformAdmin();
+
+  const parsed = catalogGradeMoveSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, id, direction } = parsed.data;
+
+  const result = await moveCatalogGrade(prisma, admin.id, id, direction);
+  if (!result.ok) return refusal(result.error);
+
+  revalidatePath(catalogPath(locale));
+  return { status: "moved" };
 }

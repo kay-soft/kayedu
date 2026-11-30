@@ -204,6 +204,13 @@ export const catalogEntryToggleSchema = z.object({
   active: z.enum(["true", "false"], { error: "notFound" }).transform((value) => value === "true"),
 });
 
+/** Y7 — the grade order's up / down control on /admin/catalog. */
+export const catalogGradeMoveSchema = z.object({
+  locale: localeSchema,
+  id: catalogEntryId,
+  direction: z.enum(["up", "down"], { error: "notFound" }),
+});
+
 export const catalogEntryDeleteSchema = z.object({
   locale: localeSchema,
   kind: catalogKind,

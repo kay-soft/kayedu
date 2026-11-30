@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { AddTeacherDialog } from "@/app/[locale]/(center)/teachers/add-teacher-dialog";
 import { GraduationCap, SearchX } from "lucide-react";
 import { searchTeachersTypeAheadAction } from "@/app/[locale]/(center)/teachers/actions";
+import { TeacherFilters } from "@/app/[locale]/(center)/teachers/teacher-filters";
 import {
   TeacherRow,
   type TeacherRowData,
@@ -23,10 +24,12 @@ import {
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { branchesWithPermission, ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { parseListStatus, teacherListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
 import { teacherSearchWhere } from "@/lib/db/students";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
 
@@ -36,17 +39,24 @@ import { ResultsRegion } from "@/components/shared/results-region";
  * global User who may teach at several centers, and only this center's
  * relationship is managed on this screen. "Add teacher" opens a dialog
  * (docs/04 §5) instead of a form embedded in the page.
+ *
+ * Y7 (D-Y07): filters in the URL (T4) — Status (Active by default), Subject
+ * and Grade "taught at this branch, ever", and Current only — in the filter
+ * row, a sheet on a phone. Every class read is this branch's (`centerId`).
  */
 export default async function TeachersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; status?: string; subject?: string; grade?: string; current?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "teacher.manage");
 
-  const { q, page: pageParam } = await searchParams;
+  const { q, page: pageParam, status: statusParam, subject: subjectParam, grade: gradeParam, current: currentParam } =
+    await searchParams;
+  const status = parseListStatus(statusParam);
+  const current = currentParam === "on";
   const query = (q ?? "").trim();
   const page = parsePageParam(pageParam);
   const pageSize = DEFAULT_PAGE_SIZE;
@@ -55,7 +65,32 @@ export default async function TeachersPage({
   const t = await getTranslations("Teachers");
   const tCommon = await getTranslations("Settings.common");
 
-  const where = query.length > 0 ? teacherSearchWhere(query) : undefined;
+  // The filter options: only subjects and grades a class at this branch has ever had.
+  const [taught, branchSubjects, branchGrades] = await Promise.all([
+    db.teachers.taughtSubjectAndGradeIds(),
+    db.subjects.list(),
+    db.grades.list(),
+  ]);
+  const subjectOptions = branchSubjects
+    .filter((row) => taught.subjectIds.has(row.id))
+    .map((row) => ({ value: row.id, label: row.name }));
+  const gradeOptions = branchGrades
+    .filter((row) => taught.gradeIds.has(row.id))
+    .map((row) => ({ value: row.id, label: row.name }));
+  // A stale or foreign id filters nothing.
+  const subject = subjectOptions.some((option) => option.value === subjectParam) ? subjectParam! : "";
+  const grade = gradeOptions.some((option) => option.value === gradeParam) ? gradeParam! : "";
+
+  const filterWhere = teacherListFilterWhere(ctx.center.id, {
+    status,
+    subjectId: subject || null,
+    gradeId: grade || null,
+    currentOnly: current,
+    today: todayInTimezone(centreTimeZone(ctx.settings)),
+  });
+  const searchWhere = query.length > 0 ? teacherSearchWhere(query) : undefined;
+  const where = { AND: [filterWhere, ...(searchWhere ? [searchWhere] : [])] };
+  const filtered = query.length > 0 || status !== "active" || subject !== "" || grade !== "" || current;
 
   const [teachers, total, addBranches] = await Promise.all([
     db.teachers.search({
@@ -86,13 +121,22 @@ export default async function TeachersPage({
 
   const canManage = ctxCan(ctx, "teacher.manage");
 
-  const buildHref = (targetPage: number) => {
+  const listHref = (state: { filters: boolean; page?: number }) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
-    if (targetPage > 1) params.set("page", String(targetPage));
+    if (state.filters) {
+      if (status !== "active") params.set("status", status);
+      if (subject) params.set("subject", subject);
+      if (grade) params.set("grade", grade);
+      if (current) params.set("current", "on");
+    }
+    if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.centerTeachers}?${qs}` : ROUTES.centerTeachers;
   };
+  const buildHref = (targetPage: number) => listHref({ filters: true, page: targetPage });
+  // Reset clears the filters and keeps the search.
+  const resetHref = listHref({ filters: false });
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,17 +160,27 @@ export default async function TeachersPage({
             search={searchTeachersTypeAheadAction}
           />
 
+          <TeacherFilters
+            status={status}
+            subject={subject}
+            grade={grade}
+            current={current}
+            subjects={subjectOptions}
+            grades={gradeOptions}
+            resetHref={resetHref}
+          />
+
           <ResultsRegion className="flex flex-col gap-4">
             {rows.length === 0 ? (
-              query.length > 0 ? (
+              filtered ? (
                 <EmptyState
                   icon={<SearchX />}
                   tone="warning"
-                  title={t("noMatches")}
-                  description={t("noMatchesHint")}
+                  title={query ? t("noMatches") : t("noFilterMatches")}
+                  description={query ? t("noMatchesHint") : t("noFilterMatchesHint")}
                   action={
                     <LinkButton href={ROUTES.centerTeachers} size="sm" soft>
-                      {t("clearSearch")}
+                      {query ? t("clearSearch") : t("clearFilters")}
                     </LinkButton>
                   }
                 />

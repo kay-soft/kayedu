@@ -109,10 +109,10 @@ Empty state: icon + title + hint but **no action**; Approve/Decline buttons were
 ### `app/[locale]/(center)/students/page.tsx`
 Header, filter, list and empty states already on the shared parts; hand-copied list-header row. **R10a:** `ListHeader`.
 
-**F4:** the Promote card is gone — a **Promote students** button joins Add student in the header (stacked on a phone); an amber **undo banner** names the latest promotion while it can be undone; a **Grade differs from account** pill filter sits beside the search (`SoftLink`, 44px).
+**F4:** the Promote card is gone — a **Promote students** button joins Add student in the header (stacked on a phone); an amber **undo banner** names the latest promotion while it can be undone; a **Grade differs from account** pill filter sits beside the search (`SoftLink`, 44px). *Y7: the chip moved to the header beside Promote students, with its count; Status and Grade filters sit under the search (a sheet on a phone).*
 
 ### `app/[locale]/(center)/students/promote/page.tsx`
-**F4 (new).** Promote students (docs/04 §11.23): `PageHeader` with a back link; **Choose the grades** (From, To and Preview in one `FilterBar`; nothing pre-selected for To); **Preview** (search, Select all / none, a ≥56px checkbox row per student with the code, name, an amber "Account says" badge and "Enrolment is kept", one confirm button that names the count); **Promotion history** (a bordered row per batch with an **Undo** on the latest open one). Stacked below `md`.
+**F4 (new).** Promote students (docs/04 §11.23): `PageHeader` with a back link; **Choose the grades** (From, To and Preview in one `FilterBar`; nothing pre-selected for To); *Y7: To is From's next grade, read-only, and the confirm opens a dialog with "I've checked this list" — docs/04 §11.23;* **Preview** (search, Select all / none, a ≥56px checkbox row per student with the code, name, an amber "Account says" badge and "Enrolment is kept", one confirm button that names the count); **Promotion history** (a bordered row per batch with an **Undo** on the latest open one). Stacked below `md`.
 
 ### `app/[locale]/(center)/teachers/page.tsx`
 As students. **R10a:** `ListHeader`.

@@ -156,6 +156,16 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 - A re-run of `npm run db:seed` leaves a future **Founders' Day (demo)** as it is; once it has passed, the next run adds a new one ahead. `seed:verify` checks the holiday (4–13 days ahead, its tagged sessions all cancelled, none of that day's sessions left scheduled) and the class (on, maximum 30, a 20-seat room, more than 20 and at most 30 enrolled).
 - Every other seeded class keeps the booking mode it was given (**Off** unless listed above), so the seed world reads as before; a class **you** create now opens with single-session attendance **Instant** (Y6).
 
+## Grades in order, one-year promotion and the list filters (Y7)
+
+| Where | What | Use it to test |
+|---|---|---|
+| The global catalog (`admin@…`, `/admin/catalog` → Grades) | Each seeded system's grades **in their real order**, set by the seed through the admin writer: **Egyptian National** Primary 1 → 6, Preparatory 1 → 3, Secondary 1 → 3 (12 grades); **American** Grade 9 → 12; **IGCSE** Year 9 → 11 | Grades are grouped by system with "3 of 12"; **Move up** / **Move down** swap a grade with its neighbour (try it with the keyboard), and the platform audit list shows `platform.catalog.reorder`. Put it back afterwards — promotion follows this order. |
+| Center 60 — Downtown (`manager.downtown@…`) | Promote students follows the order: From **Secondary 1** shows To **Secondary 2** (read-only); **Primary 6** leads to **Preparatory 1**; **Secondary 3** is the last grade | `/students/promote`: pick Secondary 1 → the preview (22 students) → **Promote 22 students to Secondary 2** → the dialog "Move 22 students from Secondary 1 to Secondary 2 at Downtown…" — Promote stays disabled until **I've checked this list** is ticked. Pick Secondary 3: "…is the last grade". Undo from the banner afterwards. |
+| Center 60 — Downtown | **Students** and **Teachers** list filters, both on **Active** by default | Students: Status, Grade (Secondary 1 → 22), and the header chip **Grade differs from account** with its count. Teachers: Subject / Grade taught here (ever) and **Current classes only**; only Downtown's own classes count, so a subject a teacher teaches only at Nasr City never matches at Downtown. At 375px the filters open in a sheet from **Filters**. |
+
+- The seed writes the order only when it differs (`reorderCatalogGrades` is no write — and no audit row — for the same order), so a re-run is a no-op; a grade added by hand to a seeded system stays after the seeded ones. `seed:verify` checks each system's order, the 1..n numbering and `nextGrade` along it.
+
 ## Running it
 
 ```text

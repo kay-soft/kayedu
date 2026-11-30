@@ -294,6 +294,23 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           where: scopedWhere(centerId, { ...where, role: TEACHER }),
         }),
 
+      /**
+       * Y7 — the subjects and grades any class at this branch has ever had
+       * (inactive and deactivated classes included): what the Teachers list's
+       * Subject and Grade filters offer. Ids only, this `centerId` only.
+       */
+      taughtSubjectAndGradeIds: async () => {
+        const rows = await prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          distinct: ["subjectId", "gradeId"],
+          select: { subjectId: true, gradeId: true },
+        });
+        return {
+          subjectIds: new Set(rows.flatMap((row) => (row.subjectId ? [row.subjectId] : []))),
+          gradeIds: new Set(rows.flatMap((row) => (row.gradeId ? [row.gradeId] : []))),
+        };
+      },
+
       findById: (id: string) =>
         prisma.membership.findFirst({
           where: scopedWhere(centerId, { id, role: TEACHER }),

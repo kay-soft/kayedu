@@ -490,6 +490,8 @@ export async function deleteStudentAction(
 const PROMOTION_ERRORS = {
   notFound: "notFound",
   samePromotionGrade: "samePromotionGrade",
+  noNextGrade: "promotionNoNextGrade",
+  notNextGrade: "promotionNotNextGrade",
   noStudentsToPromote: "noStudentsToPromote",
   tooMany: "tooManyStudents",
   notLatest: "promotionNotLatest",

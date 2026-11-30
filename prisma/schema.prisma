@@ -784,6 +784,12 @@ model CatalogGrade {
   nameEn            String
   educationSystemId String?
   educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
+  // Y7 (D-Y07) — the grade's place in its education system (the systemless
+  // grades are one group of their own), ascending; ties fall back to
+  // createdAt, then id. Set by the platform admin at /admin/catalog; a new
+  // grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader that
+  // turns it into "the year after".
+  sortOrder         Int                     @default(0)
   active            Boolean                 @default(true)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt

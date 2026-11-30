@@ -6,6 +6,7 @@ import type {
 
 import {
   CATALOG_OVERRIDE_SELECT,
+  nextInGradeOrder,
   normalizeCatalogName,
   type CatalogNameOverride,
   type CatalogWithSelection,
@@ -54,8 +55,24 @@ export function listCatalogGrades(
       ...(educationSystemId ? { educationSystemId } : {}),
     },
     include: { educationSystem: true },
-    orderBy: [{ active: "desc" }, { nameEn: "asc" }],
+    // Y7: in grade order inside each system (never by name — "Grade 10" is not before "Grade 2").
+    orderBy: [{ active: "desc" }, { educationSystemId: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
+}
+
+/**
+ * Y7 (D-Y07) — **the one "next grade" helper**: the grade right after
+ * `gradeId` in its education system's order (`sortOrder`, then `createdAt`,
+ * then `id` — `compareGradeOrder`), or null for the last grade of the system
+ * (or an unknown id). A platform-wide read of global rows (no `centerId`).
+ * It does **not** skip a deactivated grade — the caller decides whether the
+ * next grade is on offer (Promote students refuses when it is not).
+ */
+export async function nextGrade(db: Db, gradeId: string) {
+  const self = await db.catalogGrade.findUnique({ where: { id: gradeId }, select: { educationSystemId: true } });
+  if (!self) return null;
+  const siblings = await db.catalogGrade.findMany({ where: { educationSystemId: self.educationSystemId } });
+  return nextInGradeOrder(siblings, gradeId);
 }
 
 /** The grade links every subject read carries (U3) — flattened to `gradeIds`. */
@@ -188,7 +205,14 @@ export async function centerGrades(
   const rows = await db.centerCatalogSelection.findMany({
     where: { centerId, kind: KIND.GRADE },
     include: { grade: { include: { educationSystem: PARENT_WITH_OVERRIDE(centerId) } } },
-    orderBy: [{ active: "desc" }, { createdAt: "asc" }],
+    // Y7: the branch's grades in catalog order inside each system.
+    orderBy: [
+      { active: "desc" },
+      { grade: { educationSystemId: "asc" } },
+      { grade: { sortOrder: "asc" } },
+      { grade: { createdAt: "asc" } },
+      { createdAt: "asc" },
+    ],
   });
   return rows.filter((row) => row.grade).map((row) => gradeView(row as GradeRow));
 }

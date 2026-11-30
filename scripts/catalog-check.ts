@@ -38,7 +38,9 @@ import {
   catalogLabel,
   catalogLabelWithSelection,
   catalogNameKey,
+  compareGradeOrder,
   containsArabicScript,
+  nextInGradeOrder,
 } from "../lib/catalog.ts";
 import {
   centerEducationSystemById,
@@ -49,6 +51,7 @@ import {
   listCatalogEducationSystems,
   listCatalogGrades,
   listCatalogSubjects,
+  nextGrade,
   removeCatalogSelection,
   selectCatalogEntry,
   setCatalogSelectionActive,
@@ -59,6 +62,8 @@ import {
   createCatalogEntry,
   deleteCatalogEntry,
   listCatalogAdminRows,
+  moveCatalogGrade,
+  reorderCatalogGrades,
   setCatalogEntryActive,
   updateCatalogEntry,
 } from "../lib/db/catalog-admin.ts";
@@ -111,6 +116,14 @@ function check(name: string, passed: boolean, detail = "") {
 
 async function cleanup() {
   await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
+  // Y7 — reorder rows carry ids only (no nameEn): found by the fixture ids.
+  const fixtureIds = [
+    ...(await prisma.catalogEducationSystem.findMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } }, select: { id: true } })),
+    ...(await prisma.catalogGrade.findMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } }, select: { id: true } })),
+  ].map((row) => row.id);
+  if (fixtureIds.length > 0) {
+    await deleteAuditRows(prisma, { action: "platform.catalog.reorder", entityId: { in: fixtureIds } });
+  }
   // Platform audit rows for the entries this script made (the actor FK is
   // optional, so they would otherwise outlive the throwaway users).
   await deleteAuditRows(prisma, {
@@ -1491,6 +1504,147 @@ async function main() {
       filterSubjectsForGrade(filterSubjects, "G1").map((subject) => subject.value).join() === "MATHS",
   );
 
+  // ── 19. Y7 (D-Y07) — grade order and nextGrade ───────────────────────────
+  console.log("\n19. Y7 — grade order inside an education system, nextGrade");
+  {
+    const t0 = new Date("2026-01-01T00:00:00Z");
+    const key = (id: string, educationSystemId: string | null, sortOrder: number, minutes: number) => ({
+      id,
+      educationSystemId,
+      sortOrder,
+      createdAt: new Date(t0.getTime() + minutes * 60_000),
+    });
+    const pure = [key("c", "S", 3, 0), key("a", "S", 1, 5), key("b2", "S", 2, 9), key("b1", "S", 2, 7), key("x", "T", 1, 0)];
+    check(
+      "Pure order: sortOrder, then createdAt on a tie (never the name)",
+      [...pure].filter((row) => row.educationSystemId === "S").sort(compareGradeOrder).map((row) => row.id).join() === "a,b1,b2,c",
+    );
+    check(
+      "Pure next: the following grade, null for the last, never across systems",
+      nextInGradeOrder(pure, "a")?.id === "b1" && nextInGradeOrder(pure, "c") === null && nextInGradeOrder(pure, "x") === null &&
+        nextInGradeOrder(pure, "missing") === null,
+    );
+
+    const orderSystem = await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", {
+      nameEn: `${CATALOG_PREFIX} Order System`,
+      nameAr: `${CATALOG_PREFIX} نظام الترتيب`,
+    });
+    const otherSystem = await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", {
+      nameEn: `${CATALOG_PREFIX} Order Other`,
+      nameAr: `${CATALOG_PREFIX} نظام آخر`,
+    });
+    const systemId = orderSystem.ok ? orderSystem.id : "";
+    const otherId = otherSystem.ok ? otherSystem.id : "";
+    // Created "out of name order" on purpose: Grade 10 before Grade 2 by name, but created after it.
+    const made: string[] = [];
+    for (const n of [9, 10, 11, 12]) {
+      const result = await createCatalogEntry(prisma, admin.id, "GRADE", {
+        nameEn: `${CATALOG_PREFIX} Order Grade ${n}`,
+        nameAr: `${CATALOG_PREFIX} صف الترتيب ${n}`,
+        parentId: systemId,
+      });
+      if (result.ok) made.push(result.id);
+    }
+    const [g9, g10, g11, g12] = made;
+    const orderOf = async (id: string) => (await prisma.catalogGrade.findUniqueOrThrow({ where: { id } })).sortOrder;
+    check(
+      "A new grade goes last in its system (sortOrder 1, 2, 3, 4 in creation order)",
+      made.length === 4 && (await Promise.all(made.map(orderOf))).join() === "1,2,3,4",
+    );
+    check(
+      "nextGrade: Grade 9 → Grade 10 → Grade 11 → Grade 12 → null",
+      (await nextGrade(prisma, g9))?.id === g10 &&
+        (await nextGrade(prisma, g10))?.id === g11 &&
+        (await nextGrade(prisma, g11))?.id === g12 &&
+        (await nextGrade(prisma, g12)) === null,
+    );
+    check("nextGrade of an unknown id is null", (await nextGrade(prisma, "00000000-0000-0000-0000-000000000000")) === null);
+
+    // A deactivated grade keeps its place and is NOT skipped.
+    await setCatalogEntryActive(prisma, admin.id, "GRADE", g10, false);
+    check("nextGrade does not skip a deactivated grade (Grade 9 → the switched-off Grade 10)", (await nextGrade(prisma, g9))?.id === g10);
+    await setCatalogEntryActive(prisma, admin.id, "GRADE", g10, true);
+
+    // Up / down: a swap with the neighbour, audited with ids only.
+    const auditsBefore = await prisma.auditLog.count({ where: { action: "platform.catalog.reorder", entityId: systemId } });
+    const upFirst = await moveCatalogGrade(prisma, admin.id, g9, "up");
+    const downLast = await moveCatalogGrade(prisma, admin.id, g12, "down");
+    check("The first grade cannot move up, the last cannot move down (cannotMove)", refused(upFirst, "cannotMove") && refused(downLast, "cannotMove"));
+    const moved = await moveCatalogGrade(prisma, admin.id, g11, "up");
+    check(
+      "Move up swaps with the neighbour: 9, 11, 10, 12 — and nextGrade follows the new order",
+      moved.ok && moved.changed &&
+        (await Promise.all([g9, g11, g10, g12].map(orderOf))).join() === "1,2,3,4" &&
+        (await nextGrade(prisma, g9))?.id === g11 &&
+        (await nextGrade(prisma, g10))?.id === g12,
+    );
+    const reorderRows = await prisma.auditLog.findMany({
+      where: { action: "platform.catalog.reorder", entityId: systemId },
+      orderBy: { createdAt: "desc" },
+    });
+    check(
+      "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else",
+      reorderRows.length === auditsBefore + 1 &&
+        reorderRows[0].centerId === null &&
+        reorderRows[0].actorUserId === admin.id &&
+        JSON.stringify(reorderRows[0].before) === JSON.stringify({ educationSystemId: systemId, gradeIds: [g9, g10, g11, g12] }) &&
+        JSON.stringify(reorderRows[0].after) === JSON.stringify({ educationSystemId: systemId, gradeIds: [g9, g11, g10, g12] }),
+      JSON.stringify(reorderRows[0]?.after),
+    );
+
+    // The whole-order writer (the seed's): exact set only; the same order writes nothing.
+    const mismatch = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11]);
+    const duplicate = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g9, g10, g11]);
+    check("Reordering with a grade missing or repeated is refused (orderMismatch), nothing written", refused(mismatch, "orderMismatch") && refused(duplicate, "orderMismatch") && (await orderOf(g11)) === 2);
+    const restored = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11, g12]);
+    const again = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11, g12]);
+    check(
+      "Setting the order works, and setting the same order again is no write and no audit row",
+      restored.ok && restored.changed && again.ok && !again.changed &&
+        (await prisma.auditLog.count({ where: { action: "platform.catalog.reorder", entityId: systemId } })) === auditsBefore + 2,
+    );
+
+    // Only a platform admin, by direct call.
+    const outsider = await prisma.user.create({
+      data: { firstName: "Order", lastName: "Outsider", email: "catalog-check-y7-outsider@kayedu.test" },
+    });
+    check(
+      "Reorder and move are platform-admin only by direct call (forbidden), nothing moved",
+      refused(await moveCatalogGrade(prisma, outsider.id, g10, "up"), "forbidden") &&
+        refused(await reorderCatalogGrades(prisma, outsider.id, systemId, [g12, g11, g10, g9]), "forbidden") &&
+        (await orderOf(g9)) === 1,
+    );
+
+    // A grade moved to another system goes last there; the old system closes the gap for nextGrade.
+    const lone = await createCatalogEntry(prisma, admin.id, "GRADE", {
+      nameEn: `${CATALOG_PREFIX} Order Lone`,
+      nameAr: `${CATALOG_PREFIX} صف منفرد`,
+      parentId: otherId,
+    });
+    const movedSystem = await updateCatalogEntry(prisma, admin.id, "GRADE", g12, {
+      nameEn: `${CATALOG_PREFIX} Order Grade 12`,
+      nameAr: `${CATALOG_PREFIX} صف الترتيب 12`,
+      parentId: otherId,
+    });
+    check(
+      "A grade moved to another system goes last there; Grade 11 is then the old system's last grade",
+      lone.ok && movedSystem.ok &&
+        (await nextGrade(prisma, lone.ok ? lone.id : ""))?.id === g12 &&
+        (await nextGrade(prisma, g11)) === null,
+    );
+
+    // The admin list is grouped by system, in order, with positions.
+    const adminGrades = (await listCatalogAdminRows(prisma, "GRADE")).filter((row) => row.parentId === systemId);
+    check(
+      "The admin list shows a system's grades in order with their position and the group size",
+      adminGrades.map((row) => row.id).join() === [g9, g10, g11].join() &&
+        adminGrades.map((row) => row.position).join() === "1,2,3" &&
+        adminGrades.every((row) => row.groupSize === 3),
+    );
+    const listed = (await listCatalogGrades(prisma, systemId)).map((row) => row.id);
+    check("listCatalogGrades returns a system's grades in grade order, not by name", listed.join() === [g9, g10, g11].join());
+  }
+
   // ── 18. Static: nothing of the suggestion queue, nothing reads displayName,
   //       no centre-side code writes a global row ────────────────────────────
   const root = process.cwd();
@@ -1575,7 +1729,15 @@ async function main() {
     writers.join(", "),
   );
   const adminSource = stripComments(readSource(join(root, "lib", "db", "catalog-admin.ts")));
-  const exportedWrites = ["createCatalogEntry", "updateCatalogEntry", "setCatalogEntryActive", "deleteCatalogEntry"];
+  const exportedWrites = [
+    "createCatalogEntry",
+    "updateCatalogEntry",
+    "setCatalogEntryActive",
+    "deleteCatalogEntry",
+    // Y7 — the grade order writers.
+    "reorderCatalogGrades",
+    "moveCatalogGrade",
+  ];
   check(
     "Every exported global write starts with the platform-admin check",
     exportedWrites.every((name) => {
@@ -1584,11 +1746,14 @@ async function main() {
     }),
   );
   const adminActions = readSource(join(root, "app", "[locale]", "(admin)", "admin", "catalog", "actions.ts"));
+  // Y7: five actions now (move a grade up/down joined the four); still one requirePlatformAdmin() each.
+  const actionCount = (adminActions.match(/export async function \w+Action/g) ?? []).length;
   check(
     "Every admin catalog Server Action calls requirePlatformAdmin() before anything else",
-    (adminActions.match(/export async function \w+Action/g) ?? []).length === 4 &&
-      (adminActions.match(/await requirePlatformAdmin\(\)/g) ?? []).length === 4,
+    actionCount === 5 && (adminActions.match(/await requirePlatformAdmin\(\)/g) ?? []).length === actionCount,
   );
+  const nextGradeDefs = grepCode(/export (async )?function nextGrade\b/);
+  check("nextGrade is defined in exactly one place (lib/db/catalog.ts)", nextGradeDefs.join() === "lib/db/catalog.ts", nextGradeDefs.join(", "));
 }
 
 main()

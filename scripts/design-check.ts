@@ -736,6 +736,9 @@ const URL_STATE_CONTROLS = [
   "<ClassFilters",
   "<SessionFilters",
   "<TeacherSessionFilters",
+  // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
+  "<StudentFilters",
+  "<TeacherFilters",
   "<DiscoverFilters",
   "<ChildSelector",
   "<ParentDateFilter",

@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   CATALOG_NAME_MAX,
   catalogNameKey,
+  compareGradeOrder,
   normalizeCatalogName,
   type CatalogEntryKind,
 } from "../catalog.ts";
@@ -37,6 +38,12 @@ import { writeAuditRow } from "./audit-row.ts";
  *   it is refused with the counts, and Deactivate is the way out. A subject's
  *   own grade links never block its delete; a grade's subject links do.
  *   Deactivated entries vanish from every picker but still resolve in history.
+ * - Y7 (D-Y07): grades have an order inside their education system
+ *   (`sortOrder`; the systemless grades are one group). A new grade, or a
+ *   grade moved to another system, goes last there; `moveCatalogGrade` and
+ *   `reorderCatalogGrades` renumber a whole system 1..n in one transaction,
+ *   audited `platform.catalog.reorder` (the system's grade ids, before and
+ *   after — ids only).
  */
 
 type Kind = CatalogEntryKind;
@@ -55,7 +62,10 @@ export type CatalogWriteError =
   | "linkInUse"
   | "invalidShare"
   | "alreadyInState"
-  | "inUse";
+  | "inUse"
+  // Y7 — a reorder that does not name exactly the system's grades, or a move past either end.
+  | "orderMismatch"
+  | "cannotMove";
 
 /** What an entry is referenced by — the numbers the delete blocker names. */
 export type CatalogUsage = {
@@ -334,7 +344,9 @@ export async function createCatalogEntry(
         })
       ).id;
     } else if (kind === "GRADE") {
-      id = (await tx.catalogGrade.create({ data: { nameAr, nameEn, educationSystemId: parentId } })).id;
+      // Y7: a new grade goes last in its system.
+      const sortOrder = await nextSortOrder(tx, parentId);
+      id = (await tx.catalogGrade.create({ data: { nameAr, nameEn, educationSystemId: parentId, sortOrder } })).id;
     } else {
       // U3: the deprecated `gradeId` column is never written.
       id = (
@@ -381,7 +393,12 @@ export async function updateCatalogEntry(
         data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0 },
       });
     } else if (kind === "GRADE") {
-      await tx.catalogGrade.update({ where: { id }, data: { nameAr, nameEn, educationSystemId: parentId } });
+      // Y7: a grade moved to another system goes last there; otherwise it keeps its place.
+      const moved = before.parentId !== parentId;
+      await tx.catalogGrade.update({
+        where: { id },
+        data: { nameAr, nameEn, educationSystemId: parentId, ...(moved ? { sortOrder: await nextSortOrder(tx, parentId) } : {}) },
+      });
     } else {
       await tx.catalogSubject.update({ where: { id }, data: { nameAr, nameEn } });
       await tx.catalogSubjectGrade.deleteMany({ where: { subjectId: id, gradeId: { notIn: gradeIds } } });
@@ -477,6 +494,124 @@ export async function deleteCatalogEntry(
   });
 }
 
+// ── Y7: the order of grades inside a system ─────────────────────────────────
+
+/** One past the highest `sortOrder` in a system (or among the systemless grades). */
+async function nextSortOrder(tx: Prisma.TransactionClient, educationSystemId: string | null): Promise<number> {
+  const top = await tx.catalogGrade.aggregate({ where: { educationSystemId }, _max: { sortOrder: true } });
+  return (top._max.sortOrder ?? 0) + 1;
+}
+
+/**
+ * Locks every grade of one system (row locks, so two admins reordering the
+ * same system serialise) and returns them in the current order.
+ */
+async function lockSystemGrades(tx: Prisma.TransactionClient, educationSystemId: string | null) {
+  if (educationSystemId === null) {
+    await tx.$queryRaw`SELECT "id" FROM "CatalogGrade" WHERE "educationSystemId" IS NULL FOR UPDATE`;
+  } else {
+    await tx.$queryRaw`SELECT "id" FROM "CatalogGrade" WHERE "educationSystemId" = ${educationSystemId} FOR UPDATE`;
+  }
+  const rows = await tx.catalogGrade.findMany({
+    where: { educationSystemId },
+    select: { id: true, educationSystemId: true, sortOrder: true, createdAt: true },
+  });
+  return rows.sort(compareGradeOrder);
+}
+
+export type CatalogReorderResult =
+  | { ok: true; changed: boolean; gradeIds: string[] }
+  | { ok: false; error: CatalogWriteError };
+
+/** Renumbers `orderedIds` 1..n and audits a changed order — inside the caller's transaction, after the lock. */
+async function writeOrder(
+  tx: Prisma.TransactionClient,
+  actorUserId: string,
+  educationSystemId: string | null,
+  current: { id: string; sortOrder: number }[],
+  orderedIds: string[],
+): Promise<CatalogReorderResult> {
+  const sameOrder = current.map((row) => row.id).join() === orderedIds.join();
+  const numbered = current.every((row, index) => row.sortOrder === index + 1);
+  if (sameOrder && numbered) return { ok: true, changed: false, gradeIds: orderedIds };
+
+  const byId = new Map(current.map((row) => [row.id, row]));
+  for (const [index, id] of orderedIds.entries()) {
+    if (byId.get(id)!.sortOrder !== index + 1) {
+      await tx.catalogGrade.update({ where: { id }, data: { sortOrder: index + 1 } });
+    }
+  }
+  if (!sameOrder) {
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId,
+      action: "platform.catalog.reorder",
+      entityType: educationSystemId ? "CatalogEducationSystem" : "CatalogGrade",
+      // The systemless group has no row of its own: the first grade of the new order names it.
+      entityId: educationSystemId ?? orderedIds[0],
+      before: { educationSystemId, gradeIds: current.map((row) => row.id) },
+      after: { educationSystemId, gradeIds: orderedIds },
+    });
+  }
+  return { ok: true, changed: !sameOrder, gradeIds: orderedIds };
+}
+
+/**
+ * Sets the whole order of one system's grades (the seed's writer). `orderedIds`
+ * must name **exactly** the system's grades, deactivated ones included —
+ * anything else is `orderMismatch` and nothing is written. The same order is
+ * no write and no audit row; a system whose numbers merely have gaps or ties
+ * is renumbered 1..n without an audit row (the order a reader sees is
+ * unchanged).
+ */
+export async function reorderCatalogGrades(
+  db: PrismaClient,
+  actorUserId: string,
+  educationSystemId: string | null,
+  orderedIds: string[],
+): Promise<CatalogReorderResult> {
+  if (!(await isPlatformAdminUser(db, actorUserId))) return { ok: false, error: "forbidden" };
+
+  return db.$transaction(async (tx): Promise<CatalogReorderResult> => {
+    if (educationSystemId !== null) {
+      const system = await tx.catalogEducationSystem.findUnique({ where: { id: educationSystemId }, select: { id: true } });
+      if (!system) return { ok: false, error: "notFound" };
+    }
+    const current = await lockSystemGrades(tx, educationSystemId);
+    const wanted = new Set(orderedIds);
+    if (wanted.size !== orderedIds.length || wanted.size !== current.length || current.some((row) => !wanted.has(row.id))) {
+      return { ok: false, error: "orderMismatch" };
+    }
+    return writeOrder(tx, actorUserId, educationSystemId, current, orderedIds);
+  });
+}
+
+/**
+ * The admin's up / down control: swaps one grade with its neighbour inside
+ * its system. The first grade cannot move up nor the last down
+ * (`cannotMove`).
+ */
+export async function moveCatalogGrade(
+  db: PrismaClient,
+  actorUserId: string,
+  gradeId: string,
+  direction: "up" | "down",
+): Promise<CatalogReorderResult> {
+  if (!(await isPlatformAdminUser(db, actorUserId))) return { ok: false, error: "forbidden" };
+
+  return db.$transaction(async (tx): Promise<CatalogReorderResult> => {
+    const grade = await tx.catalogGrade.findUnique({ where: { id: gradeId }, select: { educationSystemId: true } });
+    if (!grade) return { ok: false, error: "notFound" };
+    const current = await lockSystemGrades(tx, grade.educationSystemId);
+    const index = current.findIndex((row) => row.id === gradeId);
+    const target = direction === "up" ? index - 1 : index + 1;
+    if (index === -1 || target < 0 || target >= current.length) return { ok: false, error: "cannotMove" };
+    const orderedIds = current.map((row) => row.id);
+    [orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]];
+    return writeOrder(tx, actorUserId, grade.educationSystemId, current, orderedIds);
+  });
+}
+
 // ── The management list (/admin/catalog) ───────────────────────────────────
 
 export type CatalogAdminRow = {
@@ -493,6 +628,10 @@ export type CatalogAdminRow = {
   gradeIds: string[];
   /** Piastres; education systems only. */
   defaultFixedCenterShare: number | null;
+  /** Y7 — a grade's 1-based place in its system (deactivated grades counted); null for a system or a subject. */
+  position: number | null;
+  /** Y7 — how many grades share this grade's system (its group); null for a system or a subject. */
+  groupSize: number | null;
   usage: CatalogUsage;
 };
 
@@ -523,6 +662,8 @@ export async function listCatalogAdminRows(
       parentNameEn: null,
       gradeIds: [],
       defaultFixedCenterShare: row.defaultFixedCenterShare,
+      position: null,
+      groupSize: null,
       usage: {
         ...NO_USAGE,
         centres: row._count.selections,
@@ -548,14 +689,24 @@ export async function listCatalogAdminRows(
           },
         },
       },
-      orderBy: [{ active: "desc" }, { nameEn: "asc" }],
     });
+    // Y7: grouped by system, in grade order (deactivated grades keep their place).
+    rows.sort(compareGradeOrder);
+    const positions = new Map<string, number>();
+    const groupSizes = new Map<string | null, number>();
+    for (const row of rows) {
+      const next = (groupSizes.get(row.educationSystemId) ?? 0) + 1;
+      groupSizes.set(row.educationSystemId, next);
+      positions.set(row.id, next);
+    }
     return rows.map((row) => ({
       id: row.id,
       kind,
       nameAr: row.nameAr,
       nameEn: row.nameEn,
       active: row.active,
+      position: positions.get(row.id) ?? null,
+      groupSize: groupSizes.get(row.educationSystemId) ?? null,
       parentId: row.educationSystemId,
       parentNameAr: row.educationSystem?.nameAr ?? null,
       parentNameEn: row.educationSystem?.nameEn ?? null,
@@ -588,6 +739,8 @@ export async function listCatalogAdminRows(
     parentNameEn: null,
     gradeIds: row.gradeLinks.map((link) => link.gradeId),
     defaultFixedCenterShare: null,
+    position: null,
+    groupSize: null,
     usage: {
       ...NO_USAGE,
       centres: row._count.selections,
