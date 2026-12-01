@@ -152,6 +152,8 @@ export const workbookSaleSchema = z
     buyerKind: z.enum(["student", "walkIn"], { error: "required" }),
     studentProfileId: optionalRef,
     buyerName: optionalText(WORKBOOK_BUYER_NAME_MAX),
+    /** Y14 — the session the sale is made at ("Sell workbook" on a session page), if any. */
+    sessionId: optionalRef,
     /** The unit price the form showed, in piastres (a stale form is refused). */
     expectedUnitPrice: z
       .string()
@@ -194,6 +196,109 @@ export const workbookFilterSchema = z.object({
     .transform((value) => value ?? "active"),
 });
 
+// ── Y14 (D-Y14): workbooks bought at a session ───────────────────────────────
+
+/** At most this many different workbooks ticked in one check-in. */
+export const MAX_SESSION_WORKBOOKS = 10;
+
+/** One "Bought <title>" row the desk ticked: the copies and the price it showed. */
+export type WorkbookPurchase = {
+  workbookId: string;
+  quantity: number;
+  /** Piastres per copy as the panel showed it — a moved price is refused (`priceChanged`). */
+  expectedUnitPrice: number;
+};
+
+/**
+ * The form fields of the "Bought <title>" rows (the confirm panel and the
+ * roster's Record payment): a checkbox `buyWorkbook` per ticked workbook
+ * (its value is the id), and per id its copies and the price the row showed.
+ */
+export const BUY_WORKBOOK_FIELD = "buyWorkbook";
+export const workbookQuantityField = (workbookId: string) => `buyWorkbookQty.${workbookId}`;
+export const workbookPriceField = (workbookId: string) => `buyWorkbookPrice.${workbookId}`;
+
+const purchaseSchema = z.object({
+  workbookId: recordId,
+  quantity: quantityField,
+  expectedUnitPrice: z
+    .string()
+    .trim()
+    .regex(/^\d{1,10}$/, "priceChanged")
+    .transform((value) => Number(value)),
+});
+
+export type WorkbookPurchaseRefusal = "invalidQuantity" | "priceChanged" | "tooManyWorkbooks" | "notFound";
+
+/**
+ * The ticked workbooks of a check-in or payment form. Nothing ticked is an
+ * empty list (a check-in without a workbook, exactly as before Y14). The
+ * server re-checks every one under the workbook's lock
+ * (lib/db/session-workbooks.ts).
+ */
+export function workbookPurchasesFrom(
+  formData: FormData,
+): { ok: true; purchases: WorkbookPurchase[] } | { ok: false; error: WorkbookPurchaseRefusal; workbookId?: string } {
+  const ids = [...new Set(formData.getAll(BUY_WORKBOOK_FIELD).map((value) => String(value).trim()))].filter(Boolean);
+  if (ids.length > MAX_SESSION_WORKBOOKS) return { ok: false, error: "tooManyWorkbooks" };
+  const purchases: WorkbookPurchase[] = [];
+  for (const id of ids) {
+    const parsed = purchaseSchema.safeParse({
+      workbookId: id,
+      quantity: String(formData.get(workbookQuantityField(id)) ?? "1"),
+      expectedUnitPrice: String(formData.get(workbookPriceField(id)) ?? ""),
+    });
+    if (!parsed.success) {
+      const message = parsed.error.issues[0]?.message;
+      const error: WorkbookPurchaseRefusal =
+        message === "priceChanged" ? "priceChanged" : message === "notFound" ? "notFound" : "invalidQuantity";
+      return { ok: false, error, workbookId: id };
+    }
+    purchases.push(parsed.data);
+  }
+  return { ok: true, purchases };
+}
+
+/**
+ * A refused workbook part → the `Sessions.errors` key the check-in panel and
+ * the roster show. A refusal that is about the session itself reads as the
+ * session's own error.
+ */
+export function sessionSaleErrorKey(error: string): string {
+  switch (error) {
+    case "sessionCancelled":
+    case "sessionRescheduled":
+    case "sessionClosed":
+    case "sessionNotToday":
+    case "invalidMethod":
+      return error;
+    case "sessionNotFound":
+    case "studentNotFound":
+      return "notFound";
+    case "priceChanged":
+      return "workbook.priceChanged";
+    case "invalidQuantity":
+      return "workbook.invalidQuantity";
+    case "amountTooLarge":
+      return "workbook.amountTooLarge";
+    case "tooManyWorkbooks":
+      return "workbook.tooMany";
+    case "notEnoughStock":
+      return "workbook.outOfStock";
+    default:
+      // notFound, inactive, notOffered: the panel's list is stale.
+      return "workbook.unavailable";
+  }
+}
+
+/** Attach a workbook to one session, or detach it (`workbook.manage`). */
+export const sessionWorkbookLinkSchema = z.object({
+  ...base,
+  sessionId: recordId,
+  workbookId: recordId,
+  intent: z.enum(["attach", "detach"], { error: "required" }),
+});
+
 /**
  * What every workbook action answers (docs/02 §7). `error` and the values in
  * `fieldErrors` are i18n keys. `saleId` lets the sell dialog offer the
@@ -203,7 +308,7 @@ export type WorkbookActionState = {
   error?: string;
   errorValues?: Record<string, number | string>;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid";
+  status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid" | "attached" | "detached";
   saleId?: string;
   workbookId?: string;
 };

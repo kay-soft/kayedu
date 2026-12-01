@@ -1269,7 +1269,8 @@
       "booked": "محجوز",
       "voidHelp": "يلغي دفعة ما كان يجب أن تُسجَّل (طالب خطأ، أو مبلغ خطأ، أو سُجّلت مرتين). لا يُعاد أي مال.",
       "refundHelp": "يسجّل أن المال أُعيد إلى الطالب. يظهر في صفحة المبالغ المستردة.",
-      "reversalResets": "يعود الطالب إلى «لم يصل بعد» ويمكنه تسجيل الحضور مرة أخرى."
+      "reversalResets": "يعود الطالب إلى «لم يصل بعد» ويمكنه تسجيل الحضور مرة أخرى.",
+      "voidKeepsWorkbooks": "تبقى عملية بيع المذكرة: فهي سجل منفصل. ألغها من سطرها أدناه إذا كان يجب إلغاؤها أيضًا."
     },
     "addAttendee": {
       "title": "إضافة طالب",
@@ -1372,7 +1373,16 @@
       "discountBorneBranch": "يتحمّله الفرع",
       "discountBorneTeacher": "يتحمّله المعلّم",
       "discountBorneSplit": "مقسوم: الفرع {branch}، المعلّم {teacher}",
-      "discountRefunded": "تم استرداده لاحقًا"
+      "discountRefunded": "تم استرداده لاحقًا",
+      "workbooksTitle": "المذكرات",
+      "workbooksApart": "بيعت في هذه الحصة. منفصلة عن أموال الحضور أعلاه.",
+      "workbookWalkIn": "زائر",
+      "workbookLine": "{title} × {quantity} بسعر {price}",
+      "workbookVoided": "مُلغاة — غير محسوبة",
+      "workbooksCollected": "المُحصَّل من المذكرات ({copies, plural, one {نسخة واحدة} two {نسختان} few {{copies, number, arab} نسخ} many {{copies, number, arab} نسخة} other {{copies, number, arab} نسخة}})",
+      "workbooksBranchShare": "المذكرات — حصة الفرع",
+      "workbooksTeacherShare": "المذكرات — حصة المدرس",
+      "workbooksVoidedLine": "مبيعات مذكرات مُلغاة — غير محسوبة ({count, plural, one {عملية واحدة} two {عمليتان} few {{count, number, arab} عمليات} many {{count, number, arab} عملية} other {{count, number, arab} عملية}})"
     },
     "settlement": {
       "notClosedHint": "يمكن تسوية حصة المدرس بعد إنهاء الحصة.",
@@ -1472,7 +1482,16 @@
       "invalidSplit": "نصيب الفرع يجب أن يكون مبلغًا من صفر حتى قيمة الخصم.",
       "discountExceedsShare": "حصة هذا الطرف أصغر من نصيبه في الخصم. اختر طرفًا آخر أو خصمًا أصغر.",
       "sessionDiscountChanged": "تغيّر خصم هذه الحصة للتو. النموذج يعرض الخصم الحالي الآن — راجعه ثم أكّد مرة أخرى.",
-      "discountReasonRequired": "اكتب سببًا للخصم."
+      "discountReasonRequired": "اكتب سببًا للخصم.",
+      "workbook": {
+        "priceChanged": "تغيّر سعر مذكرة أثناء فتح هذه النافذة. يظهر السعر الجديد الآن في سطرها: راجعه ثم أكّد مرة أخرى. لم يُسجَّل شيء.",
+        "invalidQuantity": "أدخل عددًا صحيحًا من النسخ، واحدة على الأقل، لكل مذكرة محددة.",
+        "amountTooLarge": "عملية بيع المذكرة هذه أكبر من أن تُسجَّل مرة واحدة.",
+        "tooMany": "حدد 10 مذكرات على الأكثر في المرة الواحدة.",
+        "outOfStock": "نفدت نسخ هذه المذكرة.",
+        "unavailable": "لم تعد إحدى المذكرات المحددة معروضة هنا. حُدّثت القائمة: راجعها ثم أكّد مرة أخرى. لم يُسجَّل شيء.",
+        "methodRequired": "اختر طريقة دفع لبيع مذكرة."
+      }
     },
     "emptyHint": "تأتي الحصص من الجدول الأسبوعي لكل فصل ومدته. وسّع نطاق التاريخ أو امسح أحد عوامل التصفية.",
     "clearFilters": "مسح عوامل التصفية",
@@ -1566,7 +1585,11 @@
     },
     "movedFrom": "نُقلت من {date}، {time}",
     "movedTo": "نُقلت إلى {date}، {time}",
-    "slot": "{date}، {time}"
+    "slot": "{date}، {time}",
+    "workbooks": {
+      "title": "المذكرات",
+      "description": "ما تبيعه هذه الحصة. يمكن للطالب شراء مذكرة عند تسجيل حضوره."
+    }
   },
   "Reception": {
     "title": "مكتب الاستقبال",
@@ -2073,7 +2096,7 @@
   },
   "Settlements": {
     "title": "تسويات المدرّسين",
-    "subtitle": "ادفع للمدرس عن كل حصة مغلقة بخطوة واحدة، ثم اطبع الإيصال. كل مبلغ مأخوذ من المدفوعات المثبتة.",
+    "subtitle": "ادفع للمدرس عن كل حصة مغلقة بخطوة واحدة، ثم اطبع الإيصال. كل مبلغ مأخوذ من المدفوعات المثبتة. أموال الحضور فقط: تُدفع أموال المذكرات من صفحة المذكرات.",
     "unknownTeacher": "مدرّس سابق",
     "approve": "اعتماد",
     "markPaid": "وضعها كمدفوعة",
@@ -2213,7 +2236,8 @@
       "periodLabel": "سُوّيت ضمن",
       "period": "تسوية الفترة {from} – {to}",
       "signatureTeacher": "توقيع المدرس",
-      "signatureStaff": "توقيع من دفع"
+      "signatureStaff": "توقيع من دفع",
+      "attendanceOnly": "أموال الحضور فقط. تُدفع أموال المذكرات من صفحة المذكرات."
     },
     "teacher": {
       "invalidPeriod": "تعذّرت قراءة هذه الفترة، فتُعرض آخر ٣٠ يومًا.",
@@ -3966,6 +3990,10 @@
         "discount": {
           "set": "تحديد خصم للحصة",
           "clear": "إزالة خصم الحصة"
+        },
+        "workbook": {
+          "attach": "إرفاق مذكرة بحصة",
+          "detach": "إزالة مذكرة من حصة"
         }
       },
       "center": {
@@ -5897,7 +5925,10 @@
       "doneTitle": "تم تسجيل البيع",
       "doneBody": "تم بيع «{title}». اطبع الإيصال للمشتري.",
       "printReceipt": "اطبع الإيصال",
-      "done": "تم"
+      "done": "تم",
+      "titleSession": "بيع مذكرة",
+      "workbook": "المذكرة",
+      "workbookOption": "{title} · {price}"
     },
     "sales": {
       "title": "المبيعات",
@@ -6052,7 +6083,48 @@
       "payoutExceedsOwed": "الصرف لا يزيد عن المستحق ({owed}). سجّل الباقي كسلفة.",
       "nothingOwed": "لا يوجد مستحق الآن. سجّل سلفة بدلًا من ذلك.",
       "workspaceNotAllowed": "مساحات العمل لا تحتفظ بمذكرات.",
-      "failed": "حدث خطأ ما. حاول مرة أخرى."
+      "failed": "حدث خطأ ما. حاول مرة أخرى.",
+      "notOffered": "لا تعرض هذه الحصة تلك المذكرة.",
+      "sessionNotToday": "تُباع المذكرات في الحصة يوم انعقادها.",
+      "sessionClosed": "هذه الحصة مغلقة. بِع من صفحة المذكرة بدلًا من ذلك.",
+      "sessionCancelled": "أُلغيت هذه الحصة.",
+      "sessionRescheduled": "نُقلت هذه الحصة. استخدم الحصة الجديدة.",
+      "alreadyOffered": "هذه الحصة تعرض تلك المذكرة بالفعل.",
+      "notAttached": "تلك المذكرة غير مرفقة بهذه الحصة.",
+      "tooManyWorkbooks": "حدد 10 مذكرات على الأكثر في المرة الواحدة."
+    },
+    "checkIn": {
+      "legend": "المذكرات",
+      "bought": "اشترى {title} ({price})",
+      "onHand": "المتاح {onHand}",
+      "outOfStock": "نفدت النسخ",
+      "copies": "النسخ",
+      "total": "إجمالي المذكرات",
+      "separateRecord": "بيع المذكرة سجل مستقل: إلغاء دفعة الحضور لا يلغيه.",
+      "soldLine": "اشترى: {list}.",
+      "soldItem": "{title} × {quantity}",
+      "listSeparator": "، ",
+      "notSold": "لم تُبع {title}: المتاح {onHand} فقط. سُجّل الحضور والباقي.",
+      "badge": "مذكرة",
+      "badgeLabel": "اشترى هنا: {titles}",
+      "rosterLine": "{title} × {quantity} · {amount}"
+    },
+    "sessionCard": {
+      "sell": "بيع مذكرة",
+      "sellHint": "لطالب أو زائر يشتري دون أن يحضر.",
+      "nothingToSell": "لا توجد هنا مذكرة لها نسخ متاحة.",
+      "empty": "لا تعرض هذه الحصة أي مذكرة.",
+      "emptyManage": "لا توجد مذكرة بعد. أرفق مذكرة لهذه الحصة، أو اربط مذكرة بالمجموعة.",
+      "meta": "{price} للنسخة · المتاح {onHand}",
+      "fromClass": "من المجموعة",
+      "thisSession": "لهذه الحصة فقط",
+      "inactive": "غير نشطة",
+      "attachLabel": "إرفاق مذكرة بهذه الحصة",
+      "attach": "إرفاق",
+      "attachHint": "لحصة لمرة واحدة أو حصة مراجعة. مذكرات المجموعة نفسها معروضة بالفعل.",
+      "attached": "أُرفقت المذكرة بهذه الحصة.",
+      "detached": "أُزيلت المذكرة من هذه الحصة.",
+      "remove": "إزالة"
     }
   }
 }

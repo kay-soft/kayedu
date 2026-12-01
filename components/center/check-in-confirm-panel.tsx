@@ -18,6 +18,7 @@ import {
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
+import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,14 @@ export type CheckInConfirmHandle = { submit: () => void };
  * pre-filled, this student's own, or a **Discount** button
  * (`PaymentDiscountControl`). While its dialog is open the panel's Enter and
  * Escape belong to the dialog.
+ *
+ * **Y14 (D-Y14).** Under the discount, one "Bought <title> (EGP x)" row per
+ * workbook the session offers, with the copies (`WorkbookPurchaseRows`) — for
+ * a role holding `workbook.sell` as well as `payment.record`. The one confirm
+ * records the attendance payment and the sales on one transaction. A
+ * workbook that ran out in the meantime is reported after the check-in (the
+ * rest was recorded); a moved price or a workbook no longer offered refuses
+ * the confirm, refreshes the list and keeps everything else as chosen.
  */
 export function CheckInConfirmPanel({
   sessionId,
@@ -86,6 +95,7 @@ export function CheckInConfirmPanel({
   mode = "checkIn",
   canBook = true,
   discount,
+  workbooks = [],
   onSaved,
   onCancel,
   controlRef,
@@ -110,6 +120,8 @@ export function CheckInConfirmPanel({
   canBook?: boolean;
   /** Y11 — the session's discount and whether this role may enter one; absent = no discount line. */
   discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks the session offers (absent or empty: no "Bought" rows). */
+  workbooks?: WorkbookOffer[];
   /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
   onSaved: (result: SessionActionState, methodId: string) => void;
   onCancel: () => void;
@@ -184,6 +196,8 @@ export function CheckInConfirmPanel({
           // Y11 — the session's discount changed since this page loaded: fetch
           // the current one, so the line (and its stamp) shows what applies now.
           if (result.error === "sessionDiscountChanged") router.refresh();
+          // Y14 — a workbook's price moved or it is no longer offered: fetch the current list.
+          if (result.error.startsWith("workbook.")) router.refresh();
           return;
         }
         setError(null);
@@ -291,6 +305,11 @@ export function CheckInConfirmPanel({
                         else setTimeout(() => (discountOpen.current = false), 0);
                       }}
                     />
+                  ) : null}
+                  {workbooks.length > 0 ? (
+                    <div className="mt-2">
+                      <WorkbookPurchaseRows offers={workbooks} idPrefix={`checkin-${student.id}`} />
+                    </div>
                   ) : null}
                 </>
               ) : null}

@@ -12,6 +12,8 @@ import { choose, field, dayFromToday, openDialog, pickDate, submitConfirmingConf
  * The profit denial (spec §7 criterion 9) by URL. Y8: a one-time session's
  * confirm panel offers no "Enrol in the class" (always this session only), and
  * enrolling a student of another grade stops at the grade warning step first.
+ * Y14: a workbook attached to a one-off is bought at check-in in the same
+ * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -239,4 +241,41 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTitle"), { exact: true })).toBeVisible();
+});
+
+test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk, the roster's badge and the receipt's Workbooks section", async ({ as, appLocale, msg }) => {
+  // Y14 (D-Y14). Same live one-time session as the daily loop; the workbook is
+  // the seed's "Exam-week booklet" (Downtown, Mona's, EGP 50, copies on hand).
+  const nowCairo = cairoTime(0);
+  test.skip(nowCairo > "23:49", "needs a few minutes before Cairo midnight for a live session to survive the run");
+  const BOOKLET = "Exam-week booklet";
+
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Wbk`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+
+  // The manager attaches the booklet to this one session (a one-off has no class).
+  await manager.goto(sessionPath);
+  await choose(manager, msg("Workbooks.sessionCard.attachLabel"), new RegExp(BOOKLET));
+  await manager.getByRole("button", { name: msg("Workbooks.sessionCard.attach"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true }).first()).toBeVisible();
+
+  // The receptionist checks a student in with "Bought" ticked: one confirm, one receipt.
+  const last = uniqueTag("Wbk");
+  await registerStudent(manager, appLocale, last);
+  const desk = await as("receptionist");
+  await openDeskPanel(desk, appLocale, title, last);
+  await desk.getByLabel(new RegExp(BOOKLET)).first().check();
+  await desk.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(desk.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+  await expect(desk.getByText(tPattern(appLocale, "Workbooks.checkIn.soldLine")).first()).toBeVisible();
+
+  // The roster: the book badge on the student's row, with the sale and its Void.
+  await manager.goto(sessionPath);
+  const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+  await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
+  await expect(row.getByRole("button", { name: msg("Workbooks.void.button") })).toBeVisible();
+  // The receipt: a Workbooks section apart from the attendance money, with its own total.
+  await expect(manager.getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
+  await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
 });

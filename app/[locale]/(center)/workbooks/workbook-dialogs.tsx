@@ -477,10 +477,7 @@ export function SellButton({
         render={(dialog) => (
           <SellDialog
             {...dialog}
-            workbookId={workbookId}
-            title={title}
-            unitPrice={unitPrice}
-            onHand={onHand}
+            choices={[{ id: workbookId, title, unitPrice, onHand }]}
             methods={methods}
           />
         )}
@@ -490,27 +487,62 @@ export function SellButton({
   );
 }
 
+/** A workbook the Sell dialog can sell, with the price and stock the page read. */
+export type SellChoice = { id: string; title: string; unitPrice: number; onHand: number };
+
+/**
+ * Y14 (D-Y14 item 3) — "Sell workbook" on a session page: buying without
+ * attending. The same Sell dialog with a choice of the workbooks the session
+ * offers (those with copies on hand), the sale linked to the session.
+ */
+export function SessionSellButton({
+  sessionId,
+  choices,
+  methods,
+}: {
+  sessionId: string;
+  choices: SellChoice[];
+  methods: Option[];
+}) {
+  const t = useTranslations("Workbooks.sessionCard");
+  return (
+    <DialogLauncher
+      button={(open) => (
+        <Button className="h-11 w-full px-4 sm:w-auto md:h-10" onClick={open} disabled={choices.length === 0}>
+          <ShoppingCart className="size-4" aria-hidden />
+          {t("sell")}
+        </Button>
+      )}
+      render={(dialog) => <SellDialog {...dialog} choices={choices} methods={methods} sessionId={sessionId} />}
+    />
+  );
+}
+
 function SellDialog({
   open,
   onOpenChange,
-  workbookId,
-  title,
-  unitPrice,
-  onHand,
+  choices,
   methods,
+  sessionId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  workbookId: string;
-  title: string;
-  unitPrice: number;
-  onHand: number;
+  /** One workbook (its own page) or the session's (Y14) — at least one. */
+  choices: SellChoice[];
   methods: Option[];
+  /** Y14 — the session the sale is made at, if any. */
+  sessionId?: string;
 }) {
   const t = useTranslations("Workbooks.sell");
   const tToast = useTranslations("Workbooks.toasts");
   const errorText = useErrorText();
   const locale = useLocale();
+  const [selectedId, setSelectedId] = useState(choices[0]?.id ?? "");
+  const chosen = choices.find((choice) => choice.id === selectedId) ?? choices[0];
+  const workbookId = chosen?.id ?? "";
+  const title = chosen?.title ?? "";
+  const unitPrice = chosen?.unitPrice ?? 0;
+  const onHand = chosen?.onHand ?? 0;
   const [quantity, setQuantity] = useState("1");
   const [buyerKind, setBuyerKind] = useState<"student" | "walkIn">("student");
   const [student, setStudent] = useState<TypeAheadResult | null>(null);
@@ -543,7 +575,7 @@ function SellDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      title={t("title", { title })}
+      title={choices.length > 1 ? t("titleSession") : t("title", { title })}
       description={t("description", { price: formatMoney(unitPrice, locale), onHand: formatNumber(onHand, locale) })}
       formProps={{ onSubmit: submitWith(check, dispatch), noValidate: true }}
       cancelLabel={t("cancel")}
@@ -553,10 +585,26 @@ function SellDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
+      {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
       <input type="hidden" name="studentProfileId" value={buyerKind === "student" ? (student?.id ?? "") : ""} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
+
+        {/* Y14 — on a session page: which of the session's workbooks. */}
+        {choices.length > 1 ? (
+          <Field id="sell-workbook" label={t("workbook")}>
+            <Select
+              id="sell-workbook"
+              value={workbookId}
+              onValueChange={setSelectedId}
+              options={choices.map((choice) => ({
+                value: choice.id,
+                label: t("workbookOption", { title: choice.title, price: formatMoney(choice.unitPrice, locale) }),
+              }))}
+            />
+          </Field>
+        ) : null}
 
         <FieldGrid>
           <Field

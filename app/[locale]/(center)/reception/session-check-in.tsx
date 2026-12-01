@@ -16,6 +16,7 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import {
   TypeAheadSearch,
   type TypeAheadHandle,
@@ -35,7 +36,7 @@ type Panel =
   | { kind: "ready"; ready: ReadyResolution }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "notice"; tone: "info" | "warning" | "error"; message: string }
-  | { kind: "done"; message: string; gradeChanged?: GradeChanged };
+  | { kind: "done"; message: string; gradeChanged?: GradeChanged; sold?: string | null; outOfStock?: string[] };
 
 /**
  * Session mode (R7): the selected session is fixed, so a scan or a typed
@@ -64,6 +65,7 @@ export function SessionCheckIn({
   priceLabel,
   paymentMethods,
   discount,
+  workbooks,
 }: {
   sessionId: string;
   /** The session's price, formatted on the server from `Session.priceSnapshot`. */
@@ -71,11 +73,14 @@ export function SessionCheckIn({
   paymentMethods: PaymentMethodOption[];
   /** Y11 — the session's discount line in the confirm panel. */
   discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks the session offers ("Bought" rows; absent without workbook.sell). */
+  workbooks?: WorkbookOffer[];
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
   const locale = useLocale();
+  const workbookText = useWorkbookOutcomeText();
 
   const controlRef = useRef<TypeAheadHandle>(null);
   const panelRef = useRef<CheckInConfirmHandle>(null);
@@ -87,7 +92,9 @@ export function SessionCheckIn({
   useEffect(() => {
     if (panel.kind !== "done") return;
     // Y8: the "ask them to update their account grade" note stays long enough to read aloud.
-    const timer = setTimeout(() => setPanel({ kind: "idle" }), panel.gradeChanged ? 12000 : 5000);
+    // Y14: so does a workbook that wasn't sold (out of stock).
+    const long = panel.gradeChanged || (panel.outOfStock?.length ?? 0) > 0;
+    const timer = setTimeout(() => setPanel({ kind: "idle" }), long ? 12000 : 5000);
     return () => clearTimeout(timer);
   }, [panel]);
 
@@ -124,6 +131,7 @@ export function SessionCheckIn({
           ? t("joinChoice.doneEnrolledCheckedIn", { name, status })
           : t("sessionMode.checkedInAs", { name, status }),
       gradeChanged: result.gradeChanged,
+      ...workbookText(result),
     });
     controlRef.current?.clear();
   }
@@ -246,7 +254,19 @@ export function SessionCheckIn({
           </FormMessage>
         ) : null}
 
-        {panel.kind === "done" ? <FormMessage tone="success">{panel.message}</FormMessage> : null}
+        {panel.kind === "done" ? (
+          <FormMessage tone="success">
+            {panel.message}
+            {panel.sold ? <span className="block">{panel.sold}</span> : null}
+          </FormMessage>
+        ) : null}
+        {panel.kind === "done"
+          ? panel.outOfStock?.map((line) => (
+              <FormMessage key={line} tone="warning">
+                {line}
+              </FormMessage>
+            ))
+          : null}
         {panel.kind === "done" && panel.gradeChanged ? <GradeChangedNote changed={panel.gradeChanged} /> : null}
 
         {panel.kind === "candidates" ? (
@@ -290,6 +310,7 @@ export function SessionCheckIn({
           paymentMethods={paymentMethods}
           defaultMethodId={lastMethodId}
           discount={discount}
+          workbooks={workbooks}
           onSaved={(result, methodId) => saved(result, methodId, panel.ready.student.name)}
           onCancel={cancelConfirm}
         />

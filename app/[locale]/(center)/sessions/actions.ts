@@ -85,6 +85,12 @@ import {
   type DiscountPreviewState,
 } from "@/lib/validation/discounts";
 import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
+import {
+  describeSessionSales,
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+} from "@/lib/db/session-workbooks";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -640,22 +646,50 @@ export async function recordPaymentAction(
   if (!discount.ok) return { error: discount.error === "required" ? "discountReasonRequired" : discount.error };
   if (discountNeedsPermission(discount.choice) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
 
+  // Y14 (D-Y14) — the "Bought <title>" rows ticked under the method: they
+  // need `workbook.sell` too, and are sold on the payment's own transaction.
+  const workbookChoice = workbookPurchasesFrom(formData);
+  if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
+  const purchases = workbookChoice.purchases;
+  if (purchases.length > 0 && !ctxCan(ctx, "workbook.sell")) return FORBIDDEN;
+
   // The method is resolved inside the transaction, scoped to this centre and
   // to active methods only — a forged or stale id is refused there. The audit
-  // row commits with the payment or not at all (SEC-60).
-  const result = await prisma.$transaction(async (tx) => {
-    const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id, {
-      discount: discount.choice,
-    });
-    if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
-    return recorded;
-  }, WRITE_TRANSACTION_OPTIONS);
+  // row commits with the payment or not at all (SEC-60). A workbook refusal
+  // other than stock throws and rolls the payment back with it.
+  let done;
+  try {
+    done = await prisma.$transaction(async (tx) => {
+      const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id, {
+        discount: discount.choice,
+      });
+      if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
+      const sold =
+        recorded.ok && purchases.length > 0
+          ? await sellSessionWorkbooksOrThrow(tx, {
+              centerId: ctx.center.id,
+              sessionId: recorded.payment.sessionId,
+              purchases,
+              paymentMethodId,
+              buyer: { kind: "student", studentProfileId: recorded.payment.studentProfileId },
+              sessionAttendeeId,
+              actorUserId: ctx.user.id,
+            })
+          : null;
+      return { recorded, sold };
+    }, WRITE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    if (error instanceof SessionWorkbookRefusal) return { error: sessionSaleErrorKey(error.error) };
+    throw error;
+  }
+  const result = done.recorded;
   if (!result.ok) return { error: result.error };
 
   revalidateSessionDetail(locale, result.payment.sessionId);
   revalidateSessionList(locale);
   revalidateReceptionDesk(locale);
-  return { status: "saved" };
+  if (done.sold && done.sold.sales.length > 0) revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`, "layout");
+  return { status: "saved", ...(await describeSessionSales(prisma, ctx.center.id, done.sold)) };
 }
 
 // ── Discounts (Y11, D-Y11) ──────────────────────────────────────────────────

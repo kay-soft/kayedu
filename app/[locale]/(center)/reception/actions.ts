@@ -27,6 +27,13 @@ import {
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
 import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import {
+  describeSessionSales,
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+  type SessionSalesOutcome,
+} from "@/lib/db/session-workbooks";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { enrolAndCheckIn } from "@/lib/db/staff-add";
 import { runGradeStep } from "@/lib/staff-add-step";
 import type { GradeChanged } from "@/lib/grade-warning";
@@ -77,6 +84,11 @@ const NOT_FOUND: SessionActionState = { error: "notFound" };
 
 function revalidateReception(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerReception}`);
+}
+
+/** Y14 — a sale at check-in moves the workbook's stock and the teacher's position. */
+function revalidateWorkbooks(locale: string): void {
+  revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`, "layout");
 }
 
 function revalidateAffectedSession(locale: string, sessionId: string): void {
@@ -320,6 +332,17 @@ export async function checkInAction(
   const discount = discountChoice.choice;
   if (paymentMethodId && discountNeedsPermission(discount) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
 
+  // Y14 (D-Y14) — the "Bought <title>" rows ticked. Buying needs
+  // `workbook.sell` as well as `payment.record`, and a method (the sale is
+  // paid with the payment's). Refused before anything is written.
+  const workbookChoice = workbookPurchasesFrom(formData);
+  if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
+  const purchases = workbookChoice.purchases;
+  if (purchases.length > 0) {
+    if (!ctxCan(ctx, "workbook.sell") || !ctxCan(ctx, "payment.record")) return FORBIDDEN;
+    if (!paymentMethodId) return { error: "workbook.methodRequired" };
+  }
+
   // R7: the desk only ever checks in to *today's* open sessions of this
   // centre — re-checked here for every submit, not just hidden in the UI.
   const check = await validateReceptionSession(prisma, {
@@ -371,6 +394,7 @@ export async function checkInAction(
       actorUserId: ctx.user.id,
       paymentMethodId,
       discount,
+      purchases,
     });
     revalidateReception(locale);
     revalidateAffectedSession(locale, sessionId);
@@ -383,13 +407,16 @@ export async function checkInAction(
       }
       if (result.error === "payment") return { error: result.paymentError, ...changed };
       if (result.error === "alreadyCheckedIn") return { error: "alreadyOnRoster", ...changed };
+      if (result.error === "workbook") return { error: sessionSaleErrorKey(result.workbookError), ...changed };
       return { error: result.error, ...changed };
     }
+    if (result.workbooks && result.workbooks.sales.length > 0) revalidateWorkbooks(locale);
     return {
       status: "saved",
       attendanceStatus: result.attendee.attendanceStatus,
       added: "enrolledCheckedIn",
       ...changed,
+      ...(await describeSessionSales(prisma, centerId, result.workbooks)),
     };
   }
 
@@ -466,15 +493,41 @@ export async function checkInAction(
   // closed session on its own; this check just avoids an unnecessary
   // transaction when it plainly cannot apply).
   const payable = attendee.attendanceStatus === "PRESENT" || attendee.attendanceStatus === "LATE";
+  let workbooks: SessionSalesOutcome | null = null;
   if (paymentMethodId && payable) {
     if (!ctxCan(ctx, "payment.record")) return FORBIDDEN;
 
-    // The audit row commits with the payment or not at all (SEC-60).
-    const result = await prisma.$transaction(async (tx) => {
-      const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id, { discount });
-      if (recorded.ok) await writePaymentRecordAudit(tx, centerId, ctx.user.id, recorded.payment);
-      return recorded;
-    }, WRITE_TRANSACTION_OPTIONS);
+    // The audit row commits with the payment or not at all (SEC-60). Y14
+    // (D-Y14): the ticked workbooks are sold on the SAME transaction, after
+    // the payment — a workbook refusal other than stock throws and rolls the
+    // payment back with it; a workbook that ran out is skipped and reported.
+    let result: Awaited<ReturnType<typeof recordPayment>>;
+    try {
+      const done = await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id, { discount });
+        if (recorded.ok) await writePaymentRecordAudit(tx, centerId, ctx.user.id, recorded.payment);
+        const sold =
+          purchases.length > 0 && (recorded.ok || recorded.error === "alreadyPaid")
+            ? await sellSessionWorkbooksOrThrow(tx, {
+                centerId,
+                sessionId,
+                purchases,
+                paymentMethodId,
+                buyer: { kind: "student", studentProfileId },
+                sessionAttendeeId: attendee.id,
+                actorUserId: ctx.user.id,
+              })
+            : null;
+        return { recorded, sold };
+      }, WRITE_TRANSACTION_OPTIONS);
+      result = done.recorded;
+      workbooks = done.sold;
+    } catch (error) {
+      if (!(error instanceof SessionWorkbookRefusal)) throw error;
+      revalidateReception(locale);
+      revalidateAffectedSession(locale, sessionId);
+      return { error: sessionSaleErrorKey(error.error), ...(gradeChanged ? { gradeChanged } : {}) };
+    }
 
     if (!result.ok && result.error !== "alreadyPaid") {
       // "alreadyPaid" is fine to swallow — the check-in itself still
@@ -487,6 +540,7 @@ export async function checkInAction(
 
   revalidateReception(locale);
   revalidateAffectedSession(locale, sessionId);
+  if (workbooks && workbooks.sales.length > 0) revalidateWorkbooks(locale);
   if (gradeChanged) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
   return {
     status: "saved",
@@ -494,5 +548,6 @@ export async function checkInAction(
     alreadyCheckedIn,
     added: "checkedIn",
     ...(gradeChanged ? { gradeChanged } : {}),
+    ...(await describeSessionSales(prisma, centerId, workbooks)),
   };
 }

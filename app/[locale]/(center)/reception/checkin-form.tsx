@@ -18,6 +18,11 @@ import {
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
+import {
+  useWorkbookOutcomeText,
+  WorkbookPurchaseRows,
+  type WorkbookOffer,
+} from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -41,6 +46,8 @@ export type OpenSessionOption = {
   hasClass: boolean;
   /** Y11 — this session's discount line (absent for a free session). */
   discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks this session offers (absent without workbook.sell). */
+  workbooks?: WorkbookOffer[];
 };
 
 /**
@@ -94,8 +101,10 @@ export function CheckInForm({
   // Y11 — the session's discount changed since the page loaded: fetch the current one.
   const router = useRouter();
   useEffect(() => {
-    if (state.error === "sessionDiscountChanged") router.refresh();
+    // Y14 — likewise a workbook whose price moved or that is no longer offered.
+    if (state.error === "sessionDiscountChanged" || state.error?.startsWith("workbook.")) router.refresh();
   }, [state, router]);
+  const workbookText = useWorkbookOutcomeText();
   const saved = state.status === "saved";
   // Y8 — the grade warning step, until it is answered or cancelled.
   const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
@@ -124,6 +133,20 @@ export function CheckInForm({
               })}
         </FormMessage>
         {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
+        {(() => {
+          // Y14 — what was bought with the check-in, and any workbook that ran out.
+          const { sold, outOfStock } = workbookText(state);
+          return (
+            <>
+              {sold ? <FormMessage tone="success">{sold}</FormMessage> : null}
+              {outOfStock.map((line) => (
+                <FormMessage key={line} tone="warning">
+                  {line}
+                </FormMessage>
+              ))}
+            </>
+          );
+        })()}
         <LinkButton href={ROUTES.centerReception} className="w-full sm:w-fit">
           {t("nextStudent")}
         </LinkButton>
@@ -199,6 +222,16 @@ export function CheckInForm({
         <PaymentMethodSelector methods={paymentMethods} />
         {/* Y11 — a different session is a different discount line (keyed). */}
         {selected?.discount ? <PaymentDiscountControl key={selected.sessionId} setup={selected.discount} /> : null}
+        {/* Y14 — a different session offers different workbooks (keyed). */}
+        {selected?.workbooks && selected.workbooks.length > 0 ? (
+          <div className="mt-2">
+            <WorkbookPurchaseRows
+              key={selected.sessionId}
+              offers={selected.workbooks}
+              idPrefix={`desk-${selected.sessionId}`}
+            />
+          </div>
+        ) : null}
         <p className="text-xs text-text-muted">{t("statusAuto")}</p>
       </div>
 

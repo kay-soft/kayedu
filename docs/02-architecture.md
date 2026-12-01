@@ -217,6 +217,9 @@ lib/
     workbooks.ts                  # the ONLY Workbook / stock / sale / teacher-payment writes, each under the
                                   #   workbook's FOR UPDATE lock with its audit row; workbookFigures — on hand
                                   #   and the teacher's position over the whole history (Y13)
+    session-workbooks.ts          # what a session offers (its class's + SessionWorkbook links), attach/detach,
+                                  #   sellSessionWorkbooksOrThrow — the ticked workbooks sold through sellWorkbook on
+                                  #   the check-in payment's own transaction; the receipt's Workbooks reads (Y14)
     ratings.ts                    # SessionRating writes + the average-only aggregate; never exposes a rater (delivered M17)
     parents.ts                    # family links (F3): codes issued/accepted/revoked, hash-only, slots, the only
     account-study.ts              # the student's own study details (F4): setAccountGrade (User.gradeId only), the declared
@@ -313,7 +316,8 @@ scripts/
   settlements-check.ts           # settlement totals derive from frozen snapshots; refund arithmetic on revenue + both shares (M14);
                                  #   Pay teacher one step, Pay all all-or-none, periods refused, the day view's figures (Y12)
   workbooks-check.ts             # stock never negative (parallel sales), frozen sale snapshots, void restores stock,
-                                 #   the teacher's position with advances, cross-branch refusals, teacher reads own only, audit ids only (Y13)
+                                 #   the teacher's position with advances, cross-branch refusals, teacher reads own only, audit ids only (Y13);
+                                 #   workbooks at a session: one transaction with the payment, out of stock refuses only the workbook (Y14)
   enrollment-check.ts            # block scopes, 7-day cooling-off, capacity cap vs. uncapped attendance, full-window reschedule (M15)
   parent-check.ts                # family links (F3): hash-only codes, single use under concurrency, every refusal,
                                  #   revocation (never by the student), rate limit, never a superset, no write path

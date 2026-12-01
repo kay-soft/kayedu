@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { BadgePercent, Ban, CircleAlert, Gift, Undo2 } from "lucide-react";
+import { BadgePercent, Ban, BookOpen, CircleAlert, Gift, Undo2 } from "lucide-react";
 
 import type { AttendanceStatus } from "@prisma/client";
 
@@ -11,6 +11,7 @@ import type {
   ReceiptRefund,
   ReceiptUnpaid,
   ReceiptVoid,
+  ReceiptWorkbooks,
 } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import type { SessionReceiptTotals } from "@/lib/db/payments";
@@ -39,6 +40,13 @@ import type { SessionReceiptTotals } from "@/lib/db/payments";
  * Collected and the shares (already net); a **Discounts** section lists each
  * discounted payment — price, discount, who bore it, collected. A receipt
  * with no discount reads exactly as before.
+ *
+ * Y14 (D-Y14 item 4): a **Workbooks** section — who bought what at this
+ * session (copies, amount; a voided sale marked), then its own totals:
+ * collected, and (with `center.profit.view`, like the attendance shares) the
+ * branch and teacher share — kept apart from the attendance money above,
+ * which it never changes. Absent when nothing was sold here. The teacher's
+ * sheet does not pass it (they have their own Workbooks page).
  */
 export async function SessionReceipt({
   totals,
@@ -51,6 +59,7 @@ export async function SessionReceipt({
   refunds = [],
   unpaid = [],
   discounts = [],
+  workbooks,
   showOpenNote = false,
   teacherView = false,
 }: {
@@ -65,6 +74,8 @@ export async function SessionReceipt({
   unpaid?: ReceiptUnpaid[];
   /** Y11 — every non-voided discounted payment. */
   discounts?: ReceiptDiscount[];
+  /** Y14 — the workbooks sold at this session (absent: no Workbooks section). */
+  workbooks?: ReceiptWorkbooks;
   /** Y11 — the teacher's own view: their discounts read "Discounts you bore". */
   teacherView?: boolean;
   /** Say plainly that an un-closed session's figures can still change. */
@@ -156,6 +167,62 @@ export async function SessionReceipt({
         <p className="mt-4 border-t border-border-subtle pt-4 text-xs text-text-muted">
           {t("notClosed")}
         </p>
+      ) : null}
+
+      {workbooks && workbooks.lines.length > 0 ? (
+        <section className="mt-4 border-t border-border-subtle pt-4">
+          <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
+            <BookOpen className="size-4 text-text-secondary" aria-hidden />
+            {t("workbooksTitle")}
+          </h3>
+          <p className="mt-1 text-xs text-text-muted">{t("workbooksApart")}</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {workbooks.lines.map((line) => (
+              <li
+                key={line.saleId}
+                className={`flex flex-col gap-1 rounded-lg px-3 py-2 text-sm ${line.voided ? "bg-danger-bg" : "bg-surface-subtle"}`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <span className="min-w-0 font-medium break-words text-text-primary">
+                    {line.studentName ?? line.buyerName ?? t("workbookWalkIn")}
+                  </span>
+                  <span
+                    className={`whitespace-nowrap tabular-nums ${line.voided ? "text-text-secondary line-through" : "text-text-primary"}`}
+                  >
+                    {formatMoney(line.amount, locale)}
+                  </span>
+                </div>
+                <p className="text-xs break-words text-text-secondary">
+                  {t("workbookLine", {
+                    title: line.title,
+                    quantity: formatNumber(line.quantity, locale),
+                    price: formatMoney(line.unitPrice, locale),
+                  })}
+                  {line.voided ? ` · ${t("workbookVoided")}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+          <dl className="mt-3 flex flex-col gap-2 text-sm">
+            <Row
+              label={t("workbooksCollected", { copies: workbooks.totals.copies })}
+              value={formatMoney(workbooks.totals.amount, locale)}
+            />
+            {showProfit ? (
+              <>
+                <Row label={t("workbooksBranchShare")} value={formatMoney(workbooks.totals.centerShare, locale)} />
+                <Row label={t("workbooksTeacherShare")} value={formatMoney(workbooks.totals.teacherShare, locale)} />
+              </>
+            ) : null}
+            {workbooks.totals.voidedCount > 0 ? (
+              <Row
+                label={t("workbooksVoidedLine", { count: workbooks.totals.voidedCount })}
+                value={formatMoney(workbooks.totals.voidedAmount, locale)}
+                tone="danger"
+              />
+            ) : null}
+          </dl>
+        </section>
       ) : null}
 
       {unpaid.length > 0 ? (

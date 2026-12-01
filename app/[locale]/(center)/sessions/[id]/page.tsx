@@ -14,6 +14,7 @@ import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/se
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
+import { SessionWorkbooksCard } from "@/app/[locale]/(center)/sessions/[id]/session-workbooks-card";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
@@ -29,6 +30,7 @@ import { manualSessionDeleteState } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { settlementBoardRows } from "@/lib/db/settlement-board";
+import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
@@ -111,7 +113,13 @@ export default async function SessionDetailPage({
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
   const timeZone = sessionTimeZone(session, centreTimeZone(ctx.settings));
   const canReschedule = ctxCan(ctx, "session.manage");
-  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings] = await Promise.all([
+  // Y14 (D-Y14) — the workbooks this session offers: the Workbooks card, the
+  // "Bought" rows of every payment form here, and Sell workbook.
+  const canViewWorkbooks = ctxCan(ctx, "workbook.view");
+  const canManageWorkbooks = ctxCan(ctx, "workbook.manage");
+  const canSellWorkbooks = ctxCan(ctx, "workbook.sell");
+  const workbookCardShown = canViewWorkbooks || canManageWorkbooks || canSellWorkbooks;
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session),
@@ -134,6 +142,8 @@ export default async function SessionDetailPage({
     canReschedule ? manualSessionDeleteState(prisma, ctx.center.id, session.id) : Promise.resolve(null),
     // F6 — students who booked this one session online.
     db.sessionBookings.listConfirmedForSession(session.id),
+    workbookCardShown ? offeredWorkbooks(prisma, ctx.center.id, session) : Promise.resolve([]),
+    canManageWorkbooks ? db.workbooks.list({ active: true }) : Promise.resolve([]),
   ]);
   // A booking names the global User; its branch profile exists from
   // confirmation on (`ensureStudentProfile`).
@@ -169,6 +179,16 @@ export default async function SessionDetailPage({
       .filter((a) => a.studentProfileId)
       .map((a) => [a.studentProfileId as string, a]),
   );
+
+  // Y14 — each student's non-voided workbook sales here: the roster's book
+  // badge and their Void (the receipt's own lines, read once).
+  const workbookSalesByStudent = new Map<string, RosterRowData["workbooks"]>();
+  for (const line of receipt.workbooks.lines) {
+    if (line.voided || !line.studentProfileId) continue;
+    const list = workbookSalesByStudent.get(line.studentProfileId) ?? [];
+    list.push({ saleId: line.saleId, title: line.title, quantity: line.quantity, amount: line.amount });
+    workbookSalesByStudent.set(line.studentProfileId, list);
+  }
 
   const rosterMap = new Map<string, RosterRowData>();
 
@@ -218,6 +238,7 @@ export default async function SessionDetailPage({
           }
         : null,
       consecutiveAbsences: 0,
+      workbooks: workbookSalesByStudent.get(studentProfileId) ?? [],
     };
   };
 
@@ -292,6 +313,10 @@ export default async function SessionDetailPage({
   // day, book or enrol — never on a one-time session (it has no class).
   const canAdd = future ? canSearch && session.classGroupId !== null && (canBook || canEnrol) : canCheckIn;
   const canRecordPayment = ctxCan(ctx, "payment.record");
+  // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
+  // only where money is taken today (never a closed, moved or later session).
+  const purchaseOffers =
+    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered) : [];
   // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
   // session" (`session.discount`, while the session can still take payments),
   // and the discount line of every payment form here. A free session has none.
@@ -370,6 +395,7 @@ export default async function SessionDetailPage({
         refunds={receipt.refunds}
         unpaid={receipt.unpaid}
         discounts={receipt.discounts}
+        workbooks={receipt.workbooks}
         showOpenNote={!closed && !rosterReadOnly}
       />
       {closed ? (
@@ -539,6 +565,7 @@ export default async function SessionDetailPage({
             canEnrol={canEnrol}
             canBook={canBook}
             discount={discountSetup}
+            workbooks={purchaseOffers}
           >
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <SessionRoster
@@ -552,6 +579,8 @@ export default async function SessionDetailPage({
               paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
               readOnly={rosterReadOnly}
               discount={discountSetup}
+              workbookOffers={purchaseOffers}
+              canVoidWorkbook={canSellWorkbooks}
             />
 
             <BookedNotArrived
@@ -601,6 +630,29 @@ export default async function SessionDetailPage({
           <>
             {/* Once closed, the receipt is the record — it leads the column. */}
             {closed ? receiptCard : null}
+            {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
+            {workbookCardShown && (offered.length > 0 || (canManageWorkbooks && !rosterReadOnly)) ? (
+              <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
+                <SessionWorkbooksCard
+                  sessionId={session.id}
+                  offered={offered.map(({ id, title, price, onHand, active, source }) => ({
+                    id,
+                    title,
+                    price,
+                    onHand,
+                    active,
+                    source,
+                  }))}
+                  attachable={branchWorkbooks
+                    .filter((workbook) => !offered.some((row) => row.id === workbook.id))
+                    .map((workbook) => ({ value: workbook.id, label: workbook.title }))}
+                  methods={paymentMethods.map(({ id, name }) => ({ value: id, label: name }))}
+                  canManage={canManageWorkbooks && !rosterReadOnly}
+                  canSell={canSellWorkbooks && !rosterReadOnly && !future}
+                  canView={canViewWorkbooks}
+                />
+              </DetailCard>
+            ) : null}
             <DetailCard title={t("context.title")} contentClassName="gap-0">
               {/* `stacked`: in the one-third column a side label left the value
                   too narrow, so a combined room set or a long time range wrapped

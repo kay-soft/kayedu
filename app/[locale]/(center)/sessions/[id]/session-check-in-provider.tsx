@@ -10,6 +10,7 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
 import type { SessionActionState } from "@/lib/validation/sessions";
@@ -54,6 +55,7 @@ export function SessionCheckInProvider({
   canEnrol,
   canBook,
   discount,
+  workbooks,
   children,
 }: {
   sessionId: string;
@@ -74,11 +76,14 @@ export function SessionCheckInProvider({
   canBook: boolean;
   /** Y11 — the session's discount line in the panel (absent: none offered). */
   discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks the session offers (absent without workbook.sell + payment.record). */
+  workbooks?: WorkbookOffer[];
   children: React.ReactNode;
 }) {
   const t = useTranslations("Reception");
   const tAttendance = useTranslations("Sessions.attendance");
   const tGrade = useTranslations("Reception.gradeWarning");
+  const workbookText = useWorkbookOutcomeText();
 
   const [open, setOpen] = useState(false);
   // Kept after closing so the dialog's exit transition still has content.
@@ -99,6 +104,7 @@ export function SessionCheckInProvider({
       if (methodId) setLastMethodId(methodId);
       setOpen(false);
       const status = tAttendance(result.attendanceStatus ?? "PRESENT");
+      const workbooks = workbookText(result);
       notify(
         "success",
         result.alreadyCheckedIn
@@ -110,7 +116,11 @@ export function SessionCheckInProvider({
               : result.added === "enrolledCheckedIn"
                 ? t("joinChoice.doneEnrolledCheckedIn", { name, status })
                 : t("sessionMode.checkedInAs", { name, status }),
+        // Y14 — what was bought with the check-in.
+        workbooks.sold ? { description: workbooks.sold } : undefined,
       );
+      // Y14 — a ticked workbook that ran out was not sold; the rest was recorded.
+      for (const line of workbooks.outOfStock) notify("info", line);
       // Y8 — after a grade change here: the account grade is the student's to change.
       if (result.gradeChanged) {
         notify(
@@ -121,7 +131,7 @@ export function SessionCheckInProvider({
         );
       }
     },
-    [t, tAttendance, tGrade],
+    [t, tAttendance, tGrade, workbookText],
   );
 
   return (
@@ -152,6 +162,7 @@ export function SessionCheckInProvider({
               recordPayment={canRecordPayment}
               defaultMethodId={lastMethodId}
               discount={discount}
+              workbooks={workbooks}
               onSaved={(result, methodId) => saved(result, methodId, target.name)}
               onCancel={cancel}
             />

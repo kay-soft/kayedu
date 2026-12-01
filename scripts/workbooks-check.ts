@@ -20,6 +20,15 @@
  *  7. a teacher sees only their own workbooks, and the ceilings hold;
  *  8. audit rows carry ids, quantities and amounts only — no text;
  *  9. the database's own CHECKs.
+ * Y14 (D-Y14) adds section 10 — workbooks bought at a session:
+ * 10. what a session offers (its class's, attached ones) and the attach
+ *     rules; the check-in's payment and its workbook sales on ONE
+ *     transaction that rolls back together; out of stock refuses only that
+ *     workbook (the payment and the other sale stand); stock and money
+ *     reconcile (the receipt's Workbooks totals, the attendance money
+ *     unchanged); voiding the payment leaves the sale; a session not today or
+ *     closed sells nothing; the three callers sell on the payment's own
+ *     transaction (static).
  * Needs a reachable (staging or local) database; cleans up after itself.
  */
 import { readFileSync } from "node:fs";
@@ -28,6 +37,17 @@ import { join } from "node:path";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { DEFAULT_ROLE_GRANTS, PERMISSIONS, can, editableActionsFor } from "../lib/auth/permissions.ts";
 import { workbookSalesTotals } from "../lib/db/analytics.ts";
+import { createAttendance } from "../lib/db/attendance.ts";
+import { recordPayment, sessionReceiptTotals, voidPayment, writePaymentRecordAudit } from "../lib/db/payments.ts";
+import { closeSession } from "../lib/db/session-lifecycle.ts";
+import {
+  attachSessionWorkbook,
+  detachSessionWorkbook,
+  offeredWorkbooks,
+  sellSessionWorkbooksOrThrow,
+  sessionWorkbookTotals,
+  SessionWorkbookRefusal,
+} from "../lib/db/session-workbooks.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { scopedWith } from "../lib/db/scoped.ts";
@@ -42,7 +62,7 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import { workbookSaleSplit } from "../lib/money.ts";
-import { DEFAULT_TIMEZONE } from "../lib/scheduling.ts";
+import { DEFAULT_TIMEZONE, addDays, todayInTimezone } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
 const ROOT = join(import.meta.dirname, "..");
@@ -456,6 +476,262 @@ async function main() {
       /c\."kind" = 'BRANCH'/.test(migration) &&
       /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration) &&
       /\('TEACHER', 'workbook\.own\.view'\)/.test(migration),
+  );
+
+  await sessionSection({ centerA, centerB, manager, desk, teacher, ownClass, methodA, buyer, buyerB });
+}
+
+// ── 10. Y14 — workbooks bought at a session ──────────────────────────────────
+
+type Row = { id: string };
+
+async function sessionSection(f: {
+  centerA: Row;
+  centerB: Row;
+  manager: Row;
+  desk: Row;
+  teacher: Row;
+  ownClass: Row;
+  methodA: Row;
+  buyer: Row;
+  buyerB: Row;
+}) {
+  console.log("\n10. Y14 — workbooks bought at a session");
+  const A = f.centerA.id;
+  const today = todayInTimezone(DEFAULT_TIMEZONE);
+  const newSession = (centerId: string, classGroupId: string | null, date: Date) =>
+    prisma.session.create({
+      data: {
+        centerId,
+        classGroupId,
+        teacherId: f.teacher.id,
+        date,
+        startTime: "00:00",
+        endTime: "23:59",
+        priceSnapshot: 10_000,
+        timezone: DEFAULT_TIMEZONE,
+        ...(classGroupId ? {} : { title: "WBC one-off", centerShareType: "PERCENTAGE" as const, centerShareValue: 20 }),
+      },
+    });
+  const live = await newSession(A, f.ownClass.id, today);
+  const later = await newSession(A, f.ownClass.id, addDays(today, 2));
+  const other = await newSession(f.centerB.id, null, today);
+
+  const make = async (title: string, price: number, type: "FIXED" | "PERCENTAGE", value: number, classGroupId: string | null, copies: number) => {
+    const created = await prisma.$transaction((t) =>
+      createWorkbook(t, {
+        centerId: A, actorUserId: f.manager.id, teacherId: f.teacher.id, title, price,
+        centerShareType: type, centerShareValue: value, classGroupId,
+      }),
+    );
+    if (!created.ok) throw new Error(`fixture ${title}: ${created.error}`);
+    await prisma.$transaction((t) =>
+      recordStockMovement(t, { centerId: A, workbookId: created.workbookId, kind: "RECEIVED", quantity: copies, note: null, actorUserId: f.manager.id }),
+    );
+    return created.workbookId;
+  };
+  const classBook = await make(`${TITLE} class`, 5_000, "PERCENTAGE", 20, f.ownClass.id, 5);
+  const looseBook = await make(`${TITLE} loose`, 3_000, "FIXED", 1_000, null, 1);
+  const unofferedBook = await make(`${TITLE} unoffered`, 2_000, "PERCENTAGE", 10, null, 3);
+
+  // What the session offers, and attaching.
+  const offered = await offeredWorkbooks(prisma, A, live);
+  check(
+    "A session offers its class's active workbooks, not an unlinked one",
+    offered.some((row) => row.id === classBook && row.source === "class" && row.onHand === 5) &&
+      !offered.some((row) => row.id === looseBook),
+  );
+  const attach = (sessionId: string, workbookId: string, centerId = A) =>
+    prisma.$transaction((t) => attachSessionWorkbook(t, { centerId, sessionId, workbookId, actorUserId: f.manager.id }));
+  const attached = await attach(live.id, looseBook);
+  const offeredAfter = await offeredWorkbooks(prisma, A, live);
+  check(
+    "Attaching a workbook to one session offers it there (source: this session), and nowhere else",
+    attached.ok &&
+      offeredAfter.some((row) => row.id === looseBook && row.source === "session") &&
+      !(await offeredWorkbooks(prisma, A, later)).some((row) => row.id === looseBook),
+  );
+  const [again, classAgain, crossSession, crossBook] = await Promise.all([
+    attach(live.id, looseBook),
+    attach(live.id, classBook),
+    attach(other.id, looseBook),
+    attach(live.id, looseBook, f.centerB.id),
+  ]);
+  check(
+    "Attach refuses a workbook already offered (attached, or the class's own) and another branch's session or workbook",
+    !again.ok && again.error === "alreadyOffered" &&
+      !classAgain.ok && classAgain.error === "alreadyOffered" &&
+      !crossSession.ok && crossSession.error === "sessionNotFound" &&
+      !crossBook.ok && crossBook.error === "sessionNotFound",
+    JSON.stringify([again, classAgain, crossSession, crossBook]),
+  );
+  const attachAudit = attached.ok
+    ? await prisma.auditLog.findFirst({ where: { centerId: A, action: "session.workbook.attach", entityId: attached.linkId } })
+    : null;
+  check(
+    "The attach is audited with ids only",
+    attachAudit !== null && JSON.stringify(attachAudit.after) === JSON.stringify({ sessionId: live.id, workbookId: looseBook }),
+  );
+  const refusedInsert = await prisma.sessionWorkbook
+    .create({ data: { centerId: A, sessionId: other.id, workbookId: unofferedBook, createdBy: f.manager.id } })
+    .then(() => false, () => true);
+  check("The database refuses a link whose session is on another branch (trigger)", refusedInsert);
+
+  // One transaction: the payment and the sales roll back together.
+  const attendee = await createAttendance(prisma, {
+    centerId: A, sessionId: live.id, studentProfileId: f.buyer.id, enrollmentId: null, isDropIn: true, recordedBy: f.desk.id,
+  });
+  const checkInMoney = (purchases: { workbookId: string; quantity: number; expectedUnitPrice: number }[]) =>
+    prisma
+      .$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, A, attendee.id, f.methodA.id, f.desk.id);
+        if (recorded.ok) await writePaymentRecordAudit(tx, A, f.desk.id, recorded.payment);
+        const sold =
+          recorded.ok || recorded.error === "alreadyPaid"
+            ? await sellSessionWorkbooksOrThrow(tx, {
+                centerId: A, sessionId: live.id, purchases, paymentMethodId: f.methodA.id,
+                buyer: { kind: "student", studentProfileId: f.buyer.id }, sessionAttendeeId: attendee.id, actorUserId: f.desk.id,
+              })
+            : null;
+        return { recorded, sold };
+      })
+      .then(
+        (value) => ({ ok: true as const, ...value }),
+        (error: unknown) => {
+          if (error instanceof SessionWorkbookRefusal) return { ok: false as const, error: error.error };
+          throw error;
+        },
+      );
+  const paymentsOf = () => prisma.payment.count({ where: { centerId: A, sessionAttendeeId: attendee.id } });
+  const salesOf = () => prisma.workbookSale.count({ where: { centerId: A, sessionId: live.id } });
+  const stale = await checkInMoney([{ workbookId: classBook, quantity: 1, expectedUnitPrice: 4_999 }]);
+  check(
+    "A refused workbook (price moved) rolls the attendance payment back with it: no payment, no sale, stock untouched",
+    !stale.ok && stale.error === "priceChanged" && (await paymentsOf()) === 0 && (await salesOf()) === 0 &&
+      (await workbookFiguresFor(prisma, A, classBook)).onHand === 5,
+    JSON.stringify(stale),
+  );
+  const notOffered = await checkInMoney([{ workbookId: unofferedBook, quantity: 1, expectedUnitPrice: 2_000 }]);
+  check(
+    "A workbook the session doesn't offer is refused, and the payment rolls back",
+    !notOffered.ok && notOffered.error === "notOffered" && (await paymentsOf()) === 0 && (await salesOf()) === 0,
+  );
+
+  // Out of stock refuses that workbook only.
+  const mixed = await checkInMoney([
+    { workbookId: classBook, quantity: 2, expectedUnitPrice: 5_000 },
+    { workbookId: looseBook, quantity: 2, expectedUnitPrice: 3_000 },
+  ]);
+  const payment = await prisma.payment.findFirst({ where: { centerId: A, sessionAttendeeId: attendee.id, voided: false } });
+  const sales = await prisma.workbookSale.findMany({ where: { centerId: A, sessionId: live.id } });
+  check(
+    "Out of stock refuses only that workbook: the payment and the other sale are recorded, the short one is reported",
+    mixed.ok && mixed.recorded.ok && payment !== null &&
+      mixed.sold?.sales.length === 1 && mixed.sold.outOfStock.length === 1 &&
+      mixed.sold.outOfStock[0].workbookId === looseBook && mixed.sold.outOfStock[0].onHand === 1 &&
+      sales.length === 1 && sales[0].workbookId === classBook && sales[0].quantity === 2 &&
+      sales[0].sessionAttendeeId === attendee.id && sales[0].studentProfileId === f.buyer.id &&
+      (await workbookFiguresFor(prisma, A, looseBook)).onHand === 1,
+    JSON.stringify(mixed),
+  );
+
+  // Stock and money reconcile.
+  const split = workbookSaleSplit(5_000, 2, "PERCENTAGE", 20);
+  const wbTotals = await sessionWorkbookTotals(prisma, A, live.id);
+  const receipt = await sessionReceiptTotals(prisma, A, live.id);
+  check(
+    "Stock and money reconcile: on hand 5 − 2, the sale's frozen split, the receipt's Workbooks totals",
+    (await workbookFiguresFor(prisma, A, classBook)).onHand === 3 &&
+      sales[0]?.amount === split.amount && sales[0]?.centerShareSnapshot === split.centerShare &&
+      wbTotals.amount === split.amount && wbTotals.copies === 2 &&
+      wbTotals.centerShare + wbTotals.teacherShare === wbTotals.amount && wbTotals.centerShare === split.centerShare,
+    JSON.stringify(wbTotals),
+  );
+  check(
+    "The attendance money is unchanged by the sale: collected = the payment's amount only",
+    payment !== null && receipt.collected === payment.amount && receipt.paidCount === 1,
+    JSON.stringify(receipt),
+  );
+  const saleAudits = await prisma.auditLog.count({ where: { centerId: A, action: "workbook.sale", entityId: { in: sales.map((sale) => sale.id) } } });
+  check("Each sale at check-in wrote its workbook.sale audit row on the transaction", saleAudits === sales.length);
+
+  // Separate records.
+  if (payment) {
+    await prisma.$transaction((tx) => voidPayment(tx, A, payment.id, "WBC wrong student", f.desk.id));
+  }
+  const saleAfterVoid = await prisma.workbookSale.findFirst({ where: { id: sales[0]?.id ?? "" } });
+  check(
+    "Voiding the attendance payment never voids the workbook sale",
+    saleAfterVoid !== null && !saleAfterVoid.voided && (await sessionWorkbookTotals(prisma, A, live.id)).amount === split.amount,
+  );
+
+  // Not today, closed.
+  const sellStandalone = (sessionId: string) =>
+    prisma
+      .$transaction((tx) =>
+        sellSessionWorkbooksOrThrow(tx, {
+          centerId: A, sessionId, purchases: [{ workbookId: classBook, quantity: 1, expectedUnitPrice: 5_000 }],
+          paymentMethodId: f.methodA.id, buyer: { kind: "walkIn", name: null }, sessionAttendeeId: null, actorUserId: f.desk.id,
+        }),
+      )
+      .then(() => "sold", (error: unknown) => (error instanceof SessionWorkbookRefusal ? error.error : "threw"));
+  check("A session on a later day sells nothing yet (sessionNotToday)", (await sellStandalone(later.id)) === "sessionNotToday");
+  const walkIn = await sellStandalone(live.id);
+  check("Selling without attending on today's session works (a walk-in)", walkIn === "sold");
+
+  const detached = await prisma.$transaction((t) =>
+    detachSessionWorkbook(t, { centerId: A, sessionId: live.id, workbookId: looseBook, actorUserId: f.manager.id }),
+  );
+  const detachedAgain = await prisma.$transaction((t) =>
+    detachSessionWorkbook(t, { centerId: A, sessionId: live.id, workbookId: looseBook, actorUserId: f.manager.id }),
+  );
+  check(
+    "Detach removes an attached workbook; a second detach is refused (notAttached)",
+    detached.ok && !detachedAgain.ok && detachedAgain.error === "notAttached" &&
+      !(await offeredWorkbooks(prisma, A, live)).some((row) => row.id === looseBook),
+  );
+  await closeSession(prisma, A, live.id, { closedBy: f.manager.id });
+  check("A closed session sells nothing (sessionClosed)", (await sellStandalone(live.id)) === "sessionClosed");
+  const closedAttach = await attach(live.id, looseBook);
+  check("A closed session takes no new link", !closedAttach.ok && closedAttach.error === "sessionClosed");
+
+  // Static: the three callers sell on the payment's own transaction.
+  const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+  const reception = read("app/[locale]/(center)/reception/actions.ts");
+  const staffAdd = read("lib/db/staff-add.ts");
+  const sessionsActions = read("app/[locale]/(center)/sessions/actions.ts");
+  const recordBody = sessionsActions.slice(
+    sessionsActions.indexOf("export async function recordPaymentAction("),
+    sessionsActions.indexOf("export async function previewDiscountAction("),
+  );
+  const sameTx = /\$transaction\(async \(tx\) => \{[\s\S]*?recordPayment\(tx,[\s\S]*?sellSessionWorkbooksOrThrow\(tx,/;
+  check(
+    "Reception, the desk enrolment and Record payment sell the workbooks on the payment's own transaction (static)",
+    sameTx.test(reception) && sameTx.test(recordBody) &&
+      /recordPayment\(tx,[\s\S]*?sellSessionWorkbooksOrThrow\(tx,[\s\S]*?throw new RollBack/.test(staffAdd),
+  );
+  check(
+    "Buying at check-in needs workbook.sell as well as payment.record (static)",
+    /ctxCan\(ctx, "workbook\.sell"\) \|\| !ctxCan\(ctx, "payment\.record"\)/.test(reception) &&
+      /purchases\.length > 0 && !ctxCan\(ctx, "workbook\.sell"\)/.test(recordBody),
+  );
+  const workbookActions = read("app/[locale]/(center)/workbooks/actions.ts");
+  const linkGate = workbookActions
+    .slice(workbookActions.indexOf("export async function sessionWorkbookLinkAction("))
+    .match(/actionScope\("([^"]+)"\)/)?.[1];
+  check(
+    "Attach / detach checks workbook.manage, and a session page sale reads the session through the scoped helper first (static)",
+    linkGate === "workbook.manage" &&
+      /async function sellAtSession[\s\S]*?scoped\(scope\)\.sessions\.findById\(input\.sessionId\)[\s\S]*?sellSessionWorkbooksOrThrow\(tx,/.test(workbookActions),
+  );
+  check(
+    "Settlements cover attendance money only: the settlement modules never read a workbook sale (static)",
+    !/workbookSale|WorkbookSale/.test(read("lib/db/settlements.ts")) && !/workbookSale|WorkbookSale/.test(read("lib/db/settlement-board.ts")),
+  );
+  const y14 = read("prisma/migrations/20261201140000_y14_session_workbooks/migration.sql");
+  check(
+    "The Y14 migration enables RLS on SessionWorkbook and adds the same-branch trigger (static)",
+    y14.includes(`ALTER TABLE "SessionWorkbook" ENABLE ROW LEVEL SECURITY;`) && /CREATE TRIGGER "SessionWorkbook_same_center"/.test(y14),
   );
 }
 

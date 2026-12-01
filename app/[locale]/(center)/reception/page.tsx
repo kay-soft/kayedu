@@ -37,6 +37,7 @@ import {
   validateReceptionSession,
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
+import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-workbooks";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
@@ -221,6 +222,16 @@ export default async function ReceptionPage({
       })
     : null;
 
+  // Y14 (D-Y14) — the "Bought <title>" rows: the workbooks each session on
+  // offer here sells, for a role holding workbook.sell and payment.record.
+  const canSellWorkbooks = ctxCan(ctx, "workbook.sell") && ctxCan(ctx, "payment.record");
+  const offeredBySession = canSellWorkbooks
+    ? await offeredWorkbooksBySession(prisma, centerId, [
+        ...(attending ? [attending.id] : []),
+        ...(studentSessions?.options.map((card) => card.id) ?? []),
+      ])
+    : new Map();
+
   // Session mode: the last few check-ins on the selected session.
   const recent = attending ? await recentCheckIns(prisma, { centerId, sessionId: attending.id }) : [];
   const recentRows: RecentCheckInRow[] = await Promise.all(
@@ -306,6 +317,7 @@ export default async function ReceptionPage({
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 discount={discountSetup(attending)}
+                workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id)) : undefined}
               />
               <RecentCheckIns
                 sessionId={attending.id}
@@ -369,6 +381,7 @@ export default async function ReceptionPage({
                       enrolled: studentSessions.enrolledIds.includes(card.id),
                       hasClass: card.kind !== "oneOff",
                       discount: discountSetup(card),
+                      workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id)) : undefined,
                     }))}
                     canEnrol={ctxCan(ctx, "class.manage")}
                     preselectSessionId={studentSessions.preselectId}
@@ -435,6 +448,7 @@ export default async function ReceptionPage({
             refunds={receiptView.refunds}
             unpaid={receiptView.unpaid}
             discounts={receiptView.discounts}
+            workbooks={receiptView.workbooks}
           />
         </ReceiptDialog>
       ) : null}

@@ -1269,7 +1269,8 @@
       "booked": "Booked",
       "voidHelp": "Cancels a payment that shouldn't exist (wrong student, wrong amount, entered twice). No money is given back.",
       "refundHelp": "Records that the student was paid back. Shows on the Refunds page.",
-      "reversalResets": "The student goes back to Not arrived and can check in again."
+      "reversalResets": "The student goes back to Not arrived and can check in again.",
+      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too."
     },
     "addAttendee": {
       "title": "Add a student",
@@ -1372,7 +1373,16 @@
       "discountBorneBranch": "Borne by the branch",
       "discountBorneTeacher": "Borne by the teacher",
       "discountBorneSplit": "Split: branch {branch}, teacher {teacher}",
-      "discountRefunded": "refunded since"
+      "discountRefunded": "refunded since",
+      "workbooksTitle": "Workbooks",
+      "workbooksApart": "Sold at this session. Separate from the attendance money above.",
+      "workbookWalkIn": "Walk-in",
+      "workbookLine": "{title} × {quantity} at {price}",
+      "workbookVoided": "Voided — not counted",
+      "workbooksCollected": "Workbooks collected ({copies, plural, one {# copy} other {# copies}})",
+      "workbooksBranchShare": "Workbooks — branch share",
+      "workbooksTeacherShare": "Workbooks — teacher share",
+      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})"
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -1472,7 +1482,16 @@
       "invalidSplit": "The branch's part must be an amount from 0 up to the discount.",
       "discountExceedsShare": "That side's share is smaller than its part of the discount. Choose another bearer or a smaller discount.",
       "sessionDiscountChanged": "This session's discount just changed. The form now shows the current one — check it and confirm again.",
-      "discountReasonRequired": "Give a reason for the discount."
+      "discountReasonRequired": "Give a reason for the discount.",
+      "workbook": {
+        "priceChanged": "A workbook's price changed while this was open. Its row now shows the new price: check it and confirm again. Nothing was recorded.",
+        "invalidQuantity": "Enter a whole number of copies, at least 1, for each ticked workbook.",
+        "amountTooLarge": "That workbook sale is too large to record in one go.",
+        "tooMany": "Tick at most 10 workbooks at once.",
+        "outOfStock": "That workbook is out of stock.",
+        "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
+        "methodRequired": "Choose a payment method to sell a workbook."
+      }
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1566,7 +1585,11 @@
     },
     "movedFrom": "Moved from {date}, {time}",
     "movedTo": "Moved to {date}, {time}",
-    "slot": "{date}, {time}"
+    "slot": "{date}, {time}",
+    "workbooks": {
+      "title": "Workbooks",
+      "description": "What this session sells. Students can buy one when they check in."
+    }
   },
   "Reception": {
     "title": "Reception Desk",
@@ -2073,7 +2096,7 @@
   },
   "Settlements": {
     "title": "Settlements",
-    "subtitle": "Pay each teacher for a closed session in one step, then print the slip. Every amount comes from the frozen payments.",
+    "subtitle": "Pay each teacher for a closed session in one step, then print the slip. Every amount comes from the frozen payments. Attendance money only: workbook money is paid from Workbooks.",
     "unknownTeacher": "Former teacher",
     "approve": "Approve",
     "markPaid": "Mark paid",
@@ -2213,7 +2236,8 @@
       "periodLabel": "Settled in",
       "period": "the period settlement {from} – {to}",
       "signatureTeacher": "Teacher's signature",
-      "signatureStaff": "Paid by (signature)"
+      "signatureStaff": "Paid by (signature)",
+      "attendanceOnly": "Attendance money only. Workbook money is paid from Workbooks."
     },
     "teacher": {
       "invalidPeriod": "That period couldn't be read, so the last 30 days are shown.",
@@ -3966,6 +3990,10 @@
         "discount": {
           "set": "Session discount set",
           "clear": "Session discount removed"
+        },
+        "workbook": {
+          "attach": "Workbook attached to a session",
+          "detach": "Workbook removed from a session"
         }
       },
       "center": {
@@ -5897,7 +5925,10 @@
       "doneTitle": "Sale recorded",
       "doneBody": "“{title}” is sold. Print the receipt for the buyer.",
       "printReceipt": "Print receipt",
-      "done": "Done"
+      "done": "Done",
+      "titleSession": "Sell a workbook",
+      "workbook": "Workbook",
+      "workbookOption": "{title} · {price}"
     },
     "sales": {
       "title": "Sales",
@@ -6052,7 +6083,48 @@
       "payoutExceedsOwed": "A payout can be at most what is owed ({owed}). Record the rest as an advance.",
       "nothingOwed": "Nothing is owed right now. Record an advance instead.",
       "workspaceNotAllowed": "Workspaces don't keep workbooks.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "notOffered": "This session doesn't offer that workbook.",
+      "sessionNotToday": "Workbooks are sold at a session on its own day.",
+      "sessionClosed": "This session is closed. Sell from the workbook's page instead.",
+      "sessionCancelled": "This session was cancelled.",
+      "sessionRescheduled": "This session was moved. Use the new session.",
+      "alreadyOffered": "This session already offers that workbook.",
+      "notAttached": "That workbook isn't attached to this session.",
+      "tooManyWorkbooks": "Tick at most 10 workbooks at once."
+    },
+    "checkIn": {
+      "legend": "Workbooks",
+      "bought": "Bought {title} ({price})",
+      "onHand": "{onHand} on hand",
+      "outOfStock": "Out of stock",
+      "copies": "Copies",
+      "total": "Workbooks total",
+      "separateRecord": "A workbook sale is its own record: voiding the attendance payment doesn't void it.",
+      "soldLine": "Bought: {list}.",
+      "soldItem": "{title} × {quantity}",
+      "listSeparator": ", ",
+      "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
+      "badge": "Workbook",
+      "badgeLabel": "Bought here: {titles}",
+      "rosterLine": "{title} × {quantity} · {amount}"
+    },
+    "sessionCard": {
+      "sell": "Sell workbook",
+      "sellHint": "For a student or a walk-in buying without attending.",
+      "nothingToSell": "No workbook here has copies on hand.",
+      "empty": "This session offers no workbook.",
+      "emptyManage": "No workbook yet. Attach one for this session, or link a workbook to the class.",
+      "meta": "{price} a copy · {onHand} on hand",
+      "fromClass": "From the class",
+      "thisSession": "This session only",
+      "inactive": "Inactive",
+      "attachLabel": "Attach a workbook to this session",
+      "attach": "Attach",
+      "attachHint": "For a one-time or revision session. The class's own workbooks are offered already.",
+      "attached": "Workbook attached to this session.",
+      "detached": "Workbook removed from this session.",
+      "remove": "Remove"
     }
   }
 }

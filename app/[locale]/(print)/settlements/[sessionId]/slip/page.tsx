@@ -103,6 +103,8 @@ export default async function SettlementSlipPage({
           <span className="text-sm font-semibold text-text-primary">{t("teacherSharePaid")}</span>
           <span className="text-xl font-bold tabular-nums text-text-primary">{formatMoney(figures.teacherShare, locale)}</span>
         </section>
+        {/* Y14 (D-Y14 item 6) — a slip covers attendance money only. */}
+        <p className="mt-2 text-xs text-text-secondary">{t("attendanceOnly")}</p>
 
         <section className="mt-4">
           <DetailRow

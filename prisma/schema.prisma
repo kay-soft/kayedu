@@ -587,6 +587,8 @@ model Center {
   workbookStockMovements  WorkbookStockMovement[]
   workbookSales           WorkbookSale[]
   workbookTeacherPayments WorkbookTeacherPayment[]
+  // Y14 (D-Y14) — workbooks attached to one session.
+  sessionWorkbooks        SessionWorkbook[]
 
   @@index([organizationId])
 }
@@ -1405,6 +1407,8 @@ model Session {
   assessments       Assessment[]
   // Y13 (D-Y13) — workbook sales linked to this session (used from Y14).
   workbookSales     WorkbookSale[]
+  // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
+  sessionWorkbooks  SessionWorkbook[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -1831,6 +1835,8 @@ model Workbook {
   stockMovements  WorkbookStockMovement[]
   sales           WorkbookSale[]
   teacherPayments WorkbookTeacherPayment[]
+  // Y14 (D-Y14) — the single sessions this workbook is attached to.
+  sessionLinks    SessionWorkbook[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -1902,6 +1908,30 @@ model WorkbookSale {
   @@index([workbookId])
   @@index([centerId, soldAt])
   @@index([centerId, teacherId])
+}
+
+/**
+ * Y14 (D-Y14 item 1) — a workbook offered at one session beyond its class's
+ * own (a one-time or revision session). A session offers every active
+ * workbook linked to its class plus the ones attached here. Written only by
+ * lib/db/session-workbooks.ts (`workbook.manage`); a link, not money — a
+ * detach deletes the row (audited), and no sale depends on it (a sale keeps
+ * its own `sessionId`).
+ */
+model SessionWorkbook {
+  id         String   @id @default(uuid())
+  centerId   String
+  center     Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId  String
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@unique([sessionId, workbookId])
+  @@index([centerId])
+  @@index([workbookId])
 }
 
 /**

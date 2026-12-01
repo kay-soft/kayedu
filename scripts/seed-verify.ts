@@ -669,6 +669,73 @@ async function main() {
     `${saleAudits}/${saleRows} · ${payAudits}/${payRows} · ${stockAudits}/${stockRows}`,
   );
 
+  // ── Y14 (D-Y14): workbooks bought at check-in ─────────────────────────
+  // Hand-written from prisma/seed.ts `seedWorkbookCheckIns`: Mona's "Exam-week
+  // booklet" (EGP 50, 20%): 20 received, 3 sold at the revision day's
+  // check-ins (1 + 2), 17 on hand; attached to that session and to the next
+  // upcoming session of her class.
+  const booklet = seededBooks.find((row) => row.title === "Exam-week booklet");
+  if (!booklet) {
+    check('Downtown: the workbook "Exam-week booklet" exists', false);
+  } else {
+    const figure = (await workbookFigures(prisma, booklet.centerId, [booklet.id])).get(booklet.id);
+    check(
+      'Downtown: "Exam-week booklet" — teacher.downtown\'s, EGP 50, a 20% cut, 20 received, 3 sold, 17 on hand',
+      booklet.teacherId === bookTeacherMona?.id && booklet.price === 5_000 && booklet.centerShareType === "PERCENTAGE" &&
+        booklet.centerShareValue === 20 && figure?.received === 20 && figure?.sold === 3 && figure?.onHand === 17,
+      JSON.stringify(figure),
+    );
+    const revisionDay = await prisma.session.findFirst({
+      where: { title: "Revision day (workbooks at check-in)", center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
+      select: { id: true, closedAt: true },
+    });
+    const daySales = revisionDay
+      ? await prisma.workbookSale.findMany({
+          where: { sessionId: revisionDay.id, voided: false },
+          select: { quantity: true, amount: true, centerShareSnapshot: true, teacherShareSnapshot: true, sessionAttendeeId: true, studentProfileId: true },
+        })
+      : [];
+    check(
+      "Downtown: the closed revision day has two workbook sales made at check-in (1 + 2 copies, EGP 150: branch 30, teacher 120)",
+      revisionDay?.closedAt != null &&
+        daySales.length === 2 &&
+        daySales.reduce((sum, sale) => sum + sale.quantity, 0) === 3 &&
+        daySales.reduce((sum, sale) => sum + sale.amount, 0) === 15_000 &&
+        daySales.reduce((sum, sale) => sum + sale.centerShareSnapshot, 0) === 3_000 &&
+        daySales.reduce((sum, sale) => sum + sale.teacherShareSnapshot, 0) === 12_000,
+      JSON.stringify(daySales),
+    );
+    check(
+      "Each sale at check-in sits on a roster row of its session whose student it is, and that row has its payment",
+      daySales.length > 0 &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w
+          LEFT JOIN "SessionAttendee" a ON a."id" = w."sessionAttendeeId"
+          WHERE ${seedCenter("w")} AND w."sessionAttendeeId" IS NOT NULL
+            AND (a."id" IS NULL OR a."sessionId" <> w."sessionId" OR a."studentProfileId" IS DISTINCT FROM w."studentProfileId"
+              OR NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."sessionAttendeeId" = a."id"))`)) === 0,
+    );
+    const links = await prisma.sessionWorkbook.findMany({
+      where: { workbookId: booklet.id },
+      select: { id: true, session: { select: { date: true, closedAt: true, classGroupId: true } } },
+    });
+    check(
+      'Downtown: "Exam-week booklet" is attached to the revision day and to an upcoming session of a class',
+      links.some((link) => link.session.closedAt !== null && link.session.classGroupId === null) &&
+        links.some((link) => link.session.closedAt === null && link.session.classGroupId !== null),
+      `${links.length} link(s)`,
+    );
+    const attachAudits = await prisma.auditLog.count({ where: { action: "session.workbook.attach", entityId: { in: links.map((link) => link.id) } } });
+    check("Each seeded attach wrote its session.workbook.attach audit row", attachAudits === links.length, `${attachAudits}/${links.length}`);
+  }
+  check(
+    "Every session link and every session-linked sale stays on its own branch (SessionWorkbook, WorkbookSale.sessionId)",
+    (await count(`SELECT COUNT(*)::int AS n FROM "SessionWorkbook" l
+      JOIN "Session" s ON s."id" = l."sessionId" JOIN "Workbook" b ON b."id" = l."workbookId"
+      WHERE s."centerId" <> l."centerId" OR b."centerId" <> l."centerId"`)) === 0 &&
+      (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w JOIN "Session" s ON s."id" = w."sessionId"
+        WHERE s."centerId" <> w."centerId"`)) === 0,
+  );
+
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────
   check(
     "At most one non-voided payment per roster row (SEC-05)",

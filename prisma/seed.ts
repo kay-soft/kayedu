@@ -79,6 +79,7 @@ import {
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
 import { createWorkbook, payWorkbookTeacher, recordStockMovement, sellWorkbook } from "../lib/db/workbooks.ts";
+import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/session-workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import type { DiscountInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
@@ -1602,6 +1603,150 @@ async function seedWorkbooks(ctx: Centre, today: Date) {
   }
 }
 
+/**
+ * Y14 (D-Y14): a workbook bought in the same step as checking in, at
+ * Downtown, through the real writers on ONE transaction per check-in —
+ * `recordPayment` (+ its `payment.record` audit row) then
+ * `sellSessionWorkbooksOrThrow` (Y13's `sellWorkbook` per workbook, with its
+ * `workbook.sale` audit row), both with `historicalBackfill`:
+ * 1. **"Exam-week booklet"** — Mona El-Sayed's (teacher.downtown), EGP 50 a
+ *    copy, a 20% cut, no class; 20 copies received four days ago.
+ * 2. **"Revision day (workbooks at check-in)"** — a closed one-time session
+ *    three days ago with Mona (EGP 100, 20% cut), the booklet attached to it.
+ *    Three students checked in and paid: the first bought one booklet, the
+ *    second two, the third none. Its receipt's Workbooks section: 3 copies,
+ *    EGP 150 (branch EGP 30, teacher EGP 120).
+ * 3. **The next upcoming session of Mona's class** has the booklet attached
+ *    too (beside the class's own Physics revision workbook).
+ * The booklet ends with 17 on hand. RESUMABLE: the booklet is found by title;
+ * a closed revision day is finished; a check-in with a payment is skipped; a
+ * link already there is kept.
+ */
+async function seedWorkbookCheckIns(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.mona;
+  const method = ctx.methods[0];
+  const students = ctx.students.filter((student) => !student.login).slice(4, 7);
+  if (!teacherId || !method || students.length < 3) return;
+  const BOOKLET = "Exam-week booklet";
+  const TITLE = "Revision day (workbooks at check-in)";
+
+  let booklet = await prisma.workbook.findFirst({ where: { centerId, title: BOOKLET } });
+  if (!booklet) {
+    const created = await prisma.$transaction(
+      (tx) =>
+        createWorkbook(tx, {
+          centerId, teacherId, classGroupId: null, title: BOOKLET, price: 5_000,
+          centerShareType: "PERCENTAGE", centerShareValue: 20, actorUserId: manager,
+        }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    if (!created.ok) throw new Error(`Workbook ${BOOKLET}: ${created.error}`);
+    booklet = await prisma.workbook.findFirstOrThrow({ where: { centerId, id: created.workbookId } });
+  }
+  const bookletId = booklet.id;
+  if ((await prisma.workbookStockMovement.count({ where: { centerId, workbookId: bookletId, kind: "RECEIVED" } })) === 0) {
+    const at = zonedDateTimeToUtc(dateKey(addDays(today, -4)), toMinutes("12:00"), ctx.tz);
+    const received = await prisma.$transaction(
+      (tx) => recordStockMovement(tx, { centerId, workbookId: bookletId, kind: "RECEIVED", quantity: 20, note: null, actorUserId: manager, now: at }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    if (!received.ok) throw new Error(`Receive ${BOOKLET}: ${received.error}`);
+  }
+
+  // 2. The history session with sales made at check-in.
+  const date = skipFriday(addDays(today, -3));
+  const dayKey = dateKey(date);
+  let session = await prisma.session.findFirst({ where: { centerId, classGroupId: null, title: TITLE } });
+  if (!session) {
+    session = await prisma.session.create({
+      data: {
+        centerId,
+        classGroupId: null,
+        title: TITLE,
+        isManual: true,
+        teacherId,
+        roomId: ctx.rooms[2]?.id ?? ctx.rooms[0]?.id ?? null,
+        date,
+        startTime: "16:00",
+        endTime: "18:00",
+        priceSnapshot: 10_000,
+        centerShareType: "PERCENTAGE",
+        centerShareValue: 20,
+      },
+    });
+  }
+  if (!session.closedAt) {
+    const sessionId = session.id;
+    if (!(await prisma.sessionWorkbook.findFirst({ where: { centerId, sessionId, workbookId: bookletId } }))) {
+      const linked = await prisma.$transaction(
+        (tx) => attachSessionWorkbook(tx, { centerId, sessionId, workbookId: bookletId, actorUserId: manager }),
+        WRITE_TRANSACTION_OPTIONS,
+      );
+      if (!linked.ok) throw new Error(`Attach ${BOOKLET}: ${linked.error}`);
+    }
+    const buys = [1, 2, 0];
+    for (const [index, student] of students.entries()) {
+      const checkInAt = zonedDateTimeToUtc(dayKey, toMinutes("16:05") + index * 3, ctx.tz);
+      let attendee = await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId: student.profileId } });
+      if (!attendee) {
+        attendee = await createAttendance(
+          prisma,
+          { centerId, sessionId, studentProfileId: student.profileId, enrollmentId: null, isDropIn: true, recordedBy: receptionist },
+          { historicalBackfill: true, status: "PRESENT", now: checkInAt },
+        );
+      }
+      if ((await prisma.payment.count({ where: { centerId, sessionAttendeeId: attendee.id } })) > 0) continue;
+      const attendeeId = attendee.id;
+      const quantity = buys[index] ?? 0;
+      await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendeeId, method.id, receptionist, { historicalBackfill: true, now: checkInAt });
+        if (!recorded.ok) throw new Error(`Check-in payment in ${TITLE}: ${recorded.error}`);
+        await writePaymentRecordAudit(tx, centerId, receptionist, recorded.payment);
+        // The same transaction: the booklet the student bought at the desk.
+        const sold = await sellSessionWorkbooksOrThrow(tx, {
+          centerId,
+          sessionId,
+          purchases: quantity > 0 ? [{ workbookId: bookletId, quantity, expectedUnitPrice: 5_000 }] : [],
+          paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: student.profileId },
+          sessionAttendeeId: attendeeId,
+          actorUserId: receptionist,
+          now: checkInAt,
+          historicalBackfill: true,
+        });
+        if (sold.outOfStock.length > 0) throw new Error(`${BOOKLET}: out of stock`);
+        await tx.payment.updateMany({ where: { id: recorded.payment.id, centerId }, data: { recordedAt: checkInAt } });
+      }, WRITE_TRANSACTION_OPTIONS);
+    }
+    const closed = await closeSession(prisma, centerId, sessionId, {
+      closedBy: receptionist,
+      now: zonedDateTimeToUtc(dayKey, toMinutes("18:05"), ctx.tz),
+    });
+    if (!closed.ok) throw new Error(`Close ${TITLE}: ${closed.error}`);
+    line(`  workbooks at check-in: "${TITLE}" on ${dayKey}`);
+  }
+
+  // 3. The next upcoming session of Mona's class offers the booklet too.
+  const monaClass = ctx.classes.find((row) => row.group.teacherId === teacherId)?.group;
+  if (!monaClass) return;
+  const upcoming = await prisma.session.findFirst({
+    where: { centerId, classGroupId: monaClass.id, date: { gt: today }, status: "SCHEDULED", rescheduledToId: null, closedAt: null },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }],
+  });
+  if (upcoming && !(await prisma.sessionWorkbook.findFirst({ where: { centerId, sessionId: upcoming.id, workbookId: bookletId } }))) {
+    const linked = await prisma.$transaction(
+      (tx) => attachSessionWorkbook(tx, { centerId, sessionId: upcoming.id, workbookId: bookletId, actorUserId: manager }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    if (!linked.ok) throw new Error(`Attach ${BOOKLET} to ${dateKey(upcoming.date)}: ${linked.error}`);
+    line(`  workbooks: "${BOOKLET}" attached to the session on ${dateKey(upcoming.date)}`);
+  }
+}
+
 // ── Money and workflow ───────────────────────────────────────────────────────
 
 /**
@@ -2166,6 +2311,8 @@ async function main() {
     await seedSettlements(ctx, today, historyStart);
     // Y13 — workbooks, their stock, sales and teacher payments.
     await seedWorkbooks(ctx, today);
+    // Y14 — workbooks bought at check-in, and one attached to an upcoming session.
+    await seedWorkbookCheckIns(ctx, today);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);

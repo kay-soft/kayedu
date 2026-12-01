@@ -96,6 +96,9 @@ export async function SessionPrintSheet({
           refunds={receipt.refunds}
           unpaid={receipt.unpaid}
           discounts={receipt.discounts}
+          // Y14 — the centre's sheet lists the workbooks sold here; the
+          // teacher's sheet leaves them to their own Workbooks page.
+          workbooks={teacherView ? undefined : receipt.workbooks}
           teacherView={teacherView}
         />
       </section>

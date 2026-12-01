@@ -12,6 +12,8 @@ import { centerGradeById } from "./catalog.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "./payments.ts";
 import { claimClassSeat, isBlockedFromClass } from "./reservations.ts";
 import { runInTransaction, SessionClosedError, type SessionClosedReason } from "./session-lifecycle.ts";
+import { sellSessionWorkbooksOrThrow, SessionWorkbookRefusal, type SessionSalesOutcome } from "./session-workbooks.ts";
+import type { WorkbookPurchase } from "../validation/workbooks.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -278,10 +280,12 @@ export async function enrolStudent(
 // ── Enrol and check in (the desk, today's session) ──────────────────────────
 
 export type EnrolAndCheckInResult =
-  | { ok: true; attendee: SessionAttendee; payment: Payment | null }
+  | { ok: true; attendee: SessionAttendee; payment: Payment | null; workbooks: SessionSalesOutcome | null }
   | ({ ok: false } & EnrolError)
   | { ok: false; error: SessionClosedReason | "branchPaused" | "alreadyCheckedIn" | "noClass" }
-  | { ok: false; error: "payment"; paymentError: string };
+  | { ok: false; error: "payment"; paymentError: string }
+  // Y14 (D-Y14) — the workbook part was refused (not for stock): nothing was written.
+  | { ok: false; error: "workbook"; workbookError: string };
 
 // A plain field, not a constructor parameter property: the gates load this
 // module through Node's type stripping, which refuses parameter properties.
@@ -314,9 +318,11 @@ export async function enrolAndCheckIn(
     paymentMethodId: string | null;
     /** Y11 (D-Y11) — the payment's discount choice; the session's own by default. */
     discount?: PaymentDiscountChoice;
+    /** Y14 (D-Y14) — workbooks bought with the check-in, sold on this same transaction. */
+    purchases?: readonly WorkbookPurchase[];
   },
 ): Promise<EnrolAndCheckInResult> {
-  const { centerId, session, studentProfileId, actorUserId, paymentMethodId, discount } = params;
+  const { centerId, session, studentProfileId, actorUserId, paymentMethodId, discount, purchases = [] } = params;
   if (!session.classGroupId) return { ok: false, error: "noClass" };
   const classGroupId = session.classGroupId;
   try {
@@ -377,7 +383,28 @@ export async function enrolAndCheckIn(
             payment = recorded.payment;
           }
         }
-        return { ok: true, attendee, payment };
+        // Y14 (D-Y14) — the workbooks ticked, sold on this same transaction with
+        // the same method: a refusal other than stock rolls everything back.
+        let workbooks: SessionSalesOutcome | null = null;
+        if (paymentMethodId && payable && purchases.length > 0) {
+          try {
+            workbooks = await sellSessionWorkbooksOrThrow(tx, {
+              centerId,
+              sessionId: session.id,
+              purchases,
+              paymentMethodId,
+              buyer: { kind: "student", studentProfileId },
+              sessionAttendeeId: attendee.id,
+              actorUserId,
+            });
+          } catch (error) {
+            if (error instanceof SessionWorkbookRefusal) {
+              throw new RollBack({ ok: false, error: "workbook", workbookError: error.error });
+            }
+            throw error;
+          }
+        }
+        return { ok: true, attendee, payment, workbooks };
       },
       { maxWait: 10_000, timeout: 20_000 },
     );

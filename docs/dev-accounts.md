@@ -236,6 +236,17 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Built through the real writers (`createWorkbook`, `recordStockMovement`, `sellWorkbook`, `payWorkbookTeacher`), each with its audit row on its transaction, back-dated with an explicit time. A re-run finds each workbook by title and skips every step whose row exists. Nasr City and Al Nokhba have no workbooks. `seed:verify` checks both workbooks' teacher, cut, class, stock, sales (one walk-in), one advance and one payout, the position, every sale's split through `workbookSaleSplit`, no negative stock, and one audit row per write.
 
+## Workbooks at check-in (Y14)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Workbooks** → **Exam-week booklet** | Mona El-Sayed's, EGP 50 a copy, a 20 % cut, no class; 20 received, **3 sold at check-in, 17 on hand** | Its Sales list shows the three copies, each from a session |
+| Downtown → Sessions → **Revision day (workbooks at check-in)** (a closed one-time session three days back, Mona, EGP 100) | Three check-ins paid at the desk; two bought the booklet with the check-in (1 and 2 copies), one didn't | The roster's **book badge** and each sale's line; the receipt's **Workbooks** section: 3 copies, **EGP 150** collected, branch EGP 30, teacher EGP 120 (with profit view) — apart from the EGP 300 of attendance money; the print view |
+| Downtown → the **next upcoming session of Mona's class** | The booklet attached to that one session, beside the class's own **Physics revision workbook** | The **Workbooks** card: From the class / This session only, Remove, Attach; on its day, the check-in panel's two **Bought** rows |
+| A live session of your own (`manager.downtown@…`) | Attach the booklet, then check a student in at the desk as `receptionist.downtown@…` with **Bought** ticked | One confirm writes the payment and the sale; **Sell workbook** for a walk-in; voiding the payment leaves the sale |
+
+- Built by `seedWorkbookCheckIns` through the real writers: `attachSessionWorkbook`, then per check-in **one transaction** of `recordPayment` + `writePaymentRecordAudit` + `sellSessionWorkbooksOrThrow` (`historicalBackfill`), then `closeSession`. A re-run finds the booklet and the revision day by title, finishes an open one and skips a check-in that has its payment. `seed:verify` checks the booklet's stock, the revision day's two sales and their totals, that each sale sits on its own roster row with a payment, both links and their audit rows, and that every link and session-linked sale stays on its branch.
+
 ## Running it
 
 ```text
