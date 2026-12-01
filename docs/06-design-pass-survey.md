@@ -135,6 +135,12 @@ Red "Total" KPI border (money going out is not an error); the date filter sat in
 
 **Y12 (D-Y12) — the day view.** `PageHeader`, then one filter card (the shared date filter with this page's presets — Today, Yesterday, Last 7 / 30 days — the Teacher select and the **Not settled only** switch). In the `ResultsRegion`: three `StatCard`s (closed sessions, paid to teachers, not settled yet), then a card per day (or, with Not settled only, per teacher with **Pay all for <teacher>** in its header). Each session is a ledger row from `lg` (who and when · attended · collected · discounts · branch share · teacher share · status and action) and a stacked card below it; live and upcoming sessions are muted. **Older settlements** (legacy drafts and approved rows with their actions; paid periods in a `<details>`) closes the page while it has anything. The period form and the register are gone. docs/04 §11.43.
 
+### `app/[locale]/(center)/workbooks/page.tsx` — **Y13 (new)**
+The workbooks list: `PageHeader` with New workbook (`workbook.manage`), one filter card (Teacher, Class, Status), three `StatCard`s, and the list — a stacked card below `lg`, a ledger row from `lg` (eight figures), with the position badge. docs/04 §11.44.
+
+### `app/[locale]/(center)/workbooks/[id]/page.tsx` — **Y13 (new)**
+One workbook: `PageHeader` (Edit, Sell), the stat cards, then Details, Stock (Receive / Return / Adjust), Sales (receipt link, Void) and Teacher payments (Pay teacher) as `PageSection`s; every dialog is the shared `DialogShell`. docs/04 §11.44.
+
 ### `app/[locale]/(center)/refunds/page.tsx`
 Consistent (PageHeader, card, empty state, bordered rows). No change.
 
@@ -270,6 +276,9 @@ Earnings (D-W29, D-W41). `PageHeader` "Earnings", then one filter card: the shar
 `CardContent … pt-6` double padding. **R10a:** removed.
 
 **Y12 (D-Y12):** one filter card (the shared date filter with the Earnings presets, the Branch filter under All branches), then a card per branch: "Settled … · Held by the branch …" and a row per closed session (class, date and time, a green **Settled** badge with the paid date or an amber **Held by the branch** badge, the amount). Read-only. docs/04 §11.43.
+
+### `app/[locale]/(teacher)/teacher/workbooks/page.tsx` — **Y13 (new)**
+The teacher's own workbooks, read-only: the Branch filter under All branches, a card per branch (its totals and position badge) and a card per workbook with a 2/4-up figure grid. docs/04 §11.44.
 
 ### `app/[locale]/(teacher)/teacher/centers/page.tsx`
 `pt-6` on the empty-state card; each "teach here" card drew its own `charAt(0)` initial. **R10a:** both fixed (`teach-at-center-card.tsx`).
@@ -489,6 +498,9 @@ Print sheet. No change.
 The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines. `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
 
 **DES:** its own toolbar is deleted for the shared `PrintToolbar`; the sheet sorts the roster itself, so this print is no longer unsorted.
+
+### `app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx` — **Y13 (new)**
+A workbook sale's receipt: the shared `PrintToolbar`, then one A6 page — branch, workbook, copies, price per copy, method, buyer, recorded by, time, the boxed total; a voided sale prints marked Voided. `workbook.view`, windowed like the sale list. docs/04 §11.44.
 
 ### `app/[locale]/not-found.tsx` (not a `page.tsx`)
 Carried its own copy of the locale switch. **R10a:** `LocaleToggle`.

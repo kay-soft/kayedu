@@ -82,8 +82,8 @@ import {
   hasFullBaseline,
   provisionCenterBaseline,
 } from "../lib/db/provision.ts";
-import { CENTER_NAV, TEACHER_NAV, navForExperience } from "../components/shell/nav.ts";
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
+import { CENTER_NAV, TEACHER_NAV, navForExperience, withoutEmptyWorkbooks } from "../components/shell/nav.ts";
+import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   grantMembershipBranch,
@@ -339,6 +339,7 @@ async function main() {
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
   checkDiscountPermissions();
+  checkWorkbookPermissions();
 }
 
 // ── 9. Y2: removing a former staff member, and the access notices ─────────
@@ -526,6 +527,69 @@ function checkDiscountPermissions() {
   );
 }
 
+// ── Y13 (D-Y13 item 2): the four workbook actions ───────────────────────────
+
+function checkWorkbookPermissions() {
+  console.log("");
+  console.log("Y13 — workbook.view, workbook.manage, workbook.sell, workbook.own.view");
+  const actions = ["workbook.view", "workbook.manage", "workbook.sell", "workbook.own.view"] as const;
+  check("All four are in the catalogue", actions.every((action) => PERMISSIONS.includes(action)));
+  // The baseline counts, per action (Y13 OLD -> NEW: the baseline grew by these 10 rows).
+  const holders = (action: Permission) =>
+    (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check(
+    "Baseline: view = OWNER, MANAGER, RECEPTIONIST, ACCOUNTANT; manage = OWNER, MANAGER; sell = OWNER, MANAGER, RECEPTIONIST; own.view = TEACHER",
+    holders("workbook.view").join() === "ACCOUNTANT,MANAGER,OWNER,RECEPTIONIST" &&
+      holders("workbook.manage").join() === "MANAGER,OWNER" &&
+      holders("workbook.sell").join() === "MANAGER,OWNER,RECEPTIONIST" &&
+      holders("workbook.own.view").join() === "TEACHER",
+    actions.map((action) => `${action}: ${holders(action).join("/")}`).join("; "),
+  );
+  check(
+    "ACCOUNTANT can be granted workbook.manage (an editable cell, off by default)",
+    editableActionsFor("ACCOUNTANT").includes("workbook.manage") &&
+      can("ACCOUNTANT", "workbook.manage", { "workbook.manage": true }) &&
+      !can("ACCOUNTANT", "workbook.manage", {}),
+  );
+  check(
+    "TEACHER never holds the centre's workbook actions, even with a stray stored row",
+    (["workbook.view", "workbook.manage", "workbook.sell"] as const).every(
+      (action) => !can("TEACHER", action, { [action]: true }) && !editableActionsFor("TEACHER").includes(action),
+    ),
+  );
+  check(
+    "workbook.own.view is the teacher's cell only: Owner-switchable for TEACHER, above every staff role's ceiling",
+    editableActionsFor("TEACHER").includes("workbook.own.view") &&
+      !can("TEACHER", "workbook.own.view", { "workbook.own.view": false }) &&
+      (["MANAGER", "RECEPTIONIST", "ACCOUNTANT"] as const).every(
+        (role) => !can(role, "workbook.own.view", { "workbook.own.view": true }) && !editableActionsFor(role).includes("workbook.own.view"),
+      ),
+  );
+  const migration = readSource(join(ROOT, "prisma", "migrations", "20261201120000_y13_workbooks", "migration.sql"));
+  check(
+    "The Y13 migration backfills every baseline row of the four actions on every BRANCH centre, keeping a centre's own row (static)",
+    [
+      "('OWNER', 'workbook.view')", "('MANAGER', 'workbook.view')", "('RECEPTIONIST', 'workbook.view')", "('ACCOUNTANT', 'workbook.view')",
+      "('OWNER', 'workbook.manage')", "('MANAGER', 'workbook.manage')",
+      "('OWNER', 'workbook.sell')", "('MANAGER', 'workbook.sell')", "('RECEPTIONIST', 'workbook.sell')",
+      "('TEACHER', 'workbook.own.view')",
+    ].every((row) => migration.includes(row)) &&
+      !migration.includes("('ACCOUNTANT', 'workbook.manage')") &&
+      /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration),
+  );
+  check(
+    "Nav: centre Workbooks shows on workbook.view (Money group); teacher Workbooks on workbook.own.view",
+    CENTER_NAV.some((def) => def.labelKey === "workbooks" && def.permission === "workbook.view" && def.group === "money") &&
+      TEACHER_NAV.some((def) => def.labelKey === "workbooks" && def.permission === "workbook.own.view"),
+  );
+  check(
+    "The teacher's Workbooks item is hidden for a teacher with no workbook, kept for one with (withoutEmptyWorkbooks)",
+    !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "workbooks") &&
+      withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "workbooks"),
+  );
+}
+
 // ── 8. U5: no centre role holds any branch action (replaces F1's owner self-serve) ──
 
 function checkBranchCreatePermission() {
@@ -604,13 +668,12 @@ function checkBranchCreatePermission() {
 
 // ── 7. P1: the provisioning baseline and the nav it unlocks ─────────────────
 
-/** What each role is meant to see in the sidebar of a centre that works. */
-const EXPECTED_NAV: Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]> = {
-  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  RECEPTIONIST: ["dashboard", "reception", "sessions", "students"],
-  ACCOUNTANT: ["dashboard", "analytics", "expenses"],
-};
+/**
+ * What each role is meant to see in the sidebar of a centre that works — the
+ * shared hand-written oracle (scripts/lib/expected-nav.ts). Y13 OLD -> NEW
+ * (allowed): the list moved there and gained "workbooks" for all four roles.
+ */
+const EXPECTED_NAV: Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]> = EXPECTED_CENTER_NAV;
 
 async function navFor(centerId: string, userId: string, role: Role): Promise<string[]> {
   const relations = await resolveCenterRelations(prisma, userId);

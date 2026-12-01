@@ -34,13 +34,17 @@ const PRICING_ACTIONS = [
   "session.discount.set",
   "session.discount.clear",
   "payment.discount",
+  // Y13 (D-Y13) — a workbook's price and the branch's cut per copy.
+  "workbook.create",
+  "workbook.update",
   "center.settings.update",
   "catalog.selection.update",
 ];
 
 const FILTER_WHERE: Record<Exclude<AuditFilter, "unpaid">, Prisma.AuditLogWhereInput> = {
   all: {},
-  voids: { action: { in: ["payment.void", "expense.void"] } },
+  // Y13: a workbook sale's void is a void too.
+  voids: { action: { in: ["payment.void", "expense.void", "workbook.sale.void"] } },
   absent: { action: "attendance.correct", after: { path: ["attendanceStatus"], equals: "ABSENT" } },
   refunds: { action: "payment.refund" },
   settlements: { action: { startsWith: "settlement." } },
@@ -110,7 +114,18 @@ export async function loadAuditFeed(
   const settlementIds = new Set<string>();
   const changeIds = new Set<string>();
   const expenseIds = new Set<string>();
+  // Y13 (D-Y13 item 8): workbook rows carry ids and amounts; the buyer, the
+  // void reason and an adjustment's reason are read from the record.
+  const workbookSaleIds = new Set<string>();
+  const stockMovementIds = new Set<string>();
+  const workbookTeacherIds = new Set<string>();
   for (const { row, after } of parsed) {
+    if (row.entityType === "WorkbookSale") workbookSaleIds.add(row.entityId);
+    if (row.entityType === "WorkbookStockMovement") stockMovementIds.add(row.entityId);
+    if (row.action === "workbook.teacher.pay") {
+      const teacherId = str(after?.teacherId);
+      if (teacherId) workbookTeacherIds.add(teacherId);
+    }
     if (row.entityType === "Payment") paymentIds.add(row.entityId);
     if (row.entityType === "Settlement") settlementIds.add(row.entityId);
     if (row.entityType === "Expense") expenseIds.add(row.entityId);
@@ -123,7 +138,7 @@ export async function loadAuditFeed(
     lastName: true,
     user: { select: { firstName: true, lastName: true } },
   } as const;
-  const [payments, refunds, settlements, changes, expenses] = await Promise.all([
+  const [payments, refunds, settlements, changes, expenses, workbookSales, stockMovements] = await Promise.all([
     paymentIds.size
       ? db.payment.findMany({
           where: { centerId, id: { in: [...paymentIds] } },
@@ -155,7 +170,21 @@ export async function loadAuditFeed(
     expenseIds.size
       ? db.expense.findMany({ where: { centerId, id: { in: [...expenseIds] } }, select: { id: true, amount: true, voidReason: true } })
       : [],
+    workbookSaleIds.size
+      ? db.workbookSale.findMany({
+          where: { centerId, id: { in: [...workbookSaleIds] } },
+          select: { id: true, amount: true, voidReason: true, studentProfile: { select: studentSelect } },
+        })
+      : [],
+    stockMovementIds.size
+      ? db.workbookStockMovement.findMany({
+          where: { centerId, id: { in: [...stockMovementIds] } },
+          select: { id: true, kind: true, note: true },
+        })
+      : [],
   ]);
+  const workbookSaleById = new Map(workbookSales.map((sale) => [sale.id, sale]));
+  const stockMovementById = new Map(stockMovements.map((movement) => [movement.id, movement]));
   const paymentById = new Map(payments.map((p) => [p.id, p]));
   const refundByPayment = new Map(refunds.map((r) => [r.paymentId, r]));
   const settlementById = new Map(settlements.map((s) => [s.id, s]));
@@ -167,6 +196,7 @@ export async function loadAuditFeed(
       // On an assistant's row the teacher is named; the assistant is never resolved.
       ...rows.map((row) => row.onBehalfOfUserId ?? row.actorUserId).filter((id): id is string => Boolean(id)),
       ...settlements.map((s) => s.teacherId),
+      ...workbookTeacherIds,
     ]),
   ]);
   const student = (profile: { firstName: string | null; lastName: string | null; user: Name } | null | undefined): Name | null =>
@@ -177,6 +207,9 @@ export async function loadAuditFeed(
     const settlement = row.entityType === "Settlement" ? settlementById.get(row.entityId) : undefined;
     const expense = row.entityType === "Expense" ? expenseById.get(row.entityId) : undefined;
     const change = changeById.get(str(after?.changeId) ?? "");
+    const workbookSale = row.entityType === "WorkbookSale" ? workbookSaleById.get(row.entityId) : undefined;
+    const stockMovement = row.entityType === "WorkbookStockMovement" ? stockMovementById.get(row.entityId) : undefined;
+    const workbookTeacherId = row.action === "workbook.teacher.pay" ? str(after?.teacherId) : null;
     let reason: string | null = null;
     if (row.action === "payment.void") reason = payment?.voidReason ?? change?.reason ?? null;
     else if (row.action === "payment.refund") reason = refundByPayment.get(row.entityId)?.reason ?? null;
@@ -184,6 +217,9 @@ export async function loadAuditFeed(
     else if (row.action === "expense.void") reason = expense?.voidReason ?? null;
     // Y11 — a discount's reason lives on the payment (D-20).
     else if (row.action === "payment.discount") reason = payment?.discountReason ?? null;
+    // Y13 — a sale's void reason, and a stock adjustment's reason, live on their records.
+    else if (row.action === "workbook.sale.void") reason = workbookSale?.voidReason ?? null;
+    else if (stockMovement?.kind === "ADJUSTMENT") reason = stockMovement.note;
     const amountFrom = (value: unknown) => (typeof value === "number" ? value : null);
     return {
       id: row.id,
@@ -198,12 +234,16 @@ export async function loadAuditFeed(
       viaAssistant: row.onBehalfOfUserId !== null,
       subjectName: settlement
         ? people.get(settlement.teacherId) ?? null
-        : student(payment?.studentProfile ?? change?.studentProfile),
+        : workbookTeacherId
+          ? people.get(workbookTeacherId) ?? null
+          : student(payment?.studentProfile ?? change?.studentProfile ?? workbookSale?.studentProfile),
       amount:
         payment?.amount ??
         expense?.amount ??
         amountFrom(after?.totalAmount) ??
         settlement?.totalAmount ??
+        workbookSale?.amount ??
+        (row.action === "workbook.teacher.pay" ? amountFrom(after?.amount) : null) ??
         amountFrom(before?.amount),
       reason,
       sessionId: payment?.sessionId ?? change?.sessionId ?? settlement?.sessionId ?? str(after?.sessionId),

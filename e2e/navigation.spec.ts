@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV } from "../scripts/lib/expected-nav";
+import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "../scripts/lib/expected-nav";
 import { SEED, type AccountKey } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
@@ -25,16 +25,14 @@ type RoleCase = {
   entry?: string;
 };
 
-const STAFF_FULL = [
-  "dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers",
-  "analytics", "expenses", "refunds", "settlements", "audit", "settings",
-];
+// Y13: the centre roles' lists are the shared oracle (+ "workbooks").
+const STAFF_FULL = EXPECTED_CENTER_NAV.OWNER;
 
 const ROLES: RoleCase[] = [
   { account: "owner", nav: STAFF_FULL, home: "/dashboard", picksBranch: true },
   { account: "manager", nav: STAFF_FULL, home: "/dashboard" },
-  { account: "receptionist", nav: ["dashboard", "reception", "sessions", "students"], home: "/dashboard" },
-  { account: "accountant", nav: ["dashboard", "analytics", "expenses"], home: "/dashboard" },
+  { account: "receptionist", nav: EXPECTED_CENTER_NAV.RECEPTIONIST, home: "/dashboard" },
+  { account: "accountant", nav: EXPECTED_CENTER_NAV.ACCOUNTANT, home: "/dashboard" },
   { account: "ownerOnboarding", nav: STAFF_FULL, home: "/dashboard" },
   {
     account: "teacherDowntown",

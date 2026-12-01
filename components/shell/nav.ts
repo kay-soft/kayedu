@@ -34,7 +34,8 @@ export type ShellIconName =
   | "assessments"
   | "assistants"
   | "workspaces"
-  | "earnings";
+  | "earnings"
+  | "workbooks";
 
 export type ShellNavItem = {
   href: string;
@@ -79,6 +80,8 @@ export const CENTER_NAV: NavDef[] = [
   { href: ROUTES.centerExpenses, labelKey: "expenses", icon: "expenses", permission: "expense.manage", group: "money" },
   { href: ROUTES.centerRefunds, labelKey: "refunds", icon: "refunds", permission: "payment.refund", group: "money" },
   { href: ROUTES.centerSettlements, labelKey: "settlements", icon: "settlements", permission: "settlement.manage", group: "money" },
+  // Y13 (D-Y13): workbooks a teacher hands over — stock, sales, the teacher's position.
+  { href: ROUTES.centerWorkbooks, labelKey: "workbooks", icon: "workbooks", permission: "workbook.view", group: "money" },
   // SEC-2c: the audit trail (SEC-07) — the page asserts `audit.view`.
   { href: ROUTES.centerAudit, labelKey: "audit", icon: "audit", permission: "audit.view", group: "money" },
   // Settings owns its own sub-navigation (users & roles lives under it).
@@ -121,6 +124,11 @@ export const TEACHER_NAV: NavDef[] = [
   // Assistants and Workspaces, and a workspace-only teacher has no cell at all.
   { href: ROUTES.teacherEarnings, labelKey: "earnings", icon: "earnings" },
   { href: ROUTES.teacherSettlements, labelKey: "settlements", icon: "settlements" },
+  // Y13 (D-Y13 item 6): the teacher's own workbooks, read-only — the page
+  // asserts `workbook.own.view` (TEACHER baseline, Owner-switchable). The
+  // shell also drops the item for a teacher with no workbook in view
+  // (`withoutEmptyWorkbooks`, a per-request fact like the Approvals badge).
+  { href: ROUTES.teacherWorkbooks, labelKey: "workbooks", icon: "workbooks", permission: "workbook.own.view" },
   // W7a (D-W36): a premium teacher's assistants and invites. No permission: the
   // page itself explains premium to a teacher without it, and every action is
   // gated on premium on the server (lib/db/assistants.ts).
@@ -157,6 +165,15 @@ const ADMIN_NAV: NavDef[] = [
   // W6 (D-W35): "Teachers" — premium for an account, by exact email.
   { href: ROUTES.adminTeachers, labelKey: "premium", icon: "teachers" },
 ];
+
+/**
+ * Y13 (D-Y13 item 6): drops the teacher's Workbooks item when they have no
+ * workbook at any branch in view — a per-request fact applied by the shell,
+ * like the Approvals badge, never part of what a role may see.
+ */
+export function withoutEmptyWorkbooks(nav: ShellNavItem[], hasWorkbooks: boolean): ShellNavItem[] {
+  return hasWorkbooks ? nav : nav.filter((item) => item.href !== ROUTES.teacherWorkbooks);
+}
 
 /**
  * Puts a pending count on the nav item at `href` (F7). A zero or absent count

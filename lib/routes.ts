@@ -77,6 +77,10 @@ export const ROUTES = {
   centerSettlements: "/settlements",
   // Y12 (D-Y12) — one paid session's payment slip (the print group).
   centerSettlementSlip: (sessionId: string) => `/settlements/${sessionId}/slip`,
+  // Y13 (D-Y13): workbooks — the list, one workbook, and a sale's receipt (print group).
+  centerWorkbooks: "/workbooks",
+  centerWorkbook: (id: string) => `/workbooks/${id}`,
+  centerWorkbookReceipt: (id: string, saleId: string) => `/workbooks/${id}/sales/${saleId}/receipt`,
   // SEC-2b (D-06): the centre audit trail — voids, absent switches, refunds,
   // settlement transitions, price/cut changes, unpaid check-ins.
   centerAudit: "/audit",
@@ -114,6 +118,8 @@ export const ROUTES = {
   teacherApprovals: "/teacher/approvals",
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
+  // Y13 (D-Y13 item 6): the teacher's own workbooks per branch, read-only.
+  teacherWorkbooks: "/teacher/workbooks",
   // W8d (D-W29, D-W41): every branch and workspace, each class, over a period.
   teacherEarnings: "/teacher/earnings",
   // U9: the teacher's photo (per branch) and their classes' cover images.

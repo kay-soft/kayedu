@@ -188,7 +188,8 @@
     "requests": "Requests",
     "overview": "Overview",
     "workspaces": "Workspaces",
-    "earnings": "Earnings"
+    "earnings": "Earnings",
+    "workbooks": "Workbooks"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -1709,7 +1710,8 @@
       "net": "Net",
       "avgPerPayment": "Average per payment",
       "avgPerDay": "Average per day",
-      "branchWide": "Branch-wide — expenses are not split by teacher."
+      "branchWide": "Branch-wide — expenses are not split by teacher.",
+      "netWithWorkbooks": "Includes the branch share of workbook sales."
     },
     "users": {
       "title": "People",
@@ -1763,6 +1765,13 @@
       "unknownStaff": "Former staff member",
       "staffCount": "{count, plural, one {# payment} other {# payments}}",
       "staffParts": "Branch bore {branch} · teachers bore {teacher}"
+    },
+    "workbooks": {
+      "title": "Workbooks",
+      "description": "{count, plural, one {# copy} other {# copies}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
+      "total": "Workbook sales",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share"
     }
   },
   "Expenses": {
@@ -2550,7 +2559,11 @@
         "parent_link_manage": "Manage parent links",
         "session_close": "End sessions",
         "payment_discount": "Give a discount on a payment",
-        "session_discount": "Set a session-wide discount"
+        "session_discount": "Set a session-wide discount",
+        "workbook_view": "View workbooks",
+        "workbook_manage": "Manage workbooks (stock, teacher payments)",
+        "workbook_sell": "Sell workbooks",
+        "workbook_own_view": "View own workbooks"
       },
       "notGrantable": "Never grantable to this role — a platform safeguard, not a branch setting.",
       "cellLabel": "{action} — {role}",
@@ -4048,6 +4061,22 @@
         "create": "Term added",
         "delete": "Term deleted",
         "update": "Term changed"
+      },
+      "workbook": {
+        "create": "Workbook added",
+        "update": "Workbook edited",
+        "stock": {
+          "received": "Workbook copies received",
+          "returned": "Workbook copies returned",
+          "adjustment": "Workbook stock adjusted"
+        },
+        "sold": "Workbook sold",
+        "sale": {
+          "void": "Workbook sale voided"
+        },
+        "teacher": {
+          "pay": "Workbook teacher paid"
+        }
       }
     },
     "fields": {
@@ -5744,6 +5773,286 @@
     "toast": {
       "set": "Session discount saved. New payments here start with it.",
       "cleared": "Session discount removed. Payments already recorded keep theirs."
+    }
+  },
+  "Workbooks": {
+    "title": "Workbooks",
+    "subtitle": "Workbooks teachers hand over: stock, sales at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
+    "add": "New workbook",
+    "edit": "Edit",
+    "back": "Workbooks",
+    "unknownTeacher": "Former teacher",
+    "unknownActor": "Former staff",
+    "noClass": "No class",
+    "active": "Active",
+    "inactive": "Inactive",
+    "by": "by {name}",
+    "paidBy": "paid by {name}",
+    "windowNote": "Sales before {date} are outside this branch's data window and aren't listed. The totals above count every sale.",
+    "listCapped": "Only the latest sales are listed. The totals above count every sale.",
+    "empty": "No workbooks yet",
+    "emptyHint": "When a manager adds a teacher's workbook, it shows here.",
+    "emptyHintManage": "Add a teacher's workbook, then receive the copies they hand over.",
+    "emptyFiltered": "No workbooks match these filters",
+    "emptyFilteredHint": "Change the teacher, class or status.",
+    "filters": {
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "class": "Class",
+      "allClasses": "All classes",
+      "status": "Status",
+      "active": "Active",
+      "inactive": "Inactive",
+      "all": "All"
+    },
+    "stats": {
+      "onHand": "Copies on hand",
+      "sales": "Sales",
+      "copiesSold": "{count, plural, one {# copy sold} other {# copies sold}}",
+      "owed": "Owed to teachers",
+      "owedHint": "Teacher shares of sales not paid out yet.",
+      "received": "{received} received · {out} returned or adjusted",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "paid": "{amount} paid to the teacher"
+    },
+    "columns": {
+      "title": "Workbook",
+      "teacher": "Teacher",
+      "price": "Price",
+      "cut": "Branch cut",
+      "onHand": "On hand",
+      "sold": "Sold",
+      "position": "Teacher"
+    },
+    "details": {
+      "title": "Details",
+      "teacher": "Teacher",
+      "class": "Class",
+      "price": "Price per copy",
+      "cut": "Branch cut",
+      "status": "Status",
+      "created": "Added"
+    },
+    "stock": {
+      "title": "Stock",
+      "description": "Copies the teacher handed over, returned to them, or lost or damaged. Sold copies come off on their own.",
+      "empty": "No copies received yet",
+      "emptyHint": "Receive the copies the teacher hands over.",
+      "kind": {
+        "RECEIVED": "Received",
+        "RETURNED": "Returned",
+        "ADJUSTMENT": "Adjusted"
+      }
+    },
+    "stockDialog": {
+      "button": {
+        "RECEIVED": "Receive copies",
+        "RETURNED": "Return to teacher",
+        "ADJUSTMENT": "Adjust"
+      },
+      "title": {
+        "RECEIVED": "Receive copies",
+        "RETURNED": "Return copies to the teacher",
+        "ADJUSTMENT": "Adjust for lost or damaged copies"
+      },
+      "description": {
+        "RECEIVED": "Copies the teacher handed to the branch. {onHand} on hand now.",
+        "RETURNED": "Copies the branch hands back to the teacher. {onHand} on hand.",
+        "ADJUSTMENT": "Copies lost or damaged. They leave the stock with your reason. {onHand} on hand."
+      },
+      "confirm": {
+        "RECEIVED": "Receive",
+        "RETURNED": "Return",
+        "ADJUSTMENT": "Adjust"
+      },
+      "cancel": "Cancel",
+      "quantity": "Copies",
+      "reason": "Reason",
+      "reasonHint": "Lost, damaged… It stays on the record.",
+      "note": "Note"
+    },
+    "sell": {
+      "button": "Sell",
+      "inactive": "Inactive: no sales.",
+      "noStock": "No copies on hand.",
+      "title": "Sell “{title}”",
+      "description": "{price} a copy · {onHand} on hand. Paid in full now.",
+      "cancel": "Cancel",
+      "confirm": "Sell · {total}",
+      "confirmPlain": "Sell",
+      "quantity": "Copies",
+      "total": "Total {total}",
+      "method": "Payment method",
+      "buyer": "Buyer",
+      "buyerStudent": "Student",
+      "buyerWalkIn": "Walk-in",
+      "studentSearch": "Find the student",
+      "studentSearchPlaceholder": "Name, code or phone",
+      "studentSearchHint": "Type at least 2 characters, then pick the student.",
+      "studentNone": "No student of this branch matches.",
+      "changeStudent": "Change",
+      "walkInName": "Name",
+      "walkInHint": "Kept on the sale and its receipt only.",
+      "doneTitle": "Sale recorded",
+      "doneBody": "“{title}” is sold. Print the receipt for the buyer.",
+      "printReceipt": "Print receipt",
+      "done": "Done"
+    },
+    "sales": {
+      "title": "Sales",
+      "description": "Every sale freezes its price and both shares. A returned copy is a void, which puts it back in stock.",
+      "empty": "No sales yet",
+      "emptyHint": "Sell a copy from the button at the top.",
+      "walkIn": "Walk-in",
+      "line": "{count, plural, one {# copy} other {# copies}} × {price}",
+      "voided": "Voided",
+      "receipt": "Receipt",
+      "voidedMeta": "Voided by {name} · {time}",
+      "voidReason": "Reason: {reason}"
+    },
+    "void": {
+      "button": "Void",
+      "title": "Void this sale?",
+      "description": "The sale stays on the list, struck through, and leaves every total. Its copies go back in stock.",
+      "cancel": "Keep it",
+      "confirm": "Void sale",
+      "reason": "Reason"
+    },
+    "payments": {
+      "title": "Teacher payments",
+      "description": "What the branch paid the teacher for this workbook: advances before copies sell, payouts for copies sold.",
+      "summary": "Earned {earned} · Advances {advances} · Payouts {payouts}",
+      "empty": "No payments to the teacher yet.",
+      "kind": {
+        "ADVANCE": "Advance",
+        "PAYOUT": "Payout"
+      }
+    },
+    "pay": {
+      "button": "Pay teacher",
+      "title": "Pay {teacher}",
+      "descriptionOwed": "{owed} is owed for copies sold.",
+      "descriptionNothing": "Nothing is owed right now. An advance is paid ahead of sales.",
+      "cancel": "Cancel",
+      "confirm": "Record payment",
+      "kind": "Payment",
+      "kindPayout": "Payout",
+      "kindAdvance": "Advance",
+      "kindPayoutHint": "For copies sold, up to what is owed.",
+      "kindAdvanceHint": "Paid before copies sell. Nothing recovers it automatically.",
+      "amount": "Amount (EGP)",
+      "note": "Note"
+    },
+    "position": {
+      "owed": "Owed {amount}",
+      "owedToYou": "Owed to you {amount}",
+      "paidAhead": "Paid ahead {amount}",
+      "paidAheadToYou": "Paid ahead {amount}",
+      "settled": "Settled"
+    },
+    "cut": {
+      "percent": "{value}%",
+      "fixed": "{amount} a copy"
+    },
+    "form": {
+      "addTitle": "New workbook",
+      "editTitle": "Edit workbook",
+      "addDescription": "A teacher's workbook the branch will keep and sell. Receive the copies after adding it.",
+      "editDescription": "A new price or cut applies to later sales only. Every recorded sale keeps its own.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "create": "Add workbook",
+      "title": "Title",
+      "teacher": "Teacher",
+      "teacherFixed": "The teacher can't change: their sales and payments carry it.",
+      "teacherPick": "Pick a teacher",
+      "class": "Class",
+      "noClass": "No class",
+      "price": "Price per copy (EGP)",
+      "priceHint": "What a buyer pays for one copy.",
+      "cutPercent": "Branch cut (%)",
+      "cutFixed": "Branch cut per copy (EGP)",
+      "cutPercentHint": "Of each copy's price, rounded to the piastre.",
+      "cutFixedHint": "Taken from each copy, never more than the price.",
+      "cutType": "Branch cut",
+      "cutTypePercent": "Percentage",
+      "cutTypeFixed": "Fixed per copy",
+      "cutTypeHint": "The same rule as a class's cut, applied to each copy.",
+      "active": "Active",
+      "activeHint": "An inactive workbook takes no new copies or sales."
+    },
+    "toasts": {
+      "created": "Workbook added",
+      "saved": "Workbook saved",
+      "stock": {
+        "RECEIVED": "Copies received",
+        "RETURNED": "Copies returned",
+        "ADJUSTMENT": "Stock adjusted"
+      },
+      "sold": "Sale recorded",
+      "voided": "Sale voided",
+      "paid": "Payment recorded"
+    },
+    "receipt": {
+      "title": "Workbook receipt",
+      "hint": "A small receipt for the buyer.",
+      "print": "Print receipt",
+      "back": "Workbook",
+      "workbook": "Workbook",
+      "quantity": "Copies",
+      "unitPrice": "Price per copy",
+      "method": "Method",
+      "buyer": "Buyer",
+      "recordedBy": "Recorded by",
+      "time": "Time",
+      "total": "Total",
+      "walkIn": "Walk-in",
+      "voided": "Voided"
+    },
+    "teacher": {
+      "title": "Workbooks",
+      "subtitle": "Your workbooks at each branch: copies on hand and sold, what you earned, what the branch paid you, and what is owed.",
+      "empty": "No workbooks",
+      "emptyHint": "When a branch adds a workbook of yours, it shows here.",
+      "branchTotals": "Earned {earned} · Paid {paid}",
+      "noClass": "No class",
+      "price": "{price} a copy",
+      "inactive": "Inactive",
+      "onHand": "On hand",
+      "sold": "Sold",
+      "earned": "Earned",
+      "paid": "Paid to you"
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
+      "notFound": "That workbook or sale could not be found at this branch.",
+      "teacherNotFound": "Pick an active teacher of this branch.",
+      "classNotFound": "Pick one of this teacher's classes, or no class.",
+      "invalidPrice": "Enter a price from EGP 0.01 up to EGP 100,000.",
+      "invalidPercent": "Enter a whole percent from 0 to 100.",
+      "invalidAmount": "Enter a valid amount.",
+      "fixedAbovePrice": "The branch's cut per copy can't be more than the price.",
+      "invalidShareType": "Choose how the branch's cut is set.",
+      "required": "This field is required.",
+      "tooLong": "This is too long.",
+      "invalidQuantity": "Enter a whole number of copies, at least 1.",
+      "reasonRequired": "Say why copies are adjusted (lost, damaged…).",
+      "notEnoughStock": "Only {onHand} on hand.",
+      "inactive": "This workbook is inactive. Make it active to receive or sell copies.",
+      "invalidMethod": "Choose an active payment method.",
+      "methodRequired": "Choose a payment method.",
+      "studentNotFound": "That student isn't at this branch.",
+      "studentRequired": "Pick the student, or choose Walk-in.",
+      "sessionNotFound": "That session isn't at this branch.",
+      "priceChanged": "The price changed while this was open. Close it and sell again at the new price.",
+      "amountTooLarge": "That sale is too large to record in one go.",
+      "alreadyVoided": "This sale was already voided.",
+      "payoutExceedsOwed": "A payout can be at most what is owed ({owed}). Record the rest as an advance.",
+      "nothingOwed": "Nothing is owed right now. Record an advance instead.",
+      "workspaceNotAllowed": "Workspaces don't keep workbooks.",
+      "failed": "Something went wrong. Try again."
     }
   }
 }

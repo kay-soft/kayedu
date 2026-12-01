@@ -164,7 +164,9 @@ export default async function AuditPage({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
                       {/* Never the raw action key (it had shown "classGroup.deactivate"). */}
-                      {t.has(`actions.${entry.action}`) ? t(`actions.${entry.action}`) : t("unknownAction")}
+                      {t.has(`actions.${actionLabelKey(entry.action)}`)
+                        ? t(`actions.${actionLabelKey(entry.action)}`)
+                        : t("unknownAction")}
                       {entry.action.endsWith(".void") ? <Badge variant="danger">{t("status.voided")}</Badge> : null}
                       {entry.selfApproved ? <Badge variant="warning">{t("selfApproved")}</Badge> : null}
                     </p>
@@ -248,4 +250,13 @@ export default async function AuditPage({
       </ResultsRegion>
     </div>
   );
+}
+
+/**
+ * Y13: `workbook.sale` and `workbook.sale.void` cannot both be message keys
+ * (one would be a string and an object at once), so the first reads its label
+ * from `workbook.sold`.
+ */
+function actionLabelKey(action: string): string {
+  return action === "workbook.sale" ? "workbook.sold" : action;
 }

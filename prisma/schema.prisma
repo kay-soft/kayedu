@@ -582,6 +582,11 @@ model Center {
   workspaceInvitations WorkspaceInvitation[]
   // W10 — a PERSONAL workspace's student share codes (D-W43).
   workspaceShareCodes  WorkspaceShareCode[]
+  // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
+  workbooks               Workbook[]
+  workbookStockMovements  WorkbookStockMovement[]
+  workbookSales           WorkbookSale[]
+  workbookTeacherPayments WorkbookTeacherPayment[]
 
   @@index([organizationId])
 }
@@ -1084,6 +1089,8 @@ model ClassGroup {
   extraRooms   ClassGroupRoom[]
   // W2 — the class's exams and homework (D-W02, D-W03).
   assessments  Assessment[]
+  // Y13 (D-Y13) — workbooks tied to this class (optional on the workbook).
+  workbooks    Workbook[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -1160,6 +1167,8 @@ model StudentProfile {
   workspaceInvitations WorkspaceInvitation[]
   // W10 (D-W43) — the share codes a workspace issued for this (unlinked) profile.
   workspaceShareCodes  WorkspaceShareCode[]
+  // Y13 (D-Y13) — workbooks this student bought at the desk.
+  workbookSales        WorkbookSale[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -1394,6 +1403,8 @@ model Session {
   bookings          SessionBooking[]
   // W2 — homework set from this session, and exams linked to it (D-W02/D-W03).
   assessments       Assessment[]
+  // Y13 (D-Y13) — workbook sales linked to this session (used from Y14).
+  workbookSales     WorkbookSale[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -1439,6 +1450,8 @@ model SessionAttendee {
   // re-payment for the same roster row needs a second Payment row here — see
   // the note on Payment.sessionAttendeeId below (docs/01-data-model.md §3).
   payments Payment[]
+  // Y13 (D-Y13) — workbook sales linked to this roster row (used from Y14).
+  workbookSales WorkbookSale[]
 
   @@unique([sessionId, studentProfileId])
   @@index([centerId])
@@ -1765,8 +1778,154 @@ model CenterPaymentMethod {
   updatedAt DateTime @updatedAt
 
   payments Payment[]
+  // Y13 (D-Y13) — workbook sales paid with this method (RESTRICT, like Payment).
+  workbookSales WorkbookSale[]
 
   @@index([centerId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// WORKBOOKS (Y13, D-Y13)
+// ─────────────────────────────────────────────────────────────
+
+/// Where a stock movement's copies went (D-Y13 item 1).
+enum WorkbookStockKind {
+  RECEIVED // copies the teacher handed to the branch
+  RETURNED // copies the branch handed back to the teacher
+  ADJUSTMENT // lost or damaged — the reason (`note`) is required
+}
+
+/// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
+enum WorkbookTeacherPaymentKind {
+  ADVANCE // paid before copies sell
+  PAYOUT // for copies sold
+}
+
+/**
+ * A workbook a teacher hands over for the branch to sell (Y13, D-Y13). The
+ * teacher is a `User` with an ACTIVE TEACHER membership here when the row is
+ * created (a plain id, like `Payment.teacherId`). `price` and the branch's
+ * cut (`centerShareType`/`centerShareValue`: the same shape, and the same
+ * lib/money.ts rule, as a class's cut, applied per copy) are the **current**
+ * configuration: a sale freezes its own snapshots, so editing either never
+ * moves a recorded sale (CLAUDE.md rule 2). Never deleted: `active = false`
+ * stops new sales and stock in. Tenant table: `centerId` is the sole key,
+ * read through `scoped(ctx).workbooks`. CHECKs in the Y13 migration.
+ */
+model Workbook {
+  id               String      @id @default(uuid())
+  centerId         String
+  center           Center      @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  teacherId        String
+  classGroupId     String?
+  classGroup       ClassGroup? @relation(fields: [classGroupId], references: [id])
+  title            String
+  price            Int // piastres per copy
+  centerShareType  ShareType   @default(PERCENTAGE)
+  centerShareValue Int // percent OR piastres per copy
+  active           Boolean     @default(true)
+  createdBy        String
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  stockMovements  WorkbookStockMovement[]
+  sales           WorkbookSale[]
+  teacherPayments WorkbookTeacherPayment[]
+
+  @@index([centerId])
+  @@index([centerId, teacherId])
+}
+
+/**
+ * Copies in or out that are not a sale (D-Y13 item 1). Append-only. On hand =
+ * RECEIVED − RETURNED − ADJUSTMENT − copies in non-voided sales, computed
+ * under the workbook's row lock and never allowed below zero.
+ */
+model WorkbookStockMovement {
+  id         String            @id @default(uuid())
+  centerId   String
+  center     Center            @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook          @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  kind       WorkbookStockKind
+  quantity   Int // > 0 (CHECK)
+  note       String? // required for ADJUSTMENT (CHECK); on the record only, never audited
+  recordedBy String
+  recordedAt DateTime          @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+}
+
+/**
+ * One workbook sale, paid in full at the desk (no debt). The unit price and
+ * both shares are FROZEN here at the sale (CLAUDE.md rule 2): the split is
+ * lib/money.ts's `workbookSaleSplit`, the per-copy cut × quantity. Void only
+ * (no refund in v1): a void keeps the row, puts the copies back in stock and
+ * takes the sale out of every total. `teacherId` is denormalized from the
+ * workbook (not a money field) so a teacher's position is one query. The
+ * buyer is a student of this branch or a walk-in (`buyerName`, optional, on
+ * the record only, never audited). `sessionId`/`sessionAttendeeId` are used
+ * from Y14.
+ */
+model WorkbookSale {
+  id                   String              @id @default(uuid())
+  centerId             String
+  center               Center              @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId           String
+  workbook             Workbook            @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  teacherId            String
+  quantity             Int
+  unitPriceSnapshot    Int // frozen
+  amount               Int // = unitPriceSnapshot × quantity (CHECK)
+  centerShareSnapshot  Int // frozen
+  teacherShareSnapshot Int // frozen
+  paymentMethodId      String
+  paymentMethod        CenterPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot  String
+  studentProfileId     String?
+  studentProfile       StudentProfile?     @relation(fields: [studentProfileId], references: [id])
+  buyerName            String?
+  sessionId            String?
+  session              Session?            @relation(fields: [sessionId], references: [id])
+  sessionAttendeeId    String?
+  sessionAttendee      SessionAttendee?    @relation(fields: [sessionAttendeeId], references: [id])
+  recordedBy           String
+  soldAt               DateTime            @default(now())
+  voided               Boolean             @default(false)
+  voidReason           String?
+  voidedAt             DateTime?
+  voidedBy             String?
+  createdAt            DateTime            @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+  @@index([centerId, soldAt])
+  @@index([centerId, teacherId])
+}
+
+/**
+ * Money the branch paid the teacher for one workbook (D-Y13 item 1):
+ * ADVANCE before copies sell, PAYOUT for copies sold. Append-only. The
+ * teacher's position = teacher shares of non-voided sales − these payments;
+ * negative reads "Paid ahead". Nothing recovers an advance automatically.
+ */
+model WorkbookTeacherPayment {
+  id         String                     @id @default(uuid())
+  centerId   String
+  center     Center                     @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook                   @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  teacherId  String
+  kind       WorkbookTeacherPaymentKind
+  amount     Int // piastres, > 0 (CHECK)
+  note       String?
+  paidBy     String
+  paidAt     DateTime                   @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+  @@index([centerId, teacherId])
 }
 
 // ─────────────────────────────────────────────────────────────

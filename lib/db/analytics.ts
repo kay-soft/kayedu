@@ -7,7 +7,7 @@ import type { AttendanceStatus, PrismaClient } from "@prisma/client";
 // both call these functions with different date-range defaults, so the
 // revenue/count math lives here exactly once (docs/02-architecture.md §14).
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
-import { dateKey } from "../scheduling.ts";
+import { addDays, dateKey, zonedDateTimeToUtc } from "../scheduling.ts";
 import { moneyNumber } from "./money-sums.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -412,6 +412,64 @@ export async function revenueByTeacher(
       };
     })
     .sort((a, b) => b.collected - a.collected);
+}
+
+// ── Workbooks (Y13, D-Y13 item 5) ───────────────────────────────────────────
+//
+// Read off the frozen `WorkbookSale` snapshots only, non-voided sales, so
+// for any range: branch share + teacher share = sales total (a CHECK on
+// every row). The branch share is branch revenue: Analytics adds it to Net.
+// A sale is dated by when it was made (`soldAt`), counted on the branch's
+// own calendar day — the range's day markers become the instants that start
+// and end those days in `timeZone`.
+
+export type WorkbookSalesTotals = {
+  total: number;
+  branchShare: number;
+  teacherShare: number;
+  copies: number;
+  sales: number;
+};
+
+const EMPTY_WORKBOOK_SALES: WorkbookSalesTotals = { total: 0, branchShare: 0, teacherShare: 0, copies: 0, sales: 0 };
+
+/** The instants a day range covers in `timeZone`: [start of `from`, start of the day after `to`). */
+export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date; lt?: Date } {
+  return {
+    ...(range.from ? { gte: zonedDateTimeToUtc(dateKey(range.from), 0, timeZone) } : {}),
+    ...(range.to ? { lt: zonedDateTimeToUtc(dateKey(addDays(range.to, 1)), 0, timeZone) } : {}),
+  };
+}
+
+/** One branch's workbook sales over a range (optionally one teacher's workbooks). */
+export async function workbookSalesTotals(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  timeZone: string,
+  teacherId?: string | null,
+): Promise<WorkbookSalesTotals> {
+  const instants = rangeInstants(range, timeZone);
+  const rows = await db.$queryRaw<{ total: bigint; center: bigint; teacher: bigint; copies: bigint; count: number }[]>`
+    SELECT COALESCE(SUM(w."amount"), 0)::bigint AS "total",
+           COALESCE(SUM(w."centerShareSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(w."teacherShareSnapshot"), 0)::bigint AS "teacher",
+           COALESCE(SUM(w."quantity"), 0)::bigint AS "copies",
+           COUNT(*)::int AS "count"
+    FROM "WorkbookSale" w
+    WHERE w."centerId" = ${centerId} AND w."voided" = false
+      ${teacherId ? Prisma.sql`AND w."teacherId" = ${teacherId}` : Prisma.empty}
+      ${instants.gte ? Prisma.sql`AND w."soldAt" >= ${instants.gte}` : Prisma.empty}
+      ${instants.lt ? Prisma.sql`AND w."soldAt" < ${instants.lt}` : Prisma.empty}`;
+  const row = rows[0];
+  if (!row || row.count === 0) return EMPTY_WORKBOOK_SALES;
+  return {
+    total: moneyNumber(row.total),
+    branchShare: moneyNumber(row.center),
+    teacherShare: moneyNumber(row.teacher),
+    copies: moneyNumber(row.copies),
+    sales: row.count,
+  };
 }
 
 // ── Expenses ────────────────────────────────────────────────────────────────

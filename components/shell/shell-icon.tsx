@@ -15,6 +15,7 @@ import {
   HandCoins,
   LayoutDashboard,
   Library,
+  NotebookText,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -52,6 +53,7 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   assistants: UserCog,
   workspaces: BriefcaseBusiness,
   earnings: Coins,
+  workbooks: NotebookText,
 };
 
 export function ShellIcon({

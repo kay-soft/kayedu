@@ -1,4 +1,4 @@
-import { BadgePercent, Banknote, GraduationCap, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
+import { BadgePercent, Banknote, GraduationCap, NotebookText, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { BranchRevenueTable } from "@/app/[locale]/(center)/analytics/branch-revenue-table";
@@ -31,6 +31,7 @@ import {
   revenueTotals,
   studentCounts,
   teacherCounts,
+  workbookSalesTotals,
 } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
@@ -41,6 +42,7 @@ import {
   revenueTotalsRollup,
   studentCountsRollup,
   teacherCountsRollup,
+  workbookSalesTotalsRollup,
 } from "@/lib/db/organizations";
 import { scoped } from "@/lib/db/scoped";
 import {
@@ -155,7 +157,7 @@ export default async function AnalyticsPage({
                 ? teacherVisibilityWindowFloor({ isPlatformAdmin: ctx.isPlatformAdmin, settings }, now)
                 : visibilityWindowFloor({ isPlatformAdmin: ctx.isPlatformAdmin, settings }, now),
             );
-            return { branch, range: { from: start, to: end } };
+            return { branch, range: { from: start, to: end }, timeZone: centreTimeZone(settings) };
           }),
         )
       ).filter((row): row is NonNullable<typeof row> => row !== null)
@@ -163,7 +165,7 @@ export default async function AnalyticsPage({
   const rollupBranchIds = rollupBranches?.map((row) => row.branch.id) ?? null;
   const rollupRanges = new Map(rollupBranches?.map((row) => [row.branch.id, row.range]) ?? []);
 
-  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, byStaff] =
+  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, byStaff, workbooks] =
     await Promise.all([
       rollupBranchIds
         ? revenueTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
@@ -190,10 +192,21 @@ export default async function AnalyticsPage({
         ? discountTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
         : discountTotals(prisma, centerId, range, filters.teacherId),
       rollupBranchIds ? Promise.resolve([]) : discountsByStaff(prisma, centerId, range, filters.teacherId),
+      // Y13 (D-Y13 item 5) — workbook sales from their frozen snapshots, each
+      // branch on its own calendar day; the branch share is branch revenue.
+      rollupBranches
+        ? workbookSalesTotalsRollup(
+            prisma,
+            rollupBranches.map((row) => ({ id: row.branch.id, timeZone: row.timeZone })),
+            rollupRanges,
+            filters.teacherId,
+          )
+        : workbookSalesTotals(prisma, centerId, range, timeZone, filters.teacherId),
     ]);
   const staffNames = await actorNames(prisma, centerId, byStaff.map((row) => row.userId));
 
-  const net = revenue.centerShare - expenses.total;
+  // Net: the branch's share of sessions and of workbook sales, less expenses (D-Y13 item 5).
+  const net = revenue.centerShare + workbooks.branchShare - expenses.total;
   const daysInRange =
     from && to ? Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1) : null;
   const avgPerPayment = revenue.paymentCount > 0 ? Math.round(revenue.collected / revenue.paymentCount) : 0;
@@ -312,9 +325,15 @@ export default async function AnalyticsPage({
                 label={t("revenue.net")}
                 value={formatMoney(net, locale)}
                 icon={net < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
-                zero={noRevenue && expenses.total === 0}
+                zero={noRevenue && expenses.total === 0 && workbooks.sales === 0}
                 zeroLabel={t("zeroHint")}
-                hint={filters.teacherId ? t("revenue.branchWide") : undefined}
+                hint={
+                  filters.teacherId
+                    ? t("revenue.branchWide")
+                    : workbooks.branchShare > 0
+                      ? t("revenue.netWithWorkbooks")
+                      : undefined
+                }
               />
             </>
           ) : null}
@@ -389,6 +408,32 @@ export default async function AnalyticsPage({
                 </CardContent>
               </Card>
             ) : null}
+          </PageSection>
+        ) : null}
+
+        {/* Y13 — workbook sales in the period: the total and, for whoever
+            sees profit, the two frozen shares. Only when there is one. */}
+        {workbooks.sales > 0 ? (
+          <PageSection
+            title={t("workbooks.title")}
+            description={t("workbooks.description", {
+              count: workbooks.copies,
+              countLabel: formatNumber(workbooks.copies, locale),
+            })}
+          >
+            <StatGrid count={showProfit ? 3 : 1}>
+              <StatCard
+                label={t("workbooks.total")}
+                value={formatMoney(workbooks.total, locale)}
+                icon={<NotebookText className="size-4" />}
+              />
+              {showProfit ? (
+                <>
+                  <StatCard label={t("workbooks.branchShare")} value={formatMoney(workbooks.branchShare, locale)} />
+                  <StatCard label={t("workbooks.teacherShare")} value={formatMoney(workbooks.teacherShare, locale)} />
+                </>
+              ) : null}
+            </StatGrid>
           </PageSection>
         ) : null}
 

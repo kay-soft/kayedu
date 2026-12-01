@@ -61,6 +61,8 @@ export const FORBIDDEN_AUDIT_KEYS: ReadonlySet<string> = new Set([
   "reason",
   "voidReason",
   "discountReason",
+  // Y13 (D-Y13): a walk-in's typed name on a workbook sale.
+  "buyerName",
   "note",
   "notes",
   "description",

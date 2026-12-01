@@ -222,6 +222,20 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Built through the real writers: the legacy period with `createPeriodSettlement(…, { legacyFixture: true })` (the only caller besides the gates — new periods are otherwise refused) and `approveSettlement`; every payout with `payTeacherForSession` at the session's end + 10 minutes, each with its `settlement.pay` audit row on its transaction. A re-run skips any session already holding a settlement. Al Nokhba has no settlements. `seed:verify` checks the shapes per Center 60 branch, the unsettled last seven days, the audit rows, and the SEC-2b claim invariants (one live claim per payment, total = live claims).
 
+## Workbooks (Y13)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Workbooks** (`manager.downtown@…` or `owner.center60@…`) | Two workbooks: **Physics revision workbook** (Mona El-Sayed, on one of her classes, EGP 120 a copy, a FIXED cut of EGP 20 a copy) and **Algebra problem book** (Hesham Mansour, EGP 80 a copy, a 25 % cut) | The list's filters (teacher, class, status), the cut column, on hand, sold and the position badges: Mona **Owed EGP 100**, Hesham **Paid ahead EGP 300** |
+| **Physics revision workbook** | 40 received; an EGP 300 advance; six copies sold over the last week (three students, one walk-in "Walk-in parent", Cash and InstaPay); an EGP 200 payout — **34 on hand**, earned EGP 600, owed EGP 100 | **Sell** (a student or a walk-in, a method) → **Print receipt**; **Void** a sale (the copies return); **Receive / Return / Adjust**; **Pay teacher** — the payout pre-filled with EGP 100 |
+| **Algebra problem book** | 30 received; four copies sold (one walk-in with no name); an EGP 240 payout of everything owed, then an EGP 300 advance — **26 on hand**, **paid ahead EGP 300** | Payout is disabled while nothing is owed; an advance; the summary strip |
+| Downtown → Workbooks as `receptionist.downtown@…` | The list and pages, **Sell** and **Void**, no New workbook / Edit / stock / Pay teacher; no cut column | `workbook.view` + `workbook.sell` without `workbook.manage` |
+| As `accountant.downtown@…` | The list and pages, read-only | `workbook.view` only (Owner can grant `workbook.manage`) |
+| Analytics (`owner`/`manager.downtown@…`), a range covering the last week | **Workbooks**: ten copies sold, EGP 1,040; branch EGP 200; teachers EGP 840 — and Net includes the branch share | That branch + teacher = total |
+| `/teacher/workbooks` as `teacher.downtown@…` (Mona) or `teacher.shared@…` (Hesham) | Their own workbook at Downtown: on hand, sold, earned, paid, **Owed to you EGP 100** / **Paid ahead EGP 300**; the nav item shows | Read-only; a teacher with no workbook (e.g. `teacher.nasrcity@…`, Salma) has no Workbooks item |
+
+- Built through the real writers (`createWorkbook`, `recordStockMovement`, `sellWorkbook`, `payWorkbookTeacher`), each with its audit row on its transaction, back-dated with an explicit time. A re-run finds each workbook by title and skips every step whose row exists. Nasr City and Al Nokhba have no workbooks. `seed:verify` checks both workbooks' teacher, cut, class, stock, sales (one walk-in), one advance and one payout, the position, every sale's split through `workbookSaleSplit`, no negative stock, and one audit row per write.
+
 ## Running it
 
 ```text

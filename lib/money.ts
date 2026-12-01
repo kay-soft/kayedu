@@ -229,3 +229,42 @@ function discountAmount(price: number, kind: DiscountKind, value: number): numbe
   }
   return value > MAX_PRICE_PIASTRES ? null : value;
 }
+
+// ── Workbooks (Y13, D-Y13) ──────────────────────────────────────────────────
+
+/** The most copies one workbook sale or stock movement may carry. */
+export const MAX_WORKBOOK_QUANTITY = 10_000;
+
+export type WorkbookSaleSplit = ShareSplit & {
+  /** unitPrice × quantity. */
+  amount: number;
+  /** The branch's cut of one copy (the `splitShare` of the unit price). */
+  centerPerCopy: number;
+  /** The teacher's part of one copy. */
+  teacherPerCopy: number;
+};
+
+/**
+ * **A workbook sale's split** (Y13, D-Y13 item 1): the branch's cut of ONE
+ * copy is the same rule a session uses (`splitShare` of the unit price — a
+ * FIXED cut is piastres per copy, a PERCENTAGE is rounded per copy with
+ * `Math.round`), then each side × quantity. So the shares always sum to the
+ * amount (a CHECK on `WorkbookSale` too), and a sale of n copies equals n
+ * sales of one. Server only, like every cut computation (CLAUDE.md rule 3);
+ * the result is frozen on the sale and never recomputed.
+ */
+export function workbookSaleSplit(
+  unitPrice: number,
+  quantity: number,
+  shareType: ShareType,
+  shareValue: number,
+): WorkbookSaleSplit {
+  const perCopy = splitShare(unitPrice, shareType, shareValue);
+  return {
+    amount: unitPrice * quantity,
+    centerShare: perCopy.centerShare * quantity,
+    teacherShare: perCopy.teacherShare * quantity,
+    centerPerCopy: perCopy.centerShare,
+    teacherPerCopy: perCopy.teacherShare,
+  };
+}

@@ -760,6 +760,16 @@
 
 ---
 
+## 78. Workbooks in a PERSONAL workspace
+
+**What it is.** The Y13 workbooks — stock received, sales at a set price, a receipt — for a teacher's own workspace: their own workbooks sold to their workspace students.
+
+**Why deferred.** Out of scope for Y13 by decision (D-Y13 item 7). The Y13 model is a branch keeping a teacher's copies and owing the teacher their share: in a workspace the teacher *is* the seller, so there is no branch cut, no position and no advance — only stock and sales, which is a different screen. `createWorkbook` refuses a PERSONAL centre (`workspaceNotAllowed`).
+
+**Depends on.** A workspace authorisation for it (`workspaceCan`, a fixed owner capability, and an assistant catalogue entry if assistants may sell — W-C3 / D-W17), the workspace payment method (W8c's hidden Cash), the workspace roster as the buyer list, and the teacher's Earnings showing workbook sales.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.

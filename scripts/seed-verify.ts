@@ -53,9 +53,15 @@ import { revenueTotalsRollup } from "../lib/db/organizations.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { activeChildLinks, hashFamilyCode } from "../lib/db/parents.ts";
 import { baselineGrantKeys, centerBaselineGaps, hasFullBaseline } from "../lib/db/provision.ts";
-import { discountedSplit, type DiscountInput } from "../lib/money.ts";
+import { discountedSplit, workbookSaleSplit, type DiscountInput } from "../lib/money.ts";
+import { workbookFigures } from "../lib/db/workbooks.ts";
 import { CENTER_NAV, TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV, navForExperience } from "../components/shell/nav.ts";
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV, EXPECTED_WORKSPACE_ONLY_TEACHER_NAV } from "./lib/expected-nav.ts";
+import {
+  EXPECTED_ASSISTANT_NAV,
+  EXPECTED_CENTER_NAV as SHARED_EXPECTED_CENTER_NAV,
+  EXPECTED_TEACHER_NAV,
+  EXPECTED_WORKSPACE_ONLY_TEACHER_NAV,
+} from "./lib/expected-nav.ts";
 import { SYSTEMS, seedGradeOrder, seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
 import { nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
@@ -109,13 +115,12 @@ function check(name: string, passed: boolean, detail = "") {
   }
 }
 
-/** What each role is MEANT to see in the centre nav (labelKeys, in order). Written out by hand. */
-const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = {
-  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  RECEPTIONIST: ["dashboard", "reception", "sessions", "students"],
-  ACCOUNTANT: ["dashboard", "analytics", "expenses"],
-};
+/**
+ * What each role is MEANT to see in the centre nav (labelKeys, in order) —
+ * the shared hand-written oracle (scripts/lib/expected-nav.ts; Y13 moved it
+ * there and added "workbooks").
+ */
+const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = SHARED_EXPECTED_CENTER_NAV;
 // U7: Calendar joins the teacher, student and parent nav. (Teacher list: scripts/lib/expected-nav.ts.)
 const EXPECTED_STUDENT_NAV = ["schedule", "calendar", "assessments", "discover", "reservations"];
 const EXPECTED_PARENT_NAV = ["schedule", "calendar"];
@@ -585,6 +590,84 @@ async function main() {
   );
   const discountAudits = await prisma.auditLog.count({ where: { action: "payment.discount", ...seedCenterWhere } });
   check("Each seeded discount wrote its payment.discount audit row", discountAudits >= downtownDiscounts.length, `${discountAudits} rows for ${downtownDiscounts.length} discounts`);
+
+  // ── Y13 (D-Y13): Downtown's workbooks ─────────────────────────────────
+  // Hand-written from prisma/seed.ts `seedWorkbooks`: Mona's FIXED-cut book
+  // ends owed EGP 100 (34 on hand); Hesham's 25% book ends paid ahead EGP 300
+  // (26 on hand).
+  const seededBooks = await prisma.workbook.findMany({
+    where: { center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
+    select: { id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true, classGroupId: true },
+  });
+  const bookTeacherMona = byEmail.get(mail("teacher.downtown"));
+  const bookTeacherHesham = byEmail.get(mail("teacher.shared"));
+  const expectedBooks = [
+    { title: "Physics revision workbook", teacher: bookTeacherMona, cut: "FIXED", withClass: true, onHand: 34, sold: 6, position: 10_000 },
+    { title: "Algebra problem book", teacher: bookTeacherHesham, cut: "PERCENTAGE", withClass: false, onHand: 26, sold: 4, position: -30_000 },
+  ] as const;
+  for (const expected of expectedBooks) {
+    const book = seededBooks.find((row) => row.title === expected.title);
+    if (!book) {
+      check(`Downtown: the workbook "${expected.title}" exists`, false);
+      continue;
+    }
+    const figure = (await workbookFigures(prisma, book.centerId, [book.id])).get(book.id);
+    const [kinds, walkIns, payKinds] = await Promise.all([
+      prisma.workbookStockMovement.count({ where: { workbookId: book.id, kind: "RECEIVED" } }),
+      prisma.workbookSale.count({ where: { workbookId: book.id, studentProfileId: null, voided: false } }),
+      prisma.workbookTeacherPayment.groupBy({ by: ["kind"], where: { workbookId: book.id }, _count: true }),
+    ]);
+    check(
+      `Downtown: "${expected.title}" — ${expected.teacher?.email ?? "?"}'s, a ${expected.cut} cut${expected.withClass ? " on one of their classes" : ""}`,
+      book.teacherId === expected.teacher?.id && book.centerShareType === expected.cut && (book.classGroupId !== null) === expected.withClass,
+    );
+    check(
+      `Downtown: "${expected.title}" — copies received, ${expected.sold} sold (one sale to a walk-in), ${expected.onHand} on hand`,
+      kinds >= 1 && walkIns >= 1 && figure?.sold === expected.sold && figure?.onHand === expected.onHand,
+      JSON.stringify(figure),
+    );
+    check(
+      `Downtown: "${expected.title}" — one advance and one payout; the teacher's position is ${expected.position}`,
+      payKinds.length === 2 && payKinds.every((row) => row._count === 1) && figure?.position === expected.position,
+      `position ${figure?.position}`,
+    );
+  }
+  check(
+    "Every workbook sale: branch share + teacher share = amount = unit price × copies",
+    (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w WHERE ${seedCenter("w")}
+      AND ("centerShareSnapshot" + "teacherShareSnapshot" <> "amount" OR "amount" <> "unitPriceSnapshot" * "quantity")`)) === 0,
+  );
+  const seededSales = await prisma.workbookSale.findMany({
+    where: { ...seedCenterWhere },
+    select: { quantity: true, unitPriceSnapshot: true, centerShareSnapshot: true, workbook: { select: { centerShareType: true, centerShareValue: true } } },
+  });
+  check(
+    `All ${seededSales.length} seeded workbook sales equal lib/money.ts's per-copy split for their workbook's cut`,
+    seededSales.every(
+      (sale) =>
+        workbookSaleSplit(sale.unitPriceSnapshot, sale.quantity, sale.workbook.centerShareType, sale.workbook.centerShareValue).centerShare ===
+        sale.centerShareSnapshot,
+    ),
+  );
+  check(
+    "No workbook has fewer than zero copies on hand",
+    (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND
+      COALESCE((SELECT SUM(CASE WHEN m."kind" = 'RECEIVED' THEN m."quantity" ELSE -m."quantity" END) FROM "WorkbookStockMovement" m WHERE m."workbookId" = b."id"), 0)
+      - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0) < 0`)) === 0,
+  );
+  const [saleRows, saleAudits, payRows, payAudits, stockRows, stockAudits] = await Promise.all([
+    prisma.workbookSale.count({ where: seedCenterWhere }),
+    prisma.auditLog.count({ where: { action: "workbook.sale", ...seedCenterWhere } }),
+    prisma.workbookTeacherPayment.count({ where: seedCenterWhere }),
+    prisma.auditLog.count({ where: { action: "workbook.teacher.pay", ...seedCenterWhere } }),
+    prisma.workbookStockMovement.count({ where: seedCenterWhere }),
+    prisma.auditLog.count({ where: { action: { startsWith: "workbook.stock." }, ...seedCenterWhere } }),
+  ]);
+  check(
+    "Each seeded workbook write wrote its audit row (sale, teacher payment, stock)",
+    saleAudits === saleRows && payAudits === payRows && stockAudits === stockRows,
+    `${saleAudits}/${saleRows} · ${payAudits}/${payRows} · ${stockAudits}/${stockRows}`,
+  );
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────
   check(

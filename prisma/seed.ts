@@ -78,6 +78,7 @@ import {
 } from "../lib/db/parents.ts";
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
+import { createWorkbook, payWorkbookTeacher, recordStockMovement, sellWorkbook } from "../lib/db/workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import type { DiscountInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
@@ -1450,6 +1451,157 @@ async function seedDiscounts(ctx: Centre, today: Date) {
   }
 }
 
+// ── Workbooks (Y13, D-Y13) ───────────────────────────────────────────────────
+
+type WorkbookStep =
+  | { kind: "receive"; quantity: number; daysAgo: number }
+  | { kind: "sale"; quantity: number; buyer: "student" | "walkIn"; studentIndex?: number; walkInName?: string; methodIndex: number; daysAgo: number }
+  | { kind: "pay"; payKind: "ADVANCE" | "PAYOUT"; amount: number; daysAgo: number };
+
+/**
+ * Y13 (D-Y13): two Downtown workbooks, through the real writers
+ * (`lib/db/workbooks.ts` — each write with its audit row on its own
+ * transaction), back-dated over the last week with an explicit `now`:
+ * 1. **Mona El-Sayed (teacher.downtown)** — "Physics revision workbook",
+ *    EGP 120 a copy, a FIXED cut of EGP 20 a copy, on one of her classes. 40
+ *    copies received, an EGP 300 advance, six copies sold (one to a
+ *    walk-in), then an EGP 200 payout: she is owed EGP 100.
+ * 2. **Hesham Mansour (teacher.shared)** — "Algebra problem book", EGP 80 a
+ *    copy, a 25% cut. 30 copies received, four sold (one to a walk-in), an
+ *    EGP 240 payout of everything owed, then an EGP 300 advance: paid ahead
+ *    EGP 300.
+ * Both e2e teachers therefore have a workbook, so their Workbooks nav item
+ * shows. RESUMABLE: a workbook is found by title; each step is skipped once
+ * its row exists (the receipt, the n-th sale, the payout, the advance), and
+ * the steps run in their planned order.
+ */
+async function seedWorkbooks(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const students = ctx.students.filter((student) => !student.login).slice(0, 4);
+  if (students.length < 4 || ctx.methods.length === 0) return;
+
+  const plans: {
+    title: string;
+    teacherKey: string;
+    price: number;
+    centerShareType: "FIXED" | "PERCENTAGE";
+    centerShareValue: number;
+    withClass: boolean;
+    steps: WorkbookStep[];
+  }[] = [
+    {
+      title: "Physics revision workbook",
+      teacherKey: "mona",
+      price: 12_000,
+      centerShareType: "FIXED",
+      centerShareValue: 2_000,
+      withClass: true,
+      steps: [
+        { kind: "receive", quantity: 40, daysAgo: 7 },
+        { kind: "pay", payKind: "ADVANCE", amount: 30_000, daysAgo: 7 },
+        { kind: "sale", quantity: 1, buyer: "student", studentIndex: 0, methodIndex: 0, daysAgo: 6 },
+        { kind: "sale", quantity: 2, buyer: "student", studentIndex: 1, methodIndex: 1, daysAgo: 5 },
+        { kind: "sale", quantity: 1, buyer: "walkIn", walkInName: "Walk-in parent", methodIndex: 0, daysAgo: 4 },
+        { kind: "sale", quantity: 2, buyer: "student", studentIndex: 2, methodIndex: 0, daysAgo: 2 },
+        { kind: "pay", payKind: "PAYOUT", amount: 20_000, daysAgo: 1 },
+      ],
+    },
+    {
+      title: "Algebra problem book",
+      teacherKey: "hesham",
+      price: 8_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 25,
+      withClass: false,
+      steps: [
+        { kind: "receive", quantity: 30, daysAgo: 6 },
+        { kind: "sale", quantity: 1, buyer: "student", studentIndex: 3, methodIndex: 0, daysAgo: 5 },
+        { kind: "sale", quantity: 2, buyer: "walkIn", methodIndex: 0, daysAgo: 4 },
+        { kind: "sale", quantity: 1, buyer: "student", studentIndex: 0, methodIndex: 1, daysAgo: 3 },
+        { kind: "pay", payKind: "PAYOUT", amount: 24_000, daysAgo: 2 },
+        { kind: "pay", payKind: "ADVANCE", amount: 30_000, daysAgo: 1 },
+      ],
+    },
+  ];
+
+  for (const plan of plans) {
+    const teacherId = ctx.teacherIds[plan.teacherKey];
+    if (!teacherId) continue;
+    let workbook = await prisma.workbook.findFirst({ where: { centerId, title: plan.title } });
+    if (!workbook) {
+      const classGroupId = plan.withClass ? (ctx.classes.find((row) => row.group.teacherId === teacherId)?.group.id ?? null) : null;
+      const created = await prisma.$transaction(
+        (tx) =>
+          createWorkbook(tx, {
+            centerId,
+            teacherId,
+            classGroupId,
+            title: plan.title,
+            price: plan.price,
+            centerShareType: plan.centerShareType,
+            centerShareValue: plan.centerShareValue,
+            actorUserId: manager,
+          }),
+        WRITE_TRANSACTION_OPTIONS,
+      );
+      if (!created.ok) throw new Error(`Workbook ${plan.title}: ${created.error}`);
+      workbook = await prisma.workbook.findFirstOrThrow({ where: { centerId, id: created.workbookId } });
+    }
+    const workbookId = workbook.id;
+    const [received, saleCount, advances, payouts] = await Promise.all([
+      prisma.workbookStockMovement.count({ where: { centerId, workbookId, kind: "RECEIVED" } }),
+      prisma.workbookSale.count({ where: { centerId, workbookId } }),
+      prisma.workbookTeacherPayment.count({ where: { centerId, workbookId, kind: "ADVANCE" } }),
+      prisma.workbookTeacherPayment.count({ where: { centerId, workbookId, kind: "PAYOUT" } }),
+    ]);
+
+    let saleIndex = 0;
+    let wrote = 0;
+    for (const step of plan.steps) {
+      const at = zonedDateTimeToUtc(dateKey(addDays(today, -step.daysAgo)), toMinutes("17:30"), ctx.tz);
+      if (step.kind === "receive") {
+        if (received > 0) continue;
+        const result = await prisma.$transaction(
+          (tx) => recordStockMovement(tx, { centerId, workbookId, kind: "RECEIVED", quantity: step.quantity, note: null, actorUserId: manager, now: at }),
+          WRITE_TRANSACTION_OPTIONS,
+        );
+        if (!result.ok) throw new Error(`Receive ${plan.title}: ${result.error}`);
+      } else if (step.kind === "sale") {
+        const index = saleIndex++;
+        if (index < saleCount) continue;
+        const method = ctx.methods[step.methodIndex] ?? ctx.methods[0];
+        const student = step.studentIndex !== undefined ? students[step.studentIndex] : undefined;
+        const result = await prisma.$transaction(
+          (tx) =>
+            sellWorkbook(tx, {
+              centerId,
+              workbookId,
+              quantity: step.quantity,
+              paymentMethodId: method.id,
+              buyer: step.buyer === "student" && student ? { kind: "student", studentProfileId: student.profileId } : { kind: "walkIn", name: step.walkInName ?? null },
+              actorUserId: receptionist,
+              now: at,
+            }),
+          WRITE_TRANSACTION_OPTIONS,
+        );
+        if (!result.ok) throw new Error(`Sell ${plan.title}: ${result.error}`);
+      } else {
+        if ((step.payKind === "ADVANCE" ? advances : payouts) > 0) continue;
+        const result = await prisma.$transaction(
+          (tx) => payWorkbookTeacher(tx, { centerId, workbookId, kind: step.payKind, amount: step.amount, note: null, actorUserId: manager, now: at }),
+          WRITE_TRANSACTION_OPTIONS,
+        );
+        if (!result.ok) throw new Error(`Pay ${plan.title}: ${result.error}`);
+      }
+      wrote += 1;
+    }
+    line(`  workbooks: "${plan.title}" (${wrote} step(s) written)`);
+  }
+}
+
 // ── Money and workflow ───────────────────────────────────────────────────────
 
 /**
@@ -2012,6 +2164,8 @@ async function main() {
     // Y11 — before the settlements, so a payout claims their net teacher share.
     await seedDiscounts(ctx, today);
     await seedSettlements(ctx, today, historyStart);
+    // Y13 — workbooks, their stock, sales and teacher payments.
+    await seedWorkbooks(ctx, today);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);

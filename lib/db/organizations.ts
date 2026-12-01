@@ -13,12 +13,14 @@ import {
   revenueTotals,
   studentCounts,
   teacherCounts,
+  workbookSalesTotals,
   type DateRange,
   type DiscountTotals,
   type ExpenseTotals,
   type RevenueTotals,
   type StudentCounts,
   type TeacherCounts,
+  type WorkbookSalesTotals,
 } from "./analytics.ts";
 import { sumMoney } from "./money-sums.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -110,6 +112,28 @@ export async function revenueByBranch(
     })),
   );
   return rows.sort((a, b) => b.collected - a.collected);
+}
+
+/**
+ * Y13 — every branch's workbook sales, read one branch at a time (each in its
+ * own timezone and its own clamped range) and summed in memory.
+ */
+export async function workbookSalesTotalsRollup(
+  db: Db,
+  branches: { id: string; timeZone: string }[],
+  range: BranchRange,
+  teacherId?: string | null,
+): Promise<WorkbookSalesTotals> {
+  const rows = await Promise.all(
+    branches.map((branch) => workbookSalesTotals(db, branch.id, rangeFor(range, branch.id), branch.timeZone, teacherId)),
+  );
+  return {
+    total: sumMoney(rows.map((row) => row.total)),
+    branchShare: sumMoney(rows.map((row) => row.branchShare)),
+    teacherShare: sumMoney(rows.map((row) => row.teacherShare)),
+    copies: sumMoney(rows.map((row) => row.copies)),
+    sales: sumMoney(rows.map((row) => row.sales)),
+  };
 }
 
 export async function expenseTotalsRollup(

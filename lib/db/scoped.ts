@@ -874,6 +874,87 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * never delete" rules; a generic `update`/`remove` here would be a way
      * around both.
      */
+    /**
+     * Workbooks (Y13, D-Y13) — read-only here; every write goes through
+     * `lib/db/workbooks.ts` with `centerId` (the money-writer shape), and the
+     * balances (on hand, sold, the teacher's position) are computed there
+     * over the whole history (`workbookFigures`) — a balance is a current
+     * position, not a historical read. The **row lists** obey the data
+     * window (rule 9): stock movements by `recordedAt`, sales by `soldAt`.
+     * Teacher payments are payout records and share the settlement
+     * carve-out (docs/01 §7), so they are never windowed.
+     */
+    workbooks: {
+      list: (where?: Prisma.WorkbookWhereInput) =>
+        prisma.workbook.findMany({
+          where: scopedWhere(centerId, where),
+          orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }],
+          include: { classGroup: sessionLabelSelect(centerId).classGroup },
+        }),
+
+      findById: (id: string) =>
+        prisma.workbook.findFirst({
+          where: scopedWhere(centerId, { id }),
+          include: { classGroup: sessionLabelSelect(centerId).classGroup },
+        }),
+
+      count: (where?: Prisma.WorkbookWhereInput) =>
+        prisma.workbook.count({ where: scopedWhere(centerId, where) }),
+    },
+
+    workbookStockMovements: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookStockMovement.findMany({
+          where: scopedWhere(centerId, {
+            workbookId,
+            ...(visibilityFloor ? { recordedAt: { gte: visibilityFloor } } : {}),
+          }),
+          orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
+          take,
+        }),
+    },
+
+    workbookSales: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookSale.findMany({
+          where: scopedWhere(centerId, {
+            workbookId,
+            ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
+          }),
+          orderBy: [{ soldAt: "desc" }, { id: "desc" }],
+          take,
+          include: {
+            studentProfile: {
+              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+            },
+          },
+        }),
+
+      /** One sale with its workbook — the receipt. Windowed like the list. */
+      findById: (id: string) =>
+        prisma.workbookSale.findFirst({
+          where: scopedWhere(centerId, {
+            id,
+            ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
+          }),
+          include: {
+            workbook: { select: { id: true, title: true, teacherId: true } },
+            studentProfile: {
+              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+            },
+          },
+        }),
+    },
+
+    workbookTeacherPayments: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookTeacherPayment.findMany({
+          where: scopedWhere(centerId, { workbookId }),
+          orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+          take,
+        }),
+    },
+
     paymentMethods: {
       /** Settings list: active first, then picker order. */
       list: () =>

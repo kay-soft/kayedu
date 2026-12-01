@@ -1,12 +1,31 @@
 /**
+ * What each centre role is MEANT to see in the centre nav (labelKeys, in
+ * order) on a branch with the provisioning baseline — hand-written, NOT
+ * derived from `CENTER_NAV`, the same oracle discipline as the teacher list
+ * below. One constant for `check:permissions`, `seed:verify` and
+ * `e2e/navigation.spec.ts` (Y13: they each kept a copy until then).
+ * Y13 (D-Y13): + "workbooks" (`workbook.view`) for all four, after Settlements.
+ */
+export const EXPECTED_CENTER_NAV = {
+  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "audit", "settings"],
+  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "audit", "settings"],
+  RECEPTIONIST: ["dashboard", "reception", "sessions", "students", "workbooks"],
+  ACCOUNTANT: ["dashboard", "analytics", "expenses", "workbooks"],
+} satisfies Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]>;
+
+/**
  * The teacher nav the gates expect — hand-written on purpose, NOT derived from
  * `TEACHER_NAV`, so it stays an independent oracle: if the real nav changes,
  * `check:permissions` and `seed:verify` fail until this list is updated too.
  * Shared so the two cannot drift apart (they did, at U9 — `profile`).
  * W7a (D-W36): + "assistants". W8a (D-W38): + "workspaces". W8d (D-W41): + "earnings".
  * Y9 (D-Y09): + "centers" (the centre directory, for every teacher).
+ * Y13 (D-Y13): + "workbooks" (`workbook.own.view`, TEACHER baseline). This is
+ * the nav a role may see; the shell also hides Workbooks for a teacher with
+ * no workbook (`withoutEmptyWorkbooks`), so the e2e teachers both have one
+ * in the seed.
  */
-export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "centers", "assessments", "approvals", "earnings", "settlements", "assistants", "workspaces", "profile"];
+export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "centers", "assessments", "approvals", "earnings", "settlements", "workbooks", "assistants", "workspaces", "profile"];
 
 /**
  * The minimal shell of a teacher with no branch but a PERSONAL workspace —
