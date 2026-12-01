@@ -529,10 +529,38 @@ async function main() {
   const changes = await prisma.sessionAttendanceChange.count({ where: seedCenterWhere });
   check("The live absent-switch voids left change-log rows", voided === 0 || changes >= voided, `${voided} voided, ${changes} change rows`);
   const settlementStates = await prisma.settlement.groupBy({ by: ["status"], where: seedCenterWhere, _count: { _all: true } });
+  // Y12 (D-Y12): per-session PAID settlements on history days, the last 7
+  // days unsettled, and one legacy APPROVED period per Center 60 branch.
   check(
-    "Settlements cover PAID, APPROVED and DRAFT",
-    ["PAID", "APPROVED", "DRAFT"].every((status) => settlementStates.some((row) => row.status === status)),
+    "Settlements: per-session PAID ones and a legacy APPROVED one, no new DRAFT",
+    ["PAID", "APPROVED"].every((status) => settlementStates.some((row) => row.status === status)) &&
+      !settlementStates.some((row) => row.status === "DRAFT"),
     settlementStates.map((row) => `${row._count._all} ${row.status}`).join(", "),
+  );
+  for (const slug of ["downtown", "nasr-city"]) {
+    const branchWhere = { center: { slug: { contains: slug } }, ...seedCenterWhere };
+    const [legacyApproved, perSession, paidSteps] = await Promise.all([
+      prisma.settlement.count({ where: { ...branchWhere, status: "APPROVED", sessionId: null } }),
+      prisma.settlement.count({ where: { ...branchWhere, status: "PAID", sessionId: { not: null } } }),
+      prisma.settlement.count({
+        where: { ...branchWhere, status: "PAID", sessionId: { not: null }, OR: [{ approvedAt: null }, { paidAt: null }, { paidBy: null }] },
+      }),
+    ]);
+    check(
+      `Center 60 — ${slug}: one legacy APPROVED period settlement and per-session PAID ones, each stamped approved and paid`,
+      legacyApproved === 1 && perSession > 0 && paidSteps === 0,
+      `${legacyApproved} legacy approved, ${perSession} per-session paid, ${paidSteps} missing a stamp`,
+    );
+  }
+  check(
+    "The last 7 days are left unsettled (no per-session settlement on a session dated within them)",
+    (await count(`SELECT COUNT(*)::int AS n FROM "Settlement" st JOIN "Session" s ON s."id" = st."sessionId"
+      WHERE ${seedCenter("st")} AND st."status" <> 'CANCELLED' AND s."date" > (now() AT TIME ZONE 'Africa/Cairo')::date - 8`)) === 0,
+  );
+  check(
+    "Each one-step payout wrote its settlement.pay audit row",
+    (await count(`SELECT COUNT(*)::int AS n FROM "Settlement" st WHERE ${seedCenter("st")} AND st."status" = 'PAID' AND st."sessionId" IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."entityId" = st."id" AND a."action" = 'settlement.pay')`)) === 0,
   );
 
   // ── Y11 (D-Y11): Downtown's discounts ─────────────────────────────────
@@ -583,9 +611,8 @@ async function main() {
       WHERE c."releasedAt" IS NULL AND (p."voided" OR p."teacherId" <> st."teacherId" OR p."centerId" <> st."centerId" OR c."centerId" <> st."centerId")`)) === 0,
   );
   check(
-    "A cancelled settlement holds no live claim, and the demo has one (D-16)",
-    (await count(`SELECT COUNT(*)::int AS n FROM "SettlementClaim" c JOIN "Settlement" st ON st."id" = c."settlementId" WHERE st."status" = 'CANCELLED' AND c."releasedAt" IS NULL`)) === 0 &&
-      settlementStates.some((row) => row.status === "CANCELLED"),
+    "A cancelled settlement holds no live claim (D-16)",
+    (await count(`SELECT COUNT(*)::int AS n FROM "SettlementClaim" c JOIN "Settlement" st ON st."id" = c."settlementId" WHERE st."status" = 'CANCELLED' AND c."releasedAt" IS NULL`)) === 0,
   );
   check(
     "Every session carries its frozen timezone (D-14)",

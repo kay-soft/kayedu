@@ -1374,8 +1374,9 @@
       "discountRefunded": "تم استرداده لاحقًا"
     },
     "settlement": {
-      "status": "التسوية: {status}",
-      "notClosedHint": "يمكن تسوية حصة المدرس بعد إنهاء الحصة."
+      "notClosedHint": "يمكن تسوية حصة المدرس بعد إنهاء الحصة.",
+      "paid": "تم دفع {amount} للمدرس في {date}.",
+      "notSettled": "لم تُدفع حصة المدرس ({amount}) بعد."
     },
     "errors": {
       "forbidden": "غير مسموح لك بفعل هذا.",
@@ -2063,27 +2064,12 @@
   },
   "Settlements": {
     "title": "تسويات المدرّسين",
-    "subtitle": "سجل مستحقات المدرّس — حصة حصة واحدة، أو تجميع فترة زمنية. كل إجمالي مُشتق من لقطات الدفعات المجمّدة ولا يُعاد حسابه أبدًا.",
-    "createPeriodTitle": "إنشاء تسوية لفترة",
-    "createPeriodDescription": "يجمع حصة مدرّس واحد من لقطات حصة المدرّس المجمّدة خلال فترة زمنية في تسوية جديدة بحالة \"مسودة\".",
-    "createPeriod": "إنشاء التسوية",
-    "created": "تم إنشاء التسوية.",
-    "noTeachers": "لا يوجد مدرّسون نشطون في هذا الفرع بعد.",
-    "registerTitle": "التسويات",
-    "registerDescription": "كل تسوية في هذا الفرع — اعتمدها، ثم ضعها كمدفوعة، بالترتيب.",
-    "empty": "لا توجد تسويات بعد.",
+    "subtitle": "ادفع للمدرس عن كل حصة مغلقة بخطوة واحدة، ثم اطبع الإيصال. كل مبلغ مأخوذ من المدفوعات المثبتة.",
     "unknownTeacher": "مدرّس سابق",
     "approve": "اعتماد",
     "markPaid": "وضعها كمدفوعة",
-    "settleThisSession": "تسوية حصة المدرّس في هذه الحصة",
-    "sessionSettled": "تمت تسوية حصة المدرّس في هذه الحصة.",
     "scopeSession": "{class} · {date}",
     "scopePeriod": "{from} – {to}",
-    "fields": {
-      "teacher": "المدرّس",
-      "from": "من",
-      "to": "إلى"
-    },
     "status": {
       "DRAFT": "مسودة",
       "APPROVED": "معتمدة",
@@ -2091,8 +2077,8 @@
       "CANCELLED": "ملغاة"
     },
     "teacherTitle": "تسوياتي",
-    "teacherSubtitle": "ما دُفع لك وما هو مستحق — عبر كل فرع تُدرّس فيه.",
-    "teacherEmpty": "لا توجد تسويات مسجَّلة لك بعد.",
+    "teacherSubtitle": "ما دفعه لك كل فرع عن كل حصة، وما زال يحتجزه.",
+    "teacherEmpty": "لا حصص مغلقة لك فيها حصة في هذه الفترة.",
     "errors": {
       "forbidden": "غير مسموح لك بفعل هذا.",
       "pickBranch": "اختر فرعًا أولًا. لا يمكن تعديل بيانات فرع واحد من الإدارة الكاملة.",
@@ -2110,11 +2096,14 @@
       "rangeTooLong": "يمكن أن تغطي التسوية ٣٦٦ يومًا على الأكثر.",
       "totalTooLarge": "هذا الإجمالي أكبر من أن يُسجَّل في تسوية واحدة — قسّم الفترة.",
       "workspaceNotSettled": "مساحة العمل الخاصة بالمدرس لا تُسوّى أبدًا — مدفوعاتها للمدرس بالفعل.",
-      "required": "هذا الحقل مطلوب."
+      "required": "هذا الحقل مطلوب.",
+      "nothingToPay": "حصة المدرس من هذه الحصة صفر — لا شيء للدفع.",
+      "amountChanged": "تغيّر المبلغ منذ تحميل الصفحة. راجع الصف ثم ادفع مجددًا.",
+      "periodSettlementsRetired": "لم تعد تُنشأ تسويات الفترات. ادفع عن كل حصة من عرض اليوم في التسويات.",
+      "listChanged": "تغيّرت قائمة هذا المدرس منذ تحميلها، فلم يُدفع شيء. راجعها وحاول مرة أخرى.",
+      "tooManySessions": "عدد الحصص كبير جدًا لدفعة واحدة. اختر فترة أقصر."
     },
-    "emptyHint": "التسوية تجمع ما استحقه المدرّس خلال فترة. أنشئ أول تسوية بالأسفل.",
-    "teacherEmptyHint": "عندما يسوّي الفرع مستحقاتك تظهر كل تسوية هنا مع حالتها.",
-    "periodClosedOnlyHint": "تُحتسب الحصص المغلقة فقط. الحصة التي ما زالت جارية اليوم لا تُحتسب — تلتقطها تسوية لاحقة لنفس الأيام بعد انتهائها (كل دفعة تُسوّى مرة واحدة).",
+    "teacherEmptyHint": "عندما يدفع لك الفرع عن حصة، تظهر هنا مع يوم الدفع.",
     "cancelDraft": "إلغاء المسودة",
     "ownSettlementHint": "أنت من أنشأ هذه التسوية، لذا يعتمدها ويدفعها المالك أو مدير آخر.",
     "confirm": {
@@ -2124,6 +2113,105 @@
       "approveBody": "إجماليها هو مجموع المدفوعات التي تضمّها. بعد الاعتماد يمكن تعليمها مدفوعة، ولا تعود مسودة.",
       "payTitle": "تعليم هذه التسوية مدفوعة؟",
       "payBody": "الدفع نهائي — لا توجد حالة مدفوعة جزئيًا أو غير مدفوعة. علّمها فقط بعد أن يتسلّم المدرّس المبلغ."
+    },
+    "presets": {
+      "day": "اليوم",
+      "yesterday": "أمس",
+      "7d": "آخر ٧ أيام",
+      "30d": "آخر ٣٠ يومًا"
+    },
+    "filters": {
+      "teacher": "المدرس",
+      "allTeachers": "كل المدرسين",
+      "heldOnly": "غير المسوّاة فقط"
+    },
+    "invalidPeriod": "تعذّرت قراءة هذه الفترة (أقصى مدى ٩٢ يومًا)، فتُعرض الفترة الافتراضية.",
+    "clamped": "الأيام قبل {date} خارج نافذة بيانات هذا الفرع، فلا تُعرض.",
+    "stats": {
+      "closed": "حصص مغلقة",
+      "paid": "مدفوع للمدرسين",
+      "held": "لم يُسوَّ بعد"
+    },
+    "columns": {
+      "session": "الحصة",
+      "attended": "الحضور",
+      "collected": "المحصَّل",
+      "discounts": "الخصومات",
+      "branchShare": "حصة الفرع",
+      "teacherShare": "حصة المدرس",
+      "status": "الحالة"
+    },
+    "noDiscounts": "—",
+    "discountBranch": "الفرع {amount}",
+    "discountTeacher": "المدرس {amount}",
+    "state": {
+      "notClosed": "لم تُغلق بعد",
+      "notSettled": "غير مسوّاة",
+      "nothingToPay": "لا شيء للدفع",
+      "settled": "مسوّاة",
+      "olderPending": "ضمن تسوية سابقة"
+    },
+    "settledInPeriod": "فترة {from} – {to}",
+    "settledBy": "{name} · {date}",
+    "unknownPerson": "أحد الموظفين",
+    "olderPendingHint": "أكملها من «التسويات السابقة» بالأسفل.",
+    "offSchedule": "أُلغيت أو نُقلت — المال الذي حُصّل فيها يبقى هنا.",
+    "payTeacher": "ادفع للمدرس",
+    "payConfirmTitle": "دفع {amount} إلى {teacher}؟",
+    "payConfirmBody": "يسجّل هذا حصة المدرس من هذه الحصة كمدفوعة الآن وباسمك. الدفع نهائي. سلّم المبلغ نقدًا ثم اطبع الإيصال ليوقّع عليه المدرس.",
+    "payConfirm": "ادفع {amount}",
+    "printSlip": "اطبع الإيصال",
+    "paidToast": "تم دفع {amount}. اطبع الإيصال من الصف.",
+    "paidAllToast": "تم دفع {count, plural, one {حصة واحدة} two {حصتين} few {{count, number, arab} حصص} many {{count, number, arab} حصة} other {{count, number, arab} حصة}} · {amount}.",
+    "emptyDay": "لا حصص في هذه الفترة.",
+    "emptyDayHint": "اختر يومًا آخر، أو فعّل «غير المسوّاة فقط» لترى ما لم يُدفع بعد.",
+    "dayCount": "{count, plural, one {حصة واحدة} two {حصتان} few {{count, number, arab} حصص} many {{count, number, arab} حصة} other {{count, number, arab} حصة}}",
+    "held": {
+      "empty": "لا مبالغ محتجزة للمدرسين في هذه الفترة.",
+      "emptyHint": "كل حصة مغلقة لها حصة للمدرس تم دفعها.",
+      "teacherTotal": "{count, plural, one {حصة واحدة} two {حصتان} few {{count, number, arab} حصص} many {{count, number, arab} حصة} other {{count, number, arab} حصة}} · {amount} محتجزة",
+      "payAll": "ادفع الكل لـ{teacher}",
+      "payAllTitle": "دفع {amount} إلى {teacher} عن {count, plural, one {حصة واحدة} two {حصتين} few {{count, number, arab} حصص} many {{count, number, arab} حصة} other {{count, number, arab} حصة}}؟",
+      "payAllBody": "لكل حصة تسوية مدفوعة وإيصال خاص بها. إذا تغيّر شيء في هذه القائمة منذ تحميلها، فلن يُدفع شيء ويمكنك مراجعتها مرة أخرى.",
+      "payAllConfirm": "ادفع {amount}"
+    },
+    "older": {
+      "title": "التسويات السابقة",
+      "description": "تسويات أُنشئت قبل الدفع لكل حصة. أكمل المسودات والمعتمدة هنا؛ وتبقى تسويات الفترات المدفوعة للسجل.",
+      "toFinish": "بانتظار الإكمال",
+      "paidPeriods": "تسويات فترات مدفوعة ({count, number, arab})",
+      "paidOn": "دُفعت {date}"
+    },
+    "slip": {
+      "title": "إيصال دفع للمدرس",
+      "hint": "صفحة واحدة لكل حصة — يوقّع عليها المدرس عند استلام المبلغ.",
+      "print": "اطبع الإيصال",
+      "back": "التسويات",
+      "printedOn": "طُبع في {date}",
+      "branch": "الفرع",
+      "teacher": "المدرس",
+      "session": "الحصة",
+      "date": "التاريخ",
+      "time": "الوقت",
+      "attended": "الحضور",
+      "collected": "المحصَّل",
+      "discountsBranch": "خصومات تحمّلها الفرع",
+      "discountsTeacher": "خصومات تحمّلها المدرس",
+      "branchShare": "حصة الفرع",
+      "teacherSharePaid": "حصة المدرس المدفوعة",
+      "paidBy": "دفعها",
+      "paidAt": "وقت الدفع",
+      "periodLabel": "سُوّيت ضمن",
+      "period": "تسوية الفترة {from} – {to}",
+      "signatureTeacher": "توقيع المدرس",
+      "signatureStaff": "توقيع من دفع"
+    },
+    "teacher": {
+      "invalidPeriod": "تعذّرت قراءة هذه الفترة، فتُعرض آخر ٣٠ يومًا.",
+      "branchTotals": "مسوّى {settled} · محتجز لدى الفرع {held}",
+      "settled": "مسوّاة",
+      "held": "محتجزة لدى الفرع",
+      "paidOn": "دُفعت {date}"
     }
   },
   "Settings": {

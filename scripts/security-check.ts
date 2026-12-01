@@ -1717,7 +1717,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const t6 = await member("m-teacher6", "TEACHER");
     const a = await paidPastSession(3, 2, t6.id);
     const period = (client: PrismaClient, from: Date, to: Date, options: { now?: Date } = {}) =>
-      client.$transaction((tx) => createPeriodSettlement(tx, centerId, t6.id, from, to, managerA.id, options), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
+      client.$transaction((tx) => createPeriodSettlement(tx, centerId, t6.id, from, to, managerA.id, { ...options, legacyFixture: true }), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
     const races = await Promise.all([period(deskA, daysAgo(2), daysAgo(2)), period(deskB, daysAgo(2), daysAgo(2))]);
     const live = () => prisma.settlement.findMany({ where: { centerId, teacherId: t6.id, status: { not: "CANCELLED" } } });
     const afterRace = (await live()).reduce((n, s) => n + s.totalAmount, 0);
@@ -1765,7 +1765,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const t23 = await member("m-teacher23", "TEACHER");
     const p = await paidPastSession(2, 6, t23.id);
     const make = (from: Date, to: Date) =>
-      prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t23.id, from, to, managerA.id), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
+      prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t23.id, from, to, managerA.id, { legacyFixture: true }), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
     const future = await make(daysAgo(10), dayMarker("9999-12-31"));
     const tooLong = await make(addDays(daysAgo(1), -400), daysAgo(1));
     const zod9999 = createPeriodSettlementSchema.safeParse({ locale: "en", teacherId: t23.id, from: "2026-10-01", to: "9999-12-31" });
@@ -1784,10 +1784,10 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     ];
   });
 
-  await assertSec("SEC-18", "a non-owner cannot approve or pay a settlement they created; an owner may, flagged (D-12)", async () => {
+  await assertSec("SEC-18", "a non-owner cannot approve or pay a legacy (DRAFT/APPROVED) settlement they created; an owner may, flagged (D-12; since Y12 legacy rows only — Pay teacher is one step, D-Y12)", async () => {
     const t18 = await member("m-teacher18", "TEACHER");
     await paidPastSession(1, 7, t18.id);
-    const created = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(7), daysAgo(7), managerA.id));
+    const created = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(7), daysAgo(7), managerA.id, { legacyFixture: true }));
     if (!created.ok) return [["fixture settlement", false]];
     const id = created.settlement.id;
     const selfApprove = await prisma.$transaction((tx) => approveSettlement(tx, centerId, id, { userId: managerA.id, isOwner: false }));
@@ -1795,7 +1795,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const selfPay = await prisma.$transaction((tx) => paySettlement(tx, centerId, id, { userId: managerA.id, isOwner: false }));
     const otherPay = await prisma.$transaction((tx) => paySettlement(tx, centerId, id, { userId: managerB.id, isOwner: false }));
     await paidPastSession(1, 8, t18.id);
-    const ownerMade = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(8), daysAgo(8), owner.id));
+    const ownerMade = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(8), daysAgo(8), owner.id, { legacyFixture: true }));
     const ownerSelf = ownerMade.ok ? await prisma.$transaction((tx) => approveSettlement(tx, centerId, ownerMade.settlement.id, owner1)) : null;
     const actions = read("app/[locale]/(center)/settlements/actions.ts");
     return [

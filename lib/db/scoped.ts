@@ -15,6 +15,7 @@ import type {
 import { prisma as sharedClient } from "./client.ts";
 import * as catalog from "./catalog.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabel } from "../catalog.ts";
+import { sessionLabelSelect } from "../session-label.ts";
 import {
   TEACHER_LIST_SELECT,
   studentListSelect,
@@ -45,6 +46,7 @@ import {
 import { listSessionAttendanceChanges } from "./session-lifecycle.ts";
 import { loadRoomLinks } from "./room-sets.ts";
 import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
+import { boardSessionSelect } from "./settlement-board.ts";
 import { listCenterTerms } from "./terms.ts";
 import { BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { centreTimeZone, todayInTimezone } from "../scheduling.ts";
@@ -755,6 +757,49 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
       /** A single session's settlement, if one was drafted (carved out of the window). */
       findForSession: (sessionId: string) =>
         prisma.settlement.findFirst({ where: scopedWhere(centerId, { sessionId }) }),
+
+      /**
+       * Y12 (D-Y12) — the day view's sessions: every session dated in
+       * [from, to] (one teacher's, when given), oldest first. They are
+       * **sessions**, so the data-visibility window applies like on every
+       * session read (rule 9); the money and the settlement of each are added
+       * by `lib/db/settlement-board.ts`. On the opt-out object
+       * (`scopedIgnoringVisibilityWindow(ctx, "settlement")`) it is the slip's
+       * read of a paid session's record.
+       */
+      boardSessions: (args: { from?: Date; to?: Date; teacherId?: string; sessionId?: string }) =>
+        prisma.session.findMany({
+          where: scopedWhere(
+            centerId,
+            sessionInWindow({
+              ...(args.from || args.to ? { date: { gte: args.from, lte: args.to } } : {}),
+              ...(args.teacherId ? { teacherId: args.teacherId } : {}),
+              ...(args.sessionId ? { id: args.sessionId } : {}),
+            }),
+          ),
+          orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+          select: boardSessionSelect(centerId),
+          // A month of a busy branch is a few hundred; the range is capped too.
+          take: 3000,
+        }),
+
+      /**
+       * Y12 (D-Y12 item 5) — the Older settlements panel: every legacy
+       * DRAFT/APPROVED settlement (finished there until none are left) and
+       * every PAID **period** settlement (read-only history). Carved out of
+       * the window like every settlement read.
+       */
+      listOlder: () =>
+        prisma.settlement.findMany({
+          where: scopedWhere(centerId, {
+            OR: [{ status: { in: ["DRAFT", "APPROVED"] } }, { status: "PAID", sessionId: null }],
+          } satisfies Prisma.SettlementWhereInput),
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          include: {
+            session: { select: { date: true, ...sessionLabelSelect(centerId) } },
+          },
+          take: 200,
+        }),
     },
 
     // ── Academic / config master data (docs/01-data-model.md §2) ───────────

@@ -44,7 +44,7 @@ app/
       analytics/                 # date filters + by-teacher breakdown, reads lib/db/analytics.ts (M6)
       expenses/                  # category CRUD + append-and-audit ledger, same date filters (M6)
       approvals/                 # combined ChangeRequest/Reservation review queue, OWNER/MANAGER only
-      settlements/              # teacher payout register, DRAFT→APPROVED→PAID (M14)
+      settlements/              # the day view: Pay teacher (one step, PAID), Pay all, Older settlements (M14; Y12)
       conflicts/actions.ts      # checkSlotConflictsAction — read-only live conflict preview (R3, §11)
       settings/                 # the configuration shell + its sub-nav
         rooms/                  # general (default cut, timeout, late, tz) is /settings;
@@ -60,7 +60,7 @@ app/
                                 # (the data-visibility window is a card on /settings itself — M19)
     (teacher)/teacher/          # /teacher/dashboard, /teacher/sessions, /teacher/students, /teacher/classes (M7)
                                 #   + /teacher/approvals, /teacher/centers (directory, M15), /teacher/profile (photo per branch + class covers, U9),
-                                #     /teacher/settlements (M14)
+                                #     /teacher/settlements (M14; per session since Y12)
     (student)/                  # layout.tsx wires the skippable rating pop-up (delivered M17) —
                                 #   it spans every /student/* page, not one of them
       actions.ts                # submit/skip rating actions, identity-scoped (delivered M17)
@@ -86,7 +86,8 @@ app/
                                 #   + /admin/organizations, /admin/organizations/[id] (branch limits, F1 —
                                 #     reached from a button on /admin/centers, not the sidebar)
     (print)/                    # role-gated print views, no app shell — students/[id]/{card,paper} (M3),
-                                 # teacher/sessions/[id]/print (M7), sessions/[id]/print (staff receipt, R2);
+                                 # teacher/sessions/[id]/print (M7), sessions/[id]/print (staff receipt, R2),
+                                 # settlements/[sessionId]/slip (the teacher payment slip, Y12);
                                  # layout accepts "center" or "teacher"
                                  # experience, then each page resolves its own tighter context
   api/                          # signing routes only — logos/[centerId] (F8, SEC-53), teacher-photos/[centerId]/[teacherUserId]
@@ -204,8 +205,11 @@ lib/
                                   #   moveCatalogGrade / reorderCatalogGrades — the grade order (Y7)
     people-filters.ts             # the Students / Teachers list filters as where fragments: status, grade on file,
                                   #   "taught at this branch" (centerId on the class itself) (Y7)
-    settlements.ts                # the ONLY Settlement writes — DRAFT→APPROVED→PAID, totals derived from
-                                  #   frozen snapshots of CLOSED sessions, never recomputed (M14, R2)
+    settlements.ts                # the ONLY Settlement writes — Pay teacher (one closed session, PAID in one
+                                  #   step, Y12), legacy DRAFT→APPROVED→PAID; totals derived from frozen snapshots
+                                  #   of CLOSED sessions, never recomputed (M14, R2); new periods refused (Y12)
+    settlement-board.ts           # the day view's reads: per session collected, discounts, shares, payable and
+                                  #   who settled it, from the frozen snapshots + live claims (Y12)
     refunds.ts                    # the ONLY Refund writes — original Payment row never touched (M14)
     ratings.ts                    # SessionRating writes + the average-only aggregate; never exposes a rater (delivered M17)
     parents.ts                    # family links (F3): codes issued/accepted/revoked, hash-only, slots, the only
@@ -300,7 +304,8 @@ scripts/
   permissions-check.ts           # matrix resolution, deny-by-default, OWNER-only granting, grantable ceiling, session invalidation, teacher-detail leak (M12);
                                  #   P1: the provisioning baseline, both creation paths through it, the nav a fresh centre gives each role, nav ⇄ page-gate alignment
   catalog-check.ts               # catalog is global, a centre edits only its own per-language names/price; platform-admin-only writes, delete/deactivate rules, bilingual resolution (M13, R8)
-  settlements-check.ts           # settlement totals derive from frozen snapshots; refund arithmetic on revenue + both shares (M14)
+  settlements-check.ts           # settlement totals derive from frozen snapshots; refund arithmetic on revenue + both shares (M14);
+                                 #   Pay teacher one step, Pay all all-or-none, periods refused, the day view's figures (Y12)
   enrollment-check.ts            # block scopes, 7-day cooling-off, capacity cap vs. uncapped attendance, full-window reschedule (M15)
   parent-check.ts                # family links (F3): hash-only codes, single use under concurrency, every refusal,
                                  #   revocation (never by the student), rate limit, never a superset, no write path

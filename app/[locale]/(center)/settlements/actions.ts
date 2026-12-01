@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import type { Prisma, Settlement } from "@prisma/client";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
@@ -12,15 +13,18 @@ import {
   approveSettlement,
   cancelSettlement,
   createPeriodSettlement,
-  createSessionSettlement,
   paySettlement,
+  payTeacherForSession,
+  payTeacherForSessions,
   type SettlementActor,
+  type SettlementWriteError,
 } from "@/lib/db/settlements";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   createPeriodSettlementSchema,
   createSessionSettlementSchema,
+  payAllForTeacherSchema,
   settlementIdSchema,
   type SettlementActionState,
 } from "@/lib/validation/settlements";
@@ -38,6 +42,12 @@ import {
  * be cancelled, releasing them (D-16); and a non-OWNER may not approve or pay
  * a settlement they created (D-12) — an OWNER may, and that row is audited
  * `selfApproved: true`.
+ *
+ * Y12 (D-Y12): settling is **Pay teacher** — one closed session, already PAID,
+ * in one step (`createSessionSettlementAction`), or "Pay all for <teacher>"
+ * (`payAllForTeacherAction`). Approve / pay / cancel remain for the legacy
+ * DRAFT and APPROVED rows the Older settlements panel lists, with D-12 as
+ * before; a new period settlement is refused.
  */
 
 const FORBIDDEN: SettlementActionState = { error: "forbidden" };
@@ -51,6 +61,7 @@ async function settlementScope(): Promise<TenantContext | PickBranch | null> {
 
 function revalidateSettlements(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerSettlements}`);
+  revalidatePath(`/${locale}${ROUTES.teacherSettlements}`);
 }
 
 /** The acting user, and whether they are an OWNER of this centre (D-12). */
@@ -63,7 +74,14 @@ function isUniqueViolation(error: unknown): boolean {
   return error instanceof Object && "code" in error && (error as { code?: string }).code === "P2002";
 }
 
-/** The "pay cash right after this session" shape — also called from the session detail page. */
+/**
+ * **Pay teacher (Y12, D-Y12 item 2)** — one closed session's teacher share,
+ * settled already PAID in one step: the settlement (approved and paid by the
+ * actor, now), its claims and its `settlement.pay` audit row (ids and the
+ * amount, D-20) in one transaction. Kept under its M14 name, which the
+ * session page and the gates know: it still creates the session's
+ * settlement. `expectedTotal` is what the confirm showed.
+ */
 export async function createSessionSettlementAction(
   _state: SettlementActionState,
   formData: FormData,
@@ -74,31 +92,18 @@ export async function createSessionSettlementAction(
 
   const parsed = createSessionSettlementSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
-  const { locale, sessionId } = parsed.data;
+  const { locale, sessionId, expectedTotal } = parsed.data;
 
-  let result: Awaited<ReturnType<typeof createSessionSettlement>>;
+  // Rule 9: a session outside the data-visibility window is not this
+  // screen's to pay — the same "not found" a direct URL gets.
+  if (!(await scoped(ctx).sessions.findById(sessionId))) return { error: "sessionNotFound" };
+
+  let result: Awaited<ReturnType<typeof payTeacherForSession>>;
   try {
     result = await prisma.$transaction(async (tx) => {
-      const created = await createSessionSettlement(tx, ctx.center.id, sessionId, ctx.user.id);
-      if (created.ok) {
-        await writeAuditLog(
-          {
-            centerId: ctx.center.id,
-            actorUserId: ctx.user.id,
-            action: "settlement.create",
-            entityType: "Settlement",
-            entityId: created.settlement.id,
-            after: {
-              teacherId: created.settlement.teacherId,
-              sessionId: created.settlement.sessionId,
-              totalAmount: created.settlement.totalAmount,
-              claimedPayments: created.claimedPayments,
-            },
-          },
-          tx,
-        );
-      }
-      return created;
+      const paid = await payTeacherForSession(tx, ctx.center.id, sessionId, ctx.user.id, { expectedTotal });
+      if (paid.ok) await auditOneStepPay(tx, ctx, paid.settlement, paid.claimedPayments);
+      return paid;
     }, WRITE_TRANSACTION_OPTIONS);
   } catch (error) {
     if (isUniqueViolation(error)) return { error: "sessionAlreadySettled" };
@@ -108,10 +113,102 @@ export async function createSessionSettlementAction(
 
   revalidateSettlements(locale);
   revalidatePath(`/${locale}${ROUTES.centerSession(sessionId)}`);
-  return { status: "created" };
+  return {
+    status: "paid",
+    paid: { sessionId, sessions: 1, total: result.settlement.totalAmount },
+  };
 }
 
-/** The date-range roll-up shape. */
+/** `settlement.pay` for a one-step payout — ids and the amount only (D-20). */
+async function auditOneStepPay(
+  tx: Prisma.TransactionClient,
+  ctx: TenantContext,
+  settlement: Settlement,
+  claimedPayments: number,
+): Promise<void> {
+  await writeAuditLog(
+    {
+      centerId: ctx.center.id,
+      actorUserId: ctx.user.id,
+      action: "settlement.pay",
+      entityType: "Settlement",
+      entityId: settlement.id,
+      after: {
+        status: "PAID",
+        oneStep: true,
+        teacherId: settlement.teacherId,
+        sessionId: settlement.sessionId,
+        totalAmount: settlement.totalAmount,
+        claimedPayments,
+      },
+    },
+    tx,
+  );
+}
+
+/** Rolls a "Pay all" back when one session of it is refused. A plain field, no parameter property (CP1). */
+class PayAllRefused extends Error {
+  failure: { error: SettlementWriteError; sessionId: string | null };
+  constructor(failure: { error: SettlementWriteError; sessionId: string | null }) {
+    super(failure.error);
+    this.failure = failure;
+  }
+}
+
+/**
+ * **"Pay all for <teacher>" (Y12, D-Y12 item 4)** — every session the "Not
+ * settled only" list showed for one teacher, one PAID settlement each, in
+ * **one transaction**: all of them are paid, or none (a refusal or a total
+ * different from the one the confirm showed rolls everything back).
+ */
+export async function payAllForTeacherAction(
+  _state: SettlementActionState,
+  formData: FormData,
+): Promise<SettlementActionState> {
+  const ctx = await settlementScope();
+  if (isPickBranch(ctx)) return ctx;
+  if (!ctx) return FORBIDDEN;
+
+  const parsed = payAllForTeacherSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const { locale, teacherId, sessionIds, expectedTotal } = parsed.data;
+
+  // SEC-46's shape: a teacher of this centre, and sessions in the window.
+  const db = scoped(ctx);
+  if (!(await db.teachers.findByUserId(teacherId))) return { error: "notFound" };
+  const visible = await db.sessions.count({ id: { in: sessionIds }, teacherId });
+  if (visible !== new Set(sessionIds).size) return { error: "sessionNotFound" };
+
+  let paid: { sessions: number; total: number };
+  try {
+    paid = await prisma.$transaction(async (tx) => {
+      const result = await payTeacherForSessions(tx, ctx.center.id, teacherId, sessionIds, ctx.user.id, { expectedTotal });
+      if (!result.ok) throw new PayAllRefused(result);
+      for (const { settlement, claimedPayments } of result.settlements) {
+        await auditOneStepPay(tx, ctx, settlement, claimedPayments);
+      }
+      return { sessions: result.settlements.length, total: result.total };
+    }, { ...WRITE_TRANSACTION_OPTIONS, timeout: 60_000 });
+  } catch (error) {
+    if (error instanceof PayAllRefused) {
+      // A session already settled or not payable any more means the list was stale.
+      const code = error.failure.error;
+      return { error: code === "sessionAlreadySettled" || code === "nothingToPay" ? "listChanged" : code };
+    }
+    if (isUniqueViolation(error)) return { error: "listChanged" };
+    throw error;
+  }
+
+  revalidateSettlements(locale);
+  return { status: "paid", paid: { sessionId: null, ...paid } };
+}
+
+/**
+ * The date-range roll-up shape — **retired by Y12** (D-Y12 item 5). No screen
+ * posts it any more; it stays so a tab still open on the old form gets a
+ * clear answer: `createPeriodSettlement` refuses every new period
+ * (`periodSettlementsRetired`). The guards before it are unchanged.
+ */
 export async function createPeriodSettlementAction(
   _state: SettlementActionState,
   formData: FormData,

@@ -95,9 +95,8 @@ import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import {
   approveSettlement,
-  cancelSettlement,
   createPeriodSettlement,
-  paySettlement,
+  payTeacherForSession,
 } from "../lib/db/settlements.ts";
 import { claimStudentCode } from "../lib/db/students.ts";
 import { createTerm } from "../lib/db/terms.ts";
@@ -1453,68 +1452,90 @@ async function seedDiscounts(ctx: Centre, today: Date) {
 
 // ── Money and workflow ───────────────────────────────────────────────────────
 
+/**
+ * Y12 (D-Y12): settling is per session, in one step. Per Center 60 branch:
+ * 1. **one legacy APPROVED period settlement** (the first history week of one
+ *    teacher — Mona at Downtown, Salma at Nasr City), drafted by the manager
+ *    and approved by the owner, so the Older settlements panel can finish it
+ *    (D-12: the manager who drafted it cannot pay it; the owner can);
+ * 2. **per-session PAID settlements** (`payTeacherForSession`, paid by the
+ *    manager that evening) for every closed session up to 8 days ago,
+ *    leaving the last 7 days unsettled for the day view's Pay teacher and
+ *    "Not settled only".
+ * Through the real writers, each payout with its `settlement.pay` audit row on
+ * its own transaction. RESUMABLE: a session already holding a settlement (or
+ * claimed by the legacy period) is skipped; the legacy period is created once.
+ */
 async function seedSettlements(ctx: Centre, today: Date, historyStart: Date) {
   const centerId = ctx.center.id;
   if (ctx.branch.key === "nokhba") return;
-  const plan: Record<string, [string, "PAID" | "APPROVED" | "DRAFT"][]> = {
-    downtown: [["yasser", "PAID"], ["mona", "APPROVED"], ["karim", "DRAFT"]],
-    nasrcity: [["mahmoud", "PAID"], ["salma", "APPROVED"], ["omar", "DRAFT"]],
-  };
+  const legacyTeacherKey: Record<string, string> = { downtown: "mona", nasrcity: "salma" };
   const actor = ctx.actorId;
-  // D-12: the manager drafts; someone else (the owner) approves and pays.
   const approver = { userId: ctx.ownerId ?? actor, isOwner: ctx.ownerId !== null };
-  const to = addDays(today, -8);
-  for (const [teacherKey, wanted] of plan[ctx.branch.key] ?? []) {
-    const teacherId = ctx.teacherIds[teacherKey];
-    // D-16: the DRAFT teacher first got a mistyped one-week draft, cancelled
-    // (its claims released) before the real one was made.
-    if (wanted === "DRAFT" && (await prisma.settlement.count({ where: { centerId, teacherId, status: "CANCELLED" } })) === 0) {
-      const mistake = await prisma.$transaction(
-        (tx) => createPeriodSettlement(tx, centerId, teacherId, historyStart, addDays(historyStart, 6), actor),
-        WRITE_TRANSACTION_OPTIONS,
-      );
-      if (mistake.ok) {
-        await audit(centerId, actor, "settlement.create", "Settlement", mistake.settlement.id, {
-          teacherId, totalAmount: mistake.settlement.totalAmount, claimedPayments: mistake.claimedPayments,
-        });
-        const cancelled = await cancelSettlement(prisma, centerId, mistake.settlement.id, { userId: actor });
-        if (!cancelled.ok) throw new Error(`Cancel draft ${teacherKey}: ${cancelled.error}`);
-        await audit(centerId, actor, "settlement.cancel", "Settlement", mistake.settlement.id, {
-          status: "CANCELLED", releasedClaims: cancelled.releasedClaims,
-        });
-      }
-    }
-    // RESUMABLE: one live settlement per teacher; an existing one is advanced
-    // only as far as this run wants it, never re-created.
-    let settlement = await prisma.settlement.findFirst({ where: { centerId, teacherId, status: { not: "CANCELLED" } } });
-    if (!settlement) {
+
+  const legacyKey = legacyTeacherKey[ctx.branch.key];
+  if (legacyKey) {
+    const teacherId = ctx.teacherIds[legacyKey];
+    const legacyTo = addDays(historyStart, 6);
+    let legacy = await prisma.settlement.findFirst({
+      where: { centerId, teacherId, sessionId: null, status: { not: "CANCELLED" } },
+    });
+    if (!legacy) {
       const created = await prisma.$transaction(
-        (tx) => createPeriodSettlement(tx, centerId, teacherId, historyStart, to, actor),
+        (tx) => createPeriodSettlement(tx, centerId, teacherId, historyStart, legacyTo, actor, { legacyFixture: true }),
         WRITE_TRANSACTION_OPTIONS,
       );
-      if (!created.ok) throw new Error(`Settlement ${teacherKey}: ${created.error}`);
-      settlement = created.settlement;
-      await audit(centerId, actor, "settlement.create", "Settlement", settlement.id, {
-        teacherId, periodFrom: dateKey(historyStart), periodTo: dateKey(to), totalAmount: settlement.totalAmount,
+      if (!created.ok) throw new Error(`Legacy settlement ${legacyKey}: ${created.error}`);
+      legacy = created.settlement;
+      await audit(centerId, actor, "settlement.create", "Settlement", legacy.id, {
+        teacherId, periodFrom: dateKey(historyStart), periodTo: dateKey(legacyTo),
+        totalAmount: legacy.totalAmount, claimedPayments: created.claimedPayments,
       });
     }
-    if (wanted !== "DRAFT" && settlement.status === "DRAFT") {
-      const approved = await approveSettlement(prisma, centerId, settlement.id, approver);
-      if (!approved.ok) throw new Error(`Approve ${teacherKey}: ${approved.error}`);
-      settlement = approved.settlement;
-      await audit(centerId, approver.userId, "settlement.approve", "Settlement", settlement.id, {
-        status: "APPROVED", selfApproved: approved.selfApproved,
-      });
-    }
-    if (wanted === "PAID" && settlement.status === "APPROVED") {
-      const paid = await paySettlement(prisma, centerId, settlement.id, approver);
-      if (!paid.ok) throw new Error(`Pay ${teacherKey}: ${paid.error}`);
-      await audit(centerId, approver.userId, "settlement.pay", "Settlement", settlement.id, {
-        status: "PAID", selfApproved: paid.selfApproved,
+    if (legacy.status === "DRAFT") {
+      const approved = await approveSettlement(prisma, centerId, legacy.id, approver);
+      if (!approved.ok) throw new Error(`Approve legacy ${legacyKey}: ${approved.error}`);
+      await audit(centerId, approver.userId, "settlement.approve", "Settlement", legacy.id, {
+        status: "APPROVED", totalAmount: approved.settlement.totalAmount, selfApproved: approved.selfApproved,
       });
     }
   }
-  line("  settlements: one PAID, one APPROVED, one DRAFT (after a cancelled draft) — approved by the owner");
+
+  const lastSettledDay = addDays(today, -8);
+  const sessions = await prisma.session.findMany({
+    where: {
+      centerId,
+      date: { gte: historyStart, lte: lastSettledDay },
+      closedAt: { not: null },
+      settlements: { none: { status: { not: "CANCELLED" } } },
+    },
+    select: { id: true, date: true, endTime: true },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+  });
+  let paidCount = 0;
+  for (const session of sessions) {
+    // Paid at hand-over, a little after the session ended, in the branch's day.
+    const paidAt = zonedDateTimeToUtc(dateKey(session.date), toMinutes(session.endTime) + 10, ctx.tz);
+    const paid = await prisma.$transaction(async (tx) => {
+      const result = await payTeacherForSession(tx, centerId, session.id, actor, { now: paidAt });
+      if (result.ok) {
+        await writeAuditRow(tx, {
+          centerId, actorUserId: actor, action: "settlement.pay", entityType: "Settlement", entityId: result.settlement.id,
+          after: {
+            status: "PAID", oneStep: true, teacherId: result.settlement.teacherId, sessionId: session.id,
+            totalAmount: result.settlement.totalAmount, claimedPayments: result.claimedPayments,
+          },
+        });
+      }
+      return result;
+    }, WRITE_TRANSACTION_OPTIONS);
+    if (paid.ok) paidCount += 1;
+    // A share of 0, or a session the legacy period already claimed, has nothing to pay.
+    else if (paid.error !== "nothingToPay" && paid.error !== "sessionAlreadySettled") {
+      throw new Error(`Pay teacher for ${session.id}: ${paid.error}`);
+    }
+  }
+  line(`  settlements: ${paidCount} session(s) paid up to ${dateKey(lastSettledDay)}, the last 7 days unsettled${legacyKey ? `; one legacy APPROVED period (${legacyKey})` : ""}`);
 }
 
 async function seedExpenses(ctx: Centre, today: Date) {
@@ -1988,7 +2009,7 @@ async function main() {
     await seedHistory(ctx, today, historyStart, holidayKeys);
     await seedToday(ctx, today);
     await seedSpecialSessions(ctx, catalog, today);
-    // Y11 — before the settlements, so a period settlement claims their net teacher share.
+    // Y11 — before the settlements, so a payout claims their net teacher share.
     await seedDiscounts(ctx, today);
     await seedSettlements(ctx, today, historyStart);
     await seedExpenses(ctx, today);

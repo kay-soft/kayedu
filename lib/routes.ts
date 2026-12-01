@@ -75,6 +75,8 @@ export const ROUTES = {
   centerApprovals: "/approvals",
   centerRefunds: "/refunds",
   centerSettlements: "/settlements",
+  // Y12 (D-Y12) — one paid session's payment slip (the print group).
+  centerSettlementSlip: (sessionId: string) => `/settlements/${sessionId}/slip`,
   // SEC-2b (D-06): the centre audit trail — voids, absent switches, refunds,
   // settlement transitions, price/cut changes, unpaid check-ins.
   centerAudit: "/audit",

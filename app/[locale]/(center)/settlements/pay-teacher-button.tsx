@@ -1,0 +1,126 @@
+"use client";
+
+import { HandCoins } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+
+import {
+  createSessionSettlementAction,
+  payAllForTeacherAction,
+} from "@/app/[locale]/(center)/settlements/actions";
+import { ConfirmAction } from "@/components/shared/confirm-action";
+import { FormMessage } from "@/components/shared/form-message";
+import { formatMoney, formatNumber } from "@/lib/format";
+import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { IDLE_SETTLEMENT_STATE, type SettlementActionState } from "@/lib/validation/settlements";
+
+function useSettlementErrors() {
+  const tErrors = useTranslations("Settlements.errors");
+  return (error: string) => (tErrors.has(error) ? tErrors(error) : tErrors("forbidden"));
+}
+
+/**
+ * **Pay teacher (Y12, D-Y12 item 2)** — one closed session's teacher share,
+ * paid in one step. The confirm names the teacher and the amount; the form
+ * posts that amount back (`expectedTotal`), so a share that moved since the
+ * page loaded is refused, never paid unseen. On success the row re-renders
+ * as Settled with its Print slip link (the action revalidates the page), and
+ * a toast says what was paid.
+ */
+export function PayTeacherButton({
+  sessionId,
+  amount,
+  teacherName,
+  className,
+}: {
+  sessionId: string;
+  /** Piastres — the session's payable teacher share. */
+  amount: number;
+  teacherName: string;
+  className?: string;
+}) {
+  const t = useTranslations("Settlements");
+  const locale = useLocale();
+  const errorText = useSettlementErrors();
+  const [state, formAction] = useGuardedActionState(createSessionSettlementAction, IDLE_SETTLEMENT_STATE);
+  usePaidToast(state);
+  const money = formatMoney(amount, locale);
+
+  return (
+    <div className="flex flex-col items-stretch gap-2 md:items-end">
+      {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
+      <ConfirmAction
+        label={t("payTeacher")}
+        icon={<HandCoins className="size-4" aria-hidden />}
+        variant="default"
+        tone="default"
+        triggerClassName={className ?? "w-full md:w-auto"}
+        title={t("payConfirmTitle", { teacher: teacherName, amount: money })}
+        description={t("payConfirmBody")}
+        confirmLabel={t("payConfirm", { amount: money })}
+        action={formAction}
+        fields={{ locale, sessionId, expectedTotal: String(amount) }}
+      />
+    </div>
+  );
+}
+
+/**
+ * **"Pay all for <teacher>" (Y12, D-Y12 item 4)** — every session the list
+ * shows for this teacher, one paid settlement each, all or none. The ids and
+ * the total the confirm showed are posted back; anything that moved since
+ * refuses the whole batch (`listChanged`).
+ */
+export function PayAllForTeacherButton({
+  teacherId,
+  teacherName,
+  sessionIds,
+  total,
+}: {
+  teacherId: string;
+  teacherName: string;
+  sessionIds: string[];
+  total: number;
+}) {
+  const t = useTranslations("Settlements.held");
+  const locale = useLocale();
+  const errorText = useSettlementErrors();
+  const [state, formAction] = useGuardedActionState(payAllForTeacherAction, IDLE_SETTLEMENT_STATE);
+  usePaidToast(state);
+  const money = formatMoney(total, locale);
+  const count = formatNumber(sessionIds.length, locale);
+
+  return (
+    <div className="flex flex-col items-stretch gap-2 sm:items-end">
+      {state.error ? <FormMessage className="text-xs">{errorText(state.error)}</FormMessage> : null}
+      <ConfirmAction
+        label={t("payAll", { teacher: teacherName })}
+        icon={<HandCoins className="size-4" aria-hidden />}
+        variant="default"
+        tone="default"
+        triggerClassName="w-full sm:w-auto"
+        title={t("payAllTitle", { teacher: teacherName, amount: money, count: sessionIds.length, countLabel: count })}
+        description={t("payAllBody")}
+        confirmLabel={t("payAllConfirm", { amount: money })}
+        action={formAction}
+        fields={{ locale, teacherId, sessionIds: sessionIds.join(","), expectedTotal: String(total) }}
+      />
+    </div>
+  );
+}
+
+function usePaidToast(state: SettlementActionState) {
+  const t = useTranslations("Settlements");
+  const locale = useLocale();
+  useActionFeedback(state, {
+    success: (status, result) =>
+      status === "paid" && result.paid
+        ? result.paid.sessions === 1
+          ? t("paidToast", { amount: formatMoney(result.paid.total, locale) })
+          : t("paidAllToast", {
+              count: result.paid.sessions,
+              countLabel: formatNumber(result.paid.sessions, locale),
+              amount: formatMoney(result.paid.total, locale),
+            })
+        : null,
+  });
+}

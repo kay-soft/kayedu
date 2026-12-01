@@ -152,7 +152,7 @@ import { attendedSessionsToRate, skipSessionRating, submitSessionRating } from "
 import { DEFAULT_PAYMENT_METHOD_NAMES } from "../lib/db/payment-methods.ts";
 import { sessionReceiptTotals } from "../lib/db/payments.ts";
 import { WORKSPACE_PAYMENT_METHOD_NAME } from "../lib/db/platform.ts";
-import { createPeriodSettlement, createSessionSettlement } from "../lib/db/settlements.ts";
+import { createPeriodSettlement, createSessionSettlement, payTeacherForSession } from "../lib/db/settlements.ts";
 import {
   workspaceCheckIn,
   workspaceCloseSession,
@@ -1549,6 +1549,13 @@ async function workspaceMoney(fx: {
     refusedWith(sessionSettle, "workspaceNotSettled") && refusedWith(periodSettle, "workspaceNotSettled") &&
       (await prisma.settlement.count({ where: { centerId: ws } })) === 0,
   );
+  // Y12 (D-Y12): Pay teacher — the one settlement writer the UI uses — refuses
+  // a PERSONAL centre the same way, before anything is locked or written.
+  const oneStepPay = await prisma.$transaction((tx) => payTeacherForSession(tx, ws, sessionId, owner.id, { now: cairoAt(today, 9, 30) }));
+  check(
+    "Y12: payTeacherForSession (one-step Pay teacher) refuses a PERSONAL centre (workspaceNotSettled) by direct call",
+    refusedWith(oneStepPay, "workspaceNotSettled") && (await prisma.settlement.count({ where: { centerId: ws } })) === 0,
+  );
   let settlementRefused = false;
   try {
     await prisma.settlement.create({ data: { centerId: ws, teacherId: owner.id, totalAmount: 0, createdBy: owner.id, periodFrom: today, periodTo: today } });
@@ -1557,7 +1564,7 @@ async function workspaceMoney(fx: {
   }
   check("The database refuses a Settlement row in a PERSONAL centre (trigger)", settlementRefused);
   const branchSettlement = await prisma.$transaction((tx) =>
-    createPeriodSettlement(tx, branchId, owner.id, addDays(today, -7), yesterday, owner.id, { now: cairoAt(today, 9, 30) }),
+    createPeriodSettlement(tx, branchId, owner.id, addDays(today, -7), yesterday, owner.id, { now: cairoAt(today, 9, 30), legacyFixture: true }),
   );
   let claimRefused = false;
   let claimInWorkspaceRefused = false;

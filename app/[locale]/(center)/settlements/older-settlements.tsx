@@ -1,0 +1,125 @@
+import type { Settlement } from "@prisma/client";
+import { getTranslations } from "next-intl/server";
+
+import { SettlementTransitionActions } from "@/app/[locale]/(center)/settlements/settlement-transition-actions";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatDate, formatMoney } from "@/lib/format";
+import { sessionDisplayName, type SessionLabelSource } from "@/lib/session-label";
+
+const STATUS_BADGE = {
+  DRAFT: "neutral",
+  APPROVED: "warning",
+  PAID: "success",
+  CANCELLED: "neutral",
+} as const;
+
+type OlderSettlement = Settlement & { session: (SessionLabelSource & { date: Date }) | null };
+
+/**
+ * **Older settlements (Y12, D-Y12 item 5).** Settlements made before
+ * per-session pay: every DRAFT and APPROVED one with its existing actions —
+ * cancel a draft (its claims are released, so the sessions become payable
+ * from the day view), approve a draft, pay an approved one (D-12 unchanged: a
+ * non-OWNER never approves or pays one they created) — until none are left;
+ * and the PAID **period** settlements, read-only, so they stay readable
+ * whatever the data window. Shown only while there is something in it.
+ */
+export async function OlderSettlements({
+  settlements,
+  teacherName,
+  viewerId,
+  isOwner,
+  locale,
+}: {
+  settlements: OlderSettlement[];
+  teacherName: (id: string) => string;
+  viewerId: string;
+  isOwner: boolean;
+  locale: string;
+}) {
+  const t = await getTranslations("Settlements");
+  const tOlder = await getTranslations("Settlements.older");
+  const tStatus = await getTranslations("Settlements.status");
+  const toFinish = settlements.filter((s) => s.status === "DRAFT" || s.status === "APPROVED");
+  const paidPeriods = settlements.filter((s) => s.status === "PAID");
+
+  const scope = (settlement: OlderSettlement) =>
+    settlement.session
+      ? t("scopeSession", {
+          date: formatDate(settlement.session.date, locale),
+          class: sessionDisplayName(locale, settlement.session),
+        })
+      : settlement.periodFrom && settlement.periodTo
+        ? t("scopePeriod", { from: formatDate(settlement.periodFrom, locale), to: formatDate(settlement.periodTo, locale) })
+        : "—";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{tOlder("title")}</CardTitle>
+        <CardDescription>{tOlder("description")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {toFinish.length > 0 ? (
+          <section className="flex flex-col gap-3" aria-labelledby="older-to-finish">
+            <h3 id="older-to-finish" className="text-sm font-semibold text-text-primary">
+              {tOlder("toFinish")}
+            </h3>
+            <ul className="flex flex-col gap-3">
+              {toFinish.map((settlement) => (
+                <li
+                  key={settlement.id}
+                  className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
+                      {teacherName(settlement.teacherId)}
+                      <Badge variant={STATUS_BADGE[settlement.status]}>{tStatus(settlement.status)}</Badge>
+                    </p>
+                    <p className="mt-1 text-xs text-text-secondary">{scope(settlement)}</p>
+                    <p className="mt-1 text-sm font-medium tabular-nums text-text-primary">
+                      {formatMoney(settlement.totalAmount, locale)}
+                    </p>
+                  </div>
+                  <SettlementTransitionActions
+                    id={settlement.id}
+                    status={settlement.status}
+                    ownBlocked={settlement.createdBy === viewerId && !isOwner}
+                  />
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {paidPeriods.length > 0 ? (
+          <details className="group rounded-xl border border-border">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-xl px-4 text-sm font-semibold text-text-primary focus-ring">
+              {tOlder("paidPeriods", { count: paidPeriods.length })}
+            </summary>
+            <ul className="flex flex-col border-t border-border">
+              {paidPeriods.map((settlement) => (
+                <li
+                  key={settlement.id}
+                  className="flex flex-col gap-1 border-b border-border-subtle px-4 py-3 last:border-b-0 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-text-primary">{teacherName(settlement.teacherId)}</p>
+                    <p className="text-xs text-text-secondary">
+                      {scope(settlement)}
+                      {settlement.paidAt ? ` · ${tOlder("paidOn", { date: formatDate(settlement.paidAt, locale) })}` : null}
+                    </p>
+                  </div>
+                  <p className="text-sm font-medium tabular-nums text-text-primary">
+                    {formatMoney(settlement.totalAmount, locale)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

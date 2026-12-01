@@ -974,7 +974,7 @@ async function main() {
   const q2Pay = await pay(q2a.id, cairo(14, 16, 1));
   await closeSession(prisma, centerA.id, q1.id, { closedBy: staff.id, now: cairo(14, 11, 0) });
   const period = await prisma.$transaction(
-    (tx) => createPeriodSettlement(tx, centerA.id, teacher2.id, day(14), day(14), staff.id, { now: cairo(14, 16, 30) }),
+    (tx) => createPeriodSettlement(tx, centerA.id, teacher2.id, day(14), day(14), staff.id, { now: cairo(14, 16, 30), legacyFixture: true }),
     { timeout: 30_000 },
   );
   check(

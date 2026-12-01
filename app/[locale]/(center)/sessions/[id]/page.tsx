@@ -14,7 +14,7 @@ import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/se
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
-import { SessionSettlementAction } from "@/app/[locale]/(center)/settlements/session-settlement-action";
+import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { PageHeader } from "@/components/shared/page-header";
@@ -28,6 +28,7 @@ import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { manualSessionDeleteState } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
@@ -104,18 +105,23 @@ export default async function SessionDetailPage({
   const t = await getTranslations("Sessions");
   const tStatus = await getTranslations("Sessions.status");
   const tCommon = await getTranslations("Settings.common");
-  const tSettlementStatus = await getTranslations("Settlements.status");
+  const tSettlement = await getTranslations("Settlements");
   const locale = await getLocale();
 
   // D-14 — the session's own frozen timezone (its lifecycle and its times).
   const timeZone = sessionTimeZone(session, centreTimeZone(ctx.settings));
   const canReschedule = ctxCan(ctx, "session.manage");
-  const [enrollments, receipt, existingSettlement, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings] = await Promise.all([
+  const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
     loadSessionReceiptView(ctx.center.id, session),
+    // Y12 (D-Y12): this session's row of the settlements day view — the same
+    // figures and state, so the two screens never disagree.
     ctxCan(ctx, "settlement.manage")
-      ? db.settlements.findForSession(session.id)
+      ? db.settlements
+          .boardSessions({ sessionId: session.id })
+          .then((found) => settlementBoardRows(prisma, ctx.center.id, found))
+          .then((rows) => rows[0] ?? null)
       : Promise.resolve(null),
     // R1: only active methods are offered; recorded payments show their own
     // frozen label regardless of what happens to the method afterwards.
@@ -373,15 +379,38 @@ export default async function SessionDetailPage({
         </LinkButton>
       ) : null}
       {ctxCan(ctx, "settlement.manage") ? (
-        <div className="border-t border-border-subtle pt-4">
-          {existingSettlement ? (
-            <p className="text-sm text-text-secondary">
-              {t("settlement.status", {
-                status: tSettlementStatus(existingSettlement.status),
-              })}
-            </p>
+        <div className="flex flex-col gap-2 border-t border-border-subtle pt-4">
+          {/* Y12 (D-Y12): the teacher's share, paid in one step from here or
+              from the settlements day view; once paid, its slip. */}
+          {settlementRow?.state === "settled" ? (
+            <>
+              <p className="text-sm text-text-secondary">
+                {t("settlement.paid", {
+                  amount: formatMoney(settlementRow.figures.teacherShare, locale),
+                  date: settlementRow.settlement?.paidAt ? formatDate(settlementRow.settlement.paidAt, locale) : "—",
+                })}
+              </p>
+              <LinkButton href={ROUTES.centerSettlementSlip(session.id)} className="w-full sm:w-fit">
+                <Printer className="size-4" aria-hidden />
+                {tSettlement("printSlip")}
+              </LinkButton>
+            </>
+          ) : settlementRow?.state === "notSettled" ? (
+            <>
+              <p className="text-sm text-text-secondary">
+                {t("settlement.notSettled", { amount: formatMoney(settlementRow.figures.payable, locale) })}
+              </p>
+              <PayTeacherButton
+                sessionId={session.id}
+                amount={settlementRow.figures.payable}
+                teacherName={teacherName}
+                className="w-full sm:w-fit"
+              />
+            </>
+          ) : settlementRow?.state === "olderPending" ? (
+            <p className="text-sm text-text-secondary">{tSettlement("olderPendingHint")}</p>
           ) : closed ? (
-            <SessionSettlementAction sessionId={session.id} />
+            <p className="text-sm text-text-muted">{tSettlement("state.nothingToPay")}</p>
           ) : (
             <p className="text-sm text-text-muted">{t("settlement.notClosedHint")}</p>
           )}

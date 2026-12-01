@@ -1374,8 +1374,9 @@
       "discountRefunded": "refunded since"
     },
     "settlement": {
-      "status": "Settlement: {status}",
-      "notClosedHint": "The teacher's share can be settled once the session is ended."
+      "notClosedHint": "The teacher's share can be settled once the session is ended.",
+      "paid": "Teacher paid {amount} on {date}.",
+      "notSettled": "The teacher's share, {amount}, hasn't been paid yet."
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",
@@ -2063,27 +2064,12 @@
   },
   "Settlements": {
     "title": "Settlements",
-    "subtitle": "A teacher's payout register — a single session's share, or a period roll-up. Every total is derived from frozen payment snapshots and never recomputed.",
-    "createPeriodTitle": "Create a period settlement",
-    "createPeriodDescription": "Sum one teacher's frozen teacher-share snapshots over a date range into a new DRAFT settlement.",
-    "createPeriod": "Create settlement",
-    "created": "Settlement created.",
-    "noTeachers": "No active teachers at this branch yet.",
-    "registerTitle": "Settlements",
-    "registerDescription": "Every settlement at this branch — approve, then mark paid, in order.",
-    "empty": "No settlements yet.",
+    "subtitle": "Pay each teacher for a closed session in one step, then print the slip. Every amount comes from the frozen payments.",
     "unknownTeacher": "Former teacher",
     "approve": "Approve",
     "markPaid": "Mark paid",
-    "settleThisSession": "Settle this session's teacher share",
-    "sessionSettled": "This session's teacher share has been settled.",
     "scopeSession": "{class} · {date}",
     "scopePeriod": "{from} – {to}",
-    "fields": {
-      "teacher": "Teacher",
-      "from": "From",
-      "to": "To"
-    },
     "status": {
       "DRAFT": "Draft",
       "APPROVED": "Approved",
@@ -2091,8 +2077,8 @@
       "CANCELLED": "Cancelled"
     },
     "teacherTitle": "My settlements",
-    "teacherSubtitle": "What you've been paid, and what's outstanding — across every branch you teach at.",
-    "teacherEmpty": "No settlements recorded for you yet.",
+    "teacherSubtitle": "What each branch has paid you per session, and what it is still holding.",
+    "teacherEmpty": "No closed sessions with a share in this period.",
     "errors": {
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
@@ -2110,11 +2096,14 @@
       "rangeTooLong": "A settlement can cover at most 366 days.",
       "totalTooLarge": "That total is too large to record in one settlement — split the period.",
       "workspaceNotSettled": "A teacher's private workspace is never settled — its payments are already the teacher's.",
-      "required": "This field is required."
+      "required": "This field is required.",
+      "nothingToPay": "This session's teacher share is 0 — there is nothing to pay.",
+      "amountChanged": "The amount changed since this page loaded. Check the row and pay again.",
+      "periodSettlementsRetired": "Period settlements are no longer made. Pay each session from the Settlements day view.",
+      "listChanged": "This teacher's list changed since it loaded, so nothing was paid. Check it and try again.",
+      "tooManySessions": "That's too many sessions for one payment. Pick a shorter period."
     },
-    "emptyHint": "A settlement rolls up what a teacher has earned across a period. Create the first one below.",
-    "teacherEmptyHint": "When the branch settles your earnings, each settlement appears here with its status.",
-    "periodClosedOnlyHint": "Only sessions that are already closed count. A session still running today is left out — a later settlement over the same days picks it up once it has ended (each payment is settled once).",
+    "teacherEmptyHint": "When a branch pays you for a session, it shows here with the day it was paid.",
     "cancelDraft": "Cancel draft",
     "ownSettlementHint": "You created this settlement, so the owner or another manager approves and pays it.",
     "confirm": {
@@ -2124,6 +2113,105 @@
       "approveBody": "Its total is the sum of the payments it claims. Once approved it can be marked paid; it cannot go back to a draft.",
       "payTitle": "Mark this settlement as paid?",
       "payBody": "Paid is final — there is no partly-paid or unpaid state. Only mark it once the teacher has the money."
+    },
+    "presets": {
+      "day": "Today",
+      "yesterday": "Yesterday",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "filters": {
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "heldOnly": "Not settled only"
+    },
+    "invalidPeriod": "That period couldn't be read (a range can be at most 92 days), so the default is shown.",
+    "clamped": "Days before {date} are outside this branch's data window, so they aren't listed.",
+    "stats": {
+      "closed": "Closed sessions",
+      "paid": "Paid to teachers",
+      "held": "Not settled yet"
+    },
+    "columns": {
+      "session": "Session",
+      "attended": "Attended",
+      "collected": "Collected",
+      "discounts": "Discounts",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "status": "Status"
+    },
+    "noDiscounts": "—",
+    "discountBranch": "Branch {amount}",
+    "discountTeacher": "Teacher {amount}",
+    "state": {
+      "notClosed": "Not closed yet",
+      "notSettled": "Not settled",
+      "nothingToPay": "Nothing to pay",
+      "settled": "Settled",
+      "olderPending": "In an older settlement"
+    },
+    "settledInPeriod": "Period {from} – {to}",
+    "settledBy": "{name} · {date}",
+    "unknownPerson": "Someone",
+    "olderPendingHint": "Finish it under Older settlements below.",
+    "offSchedule": "Cancelled or moved — the money it took stays here.",
+    "payTeacher": "Pay teacher",
+    "payConfirmTitle": "Pay {teacher} {amount}?",
+    "payConfirmBody": "This records the session's teacher share as paid, now, by you. Paid is final. Hand over the cash, then print the slip for the teacher to sign.",
+    "payConfirm": "Pay {amount}",
+    "printSlip": "Print slip",
+    "paidToast": "Paid {amount}. Print the slip from the row.",
+    "paidAllToast": "Paid {count, plural, one {# session} other {# sessions}} · {amount}.",
+    "emptyDay": "No sessions in this period.",
+    "emptyDayHint": "Pick another day, or switch on Not settled only to see what's still owed.",
+    "dayCount": "{count, plural, one {# session} other {# sessions}}",
+    "held": {
+      "empty": "Nothing is held for teachers in this period.",
+      "emptyHint": "Every closed session with a teacher share has been paid.",
+      "teacherTotal": "{count, plural, one {# session} other {# sessions}} · {amount} held",
+      "payAll": "Pay all for {teacher}",
+      "payAllTitle": "Pay {teacher} {amount} for {count, plural, one {# session} other {# sessions}}?",
+      "payAllBody": "Each session gets its own paid settlement and slip. If anything in this list changed since it loaded, nothing is paid and you can check it again.",
+      "payAllConfirm": "Pay {amount}"
+    },
+    "older": {
+      "title": "Older settlements",
+      "description": "Settlements made before per-session pay. Finish the drafts and approved ones here; paid period settlements stay for the record.",
+      "toFinish": "To finish",
+      "paidPeriods": "Paid period settlements ({count})",
+      "paidOn": "paid {date}"
+    },
+    "slip": {
+      "title": "Teacher payment slip",
+      "hint": "One page per session — the teacher signs it when the cash is handed over.",
+      "print": "Print slip",
+      "back": "Settlements",
+      "printedOn": "Printed {date}",
+      "branch": "Branch",
+      "teacher": "Teacher",
+      "session": "Session",
+      "date": "Date",
+      "time": "Time",
+      "attended": "Attended",
+      "collected": "Collected",
+      "discountsBranch": "Discounts the branch bore",
+      "discountsTeacher": "Discounts the teacher bore",
+      "branchShare": "Branch share",
+      "teacherSharePaid": "Teacher share paid",
+      "paidBy": "Paid by",
+      "paidAt": "Paid at",
+      "periodLabel": "Settled in",
+      "period": "the period settlement {from} – {to}",
+      "signatureTeacher": "Teacher's signature",
+      "signatureStaff": "Paid by (signature)"
+    },
+    "teacher": {
+      "invalidPeriod": "That period couldn't be read, so the last 30 days are shown.",
+      "branchTotals": "Settled {settled} · Held by the branch {held}",
+      "settled": "Settled",
+      "held": "Held by the branch",
+      "paidOn": "Paid {date}"
     }
   },
   "Settings": {
