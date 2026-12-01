@@ -137,3 +137,46 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
   await page.getByRole("dialog").getByRole("button", { name: msg("StudentActions.leave.confirm"), exact: true }).click();
   await expect(page.getByRole("button", { name: msg("StudentDiscover.card.enroll"), exact: true }).first()).toBeVisible();
 });
+
+test("Revisions and teacher profiles (Y16): the Revisions tab lists the seeded 60-seat revision, its page, and a teacher's profile across branches", async ({ as, appLocale, msg }) => {
+  const page = await as("studentDowntown");
+  await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("link", { name: msg("StudentDiscover.views.revisions"), exact: true })).toHaveAttribute("aria-current", "page");
+  const revisionCards = page.locator("article[data-revision-card]");
+  await expect(revisionCards.first()).toBeVisible();
+  // The whole card opens the revision page.
+  await revisionCards.first().locator("a[data-card-link]").click();
+  await expect(page).toHaveURL(/\/student\/discover\/[^/?]+\/revisions\/[^/?]+$/);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(msg("Revisions.detail.bookTitle"), { exact: true })).toBeVisible();
+
+  // A teacher's profile (Explore, public): teacher.shared teaches at Downtown and Nasr City.
+  await page.goto(`/${appLocale}/explore?view=classes`);
+  await expectHealthy(page, appLocale);
+  await page.locator("article[data-class-card]").getByRole("link", { name: "Hesham Mansour", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/explore\/teachers\/[^/?]+$/);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("heading", { name: "Hesham Mansour" })).toBeVisible();
+  await expect(page.getByText(msg("TeacherPublicProfile.about"), { exact: true })).toBeVisible();
+  expect(await page.locator("section[aria-labelledby^='teacher-branch-']").count()).toBeGreaterThanOrEqual(2);
+});
+
+test("@write a new sign-up who is not enrolled anywhere books the 60-seat revision (Y16)", async ({ page, appLocale, msg, e2eTag: tag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Reviser ${tag}`, email: e2eEmail(tag, "reviser") });
+  await expect(page).toHaveURL(/\/student\/onboarding/);
+  await choose(page, msg("Account.study.picker.system"), /.+/);
+  await choose(page, msg("Account.study.picker.grade"), /.+/);
+  await page.getByRole("button", { name: msg("Onboarding.student.continue"), exact: true }).click();
+  await page.getByRole("link", { name: msg("Onboarding.student.skip"), exact: true }).click();
+  await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  await expectHealthy(page, appLocale);
+  // The seeded Downtown class revision is Instant: Book confirms at once.
+  const card = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
+  await card.getByRole("button", { name: msg("Revisions.book"), exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(msg("StudentActions.join.bookInstantOutcome"))).toBeVisible();
+  await dialog.getByRole("button", { name: msg("StudentActions.join.confirm"), exact: true }).click();
+  await expect(card.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
+});

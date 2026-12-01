@@ -1144,6 +1144,7 @@ async function repriceClassSessions(
     WHERE s."centerId" = ${centerId} AND s."classGroupId" = ${classGroupId}
       AND s."date" >= ${today} AND s."closedAt" IS NULL
       AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL
+      AND s."kind" = 'REGULAR'
       AND s."priceSnapshot" <> ${price}
     ORDER BY s."id"
     FOR UPDATE OF s`;
@@ -1770,9 +1771,35 @@ export type ManualSessionSlot = {
   endTime: string;
 };
 
-export type ManualSessionInput = ManualSessionSlot & { classGroupId: string };
+/**
+ * Y16 (D-Y16) — what makes a manual session a **revision**: an optional session
+ * anyone may book, with its own seats (null = the room set; it may exceed the
+ * room set), booking mode and booking cap (null = none). Absent = a REGULAR
+ * extra or one-time session, exactly as before.
+ */
+export type RevisionSettings = {
+  seatLimit: number | null;
+  bookingMode: SessionBookingMode;
+  maxBookingSeats: number | null;
+};
+
+/** The largest seat limit or booking cap a revision may set (the DB CHECK's bound). */
+export const MAX_REVISION_SEATS = 10000;
+
+export type ManualSessionInput = ManualSessionSlot & {
+  classGroupId: string;
+  /**
+   * Y16 — a revision on the class. `price` (piastres) is its own, instead of
+   * the class's; null = the class's price, frozen now like any extra session.
+   * Its cut is the class's unless overridden later on the session page (the
+   * existing per-session override).
+   */
+  revision?: RevisionSettings & { price: number | null };
+};
 
 export type OneOffSessionInput = ManualSessionSlot & {
+  /** Y16 — a one-time revision (its price and cut are already its own). */
+  revision?: RevisionSettings;
   title: string;
   subjectId: string | null;
   gradeId: string | null;
@@ -1784,6 +1811,8 @@ export type OneOffSessionInput = ManualSessionSlot & {
 };
 
 export type ManualSessionError =
+  | "invalidSeatLimit"
+  | "invalidBookingCap"
   | "pastDate"
   | "invalidTimeRange"
   | "classNotFound"
@@ -1894,6 +1923,37 @@ function isValidSlotTime(value: string): boolean {
 
 function isP2002(error: unknown): boolean {
   return error instanceof Object && "code" in error && (error as { code?: string }).code === "P2002";
+}
+
+/** Y16 — a revision's own numbers, or the refusal. */
+function revisionSettingsError(revision: RevisionSettings): ManualSessionError | null {
+  const bounded = (value: number | null) =>
+    value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_REVISION_SEATS);
+  if (!bounded(revision.seatLimit)) return "invalidSeatLimit";
+  if (!bounded(revision.maxBookingSeats)) return "invalidBookingCap";
+  return null;
+}
+
+/** The columns a revision writes on its session (the DB CHECK: only a REVISION carries them). */
+function revisionFields(revision: RevisionSettings | undefined) {
+  if (!revision) return {};
+  return {
+    kind: "REVISION" as const,
+    seatLimit: revision.seatLimit,
+    bookingMode: revision.bookingMode,
+    maxBookingSeats: revision.maxBookingSeats,
+  };
+}
+
+/** What a revision adds to its `session.create` audit row — numbers and the mode only. */
+function revisionAudit(revision: RevisionSettings | undefined): Prisma.InputJsonObject {
+  if (!revision) return {};
+  return {
+    revision: true,
+    seatLimit: revision.seatLimit,
+    bookingMode: revision.bookingMode,
+    maxBookingSeats: revision.maxBookingSeats,
+  };
 }
 
 /** Thrown inside the write transaction so any refusal writes nothing. */
@@ -2009,13 +2069,33 @@ export async function createManualSession(
     async (tx) => {
       const classGroup = await tx.classGroup.findFirst({
         where: scopedWhere(centerId, { id: input.classGroupId, active: true }),
-        select: { id: true, price: true, teacherId: true },
+        select: { id: true, price: true, teacherId: true, centerShareType: true, centerShareValue: true },
       });
       if (!classGroup) return { ok: false, error: "classNotFound" };
+      let price = classGroup.price;
+      if (input.revision) {
+        const settingsError = revisionSettingsError(input.revision);
+        if (settingsError) return { ok: false, error: settingsError };
+        // Y16: a class revision may set its own price (D-17's cap; 0 allowed, D-26).
+        if (input.revision.price !== null) {
+          const own = input.revision.price;
+          if (!Number.isInteger(own) || own < 0 || own > MAX_PRICE_PIASTRES) return { ok: false, error: "invalidPrice" };
+          price = own;
+        }
+        // D-15: the class's cut (inherited) must still fit the revision's price.
+        if (centerCutError(price, classGroup.centerShareType, classGroup.centerShareValue) === "fixedAbovePrice") {
+          return { ok: false, error: "fixedAbovePrice" };
+        }
+      }
       return {
         ok: true,
         mode: "extra",
-        audit: { classGroupId: classGroup.id, substitute: input.teacherId !== classGroup.teacherId },
+        audit: {
+          classGroupId: classGroup.id,
+          substitute: input.teacherId !== classGroup.teacherId,
+          ...revisionAudit(input.revision),
+          ...(input.revision ? { ownPrice: input.revision.price !== null } : {}),
+        },
         fields: {
           centerId,
           classGroupId: classGroup.id,
@@ -2024,7 +2104,8 @@ export async function createManualSession(
           date: input.date,
           startTime: input.startTime,
           endTime: input.endTime,
-          priceSnapshot: classGroup.price,
+          priceSnapshot: price,
+          ...revisionFields(input.revision),
         },
       };
     },
@@ -2075,10 +2156,15 @@ export async function createOneOffSession(
       if (input.subjectId && input.gradeId && !(await isPairLinked(tx, input.gradeId, input.subjectId))) {
         return { ok: false, error: "subjectNotInGrade" };
       }
+      if (input.revision) {
+        const settingsError = revisionSettingsError(input.revision);
+        if (settingsError) return { ok: false, error: settingsError };
+      }
       return {
         ok: true,
         mode: "oneOff",
         audit: {
+          ...revisionAudit(input.revision),
           zeroPrice: input.price === 0,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
@@ -2099,6 +2185,7 @@ export async function createOneOffSession(
           priceSnapshot: input.price,
           centerShareType: input.centerShareType,
           centerShareValue: value,
+          ...revisionFields(input.revision),
         },
       };
     },
@@ -2138,6 +2225,8 @@ export type ManualSessionDeleteBlocker =
   | "ratings"
   /** D-W31 — an exam or homework belongs to it. */
   | "assessments"
+  /** Y16 — an open booking (a revision): cancel it instead, bookings with it. */
+  | "bookings"
   | "shareOverride"
   | "rescheduled";
 
@@ -2162,7 +2251,7 @@ export function manualSessionDeleteBlockers(
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
     timezone?: string | null;
-    _count: { attendees: number; payments: number; settlements: number; ratings: number; assessments?: number };
+    _count: { attendees: number; payments: number; settlements: number; ratings: number; assessments?: number; bookings?: number };
   },
   now: Date,
   timeZone: string,
@@ -2177,6 +2266,7 @@ export function manualSessionDeleteBlockers(
   if (session._count.settlements > 0) blockers.push("settlement");
   if (session._count.ratings > 0) blockers.push("ratings");
   if ((session._count.assessments ?? 0) > 0) blockers.push("assessments");
+  if ((session._count.bookings ?? 0) > 0) blockers.push("bookings");
   if (session.classGroupId !== null && (session.centerShareType !== null || session.centerShareValue !== null)) {
     blockers.push("shareOverride");
   }

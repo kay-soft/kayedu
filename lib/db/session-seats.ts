@@ -20,20 +20,36 @@ const ACTIVE: EnrollmentStatus = "ACTIVE";
 const PRESENT_OR_LATE: AttendanceStatus[] = ["PRESENT", "LATE"];
 
 /**
- * A session that can still take a booking: a class session, SCHEDULED, not
- * closed, cancelled or rescheduled. "Not started yet" is a clock rule on top
+ * A session that can still take a booking: a class session or (Y16, D-Y16) a
+ * revision — a one-time revision has no class — SCHEDULED, not closed,
+ * cancelled or rescheduled. "Not started yet" is a clock rule on top
  * (`isBookableNow`), in the session's own frozen timezone.
  */
 export const BOOKABLE_SESSION = {
-  classGroupId: { not: null },
+  // "Not a one-time REGULAR session" — one key, so a caller's own OR/AND stays its own.
+  NOT: { classGroupId: null, kind: "REGULAR" },
   status: "SCHEDULED",
   closedAt: null,
   rescheduledToId: null,
 } satisfies Prisma.SessionWhereInput;
 
+/** The columns `isBookableNow` reads — select them wherever it is called. */
+export const BOOKABLE_NOW_SELECT = {
+  classGroupId: true,
+  kind: true,
+  status: true,
+  closedAt: true,
+  rescheduledToId: true,
+  date: true,
+  startTime: true,
+  timezone: true,
+} satisfies Prisma.SessionSelect;
+
 export function isBookableNow(
   session: {
     classGroupId: string | null;
+    /** Y16 — a one-time session is bookable only as a REVISION. */
+    kind: string;
     status: string;
     closedAt: Date | null;
     rescheduledToId: string | null;
@@ -44,7 +60,7 @@ export function isBookableNow(
   now: Date,
 ): boolean {
   return (
-    session.classGroupId !== null &&
+    (session.classGroupId !== null || session.kind === "REVISION") &&
     session.status === "SCHEDULED" &&
     session.closedAt === null &&
     session.rescheduledToId === null &&
@@ -92,6 +108,51 @@ function walkInWhere(centerId: string, sessionIds: string[]): Prisma.SessionAtte
     attendanceStatus: { in: PRESENT_OR_LATE },
     booking: { is: null },
   });
+}
+
+/**
+ * Y16 (D-Y16) — a revision's seat usage. Enrolment takes no seat in a revision
+ * (enrolled students are not expected), so used = CONFIRMED bookings + everyone
+ * checked in Present/Late without a booking (a walk-in, or an enrolled student
+ * of a class revision who came without booking). Fresh statements, like
+ * `sessionSeatUsage`, so a caller holding the session row lock reads the truth.
+ */
+export async function revisionSeatUsage(db: Db, centerId: string, sessionId: string): Promise<SessionSeatUsage> {
+  const usage = await revisionsSeatUsage(db, centerId, [sessionId]);
+  return usage.get(sessionId)!;
+}
+
+/** `revisionSeatUsage` for several revisions at once (a listing). */
+export async function revisionsSeatUsage(
+  db: Db,
+  centerId: string,
+  sessionIds: string[],
+): Promise<Map<string, SessionSeatUsage>> {
+  if (sessionIds.length === 0) return new Map();
+  const [bookings, arrived] = await Promise.all([
+    db.sessionBooking.groupBy({
+      by: ["sessionId"],
+      where: scopedWhere(centerId, { sessionId: { in: sessionIds }, status: CONFIRMED }),
+      _count: { _all: true },
+    }),
+    db.sessionAttendee.groupBy({
+      by: ["sessionId"],
+      where: scopedWhere(centerId, {
+        sessionId: { in: sessionIds },
+        attendanceStatus: { in: PRESENT_OR_LATE },
+        booking: { is: null },
+      }),
+      _count: { _all: true },
+    }),
+  ]);
+  const bookingsBy = new Map(bookings.map((row) => [row.sessionId, row._count._all]));
+  const arrivedBy = new Map(arrived.map((row) => [row.sessionId, row._count._all]));
+  return new Map(
+    sessionIds.map((id) => [
+      id,
+      { activeEnrollments: 0, confirmedBookings: bookingsBy.get(id) ?? 0, walkIns: arrivedBy.get(id) ?? 0 },
+    ]),
+  );
 }
 
 /** One session's seat usage — fresh statements, so a caller holding the row lock reads the truth. */
@@ -173,20 +234,13 @@ export async function firstOverflowingSession(
     where: scopedWhere(centerId, {
       ...BOOKABLE_SESSION,
       classGroupId,
+      // Y16: enrolment takes no seat in a revision.
+      kind: "REGULAR" as const,
       // A SQL floor safe in any frozen zone; "not started" below is exact, per session.
       date: { gte: earliestTodayAnywhere(now) },
       bookings: { some: { status: CONFIRMED } },
     }),
-    select: {
-      id: true,
-      classGroupId: true,
-      status: true,
-      closedAt: true,
-      rescheduledToId: true,
-      date: true,
-      startTime: true,
-      timezone: true,
-    },
+    select: { id: true, ...BOOKABLE_NOW_SELECT },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
   });
   const upcoming = sessions.filter((session) => isBookableNow(session, now));

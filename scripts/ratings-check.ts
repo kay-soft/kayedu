@@ -135,6 +135,26 @@ function checkExportedSurface() {
     exported.length === expected.length && expected.every((name) => exported.includes(name)),
     JSON.stringify(exported),
   );
+
+  // Y16 (D-Y16): the teacher profile and the revision pages show the average
+  // only — they read it through the aggregate functions and never touch a
+  // SessionRating row or a count.
+  const y16Files = [
+    "lib/db/teacher-profiles.ts",
+    "lib/db/revisions.ts",
+    "app/[locale]/(student)/student/discover/discover-data.ts",
+    "app/[locale]/(public)/explore/teachers/[teacherUserId]/page.tsx",
+    "app/[locale]/(student)/student/discover/teachers/[teacherUserId]/page.tsx",
+  ];
+  const y16Leaks = y16Files.filter((file) => {
+    const text = readSource(`${ROOT}/${file}`);
+    return /sessionRating\b|SessionRating\b|ratingCount|_count[\s\S]{0,40}ratings/.test(text);
+  });
+  check(
+    "Y16: teacher profiles and revisions read the rating only as an average (no SessionRating row, no count)",
+    y16Leaks.length === 0,
+    y16Leaks.join(", "),
+  );
 }
 
 async function main() {

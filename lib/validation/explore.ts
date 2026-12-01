@@ -5,7 +5,7 @@
  * (lib/db/public-catalog.ts), and anything malformed is simply dropped.
  */
 
-export const EXPLORE_VIEWS = ["branches", "classes"] as const;
+export const EXPLORE_VIEWS = ["branches", "classes", "revisions"] as const;
 export type ExploreView = (typeof EXPLORE_VIEWS)[number];
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
@@ -34,6 +34,28 @@ export function parseExploreView(
   raw: Record<string, string | undefined>,
   filters: ReturnType<typeof parseExploreFilters>,
 ): ExploreView {
-  if (raw.view === "classes" || raw.view === "branches") return raw.view;
+  if (raw.view === "classes" || raw.view === "branches" || raw.view === "revisions") return raw.view;
   return filters.subjectId || filters.gradeId || filters.day !== undefined || filters.branch ? "classes" : "branches";
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Y16 (D-Y16) — the Revisions tab's filters on Discover and Explore: subject,
+ * grade, one day ("YYYY-MM-DD", a real calendar day), and the branch (Explore:
+ * a listed branch's slug; Discover: an accessible branch's id — each page
+ * reads its own kind). Anything malformed is dropped.
+ */
+export function parseRevisionFilters(raw: Record<string, string | undefined>) {
+  const date = raw.date?.trim();
+  const valid = date && DATE_KEY.test(date) && !Number.isNaN(new Date(`${date}T00:00:00.000Z`).getTime());
+  const branch = raw.branch?.trim();
+  return {
+    subjectId: id(raw.subject),
+    gradeId: id(raw.grade),
+    date: valid && new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date ? date : undefined,
+    branchSlug:
+      branch && branch.length <= 60 && SLUG_PATTERN.test(branch.toLowerCase()) ? branch.toLowerCase() : undefined,
+    branchId: id(branch),
+  };
 }

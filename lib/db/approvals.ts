@@ -45,6 +45,7 @@ import {
   type ClassSlot,
   type CreateClassResult,
   type CreateManualSessionResult,
+  type RevisionSettings,
   type DatedConflict,
   type SessionSyncReport,
   type WriteHooks,
@@ -488,6 +489,13 @@ export type ApproveSessionRequestInput = {
   };
 };
 
+export type ApproveSessionRequestInputRevision = {
+  /** Y16 (D-Y16) — the session staff save is a revision with these settings. */
+  revision?: RevisionSettings;
+  /** Y16 — a class revision's own price (piastres); null = the class's. */
+  classRevisionPrice?: number | null;
+};
+
 export type ApproveSessionRequestResult =
   | { ok: true; sessionId: string; teacherUserId: string; membershipAdded: boolean; conflicts: DatedConflict[] }
   | { ok: false; error: ApproveRequestError | "oneOffRequired" }
@@ -505,7 +513,7 @@ export async function approveSessionRequest(
   db: PrismaClient,
   centerId: string,
   requestId: string,
-  input: ApproveSessionRequestInput,
+  input: ApproveSessionRequestInput & ApproveSessionRequestInputRevision,
   options: ApproveRequestOptions,
 ): Promise<ApproveSessionRequestResult> {
   if (!options.can("approvals.manage") || !options.can("session.manage")) return { ok: false, error: "forbidden" };
@@ -533,10 +541,16 @@ export async function approveSessionRequest(
   try {
     let result: CreateManualSessionResult;
     if (details.classGroupId) {
-      result = await createManualSession(db, centerId, { ...slot, classGroupId: details.classGroupId }, writeOptions);
+      const revision = input.revision ? { ...input.revision, price: input.classRevisionPrice ?? null } : undefined;
+      result = await createManualSession(
+        db,
+        centerId,
+        { ...slot, classGroupId: details.classGroupId, revision },
+        writeOptions,
+      );
     } else {
       if (!input.oneOff) return { ok: false, error: "oneOffRequired" };
-      result = await createOneOffSession(db, centerId, { ...slot, ...input.oneOff }, writeOptions);
+      result = await createOneOffSession(db, centerId, { ...slot, ...input.oneOff, revision: input.revision }, writeOptions);
     }
     if (!result.ok) return result;
     return {

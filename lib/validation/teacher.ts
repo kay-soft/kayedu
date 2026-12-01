@@ -283,6 +283,11 @@ export const sessionRequestSchema = z
     preferredRoomId: optionalRef,
     note: optionalText(300),
     contactPhone: optionalPhone,
+    // Y16 (D-Y16): "This is a revision" — a mark only; the branch sets the rest.
+    revision: z
+      .string()
+      .optional()
+      .transform((value) => value === "on" || value === "true"),
   })
   .refine((value) => value.startTime < value.endTime, {
     path: ["endTime"],
@@ -314,6 +319,7 @@ export const sessionRequestSchema = z
         preferredRoomId: value.preferredRoomId,
         note: value.note,
         contactPhone: value.contactPhone,
+        revision: value.revision,
       } satisfies SessionRequestDetails,
     };
   });
@@ -395,3 +401,19 @@ export type TeacherActionState = {
 };
 
 export const IDLE_TEACHER_STATE: TeacherActionState = {};
+
+/**
+ * Y16 (D-Y16) — the teacher's public profile (Profile page): shown or hidden,
+ * a bio up to 300 characters (blank = none) and the branch photo to show
+ * ("" = the most recently set one). The data layer re-checks the photo is one
+ * of the teacher's own.
+ */
+export const teacherPublicProfileSchema = z.object({
+  ...base,
+  visible: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
+  bio: optionalText(300),
+  photoMembershipId: optionalRef,
+});

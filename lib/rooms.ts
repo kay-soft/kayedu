@@ -143,6 +143,15 @@ export function classSeatLimit(roomSetCapacity: number, settings: ClassSeatSetti
   return Math.max(max, rooms);
 }
 
+/**
+ * Y16 (D-Y16) — a revision's seats: its own `seatLimit` when set (it may be
+ * above the room set — a hall), else its room set's capacity; 0 = uncapped.
+ */
+export function revisionSeatLimit(seatLimit: number | null, roomSetCapacity: number): number {
+  if (seatLimit !== null && seatLimit > 0) return seatLimit;
+  return roomSetCapacity > 0 ? roomSetCapacity : 0;
+}
+
 /** Y6 — a count above what the room set physically holds (the amber "over the room's capacity"). */
 export function isOverRoomCapacity(count: number, roomSetCapacity: number): boolean {
   return roomSetCapacity > 0 && count > roomSetCapacity;

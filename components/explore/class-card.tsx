@@ -26,6 +26,11 @@ export type ClassCardProps = {
   branchName: string;
   teacherName: string;
   /**
+   * Y16 (D-Y16) — the teacher's profile (or their page at this branch when the
+   * profile is hidden). A link above the stretched card link, so it works on its own.
+   */
+  teacherHref?: string | null;
+  /**
    * U9 — the card's picture: the class cover, else the teacher's photo at this
    * branch (both come through the signing routes, never a storage key), else
    * null — the generated look. Y15: always drawn in the same 16:9 frame.
@@ -62,6 +67,7 @@ export async function ClassCard({
   subjectName,
   branchName,
   teacherName,
+  teacherHref,
   imageUrl,
   teacherRating,
   gradeName,
@@ -147,7 +153,16 @@ export async function ClassCard({
           >
             {nameInitial(teacherName)}
           </span>
-          <span className="min-w-0 truncate text-sm text-text-secondary">{teacherName}</span>
+          {teacherHref ? (
+            <Link
+              href={teacherHref}
+              className="relative z-10 inline-flex min-h-11 min-w-0 items-center truncate text-sm text-text-secondary underline-offset-4 hover:text-text-primary hover:underline focus-ring md:min-h-0"
+            >
+              {teacherName}
+            </Link>
+          ) : (
+            <span className="min-w-0 truncate text-sm text-text-secondary">{teacherName}</span>
+          )}
           {teacherRating !== null ? (
             <span className="ms-auto shrink-0 text-xs font-medium text-text-muted">
               {t("rating", { value: formatRating(teacherRating, locale) })}

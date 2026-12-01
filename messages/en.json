@@ -1027,7 +1027,8 @@
       "kind": {
         "class": "Class session",
         "extra": "Extra session",
-        "oneOff": "One-time session"
+        "oneOff": "One-time session",
+        "revision": "Revision"
       }
     },
     "roster": {
@@ -1283,7 +1284,8 @@
       "cancel": "Cancel",
       "linkAsStudent": "Link this person and add to the session",
       "futureHint": "This session hasn't happened yet: book this one session for a student, or enrol them in the class.",
-      "oneOffFuture": "Students are added to a one-time session on its day, at check-in."
+      "oneOffFuture": "Students are added to a one-time session on its day, at check-in.",
+      "revisionFuture": "A revision is open to anyone: before its day you can book a student into it (no money is taken); on the day, anyone can be checked in."
     },
     "context": {
       "title": "Session"
@@ -1491,7 +1493,11 @@
         "outOfStock": "That workbook is out of stock.",
         "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
         "methodRequired": "Choose a payment method to sell a workbook."
-      }
+      },
+      "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
+      "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
+      "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
+      "invalidBookingMode": "Pick how online booking works."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1513,7 +1519,8 @@
     },
     "kind": {
       "oneOff": "One-time",
-      "extra": "Extra session"
+      "extra": "Extra session",
+      "revision": "Revision"
     },
     "newSession": {
       "button": "New session",
@@ -1543,7 +1550,8 @@
         "when": "Date & time",
         "whenWhere": "Date, time & rooms",
         "rooms": "Room(s)",
-        "money": "Price & branch cut"
+        "money": "Price & branch cut",
+        "revision": "Revision"
       },
       "zeroPriceConfirm": "I understand this session is free",
       "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free.",
@@ -1553,6 +1561,24 @@
         "submit": "Create session and approve",
         "extraOn": "Extra session on {class}",
         "oneOff": "One-time session"
+      },
+      "revision": {
+        "label": "This is a revision",
+        "hint": "An optional session anyone can book online — enrolled students aren't expected and nobody is marked absent.",
+        "seatLimit": "Seats",
+        "seatLimitHint": "Leave blank to use what the rooms hold. Can be more than the rooms (a hall).",
+        "bookingMode": "Online booking",
+        "modes": {
+          "INSTANT": "Instant",
+          "APPROVAL": "Needs approval",
+          "OFF": "Off"
+        },
+        "cap": "Most bookings online",
+        "capHint": "Optional — leave blank for no limit beyond the seats.",
+        "price": "Price for this revision (EGP)",
+        "priceHint": "Leave blank to charge the class's price.",
+        "classNote": "The branch's cut is the class's; change it for this session on its page after saving.",
+        "oneOffNote": "Its price and branch cut are set under Price below."
       }
     },
     "deleteSession": {
@@ -1589,6 +1615,12 @@
     "workbooks": {
       "title": "Workbooks",
       "description": "What this session sells. Students can buy one when they check in."
+    },
+    "revisionInfo": {
+      "seats": "{count, plural, one {# seat} other {# seats}}",
+      "seatsRooms": "Seats: what the rooms hold",
+      "booking": "Online booking: {mode}",
+      "cap": "at most {count} booked online"
     }
   },
   "Reception": {
@@ -1906,7 +1938,8 @@
         "date": "Date"
       },
       "emptyHint": "When a teacher asks for an extra session on a class they already teach, it appears here.",
-      "headline": "Wants an extra session"
+      "headline": "Wants an extra session",
+      "revisionMark": "Revision"
     },
     "reservations": {
       "title": "Class reservations",
@@ -3484,7 +3517,8 @@
     "viewsLabel": "Browse by",
     "views": {
       "classes": "Classes",
-      "branches": "Branches"
+      "branches": "Branches",
+      "revisions": "Revisions"
     },
     "branches": {
       "empty": "No branches to show yet.",
@@ -4538,7 +4572,8 @@
     "viewsLabel": "Browse by",
     "views": {
       "branches": "Branches",
-      "classes": "Classes"
+      "classes": "Classes",
+      "revisions": "Revisions"
     },
     "branchCardHint": "See classes and teachers",
     "branchesEmpty": "No branches to show yet.",
@@ -4810,7 +4845,30 @@
     "classesDescription": "Add a cover to a class. Without one, the card shows your photo at that branch.",
     "classesEmpty": "You have no active classes yet.",
     "classesEmptyHint": "Once a branch adds you to a class, it appears here.",
-    "classActive": "Active"
+    "classActive": "Active",
+    "public": {
+      "title": "Public profile",
+      "description": "What students see when they open your profile: your name, this photo, your bio, what you teach and your open classes and revisions at each branch. Never your phone or email.",
+      "visible": "Show my public profile",
+      "visibleHint": "Off: links to you open your page at each branch instead.",
+      "bio": "Short bio",
+      "bioCount": "{count} / {max}",
+      "bioPlaceholder": "A sentence or two about how you teach.",
+      "photo": "Profile photo",
+      "photoHint": "Pick one of your branch photos. Most recent uses the photo you set last.",
+      "photoNone": "Set a photo for a branch above first — until then your initials show.",
+      "photoLatest": "Most recent",
+      "save": "Save public profile",
+      "view": "View public profile",
+      "saved": "Public profile saved.",
+      "errors": {
+        "bioTooLong": "Keep the bio to 300 characters.",
+        "tooLong": "Keep the bio to 300 characters.",
+        "photoNotFound": "That photo isn't one of yours any more — pick another.",
+        "notFound": "That photo isn't one of yours any more — pick another.",
+        "forbidden": "You can't change this profile."
+      }
+    }
   },
   "Notifications": {
     "title": "Notifications",
@@ -5661,7 +5719,9 @@
       "notePlaceholder": "Anything else the branch should know",
       "submit": "Send request",
       "submitted": "Request sent.",
-      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there."
+      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there.",
+      "revision": "This is a revision",
+      "revisionHint": "An optional session anyone can book. The branch decides its seats, booking and price."
     },
     "contact": {
       "title": "Your contact details",
@@ -6154,5 +6214,54 @@
       "detached": "Workbook removed from this session.",
       "remove": "Remove"
     }
+  },
+  "Revisions": {
+    "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",
+    "empty": "No upcoming revisions match",
+    "emptyHint": "Try another branch, grade or day — or clear the filters.",
+    "book": "Book",
+    "signInToBook": "Sign in to book",
+    "bookingOffNote": "No online booking — come to the branch on the day.",
+    "backToRevisions": "Revisions",
+    "branchTitle": "Upcoming revisions",
+    "card": {
+      "revision": "Revision",
+      "teacher": "Teacher",
+      "price": "{price}"
+    },
+    "filters": {
+      "branch": "Branch",
+      "grade": "Grade",
+      "subject": "Subject",
+      "date": "Day",
+      "anyDate": "Any day"
+    },
+    "detail": {
+      "detailsTitle": "About this revision",
+      "when": "When",
+      "branch": "Branch",
+      "teacher": "Teacher",
+      "subject": "Subject",
+      "grade": "Grade",
+      "bookTitle": "Book a seat",
+      "price": "Price",
+      "seats": "Seats",
+      "mode": {
+        "INSTANT": "Your seat is booked at once. You pay at the branch on the day.",
+        "APPROVAL": "The branch confirms your booking. You pay at the branch on the day.",
+        "OFF": "There is no online booking — come to the branch on the day."
+      }
+    }
+  },
+  "TeacherPublicProfile": {
+    "subtitle": "Teacher profile",
+    "about": "About",
+    "teaches": "Teaches",
+    "grades": "Grades",
+    "classesTitle": "Open classes",
+    "revisionsTitle": "Upcoming revisions",
+    "backToExplore": "Explore",
+    "backToDiscover": "Discover",
+    "fullProfile": "Full profile"
   }
 }

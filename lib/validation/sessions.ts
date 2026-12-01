@@ -262,14 +262,99 @@ const newSessionSlotFields = {
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
 
-/** "For a class" — price and cut are the class's, so neither is posted. */
+const checkbox = z
+  .string()
+  .optional()
+  .transform((value) => value === "on" || value === "true");
+
+/** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
+const optionalSeats = (message: string) =>
+  z
+    .string()
+    .trim()
+    .max(8, message)
+    .optional()
+    .transform((value, ctx) => {
+      if (!value) return null;
+      const seats = Number(value);
+      if (!Number.isInteger(seats) || seats < 1 || seats > 10000) {
+        ctx.addIssue({ code: "custom", message });
+        return z.NEVER;
+      }
+      return seats;
+    });
+
+/**
+ * Y16 (D-Y16) — "Revision" in New session (and on a teacher's session request
+ * approval): its own seat limit (blank = the room set), booking mode (Instant
+ * by default) and an optional booking cap. Unticked, nothing here is used.
+ */
+const revisionFields = {
+  revision: checkbox,
+  seatLimit: optionalSeats("invalidSeatLimit"),
+  bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("INSTANT"),
+  maxBookingSeats: optionalSeats("invalidBookingCap"),
+};
+
+export type RevisionInput = {
+  seatLimit: number | null;
+  bookingMode: "OFF" | "INSTANT" | "APPROVAL";
+  maxBookingSeats: number | null;
+};
+
+function revisionFrom(value: {
+  revision: boolean;
+  seatLimit: number | null;
+  bookingMode: RevisionInput["bookingMode"];
+  maxBookingSeats: number | null;
+}): RevisionInput | undefined {
+  if (!value.revision) return undefined;
+  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode, maxBookingSeats: value.maxBookingSeats };
+}
+
+/**
+ * "For a class" — price and cut are the class's, so neither is posted; a
+ * **revision** on the class (Y16) may post its own `revisionPrice` (blank = the
+ * class's price; 0 only with `confirmZeroPrice`, D-26).
+ */
 export const newClassSessionSchema = z
   .object({
     ...newSessionSlotFields,
+    ...revisionFields,
     mode: z.literal("class"),
     classGroupId: z.string().trim().min(1, "classRequired").max(64, "notFound"),
+    revisionPrice: z.string().trim().max(20, "invalidAmount").optional(),
+    confirmZeroPrice: checkbox,
   })
-  .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" });
+  .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" })
+  .transform((value, ctx) => {
+    const revision = revisionFrom(value);
+    let price: number | null = null;
+    if (revision && value.revisionPrice) {
+      price = parseEgpToPiastres(value.revisionPrice, MAX_PRICE_PIASTRES);
+      if (price === null) {
+        ctx.addIssue({ code: "custom", path: ["revisionPrice"], message: "invalidAmount" });
+        return z.NEVER;
+      }
+      if (price === 0 && !value.confirmZeroPrice) {
+        ctx.addIssue({ code: "custom", path: ["revisionPrice"], message: "zeroPriceNeedsConfirmation" });
+        return z.NEVER;
+      }
+    }
+    return {
+      locale: value.locale,
+      mode: value.mode,
+      classGroupId: value.classGroupId,
+      teacherId: value.teacherId,
+      roomId: value.roomId,
+      extraRoomIds: value.extraRoomIds,
+      date: value.date,
+      startTime: value.startTime,
+      endTime: value.endTime,
+      confirmConflicts: value.confirmConflicts,
+      revision: revision ? { ...revision, price } : undefined,
+    };
+  });
 
 /**
  * "One-time session" — no class: its own title (≤ 80), optional catalog
@@ -283,6 +368,7 @@ export const newClassSessionSchema = z
 export const newOneOffSessionSchema = z
   .object({
     ...newSessionSlotFields,
+    ...revisionFields,
     mode: z.literal("oneOff"),
     title: z.string().trim().min(1, "titleRequired").max(80, "tooLong"),
     subjectId: optionalRef,
@@ -324,6 +410,7 @@ export const newOneOffSessionSchema = z
       centerShareType: value.centerShareType,
       centerShareValue,
       confirmConflicts: value.confirmConflicts,
+      revision: revisionFrom(value),
     };
   });
 

@@ -13,6 +13,15 @@ import { teacherRatingAverages } from "./ratings.ts";
 import { pausedUntilFrom } from "./branch-pauses.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { cleanAddress, safeMapUrl } from "../map-url.ts";
+import { upcomingRevisionById, upcomingRevisionsAt, type RevisionFilters, type RevisionListing } from "./revisions.ts";
+import {
+  hiddenTeacherProfiles,
+  pickProfilePhoto,
+  teacherAccountName,
+  teacherBranchIds,
+  teacherMembershipAt,
+  teacherProfileSettings,
+} from "./teacher-profiles.ts";
 
 /**
  * The public catalog (F5, docs/02-architecture.md §2 "(public)"): everything a
@@ -528,7 +537,10 @@ export async function publicTeacherPhotoKey(
     where: publicClassWhere(branch, now, { teacherId: teacherUserId }),
     select: { id: true },
   });
-  if (!listed) return null;
+  // Y16 (D-Y16): or an upcoming revision of theirs at this listed branch.
+  if (!listed && (await upcomingRevisionsAt(db, branch.id, branch.timeZone, now, { teacherId: teacherUserId })).length === 0) {
+    return null;
+  }
   return (await teachersAt(db, branch.id, [teacherUserId])).get(teacherUserId)?.photoKey ?? null;
 }
 
@@ -566,5 +578,194 @@ export async function publicFilterOptions(db: Db) {
       gradeIds: gradeLinks.map((link) => link.gradeId),
     })),
     grades,
+  };
+}
+
+// ── Revisions (Y16, D-Y16) ──────────────────────────────────────────────────
+
+/**
+ * A listed branch's upcoming revision as a guest may see it: date and time,
+ * the title of a one-time revision, the subject and grade (this branch's own
+ * names), the teacher (the branch's own name for them, rule 4), the price,
+ * the booking mode and the seats as a status. The read itself is
+ * `lib/db/revisions.ts`'s allowlisted select; nothing else is added here.
+ */
+export type PublicRevision = {
+  id: string;
+  date: Date;
+  startTime: string;
+  endTime: string;
+  title: string | null;
+  subject: RevisionListing["subject"];
+  grade: RevisionListing["grade"];
+  teacherUserId: string;
+  teacherName: string;
+  /** Piastres — the revision's own price. */
+  price: number;
+  bookingMode: RevisionListing["bookingMode"];
+  seats: SeatStatus;
+};
+
+export type PublicRevisionWithBranch = PublicRevision & { branch: PublicBranch };
+
+export type PublicRevisionFilters = Pick<RevisionFilters, "subjectId" | "gradeId" | "date" | "teacherId"> & {
+  /** A listed branch's slug: that branch only. */
+  branch?: string;
+};
+
+function toPublicRevisions(rows: RevisionListing[], teachers: Map<string, TeacherAt>): PublicRevision[] {
+  return rows
+    .filter((row) => teachers.has(row.teacherUserId))
+    .map((row) => ({
+      id: row.id,
+      date: row.date,
+      startTime: row.startTime,
+      endTime: row.endTime,
+      title: row.title,
+      subject: row.subject,
+      grade: row.grade,
+      teacherUserId: row.teacherUserId,
+      teacherName: teachers.get(row.teacherUserId)?.name ?? "",
+      price: row.price,
+      bookingMode: row.bookingMode,
+      seats: row.seats,
+    }));
+}
+
+/** One listed branch's upcoming revisions (its page). */
+export async function publicRevisionsForBranch(
+  db: Db,
+  branch: PublicBranch,
+  now: Date,
+  filters: Omit<PublicRevisionFilters, "branch"> = {},
+): Promise<PublicRevision[]> {
+  const rows = await upcomingRevisionsAt(db, branch.id, branch.timeZone, now, filters);
+  const teachers = await teachersAt(db, branch.id, [...new Set(rows.map((row) => row.teacherUserId))]);
+  return toPublicRevisions(rows, teachers);
+}
+
+/**
+ * Explore's Revisions tab: every listed branch's upcoming revisions matching
+ * the filters — a union of per-branch scoped reads, soonest first.
+ */
+export async function searchPublicRevisions(
+  db: Db,
+  now: Date,
+  filters: PublicRevisionFilters,
+): Promise<PublicRevisionWithBranch[]> {
+  const branches = await db.center.findMany({
+    where: publicBranchWhere(filters.branch ? { slug: filters.branch } : {}),
+    select: PUBLIC_BRANCH_SELECT,
+    orderBy: { name: "asc" },
+  });
+  const perBranch = await mapWithConcurrency(branches.map(toPublicBranch), EXPLORE_CENTER_CONCURRENCY, async (branch) =>
+    (await publicRevisionsForBranch(db, branch, now, filters)).map((item) => ({ ...item, branch })),
+  );
+  return perBranch
+    .flat()
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
+}
+
+/** One upcoming revision at a listed branch, or `null`. */
+export async function publicRevisionById(
+  db: Db,
+  branch: PublicBranch,
+  sessionId: string,
+  now: Date,
+): Promise<PublicRevision | null> {
+  if (!sessionId || sessionId.length > 64) return null;
+  const row = await upcomingRevisionById(db, branch.id, branch.timeZone, sessionId, now);
+  if (!row) return null;
+  const teachers = await teachersAt(db, branch.id, [row.teacherUserId]);
+  return toPublicRevisions([row], teachers)[0] ?? null;
+}
+
+// ── Teacher profiles (Y16, D-Y16) ───────────────────────────────────────────
+
+/** Which of these teachers have hidden their profile — their links stay per branch. */
+export function hiddenPublicProfiles(db: Db, teacherUserIds: string[]): Promise<Set<string>> {
+  return hiddenTeacherProfiles(db, teacherUserIds);
+}
+
+export type PublicTeacherProfile = {
+  teacherUserId: string;
+  /** The account's own name (the platform-wide default the teacher set). */
+  name: string;
+  bio: string | null;
+  /** The signing route's path for the chosen branch photo, or null (initials). */
+  photoUrl: string | null;
+  /** Platform-wide average out of 5, or null — never a count. */
+  rating: number | null;
+  /** Each listed branch where they have an open class or an upcoming revision. */
+  branches: { branch: PublicBranch; classes: PublicClass[]; revisions: PublicRevision[] }[];
+};
+
+/**
+ * A teacher's public profile on Explore: `null` when they hid it, or when no
+ * listed branch has an open class or an upcoming revision of theirs — so the
+ * page cannot be used to probe who works where. Listed branches only
+ * (`publicBranchWhere`, so `BRANCH_ONLY`); one scoped read set per branch.
+ */
+export async function publicTeacherProfile(
+  db: Db,
+  teacherUserId: string,
+  now: Date,
+): Promise<PublicTeacherProfile | null> {
+  if (!teacherUserId || teacherUserId.length > 64) return null;
+  const settings = await teacherProfileSettings(db, teacherUserId);
+  if (!settings.visible) return null;
+  const centerIds = await teacherBranchIds(db, teacherUserId, publicBranchWhere());
+  if (centerIds.length === 0) return null;
+  const rows = await db.center.findMany({
+    where: publicBranchWhere({ id: { in: centerIds } }),
+    select: PUBLIC_BRANCH_SELECT,
+    orderBy: { name: "asc" },
+  });
+
+  const perBranch = await mapWithConcurrency(rows.map(toPublicBranch), EXPLORE_CENTER_CONCURRENCY, async (branch) => {
+    const [classRows, revisions, membership] = await Promise.all([
+      db.classGroup.findMany({
+        where: publicClassWhere(branch, now, { teacherId: teacherUserId }),
+        select: publicClassSelect(branch.id),
+        orderBy: [{ createdAt: "desc" }],
+        take: CLASSES_PER_BRANCH,
+      }),
+      publicRevisionsForBranch(db, branch, now, { teacherId: teacherUserId }),
+      teacherMembershipAt(db, branch.id, teacherUserId),
+    ]);
+    const teachers = await teachersAt(db, branch.id, [teacherUserId]);
+    return { branch, classRows, teachers, revisions, membership };
+  });
+
+  const ratings = await teacherRatingAverages(db, [teacherUserId]);
+  const branches = perBranch
+    .map(({ branch, classRows, teachers, revisions }) => ({
+      branch,
+      classes: toPublicClasses(branch.id, classRows, teachers, ratings),
+      revisions,
+    }))
+    .filter((entry) => entry.classes.length > 0 || entry.revisions.length > 0);
+  if (branches.length === 0) return null;
+
+  const shown = new Set(branches.map((entry) => entry.branch.id));
+  const photo = pickProfilePhoto(
+    perBranch
+      .filter((entry) => shown.has(entry.branch.id) && entry.membership)
+      .map((entry) => ({
+        centerId: entry.branch.id,
+        membershipId: entry.membership!.id,
+        photoKey: entry.membership!.photoKey,
+      })),
+    settings.photoMembershipId,
+  );
+  const name = await teacherAccountName(db, teacherUserId);
+  if (!name) return null;
+  return {
+    teacherUserId,
+    name,
+    bio: settings.bio,
+    photoUrl: photo ? teacherPhotoSrc(photo.centerId, teacherUserId, photo.photoKey) : null,
+    rating: ratings.get(teacherUserId) ?? null,
+    branches,
   };
 }

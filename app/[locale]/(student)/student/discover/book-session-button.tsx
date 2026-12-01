@@ -29,11 +29,14 @@ export function BookSessionButton({
   sessionId,
   mode,
   summary,
+  label,
 }: {
   centerId: string;
   sessionId: string;
   mode: SessionBookingMode;
   summary: JoinSummary;
+  /** Y16 — "Book" on a revision; "Attend this session only" by default. */
+  label?: string;
 }) {
   const t = useTranslations("StudentDiscover.sessions");
   const tErrors = useTranslations("StudentDiscover.sessions.errors");
@@ -63,7 +66,7 @@ export function BookSessionButton({
             variant="outline"
             className="h-11 w-full border-brand/50 text-brand hover:border-brand hover:bg-brand/10 hover:text-brand sm:w-auto"
           >
-            {t("attendOnly")}
+            {label ?? t("attendOnly")}
           </Button>
         }
         formProps={{ action: formAction, onSubmit: () => setOpen(false) }}

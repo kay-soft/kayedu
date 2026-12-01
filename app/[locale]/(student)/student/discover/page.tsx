@@ -1,9 +1,11 @@
 import { getLocale, getTranslations } from "next-intl/server";
-import { Building2, SearchX } from "lucide-react";
+import { Building2, CalendarSearch, SearchX } from "lucide-react";
 
 import { DiscoverCardGrid } from "@/app/[locale]/(student)/student/discover/discover-card-grid";
-import { loadDiscover } from "@/app/[locale]/(student)/student/discover/discover-data";
+import { loadDiscover, loadDiscoverRevisions } from "@/app/[locale]/(student)/student/discover/discover-data";
 import { DiscoverFilters } from "@/app/[locale]/(student)/student/discover/discover-filters";
+import { DiscoverRevisionGrid } from "@/app/[locale]/(student)/student/discover/discover-revision-grid";
+import { RevisionFilters } from "@/components/explore/revision-filters";
 import { Pagination } from "@/components/center/pagination";
 import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
 import { ViewTabs } from "@/components/explore/view-tabs";
@@ -14,11 +16,15 @@ import { requireStudentUser } from "@/lib/auth/tenant";
 import { catalogLabel } from "@/lib/catalog";
 import { listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
+import { branchName } from "@/lib/branch-name";
+import { listAccessibleCenters } from "@/lib/db/platform";
 import { ROUTES } from "@/lib/routes";
+import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
+import { parseRevisionFilters } from "@/lib/validation/explore";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 
-/** Discover's tabs (Y15, D-Y15): Classes · Branches (Y16 adds Revisions). */
-const DISCOVER_VIEWS = ["classes", "branches"] as const;
+/** Discover's tabs (Y15, D-Y15; Y16 adds Revisions): Classes · Revisions · Branches. */
+const DISCOVER_VIEWS = ["classes", "revisions", "branches"] as const;
 type DiscoverView = (typeof DISCOVER_VIEWS)[number];
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
@@ -30,13 +36,18 @@ export default async function StudentDiscoverPage({
 }) {
   const session = await requireStudentUser();
   const rawParams = await searchParams;
-  const view: DiscoverView = rawParams.view === "branches" ? "branches" : "classes";
+  const view: DiscoverView =
+    rawParams.view === "branches" ? "branches" : rawParams.view === "revisions" ? "revisions" : "classes";
 
   const t = await getTranslations("StudentDiscover");
   const locale = await getLocale();
 
   const viewHref = (target: DiscoverView) =>
-    target === "branches" ? ROUTES.studentDiscoverBranches : ROUTES.studentDiscover;
+    target === "branches"
+      ? ROUTES.studentDiscoverBranches
+      : target === "revisions"
+        ? ROUTES.studentDiscoverRevisions
+        : ROUTES.studentDiscover;
 
   return (
     <div className="flex flex-col gap-6">
@@ -54,6 +65,8 @@ export default async function StudentDiscoverPage({
 
       {view === "branches" ? (
         <BranchesTab userId={session.user.id} locale={locale} />
+      ) : view === "revisions" ? (
+        <RevisionsTab userId={session.user.id} rawParams={rawParams} locale={locale} />
       ) : (
         <ClassesTab
           userId={session.user.id}
@@ -192,5 +205,86 @@ async function BranchesTab({ userId, locale }: { userId: string; locale: string 
         </BranchCardGrid>
       )}
     </ResultsRegion>
+  );
+}
+
+/**
+ * Y16 (D-Y16) — upcoming revisions at every accessible branch: date, time,
+ * subject and grade (the branch's names), teacher, branch, price and a seat
+ * status, filtered by branch, grade, subject and day. A card opens the
+ * revision page; Book works from the card too.
+ */
+async function RevisionsTab({
+  userId,
+  rawParams,
+  locale,
+}: {
+  userId: string;
+  rawParams: Record<string, string | undefined>;
+  locale: string;
+}) {
+  const t = await getTranslations("Revisions");
+  const tDiscover = await getTranslations("StudentDiscover");
+  const filters = parseRevisionFilters(rawParams);
+
+  const [allSubjects, allGrades, centers] = await Promise.all([
+    listCatalogSubjects(prisma),
+    listCatalogGrades(prisma),
+    listAccessibleCenters(prisma),
+  ]);
+  // Only an accessible branch narrows the read (`loadDiscoverRevisions` reads only those).
+  const branchId = filters.branchId && centers.some((center) => center.id === filters.branchId) ? filters.branchId : "";
+  const revisions = await loadDiscoverRevisions({
+    userId,
+    locale,
+    centerId: branchId || undefined,
+    subjectId: filters.subjectId,
+    gradeId: filters.gradeId,
+    date: filters.date ? dayMarker(filters.date) : undefined,
+  });
+
+  const page = parsePageParam(rawParams.page);
+  const pageSize = DEFAULT_PAGE_SIZE;
+  const pageEntries = revisions.slice((page - 1) * pageSize, page * pageSize);
+  const buildHref = (targetPage: number) => {
+    const params = new URLSearchParams({ view: "revisions" });
+    if (branchId) params.set("branch", branchId);
+    if (filters.subjectId) params.set("subject", filters.subjectId);
+    if (filters.gradeId) params.set("grade", filters.gradeId);
+    if (filters.date) params.set("date", filters.date);
+    if (targetPage > 1) params.set("page", String(targetPage));
+    return `${ROUTES.studentDiscover}?${params.toString()}`;
+  };
+
+  return (
+    <>
+      <RevisionFilters
+        branch={branchId}
+        branches={centers
+          .map((center) => ({ value: center.id, label: branchName(locale, center) }))
+          .sort((a, b) => a.label.localeCompare(b.label, locale))}
+        grade={filters.gradeId ?? ""}
+        subject={filters.subjectId ?? ""}
+        date={filters.date ?? ""}
+        grades={allGrades
+          .map((grade) => ({ value: grade.id, label: catalogLabel(locale, grade) }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        subjects={allSubjects
+          .map((subject) => ({ value: subject.id, label: catalogLabel(locale, subject), gradeIds: subject.gradeIds }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        allLabel={tDiscover("filters.all")}
+        todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE))}
+      />
+
+      <ResultsRegion className="flex flex-col gap-6">
+        <p className="text-sm text-text-muted">{t("found", { count: revisions.length })}</p>
+        {pageEntries.length === 0 ? (
+          <EmptyState icon={<CalendarSearch />} title={t("empty")} description={t("emptyHint")} />
+        ) : (
+          <DiscoverRevisionGrid revisions={pageEntries} />
+        )}
+        <Pagination page={page} pageSize={pageSize} total={revisions.length} buildHref={buildHref} />
+      </ResultsRegion>
+    </>
   );
 }

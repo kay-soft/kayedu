@@ -4,13 +4,14 @@ import type {
   PrismaClient,
   SessionBooking,
   SessionBookingCancelReason,
+  SessionBookingMode,
   SessionBookingStatus,
 } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal`,
 // `check:approvals` and `check:enrollment` exercise this module directly,
 // outside the Next.js runtime (same reasoning as lib/db/reservations.ts).
 import { bookingSeatError, bookingSeatStatus, type SeatStatus } from "../capacity.ts";
-import { classSeatLimit } from "../rooms.ts";
+import { classSeatLimit, effectiveCapacity, revisionSeatLimit } from "../rooms.ts";
 import { centreTimeZone, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
@@ -18,9 +19,11 @@ import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { ensureStudentProfile, isBlockedFromClass, lockClassRow, lockSelfService } from "./reservations.ts";
 import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
 import {
+  BOOKABLE_NOW_SELECT,
   BOOKABLE_SESSION,
   isBookableNow,
   lockSessionRow,
+  revisionSeatUsage,
   sessionSeatUsage,
   sessionsSeatUsage,
 } from "./session-seats.ts";
@@ -56,6 +59,16 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  *   the desk, where check-in links `sessionAttendeeId` (`createAttendance`).
  *   A booked no-show writes nothing.
  *
+ * **Revisions (Y16, D-Y16)** book through the same functions with the
+ * session's own settings instead of its class's: `Session.bookingMode` (Off /
+ * Instant / Needs approval) and `maxBookingSeats`, seats = `Session.seatLimit`
+ * or the session's room set (`revisionSeatLimit`), used = CONFIRMED bookings +
+ * everyone checked in without one (enrolment takes no seat in a revision). A
+ * one-time revision is bookable (it has no class); a class revision needs its
+ * class active but not "accepting new students", and an enrolled student may
+ * book it too. Blocks: the session's teacher and its class (and a class
+ * revision's own class teacher). Only the session row is locked.
+ *
  * Every function takes `centerId` explicitly and scopes through it (rule 1);
  * the caller's transaction is used throughout, and the confirm/reject audit
  * rows commit with the change (`writeAuditRow(tx, …)`).
@@ -83,13 +96,14 @@ const EXISTING_ENROLLMENT_STATUSES: EnrollmentStatus[] = ["ACTIVE", "BLOCKED"];
 /** Everything a booking decision reads about its session and class. */
 const SESSION_FOR_BOOKING = {
   id: true,
-  classGroupId: true,
-  status: true,
-  closedAt: true,
-  rescheduledToId: true,
-  date: true,
-  startTime: true,
-  timezone: true,
+  ...BOOKABLE_NOW_SELECT,
+  // Y16 (D-Y16) — a revision's own teacher, settings and room set.
+  teacherId: true,
+  seatLimit: true,
+  bookingMode: true,
+  maxBookingSeats: true,
+  room: { select: { capacity: true } },
+  extraRooms: { select: { room: { select: { capacity: true } } } },
   classGroup: {
     select: {
       id: true,
@@ -104,8 +118,90 @@ const SESSION_FOR_BOOKING = {
 } satisfies Prisma.SessionSelect;
 
 type SessionForBooking = Prisma.SessionGetPayload<{ select: typeof SESSION_FOR_BOOKING }>;
-/** A booking's class — present on every bookable session; a one-time session has none and is never bookable. */
+/** A booking's class — on every class session; a one-time session has none (bookable only as a revision). */
 type ClassForBooking = NonNullable<SessionForBooking["classGroup"]>;
+
+/**
+ * What a booking decision follows (Y16, D-Y16): a class session's class
+ * settings, or a revision's own. Null when the session is not bookable at all
+ * (a one-time REGULAR session, or a session of an inactive class).
+ */
+type BookingTarget = {
+  revision: boolean;
+  mode: SessionBookingMode;
+  maxBookingSeats: number | null;
+  /** The class (a class session, or a class revision's class); null for a one-time revision. */
+  classGroup: ClassForBooking | null;
+};
+
+function bookingTarget(session: SessionForBooking): BookingTarget | null {
+  const classGroup = session.classGroup;
+  if (classGroup && !classGroup.active) return null;
+  if (session.kind === "REVISION") {
+    return {
+      revision: true,
+      mode: session.bookingMode ?? "OFF",
+      maxBookingSeats: session.maxBookingSeats,
+      classGroup,
+    };
+  }
+  if (!classGroup) return null;
+  return {
+    revision: false,
+    mode: classGroup.sessionBookingMode,
+    maxBookingSeats: classGroup.maxBookingSeats,
+    classGroup,
+  };
+}
+
+/** Y16 — a revision's seats: its own limit, else its room set (0 = uncapped). */
+export function revisionSeatsOf(session: {
+  seatLimit: number | null;
+  room: { capacity: number } | null;
+  extraRooms: { room: { capacity: number } }[];
+}): number {
+  const rooms = session.room ? [session.room, ...session.extraRooms.map((extra) => extra.room)] : [];
+  return revisionSeatLimit(session.seatLimit, effectiveCapacity(rooms));
+}
+
+/**
+ * Both `StudentBlock` scopes for this booking: a class session's class and its
+ * teacher (as F6); a revision's own teacher, its class, and a class revision's
+ * own class teacher.
+ */
+async function isBlockedFromBooking(
+  db: Db,
+  centerId: string,
+  session: SessionForBooking,
+  target: BookingTarget,
+  studentUserId: string,
+): Promise<boolean> {
+  if (!target.revision) return isBlockedFromClass(db, centerId, target.classGroup!, studentUserId);
+  const teacherIds = [...new Set([session.teacherId, ...(target.classGroup ? [target.classGroup.teacherId] : [])])];
+  const count = await db.studentBlock.count({
+    where: scopedWhere(centerId, {
+      blockedUserId: studentUserId,
+      OR: [
+        { scope: "TEACHER" as const, refId: { in: teacherIds } },
+        ...(target.classGroup ? [{ scope: "CLASS" as const, refId: target.classGroup.id }] : []),
+      ],
+    }),
+  });
+  return count > 0;
+}
+
+/**
+ * The teacher queue's pin (`reservation.manage.own`): a class session's class
+ * teacher, or a revision's own teacher.
+ */
+function taughtBy(teacherId: string): Prisma.SessionWhereInput {
+  return {
+    OR: [
+      { kind: "REGULAR", classGroup: { teacherId } },
+      { kind: "REVISION", teacherId },
+    ],
+  };
+}
 
 function loadSession(db: Db, centerId: string, sessionId: string, accessibleOnly: boolean) {
   return db.session.findFirst({
@@ -121,11 +217,12 @@ function loadSession(db: Db, centerId: string, sessionId: string, accessibleOnly
 async function enrolledOrCheckedIn(
   db: Db,
   centerId: string,
-  session: { id: string; classGroupId: string | null },
+  session: { id: string; classGroupId: string | null; kind: string },
   profileId: string,
 ): Promise<"alreadyEnrolled" | "alreadyCheckedIn" | null> {
   const [enrollment, attendee] = await Promise.all([
-    session.classGroupId
+    // Y16: an enrolled student may book a revision of their own class.
+    session.classGroupId && session.kind !== "REVISION"
       ? db.enrollment.findFirst({
           where: scopedWhere(centerId, {
             classGroupId: session.classGroupId,
@@ -160,19 +257,7 @@ export async function openBookingCount(db: Db, studentUserId: string, now: Date)
       // frozen zone, then each row is judged exactly in its own.
       session: { ...BOOKABLE_SESSION, date: { gte: earliestTodayAnywhere(now) } },
     },
-    select: {
-      session: {
-        select: {
-          classGroupId: true,
-          status: true,
-          closedAt: true,
-          rescheduledToId: true,
-          date: true,
-          startTime: true,
-          timezone: true,
-        },
-      },
-    },
+    select: { session: { select: BOOKABLE_NOW_SELECT } },
   });
   return rows.filter((row) => isBookableNow(row.session, now)).length;
 }
@@ -188,8 +273,15 @@ async function lockAndCheckSeat(
   tx: Prisma.TransactionClient,
   centerId: string,
   session: SessionForBooking,
-  classGroup: ClassForBooking,
+  target: BookingTarget,
 ): Promise<SeatCheck> {
+  if (target.revision) {
+    // Y16: enrolment takes no seat in a revision, so only the session row.
+    await lockSessionRow(tx, centerId, session.id);
+    const usage = await revisionSeatUsage(tx, centerId, session.id);
+    return bookingSeatError(usage, revisionSeatsOf(session), target.maxBookingSeats);
+  }
+  const classGroup = target.classGroup!;
   await lockClassRow(tx, centerId, classGroup.id);
   await lockSessionRow(tx, centerId, session.id);
   const usage = await sessionSeatUsage(tx, centerId, session.id, classGroup.id);
@@ -231,13 +323,16 @@ export async function requestBooking(
   const now = params.now ?? new Date();
 
   const session = await loadSession(tx, centerId, sessionId, true);
-  const classGroup = session?.classGroup;
-  if (!session || !classGroup || !classGroup.active) return { ok: false, error: "notFound" };
-  if (!classGroup.acceptsNewStudents) return { ok: false, error: "notAcceptingStudents" };
-  if (classGroup.sessionBookingMode === "OFF") return { ok: false, error: "bookingOff" };
+  const target = session ? bookingTarget(session) : null;
+  if (!session || !target) return { ok: false, error: "notFound" };
+  // A revision is open to anyone: its class need not accept new students.
+  if (!target.revision && !target.classGroup!.acceptsNewStudents) {
+    return { ok: false, error: "notAcceptingStudents" };
+  }
+  if (target.mode === "OFF") return { ok: false, error: "bookingOff" };
   if (!isBookableNow(session, now)) return { ok: false, error: "sessionUnavailable" };
 
-  if (await isBlockedFromClass(tx, centerId, classGroup, studentUserId)) {
+  if (await isBlockedFromBooking(tx, centerId, session, target, studentUserId)) {
     return { ok: false, error: "studentBlocked" };
   }
   const profile = await tx.studentProfile.findFirst({
@@ -263,9 +358,9 @@ export async function requestBooking(
     return { ok: false, error: "bookingLimit" };
   }
 
-  const instant = classGroup.sessionBookingMode === "INSTANT";
+  const instant = target.mode === "INSTANT";
   if (instant) {
-    const seat = await lockAndCheckSeat(tx, centerId, session, classGroup);
+    const seat = await lockAndCheckSeat(tx, centerId, session, target);
     if (seat) return { ok: false, error: seat };
     const user = await tx.user.findUniqueOrThrow({ where: { id: studentUserId } });
     await ensureStudentProfile(tx, centerId, user);
@@ -328,8 +423,8 @@ export async function staffBookSession(
   const now = params.now ?? new Date();
 
   const session = await loadSession(tx, centerId, sessionId, false);
-  const classGroup = session?.classGroup;
-  if (!session || !classGroup || !classGroup.active) return { ok: false, error: "notFound" };
+  const target = session ? bookingTarget(session) : null;
+  if (!session || !target) return { ok: false, error: "notFound" };
   if (!isBookableNow(session, now)) return { ok: false, error: "sessionUnavailable" };
 
   const profile = await tx.studentProfile.findFirst({
@@ -338,7 +433,7 @@ export async function staffBookSession(
   });
   if (!profile) return { ok: false, error: "notFound" };
   if (!profile.active) return { ok: false, error: "studentBlocked" };
-  if (await isBlockedFromClass(tx, centerId, classGroup, profile.userId)) {
+  if (await isBlockedFromBooking(tx, centerId, session, target, profile.userId)) {
     return { ok: false, error: "studentBlocked" };
   }
   const already = await enrolledOrCheckedIn(tx, centerId, session, profile.id);
@@ -349,7 +444,7 @@ export async function staffBookSession(
   });
   if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
 
-  const seat = await lockAndCheckSeat(tx, centerId, session, classGroup);
+  const seat = await lockAndCheckSeat(tx, centerId, session, target);
   if (seat) return { ok: false, error: seat };
 
   const fields = {
@@ -414,19 +509,19 @@ async function loadPendingForResolve(
   const booking = await tx.sessionBooking.findFirst({
     where: scopedWhere(centerId, {
       id: bookingId,
-      ...(options.teacherId ? { session: { classGroup: { teacherId: options.teacherId } } } : {}),
+      ...(options.teacherId ? { session: taughtBy(options.teacherId) } : {}),
     }),
   });
   if (!booking) return { ok: false as const, error: "notFound" as const };
   if (booking.status !== PENDING) return { ok: false as const, error: "notPending" as const };
   const session = await loadSession(tx, centerId, booking.sessionId, false);
-  // A one-time session has no class and is never bookable (F6): "not found", never a crash.
-  const classGroup = session?.classGroup;
-  if (!session || !classGroup || !classGroup.active) return { ok: false as const, error: "notFound" as const };
+  // A one-time REGULAR session is never bookable: "not found", never a crash.
+  const target = session ? bookingTarget(session) : null;
+  if (!session || !target) return { ok: false as const, error: "notFound" as const };
   // Booking closes at start: a pending one is expired from then on, and
   // nothing is written for it — not even a rejection.
   if (!isBookableNow(session, options.now ?? new Date())) return { ok: false as const, error: "expired" as const };
-  return { ok: true as const, booking, session, classGroup };
+  return { ok: true as const, booking, session, target };
 }
 
 /**
@@ -446,14 +541,15 @@ export async function confirmBooking(
 ): Promise<ResolveBookingResult> {
   const loaded = await loadPendingForResolve(tx, centerId, bookingId, options);
   if (!loaded.ok) return loaded;
-  const { booking, session, classGroup } = loaded;
+  const { booking, session, target } = loaded;
 
   // The branch closed single-session booking after this one was requested: a
   // pending booking can no longer be confirmed (it can still be rejected), and
   // already-CONFIRMED ones are untouched — this only guards the PENDING → CONFIRMED step.
-  if (classGroup.sessionBookingMode === "OFF") return { ok: false, error: "bookingOff" };
+  // Y16: a revision follows its own mode.
+  if (target.mode === "OFF") return { ok: false, error: "bookingOff" };
 
-  if (await isBlockedFromClass(tx, centerId, classGroup, booking.studentId)) {
+  if (await isBlockedFromBooking(tx, centerId, session, target, booking.studentId)) {
     return { ok: false, error: "studentBlocked" };
   }
   const profile = await tx.studentProfile.findFirst({
@@ -466,7 +562,7 @@ export async function confirmBooking(
     if (already) return { ok: false, error: already };
   }
 
-  const seat = await lockAndCheckSeat(tx, centerId, session, classGroup);
+  const seat = await lockAndCheckSeat(tx, centerId, session, target);
   if (seat) return { ok: false, error: seat };
 
   const user = await tx.user.findUniqueOrThrow({ where: { id: booking.studentId } });
@@ -545,19 +641,7 @@ export async function cancelBookingByStudent(
 ): Promise<CancelBookingResult> {
   const booking = await db.sessionBooking.findFirst({
     where: scopedWhere(centerId, { id: bookingId, studentId: studentUserId }),
-    include: {
-      session: {
-        select: {
-          classGroupId: true,
-          status: true,
-          closedAt: true,
-          rescheduledToId: true,
-          date: true,
-          startTime: true,
-          timezone: true,
-        },
-      },
-    },
+    include: { session: { select: BOOKABLE_NOW_SELECT } },
   });
   if (!booking) return { ok: false, error: "notFound" };
   if (!OPEN_STATUSES.includes(booking.status) || booking.sessionAttendeeId) return { ok: false, error: "notOpen" };
@@ -600,7 +684,7 @@ export async function cancelBookingByStaff(
   const booking = await tx.sessionBooking.findFirst({
     where: scopedWhere(centerId, {
       id: bookingId,
-      ...(options.teacherId ? { session: { classGroup: { teacherId: options.teacherId } } } : {}),
+      ...(options.teacherId ? { session: taughtBy(options.teacherId) } : {}),
     }),
     include: { session: { select: { closedAt: true } } },
   });
@@ -689,19 +773,12 @@ export async function upcomingBookableSessions(
     where: scopedWhere(centerId, {
       ...BOOKABLE_SESSION,
       classGroupId: classGroup.id,
+      // Y16: a class revision has its own booking settings and its own page
+      // (the Revisions tab); the class page lists the class's own sessions.
+      kind: "REGULAR" as const,
       date: { gte: todayInTimezone(centreTimeZone(settings), now) },
     }),
-    select: {
-      id: true,
-      classGroupId: true,
-      status: true,
-      closedAt: true,
-      rescheduledToId: true,
-      date: true,
-      startTime: true,
-      endTime: true,
-      timezone: true,
-    },
+    select: { id: true, ...BOOKABLE_NOW_SELECT, endTime: true },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
     take: UPCOMING_SESSIONS_SHOWN + 4,
   });

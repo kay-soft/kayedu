@@ -218,6 +218,7 @@ export async function approveSessionRequestAction(
           centerShareType: value.centerShareType,
           centerShareValue: value.centerShareValue,
         },
+        revision: value.revision,
       },
       { ...options, confirmConflicts: value.confirmConflicts, locale },
     );
@@ -236,6 +237,8 @@ export async function approveSessionRequestAction(
         date: value.date,
         startTime: value.startTime,
         endTime: value.endTime,
+        revision: value.revision,
+        classRevisionPrice: value.revision?.price ?? null,
       },
       { ...options, confirmConflicts: value.confirmConflicts, locale },
     );

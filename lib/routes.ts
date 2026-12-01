@@ -51,6 +51,11 @@ export const ROUTES = {
     `/explore/${encodeURIComponent(slug)}/classes/${encodeURIComponent(classId)}`,
   exploreTeacher: (slug: string, teacherUserId: string) =>
     `/explore/${encodeURIComponent(slug)}/teachers/${encodeURIComponent(teacherUserId)}`,
+  // Y16 (D-Y16): a teacher's public profile, a listed branch's revision, and the Revisions tab.
+  exploreTeacherProfile: (teacherUserId: string) => `/explore/teachers/${encodeURIComponent(teacherUserId)}`,
+  exploreRevision: (slug: string, sessionId: string) =>
+    `/explore/${encodeURIComponent(slug)}/revisions/${encodeURIComponent(sessionId)}`,
+  exploreRevisions: "/explore?view=revisions",
   centerDashboard: "/dashboard",
   // People (M3). The print views live under the student they belong to.
   centerTeachers: "/teachers",
@@ -158,6 +163,11 @@ export const ROUTES = {
   // Y15 (D-Y15): Discover's Branches tab and a branch's signed-in page.
   studentDiscoverBranches: "/student/discover?view=branches",
   studentDiscoverBranch: (centerId: string) => `/student/discover/${encodeURIComponent(centerId)}`,
+  // Y16 (D-Y16): Discover's Revisions tab, a revision's signed-in page, a teacher's profile.
+  studentDiscoverRevisions: "/student/discover?view=revisions",
+  studentDiscoverRevision: (centerId: string, sessionId: string) =>
+    `/student/discover/${encodeURIComponent(centerId)}/revisions/${encodeURIComponent(sessionId)}`,
+  studentDiscoverTeacher: (teacherUserId: string) => `/student/discover/teachers/${encodeURIComponent(teacherUserId)}`,
   // F5: a Discover class, on the same class page component Explore uses.
   studentDiscoverClass: (centerId: string, classId: string) =>
     `/student/discover/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,

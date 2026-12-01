@@ -12,7 +12,8 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
-import { publicBranchBySlug, publicTeacherAt, publicTeacherPhotoUrl } from "@/lib/db/public-catalog";
+import { LinkButton } from "@/components/shared/link-button";
+import { hiddenPublicProfiles, publicBranchBySlug, publicTeacherAt, publicTeacherPhotoUrl } from "@/lib/db/public-catalog";
 import { formatRating } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 
@@ -50,6 +51,9 @@ export default async function ExploreTeacherPage({ params }: Params) {
   const t = await getTranslations("Explore");
   const user = await getCurrentUser();
   const name = branchName(locale, branch);
+  // Y16 (D-Y16): their whole profile, across branches, unless they hid it.
+  const profileShown = !(await hiddenPublicProfiles(prisma, [teacher.teacherUserId])).has(teacher.teacherUserId);
+  const tProfile = await getTranslations("TeacherPublicProfile");
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,6 +65,13 @@ export default async function ExploreTeacherPage({ params }: Params) {
         meta={
           teacher.rating !== null ? (
             <Badge variant="neutral">{t("card.rating", { value: formatRating(teacher.rating, locale) })}</Badge>
+          ) : undefined
+        }
+        action={
+          profileShown ? (
+            <LinkButton href={ROUTES.exploreTeacherProfile(teacher.teacherUserId)} variant="outline">
+              {tProfile("fullProfile")}
+            </LinkButton>
           ) : undefined
         }
       />

@@ -58,6 +58,12 @@ export type SessionRequestDetails = {
   preferredRoomId: string | null;
   note: string | null;
   contactPhone: string | null;
+  /**
+   * Y16 (D-Y16) — the teacher asks for a **revision** (optional, open to anyone
+   * to book). The branch decides its seats, booking mode and price in the New
+   * session dialog; a pre-Y16 payload reads false.
+   */
+  revision: boolean;
 };
 
 type Json = Record<string, unknown>;
@@ -128,6 +134,7 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
     preferredRoomId: text(row.preferredRoomId),
     note: text(row.note),
     contactPhone: text(row.contactPhone),
+    revision: bool(row.revision) ?? false,
   };
 }
 

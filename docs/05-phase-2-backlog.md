@@ -290,13 +290,15 @@
 
 ---
 
-## 29. Booking a one-time session (no class) online
+## 29. Booking a plain (non-revision) one-time session online
 
-**What it is.** Let a student book a one-time session (R5 — `Session.classGroupId` null: its own title, price and cut) from the student portal, the way F6 lets them book one session of a class.
+*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. What remains is the rest.*
 
-**Why deferred.** F6's booking rules all hang off a class: whether booking is on and whether it needs approval (`ClassGroup.sessionBookingMode`), the optional cap (`maxBookingSeats`), the seat limit (the class's room set), the teacher queue (the class's teacher) and where a student finds the session at all (a class page on Discover / Explore). A one-time session has none of these — no setting to say it is bookable, no page that lists it, no seat limit defined independently of a class, and no class teacher to route an approval to. Answering each is a product decision, not a configuration of what F6 built, so F6 refuses them (`requestBooking` needs a class session) rather than guessing.
+**What it is.** Let a student book a one-time session that is **not** a revision (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
 
-**Depends on.** Booking settings on a one-time session (mode and cap, probably on the New session form); a seat limit for it (its own room set's capacity); a place a student discovers one-time sessions (Discover / Explore list classes only); who approves (the session's teacher, or the branch only).
+**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far (a revision day, an exam session) is a revision. Making plain one-time sessions bookable too would be a second way to say the same thing.
+
+**Depends on.** A real case of a one-time session that should be bookable and is not a revision; then whether it should simply be marked Revision.
 
 ---
 

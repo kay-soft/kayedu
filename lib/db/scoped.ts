@@ -48,7 +48,7 @@ import { loadRoomLinks } from "./room-sets.ts";
 import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { boardSessionSelect } from "./settlement-board.ts";
 import { listCenterTerms } from "./terms.ts";
-import { BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
+import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { centreTimeZone, todayInTimezone } from "../scheduling.ts";
 
 /**
@@ -91,7 +91,16 @@ function pendingBookingWhere(
       ...BOOKABLE_SESSION,
       // The branch's own today; "not started" is then exact, per session.
       date: { gte: todayInTimezone(timeZone, now) },
-      classGroup: { active: true, ...(teacherId ? { teacherId } : {}) },
+      // Y16 (D-Y16): a class session's queue is its class teacher's; a
+      // revision's is its own teacher's, and a one-time revision has no class.
+      OR: [
+        { kind: "REGULAR", classGroup: { active: true, ...(teacherId ? { teacherId } : {}) } },
+        {
+          kind: "REVISION",
+          ...(teacherId ? { teacherId } : {}),
+          OR: [{ classGroupId: null }, { classGroup: { active: true } }],
+        },
+      ],
     },
   });
 }
@@ -1517,6 +1526,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               select: {
                 id: true,
                 classGroupId: true,
+                kind: true,
                 status: true,
                 closedAt: true,
                 rescheduledToId: true,
@@ -1525,6 +1535,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
                 endTime: true,
                 timezone: true,
                 priceSnapshot: true,
+                // Y16 — a one-time revision is named by its own title and catalog refs.
+                title: true,
+                subject: { include: { selections: { where: { centerId } } } },
+                grade: { include: { selections: { where: { centerId } } } },
                 classGroup: {
                   select: {
                     subject: { include: { selections: { where: { centerId } } } },
@@ -1551,19 +1565,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           where: pendingBookingWhere(centerId, centreTimeZone(ctx.settings), options.teacherId, now),
           orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
           take: 500,
-          select: {
-            session: {
-              select: {
-                classGroupId: true,
-                status: true,
-                closedAt: true,
-                rescheduledToId: true,
-                date: true,
-                startTime: true,
-                timezone: true,
-              },
-            },
-          },
+          select: { session: { select: BOOKABLE_NOW_SELECT } },
         });
         return rows.filter((row) => isBookableNow(row.session, now)).length;
       },

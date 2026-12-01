@@ -90,8 +90,11 @@ import { linkRooms, writeSessionExtraRooms } from "../lib/db/room-sets.ts";
 import {
   closeEndedSessions,
   closeSession,
+  runInTransaction,
   WRITE_TRANSACTION_OPTIONS,
 } from "../lib/db/session-lifecycle.ts";
+import { confirmBooking, requestBooking } from "../lib/db/session-bookings.ts";
+import { saveTeacherPublicProfile } from "../lib/db/teacher-profiles.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
@@ -2140,6 +2143,8 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             preferredRoomId: ctx.rooms[2]?.id ?? null,
             note: "Revision before the mid-term — the class asked for it.",
             contactPhone: null,
+            // Y16 — marked as a revision request (the branch sets seats and booking on approval).
+            revision: true,
           }) as Prisma.InputJsonObject,
         },
       });
@@ -2149,6 +2154,155 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
 }
 
 // ── Parents ──────────────────────────────────────────────────────────────────
+
+/**
+ * Y16 (D-Y16) — two upcoming revisions, each with a few bookings, through the
+ * real writers (`createManualSession` / `createOneOffSession` with revision
+ * settings, `requestBooking`, `confirmBooking`), and teacher.shared's public
+ * profile (`saveTeacherPublicProfile`). Dated 16 and 17 days out — past the
+ * holiday's 4–13 day window and Y10's day-14 requests. Resumable: a revision
+ * already there is kept and only its bookings are topped up; an existing
+ * booking answers `alreadyBooked` and is left alone.
+ *
+ * 1. Downtown — a **class revision** on Physics · Secondary 3 (Yasser), 60
+ *    seats (more than its rooms), Instant, its own price of EGP 120: booked by
+ *    student.nasrcity (Mariam — not a Downtown student), student.downtown
+ *    (Youssef) and one student enrolled in the class (enrolled may book too).
+ * 2. Nasr City — a **one-time revision** "Biology final revision" (Omar),
+ *    Needs approval, at most 40 booked online, the rooms' seats: three requests
+ *    (Youssef from Downtown and two Nasr City students); the branch manager
+ *    confirms one, two wait in Approvals.
+ */
+async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
+  const downtown = centres.find((ctx) => ctx.branch.key === "downtown");
+  const nasr = centres.find((ctx) => ctx.branch.key === "nasrcity");
+  if (!downtown || !nasr) return;
+  line("\n■ Revisions (Y16)");
+  const mariam = nasr.students.find((student) => student.key === "nc-mariam");
+  const youssef = downtown.students.find((student) => student.key === "dt-youssef");
+
+  const book = async (centerId: string, sessionId: string, studentUserId: string) => {
+    const result = await runInTransaction(prisma, (tx) => requestBooking(tx, { centerId, sessionId, studentUserId }));
+    if (!result.ok && result.error !== "alreadyBooked") throw new Error(`Revision booking: ${result.error}`);
+    return result.ok ? result.booking : null;
+  };
+
+  // 1. Downtown — Physics · Secondary 3, a class revision with 60 seats.
+  const physics = downtown.classes.find((row) => row.def.key === "dt-physics-s3");
+  if (physics) {
+    const centerId = downtown.center.id;
+    const day = skipFriday(addDays(today, 16));
+    let revision = await prisma.session.findFirst({
+      where: { centerId, classGroupId: physics.group.id, kind: "REVISION" },
+      select: { id: true },
+    });
+    if (!revision) {
+      const created = await createManualSession(
+        prisma,
+        centerId,
+        {
+          classGroupId: physics.group.id,
+          teacherId: physics.group.teacherId,
+          roomId: physics.roomId,
+          extraRoomIds: physics.extraRoomIds,
+          date: day,
+          startTime: "10:00",
+          endTime: "13:00",
+          revision: { seatLimit: 60, bookingMode: "INSTANT", maxBookingSeats: null, price: 12_000 },
+        },
+        { confirmConflicts: true, actorUserId: downtown.actorId },
+      );
+      if (!created.ok) throw new Error(`Downtown revision: ${created.error}`);
+      revision = { id: created.sessionId };
+      line(`  Downtown: class revision on dt-physics-s3, ${dateKey(day)} 10:00–13:00, 60 seats, Instant`);
+    }
+    const enrolled = await prisma.enrollment.findFirst({
+      where: { centerId, classGroupId: physics.group.id, status: "ACTIVE" },
+      orderBy: { createdAt: "asc" },
+      select: { studentProfile: { select: { userId: true } } },
+    });
+    const bookers = [mariam?.userId, youssef?.userId, enrolled?.studentProfile.userId].filter(
+      (id): id is string => Boolean(id),
+    );
+    for (const userId of bookers) await book(centerId, revision.id, userId);
+    line(`  Downtown: ${bookers.length} bookings on the class revision (confirmed at once)`);
+  }
+
+  // 2. Nasr City — a one-time revision that needs approval.
+  {
+    const centerId = nasr.center.id;
+    const title = "Biology final revision";
+    const day = skipFriday(addDays(today, 17));
+    let revision = await prisma.session.findFirst({
+      where: { centerId, classGroupId: null, kind: "REVISION", title },
+      select: { id: true },
+    });
+    if (!revision && nasr.teacherIds.omar && nasr.rooms[3] && nasr.rooms[4]) {
+      const created = await createOneOffSession(
+        prisma,
+        centerId,
+        {
+          title,
+          ...catalog.pair("EG", "Secondary 3", "Biology"),
+          teacherId: nasr.teacherIds.omar,
+          roomId: nasr.rooms[3].id,
+          extraRoomIds: [nasr.rooms[4].id],
+          date: day,
+          startTime: "11:00",
+          endTime: "13:30",
+          price: 10_000,
+          centerShareType: "PERCENTAGE",
+          centerShareValue: 15,
+          revision: { seatLimit: null, bookingMode: "APPROVAL", maxBookingSeats: 40 },
+        },
+        { confirmConflicts: true, actorUserId: nasr.actorId },
+      );
+      if (!created.ok) throw new Error(`Nasr City revision: ${created.error}`);
+      revision = { id: created.sessionId };
+      line(`  Nasr City: one-time revision "${title}", ${dateKey(day)} 11:00–13:30, Needs approval, 40 online`);
+    }
+    if (revision) {
+      const locals = nasr.students
+        .filter((student) => student.key !== "nc-mariam" && student.key !== "nc-ziad")
+        .slice(0, 2);
+      const bookers = [youssef?.userId, ...locals.map((student) => student.userId)].filter(
+        (id): id is string => Boolean(id),
+      );
+      for (const userId of bookers) await book(centerId, revision.id, userId);
+      const confirmed = await prisma.sessionBooking.count({ where: { centerId, sessionId: revision.id, status: "CONFIRMED" } });
+      const firstPending = await prisma.sessionBooking.findFirst({
+        where: { centerId, sessionId: revision.id, status: "PENDING", studentId: locals[0]?.userId ?? "" },
+        select: { id: true },
+      });
+      if (confirmed === 0 && firstPending) {
+        const result = await runInTransaction(prisma, (tx) =>
+          confirmBooking(tx, centerId, firstPending.id, nasr.managerId ?? nasr.actorId),
+        );
+        if (!result.ok) throw new Error(`Nasr City revision confirm: ${result.error}`);
+      }
+      line(`  Nasr City: ${bookers.length} booking requests on the one-time revision (1 confirmed, the rest pending)`);
+    }
+  }
+}
+
+/** Y16 — teacher.shared (Hesham) has a public bio and picks his Downtown photo. Written once. */
+async function seedTeacherProfile(centres: Centre[]) {
+  const downtown = centres.find((ctx) => ctx.branch.key === "downtown");
+  const heshamId = downtown?.teacherIds.hesham;
+  if (!downtown || !heshamId) return;
+  if (await prisma.teacherPublicProfile.findUnique({ where: { userId: heshamId }, select: { id: true } })) return;
+  const membership = await prisma.membership.findFirst({
+    where: { centerId: downtown.center.id, userId: heshamId, role: "TEACHER", active: true },
+    select: { id: true },
+  });
+  const result = await saveTeacherPublicProfile(prisma, heshamId, {
+    visible: true,
+    bio: "Mathematics teacher for secondary and American-diploma students. I teach through worked problems first, then the rule — and every class ends with a short quiz.",
+    photoMembershipId: membership?.id ?? null,
+  });
+  if (!result.ok) throw new Error(`Teacher profile: ${result.error}`);
+  line("  teacher.shared: public profile with a bio, Downtown photo chosen");
+}
 
 async function seedParents(centres: Centre[]) {
   const studentUser = (key: string) => {
@@ -2346,6 +2500,10 @@ async function main() {
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);
   }
+
+  // Y16 — revisions with bookings (across branches) and teacher.shared's public profile.
+  await seedRevisions(centres, catalog, today);
+  await seedTeacherProfile(centres);
 
   // Parents once their children exist.
   await seedParents(centres);

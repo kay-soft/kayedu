@@ -12,6 +12,7 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -235,6 +236,18 @@ export function SessionRequestForm({
             </Select>
           </Field>
         </FieldGrid>
+
+        {/* Y16 (D-Y16): a mark only — the branch sets a revision's seats, booking and price. */}
+        <label
+          htmlFor="session-request-revision"
+          className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
+        >
+          <Checkbox id="session-request-revision" name="revision" className="mt-0.5" />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-text-primary">{t("revision")}</span>
+            <span className="text-xs text-text-muted">{t("revisionHint")}</span>
+          </span>
+        </label>
 
         <Field id="session-request-note" label={t("note")} optional error={error("note")}>
           <Textarea id="session-request-note" name="note" maxLength={300} rows={2} placeholder={t("notePlaceholder")} />

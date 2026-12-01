@@ -259,6 +259,19 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Written by `seedCentre` from `BRANCH_EXTRAS` (only while the branch has neither value), each link checked by `lib/map-url.ts` first. `seed:verify` checks both branches' values.
 
+## Revisions and teacher profiles (Y16)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Sessions, 16 days ahead (`manager.downtown@…`) | **Physics · Secondary 3** class revision, 10:00–13:00, **60 seats**, Instant, EGP 120 (its own price), badged **Revision**; 3 bookings (student.nasrcity, student.downtown, an enrolled student) | The session page's seats and booking line; Booked — not arrived; the class page's Upcoming sessions does not list it |
+| Nasr City → Sessions, 17 days ahead (`manager.nasrcity@…`) | One-time **Biology final revision** (Omar), 11:00–13:30, **Needs approval**, at most 40 online; 3 requests, 1 confirmed | Approvals → Bookings: two pending requests on a one-time session; approve or decline |
+| `student.downtown@…` → Discover → **Revisions** | Both revisions with date, time, subject, grade, teacher, branch, price and a seat status | Filters (branch, grade, subject, day); open a card → the revision page; a new account books the Downtown one |
+| `/explore?view=revisions` (signed out) | The same two revisions (both branches are listed) | **Sign in to book** goes through sign-in to the Discover revision page |
+| `/explore` → a class card → **Hesham Mansour** | teacher.shared's **profile**: bio, Teaches, Grades, classes at Downtown and Nasr City | `teacher.shared@…` → Profile → **Public profile**: hide it → the links open his page at each branch; the photo choice lists branches with a photo |
+| `teacher.nasrcity@…` → Sessions | Her pending session request is marked **Revision** | Approve it as `manager.nasrcity@…`: New session opens with Revision ticked |
+
+- Written by `seedRevisions` / `seedTeacherProfile` (`prisma/seed.ts`) through `createManualSession` / `createOneOffSession`, `requestBooking`, `confirmBooking` and `saveTeacherPublicProfile`; resumable. No seeded teacher has an uploaded photo, so the profile shows initials until a Downtown photo is uploaded (then it is the chosen one). `seed:verify` has a Y16 section.
+
 ## Running it
 
 ```text

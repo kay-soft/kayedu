@@ -67,6 +67,7 @@ export default async function StudentRequestsPage({
 
   const t = await getTranslations("StudentReservations");
   const tCommon = await getTranslations("Settings.common");
+  const tKind = await getTranslations("Sessions.kind");
   const locale = await getLocale();
   const now = new Date();
 
@@ -158,8 +159,15 @@ export default async function StudentRequestsPage({
                   >
                     <div className="flex min-w-0 flex-col gap-1">
                       <p className="truncate text-sm font-semibold text-text-primary">
-                        {classLabel(booking.session.classGroup)}
+                        {booking.session.classGroup
+                          ? classLabel(booking.session.classGroup)
+                          : (booking.session.title ?? classLabel(null))}
                       </p>
+                      {booking.session.kind === "REVISION" ? (
+                        <Badge variant="brand" className="w-fit">
+                          {tKind("revision")}
+                        </Badge>
+                      ) : null}
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
                         <span>{branchName(locale, booking.center)}</span>
                         <span>{formatDate(booking.session.date, locale)}</span>

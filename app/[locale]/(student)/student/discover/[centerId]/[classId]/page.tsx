@@ -15,6 +15,7 @@ import { currentBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
 import { discoverCenter, discoverClassById, teacherDisplayNames, teacherPhotoKeys } from "@/lib/db/discover";
 import { teacherRatingAverage } from "@/lib/db/ratings";
+import { hiddenTeacherProfiles } from "@/lib/db/teacher-profiles";
 import { buildJoinSummary } from "@/lib/join-summary";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { studentBookingsBySession, upcomingBookableSessions } from "@/lib/db/session-bookings";
@@ -59,6 +60,8 @@ export default async function StudentDiscoverClassPage({
     // U8 — the request's own cancel, on the class page.
     studentPendingReservationId(prisma, center.id, session.user.id, row.id),
   ]);
+  // Y16 (D-Y16): the teacher's name links to their profile unless they hid it.
+  const hiddenProfile = (await hiddenTeacherProfiles(prisma, [row.teacherId])).has(row.teacherId);
   const myBookings = await studentBookingsBySession(
     prisma,
     center.id,
@@ -111,7 +114,11 @@ export default async function StudentDiscoverClassPage({
         gradeName={catalogLabelWithSelection(locale, row.grade)}
         systemName={catalogLabelWithSelection(locale, row.grade?.educationSystem)}
         branch={{ name, href: ROUTES.studentDiscoverBranch(center.id), logoUrl: centerLogoSrc(center), themeColor: center.themeColor, pausedUntil: pause?.endDate ?? null }}
-        teacher={{ name: names.get(row.teacherId) ?? "—", rating: rating.average }}
+        teacher={{
+          name: names.get(row.teacherId) ?? "—",
+          rating: rating.average,
+          href: hiddenProfile ? undefined : ROUTES.studentDiscoverTeacher(row.teacherId),
+        }}
         schedules={row.schedules}
         startDate={row.startDate}
         endDate={row.endDate}

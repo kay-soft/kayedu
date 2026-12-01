@@ -176,8 +176,13 @@ const MAX_INPUT_LENGTH = 200;
 /** Y8 — whether the confirm panel offers "Enrol in the class". */
 export type JoinChoice = "hidden" | "enabled" | "noPermission";
 
-function joinChoiceFor(ctx: TenantContext, enrolled: boolean, classGroupId: string | null): JoinChoice {
-  if (enrolled || !classGroupId) return "hidden";
+function joinChoiceFor(
+  ctx: TenantContext,
+  enrolled: boolean,
+  session: { classGroupId: string | null; kind: string },
+): JoinChoice {
+  // Y16 (D-Y16): a revision is optional — nobody enrols through one.
+  if (enrolled || !session.classGroupId || session.kind === "REVISION") return "hidden";
   return ctxCan(ctx, "class.manage") ? "enabled" : "noPermission";
 }
 
@@ -212,7 +217,7 @@ async function describeStudent(
     student: { id: student.id, name: student.name, code: student.code, photoUrl },
     enrolled: state.enrolled,
     booked: state.booked,
-    joinChoice: joinChoiceFor(ctx, state.enrolled, session.classGroupId),
+    joinChoice: joinChoiceFor(ctx, state.enrolled, session),
   };
 }
 
@@ -369,6 +374,7 @@ export async function checkInAction(
   // Y8 — "Enrol in the class": only for a student who isn't enrolled, on a
   // class session, not already checked in. Enrolment, check-in and payment in
   // one transaction (`enrolAndCheckIn`); every refusal rolls all of it back.
+  if (joinAs === "enrol" && session.kind === "REVISION") return { error: "revisionNoEnrol" };
   if (joinAs === "enrol" && !enrolled && session.classGroupId && !alreadyCheckedIn) {
     if (!ctxCan(ctx, "attendance.record") || !ctxCan(ctx, "class.manage")) return FORBIDDEN;
     if (paymentMethodId && !ctxCan(ctx, "payment.record")) return FORBIDDEN;

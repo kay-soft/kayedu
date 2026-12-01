@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useRef, useState, type FormEvent } from "react";
-import { CalendarClock, CalendarPlus, Banknote, Layers } from "lucide-react";
+import { BookOpenCheck, CalendarClock, CalendarPlus, Banknote, Layers } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ShareType } from "@prisma/client";
 
@@ -78,6 +78,8 @@ export type SessionRequestPrefill = {
   gradeId: string;
   /** EGP as typed — the teacher's proposal, "" when none. */
   price: string;
+  /** Y16 (D-Y16) — the teacher marked it a revision; staff may still change it. */
+  revision: boolean;
 };
 
 /** Errors the conflict notice already explains — never shown twice. */
@@ -193,6 +195,10 @@ export function NewSessionDialogContent({
   const [price, setPrice] = useState(request?.price ?? "");
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
   const [confirmZeroPrice, setConfirmZeroPrice] = useState(false);
+  // Y16 (D-Y16): a revision — its own seats, booking mode and cap (and, on a
+  // class, an optional price of its own).
+  const [revision, setRevision] = useState(request?.revision ?? false);
+  const [revisionPrice, setRevisionPrice] = useState(request?.revision && request.mode === "class" ? request.price : "");
 
   // Open the new session once — a re-render while the dialog closes must not
   // navigate twice.
@@ -271,6 +277,9 @@ export function NewSessionDialogContent({
   const preview =
     pricePiastres !== null && cutValue !== null ? splitShare(pricePiastres, shareType, cutValue) : null;
   const zeroPrice = pricePiastres === 0;
+  const revisionPricePiastres =
+    mode === "class" && revision && revisionPrice.trim() !== "" ? parseEgpToPiastres(revisionPrice, MAX_PRICE_PIASTRES) : null;
+  const zeroRevisionPrice = revisionPricePiastres === 0;
 
   // The teacher belongs with the session itself (Y4, docs/04 §15: a card of one
   // field is not a card), so it is drawn inside "Session" in both modes.
@@ -413,6 +422,115 @@ export function NewSessionDialogContent({
                 <div className="col-span-full">{teacherField}</div>
               </FieldGrid>
             )}
+          </FormSection>
+
+          <FormSection title={tSections("revision")} icon={<BookOpenCheck />} wide>
+            <label
+              htmlFor="new-session-revision"
+              className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
+            >
+              <Checkbox
+                id="new-session-revision"
+                name="revision"
+                checked={revision}
+                onCheckedChange={(checked) => setRevision(checked === true)}
+                className="mt-0.5"
+              />
+              <span className="flex min-w-0 flex-col">
+                <span className="text-sm font-medium text-text-primary">{t("revision.label")}</span>
+                <span className="text-xs text-text-muted">{t("revision.hint")}</span>
+              </span>
+            </label>
+            {revision ? (
+              <>
+                <FieldGrid cols={3}>
+                  <Field
+                    id="new-session-seatLimit"
+                    label={t("revision.seatLimit")}
+                    hint={t("revision.seatLimitHint")}
+                    error={error("seatLimit")}
+                  >
+                    <Input
+                      id="new-session-seatLimit"
+                      name="seatLimit"
+                      type="number"
+                      dir="ltr"
+                      inputMode="numeric"
+                      min={1}
+                      max={10000}
+                      step={1}
+                      aria-invalid={state.fieldErrors?.seatLimit ? true : undefined}
+                    />
+                  </Field>
+                  <Field id="new-session-bookingMode" label={t("revision.bookingMode")}>
+                    <Select id="new-session-bookingMode" name="bookingMode" defaultValue="INSTANT">
+                      <option value="INSTANT">{t("revision.modes.INSTANT")}</option>
+                      <option value="APPROVAL">{t("revision.modes.APPROVAL")}</option>
+                      <option value="OFF">{t("revision.modes.OFF")}</option>
+                    </Select>
+                  </Field>
+                  <Field
+                    id="new-session-maxBookingSeats"
+                    label={t("revision.cap")}
+                    hint={t("revision.capHint")}
+                    error={error("maxBookingSeats")}
+                  >
+                    <Input
+                      id="new-session-maxBookingSeats"
+                      name="maxBookingSeats"
+                      type="number"
+                      dir="ltr"
+                      inputMode="numeric"
+                      min={1}
+                      max={10000}
+                      step={1}
+                      aria-invalid={state.fieldErrors?.maxBookingSeats ? true : undefined}
+                    />
+                  </Field>
+                  {mode === "class" ? (
+                    <Field
+                      id="new-session-revisionPrice"
+                      label={t("revision.price")}
+                      hint={t("revision.priceHint")}
+                      error={error("revisionPrice")}
+                    >
+                      <Input
+                        id="new-session-revisionPrice"
+                        name="revisionPrice"
+                        type="number"
+                        dir="ltr"
+                        inputMode="decimal"
+                        min={0}
+                        step="0.01"
+                        value={revisionPrice}
+                        onChange={(event) => setRevisionPrice(event.target.value)}
+                        aria-invalid={state.fieldErrors?.revisionPrice ? true : undefined}
+                      />
+                    </Field>
+                  ) : null}
+                </FieldGrid>
+                {zeroRevisionPrice ? (
+                  <label
+                    htmlFor="new-session-confirm-zero-revision-price"
+                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-warning bg-warning-bg px-3 py-2 text-sm text-text-primary"
+                  >
+                    <Checkbox
+                      id="new-session-confirm-zero-revision-price"
+                      name="confirmZeroPrice"
+                      checked={confirmZeroPrice}
+                      onCheckedChange={(checked) => setConfirmZeroPrice(checked === true)}
+                    />
+                    <span className="flex flex-col">
+                      <span className="font-medium">{t("zeroPriceConfirm")}</span>
+                      <span className="text-xs text-text-secondary">{t("zeroPriceHint")}</span>
+                    </span>
+                  </label>
+                ) : null}
+                <p className="text-xs text-text-muted">
+                  {mode === "class" ? t("revision.classNote") : t("revision.oneOffNote")}
+                </p>
+              </>
+            ) : null}
           </FormSection>
 
           <FormSection title={tSections("whenWhere")} icon={<CalendarClock />} wide>

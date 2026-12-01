@@ -132,6 +132,16 @@ enum SessionBookingMode {
   APPROVAL
 }
 
+// Y16 (D-Y16) — what kind of session this is. REGULAR: every session before
+// Y16 and every session the engine makes. REVISION: an optional extra session
+// (on a class, or one-time) that anyone may book — its own seat limit, booking
+// mode and cap; enrolled students are not expected, so no Absent is written
+// at close (lib/db/session-lifecycle.ts's `materializeAbsences`).
+enum SessionKind {
+  REGULAR
+  REVISION
+}
+
 enum SessionBookingStatus {
   PENDING
   CONFIRMED
@@ -408,6 +418,8 @@ model User {
   // W8a (D-W38) — this teacher's personal organization, the parent of their
   // PERSONAL workspaces (at most one).
   personalOrganization   Organization?      @relation("PersonalOrganization")
+  // Y16 (D-Y16) — this teacher's public profile (bio, chosen photo, shown or hidden).
+  teacherPublicProfile   TeacherPublicProfile?
   // W8b (D-W39) — workspace invitations addressed to this account.
   workspaceInvitations   WorkspaceInvitation[]
   // W10 (D-W43) — workspace share codes this teacher issued / this account redeemed.
@@ -721,6 +733,8 @@ model Membership {
   branchGrants MembershipBranchGrant[]
   // W2 — the exams and homework this TEACHER membership owns (D-W30).
   assessments  Assessment[]
+  // Y16 (D-Y16) — public profiles that picked this branch photo.
+  publicProfilePhotos TeacherPublicProfile[]
 
   @@unique([userId, centerId, role])
   @@index([centerId])
@@ -1326,6 +1340,15 @@ model Session {
   // no resync, period change, holiday or class edit deletes or rewrites it
   // (lib/db/class-sessions.ts).
   isManual         Boolean           @default(false)
+  // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
+  // enum). The three booking fields below apply to a revision only — a
+  // hand-written CHECK keeps them null on a REGULAR session, and a revision
+  // always has a booking mode. `seatLimit` null = the session's room set;
+  // it may exceed the room set (a hall). `maxBookingSeats` null = no extra cap.
+  kind             SessionKind       @default(REGULAR)
+  seatLimit        Int?
+  bookingMode      SessionBookingMode?
+  maxBookingSeats  Int?
   teacherId        String
   teacher          User              @relation("SessionTeacher", fields: [teacherId], references: [id])
   roomId           String?
@@ -1436,6 +1459,8 @@ model Session {
   @@index([centerId, roomId, date])
   @@index([pauseId])
   @@index([holidayId])
+  // Y16 (D-Y16) — a branch's upcoming revisions (Discover, Explore, profiles).
+  @@index([centerId, kind, date])
 }
 
 model SessionAttendee {
@@ -2112,6 +2137,29 @@ model TeacherRequestBlock {
 
   @@unique([centerId, userId])
   @@index([centerId])
+}
+
+/// Y16 (D-Y16): a teacher's own public profile — one per account, global like
+/// the `User` it belongs to (no `centerId`: it is the person's, not a branch's;
+/// what it lists is read per branch, scoped, at view time). The teacher writes
+/// it on their Profile page and nobody else does. `bio` is up to 300
+/// characters (a hand-written CHECK). `photoMembershipId` is one of the
+/// teacher's own TEACHER memberships whose branch photo is the public one;
+/// null = the most recently set photo among the branches the page shows.
+/// `visible` false hides the profile: links fall back to the per-branch
+/// teacher page. No row = visible, no bio, the default photo.
+model TeacherPublicProfile {
+  id                String      @id @default(uuid())
+  userId            String      @unique
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio               String?
+  photoMembershipId String?
+  photoMembership   Membership? @relation(fields: [photoMembershipId], references: [id], onDelete: SetNull)
+  visible           Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([photoMembershipId])
 }
 
 // ─────────────────────────────────────────────────────────────

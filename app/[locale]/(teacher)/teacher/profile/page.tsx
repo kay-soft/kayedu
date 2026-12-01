@@ -8,6 +8,7 @@ import {
   updateOwnClassCoverAction,
   updateOwnTeacherPhotoAction,
 } from "@/app/[locale]/(teacher)/teacher/profile/actions";
+import { PublicProfileForm } from "@/app/[locale]/(teacher)/teacher/profile/public-profile-form";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ImageUploadForm } from "@/components/shared/image-upload-form";
@@ -18,7 +19,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { catalogLabelWithSelection } from "@/lib/catalog";
+import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { ownPhotoOptions, teacherAccountName, teacherProfileSettings } from "@/lib/db/teacher-profiles";
+import { ROUTES } from "@/lib/routes";
 import { fullName, localName } from "@/lib/identity";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { MAX_COVER_BYTES, MAX_PHOTO_BYTES, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
@@ -61,6 +65,19 @@ export default async function TeacherProfilePage() {
   );
 
   const classCount = perBranch.reduce((sum, entry) => sum + entry.classes.length, 0);
+
+  // Y16 (D-Y16): the public profile — every branch they teach at (never a
+  // PERSONAL workspace: the scope's contexts are branches), not only the one in view.
+  const teacherUserId = scope.contexts[0].user.id;
+  const [profileSettings, photoOptions, accountName] = await Promise.all([
+    teacherProfileSettings(prisma, teacherUserId),
+    ownPhotoOptions(
+      prisma,
+      teacherUserId,
+      scope.contexts.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })),
+    ),
+    teacherAccountName(prisma, teacherUserId),
+  ]);
 
   return (
     // `dense` (docs/04 §15): the page's controls may be 40px from md.
@@ -113,6 +130,25 @@ export default async function TeacherProfilePage() {
             );
           })}
         </div>
+      </PageSection>
+
+      <PageSection title={t("public.title")} description={t("public.description")}>
+        <Card>
+          <CardContent className="pt-6">
+            <PublicProfileForm
+              name={accountName ?? ""}
+              visible={profileSettings.visible}
+              bio={profileSettings.bio}
+              photoMembershipId={profileSettings.photoMembershipId}
+              photos={photoOptions.map((option) => ({
+                membershipId: option.membershipId,
+                centerName: option.centerName,
+                photoUrl: teacherPhotoSrc(option.centerId, teacherUserId, option.photoKey) ?? "",
+              }))}
+              profileHref={ROUTES.exploreTeacherProfile(teacherUserId)}
+            />
+          </CardContent>
+        </Card>
       </PageSection>
 
       <PageSection title={t("classesTitle")} description={t("classesDescription")}>

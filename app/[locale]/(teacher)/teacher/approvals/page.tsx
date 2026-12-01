@@ -22,6 +22,7 @@ import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { sessionDisplayName } from "@/lib/session-label";
 
 /** The teacher's `?type=` tabs (F7); Enrolments is the bare URL. */
 const TEACHER_APPROVALS_TABS = ["enrolments", "bookings"] as const;
@@ -168,13 +169,8 @@ export default async function TeacherApprovalsPage({
           <EmptyState compact icon={<ClipboardCheck />} title={t("bookingsEmpty")} />
         ) : (
           bookings.map((booking) => {
-            const classGroup = booking.session.classGroup;
-            const classLabel = [
-              classGroup?.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-              classGroup?.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
+            // Y16: a one-time revision is named by its own title (the one naming rule).
+            const classLabel = sessionDisplayName(locale, booking.session);
             return (
               <RequestCard
                 key={booking.id}

@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Building2, SearchX } from "lucide-react";
+import { Building2, CalendarSearch, SearchX } from "lucide-react";
 
 import { DiscoverFilters } from "@/app/[locale]/(student)/student/discover/discover-filters";
 import { Pagination } from "@/components/center/pagination";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
 import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
+import { exploreTeacherHref, ExploreRevisionGrid } from "@/components/explore/explore-revisions";
+import { RevisionFilters } from "@/components/explore/revision-filters";
 import { ViewTabs } from "@/components/explore/view-tabs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -18,13 +20,22 @@ import { prisma } from "@/lib/db/client";
 import {
   EXPLORE_BRANCH_PAGE_SIZE,
   EXPLORE_CLASS_PAGE_SIZE,
+  hiddenPublicProfiles,
   listPublicBranches,
   publicBranchOptions,
   publicFilterOptions,
   searchPublicClasses,
+  searchPublicRevisions,
 } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
-import { EXPLORE_VIEWS, parseExploreFilters, parseExploreView, type ExploreView } from "@/lib/validation/explore";
+import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
+import {
+  EXPLORE_VIEWS,
+  parseExploreFilters,
+  parseExploreView,
+  parseRevisionFilters,
+  type ExploreView,
+} from "@/lib/validation/explore";
 import { parsePageParam } from "@/lib/validation/people";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -70,6 +81,8 @@ export default async function ExplorePage({
 
       {view === "branches" ? (
         <BranchesView page={page} />
+      ) : view === "revisions" ? (
+        <RevisionsView page={page} raw={raw} allLabel={tFilters("all")} locale={locale} />
       ) : (
         <ClassesView
           page={page}
@@ -139,6 +152,8 @@ async function ClassesView({
     publicBranchOptions(prisma),
     getCurrentUser(),
   ]);
+  // Y16 (D-Y16): each teacher's name links to their profile, unless they hid it.
+  const hidden = await hiddenPublicProfiles(prisma, [...new Set(classes.map((item) => item.teacherUserId))]);
 
   const total = classes.length;
   const pageEntries = classes.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);
@@ -193,6 +208,7 @@ async function ClassesView({
                     branchName={branchName(locale, item.branch)}
                     pausedUntil={item.branch.pausedUntil}
                     teacherName={item.teacherName}
+                    teacherHref={exploreTeacherHref(item.branch.slug, item.teacherUserId, hidden)}
                     imageUrl={item.imageUrl}
                     teacherRating={item.teacherRating}
                     gradeName={catalogLabelWithSelection(locale, item.grade)}
@@ -219,6 +235,83 @@ async function ClassesView({
           </ClassCardGrid>
         )}
         <Pagination page={page} pageSize={EXPLORE_CLASS_PAGE_SIZE} total={total} buildHref={buildHref} />
+      </ResultsRegion>
+    </>
+  );
+}
+
+/**
+ * Y16 (D-Y16) — the Revisions tab: every listed branch's upcoming revisions
+ * (date, time, subject and grade in the branch's names, teacher, branch,
+ * price, seats as a status), filtered by branch, grade, subject and day. A
+ * card opens the revision's page; Book goes to the signed-in page.
+ */
+async function RevisionsView({
+  page,
+  raw,
+  allLabel,
+  locale,
+}: {
+  page: number;
+  raw: Record<string, string | undefined>;
+  allLabel: string;
+  locale: string;
+}) {
+  const t = await getTranslations("Revisions");
+  const filters = parseRevisionFilters(raw);
+  const now = new Date();
+  const [revisions, options, branchOptions, user] = await Promise.all([
+    searchPublicRevisions(prisma, now, {
+      branch: filters.branchSlug,
+      subjectId: filters.subjectId,
+      gradeId: filters.gradeId,
+      date: filters.date ? dayMarker(filters.date) : undefined,
+    }),
+    publicFilterOptions(prisma),
+    publicBranchOptions(prisma),
+    getCurrentUser(),
+  ]);
+  const hidden = await hiddenPublicProfiles(prisma, [...new Set(revisions.map((item) => item.teacherUserId))]);
+
+  const pageEntries = revisions.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);
+  const buildHref = (target: number) => {
+    const params = new URLSearchParams({ view: "revisions" });
+    if (filters.branchSlug) params.set("branch", filters.branchSlug);
+    if (filters.subjectId) params.set("subject", filters.subjectId);
+    if (filters.gradeId) params.set("grade", filters.gradeId);
+    if (filters.date) params.set("date", filters.date);
+    if (target > 1) params.set("page", String(target));
+    return `${ROUTES.explore}?${params.toString()}`;
+  };
+
+  return (
+    <>
+      <RevisionFilters
+        branch={filters.branchSlug ?? ""}
+        branches={branchOptions
+          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .sort((a, b) => a.label.localeCompare(b.label, locale))}
+        grade={filters.gradeId ?? ""}
+        subject={filters.subjectId ?? ""}
+        date={filters.date ?? ""}
+        grades={options.grades
+          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry) }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        subjects={options.subjects
+          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry), gradeIds: entry.gradeIds }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        allLabel={allLabel}
+        todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
+      />
+
+      <ResultsRegion className="flex flex-col gap-6">
+        <p className="text-sm text-text-muted">{t("found", { count: revisions.length })}</p>
+        {pageEntries.length === 0 ? (
+          <EmptyState icon={<CalendarSearch />} title={t("empty")} description={t("emptyHint")} />
+        ) : (
+          <ExploreRevisionGrid revisions={pageEntries} hidden={hidden} signedIn={Boolean(user)} />
+        )}
+        <Pagination page={page} pageSize={EXPLORE_CLASS_PAGE_SIZE} total={revisions.length} buildHref={buildHref} />
       </ResultsRegion>
     </>
   );

@@ -3,7 +3,8 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { SearchX } from "lucide-react";
 
 import { DiscoverCardGrid } from "@/app/[locale]/(student)/student/discover/discover-card-grid";
-import { loadDiscover } from "@/app/[locale]/(student)/student/discover/discover-data";
+import { loadDiscover, loadDiscoverRevisions } from "@/app/[locale]/(student)/student/discover/discover-data";
+import { DiscoverRevisionGrid } from "@/app/[locale]/(student)/student/discover/discover-revision-grid";
 import { Pagination } from "@/components/center/pagination";
 import { BranchLocation } from "@/components/explore/branch-location";
 import { BranchTeachers, type BranchTeacher } from "@/components/explore/branch-teachers";
@@ -21,8 +22,9 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
  * page: name, logo, address and "Open in Maps", the classes this student can
  * join there (the same cards, blocks applied), and its teachers. Any
  * accessible branch, listed on Explore or not (`ACCESSIBLE_CENTER`, so never
- * a PERSONAL workspace); anything else is a 404. Y16 adds the branch's
- * upcoming revisions and links each teacher to their profile.
+ * a PERSONAL workspace); anything else is a 404. Y16 (D-Y16): the branch's
+ * upcoming revisions under its classes, and each teacher linked to their
+ * profile (none when they hid it — Discover has no per-branch teacher page).
  */
 export default async function StudentDiscoverBranchPage({
   params,
@@ -37,10 +39,12 @@ export default async function StudentDiscoverBranchPage({
   const locale = await getLocale();
   const t = await getTranslations("StudentDiscover");
   const tExplore = await getTranslations("Explore");
+  const tRevisions = await getTranslations("Revisions");
 
   const { cards, branches } = await loadDiscover({ userId: session.user.id, locale, centerId });
   const branch = branches[0];
   if (!branch) notFound();
+  const revisions = await loadDiscoverRevisions({ userId: session.user.id, locale, centerId: branch.id });
 
   const page = parsePageParam(raw.page);
   const pageSize = DEFAULT_PAGE_SIZE;
@@ -56,6 +60,7 @@ export default async function StudentDiscoverBranchPage({
         teacherUserId: card.teacherUserId,
         name: card.teacherName,
         rating: card.teacherRating,
+        href: card.teacherHref ?? undefined,
       });
     }
   }
@@ -86,6 +91,15 @@ export default async function StudentDiscoverBranchPage({
           <Pagination page={page} pageSize={pageSize} total={cards.length} buildHref={buildHref} />
         </ResultsRegion>
       </section>
+
+      {revisions.length > 0 ? (
+        <section aria-labelledby="branch-revisions" className="flex flex-col gap-4">
+          <h2 id="branch-revisions" className="text-lg font-semibold text-text-primary">
+            {tRevisions("branchTitle")}
+          </h2>
+          <DiscoverRevisionGrid revisions={revisions} />
+        </section>
+      ) : null}
 
       <BranchTeachers teachers={teacherList} />
     </div>

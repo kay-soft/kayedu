@@ -103,6 +103,8 @@ const DAY_SESSION_SELECT = {
       grade: { select: { nameAr: true, nameEn: true } },
     },
   },
+  // Y16 — a revision is listed as one.
+  kind: true,
   _count: {
     select: {
       attendees: true,

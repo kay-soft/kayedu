@@ -60,6 +60,8 @@ export type CalendarEntry = {
    * workspace sessions — the "Private" tag only, no teacher name.
    */
   privateClass?: { label: string; teacher?: string };
+  /** Y16 (D-Y16): a revision session on the teacher's calendar — its "Revision" tag. */
+  revisionLabel?: string;
   /**
    * W3b (D-W32): this row is an exam or a homework. `tone` is its type, and its
    * text badge reads so; these add the class, the state badge and, for a
@@ -366,6 +368,7 @@ function DayRow({
         </Badge>
         {entry.assessment ? <Badge variant={entry.assessment.state.variant}>{entry.assessment.state.label}</Badge> : null}
         {entry.privateClass ? <Badge variant="neutral">{entry.privateClass.label}</Badge> : null}
+        {entry.revisionLabel ? <Badge variant="brand">{entry.revisionLabel}</Badge> : null}
         {entry.href ? <span className="sr-only">{openLabel}</span> : null}
         {!entry.href && entry.actions ? entry.actions : null}
       </div>

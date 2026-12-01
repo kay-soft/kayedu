@@ -540,6 +540,7 @@ export default async function ApprovalsPage({
                   subjectId: details.subjectId ?? "",
                   gradeId: details.gradeId ?? "",
                   price: details.proposedPrice !== null ? piastresToInputValue(details.proposedPrice) : "",
+                  revision: details.revision,
                 };
 
                 return (
@@ -549,7 +550,12 @@ export default async function ApprovalsPage({
                     kindLabel={t(member ? (oneOff ? "kinds.oneOff" : "kinds.session") : "kinds.onboarding")}
                     requesterName={name}
                     viaAssistantLabel={request.viaAssistant ? t("viaAssistant") : null}
-                    headline={[oneOff ? t("teacherRequests.oneOffHeadline") : t("sessionRequests.headline"), headlineTarget]
+                    headline={[
+                      oneOff ? t("teacherRequests.oneOffHeadline") : t("sessionRequests.headline"),
+                      headlineTarget,
+                      // Y16: the teacher asked for a revision.
+                      details.revision ? t("sessionRequests.revisionMark") : null,
+                    ]
                       .filter(Boolean)
                       .join(" — ")}
                     requestedOn={t("changeRequests.requestedOn", {
@@ -756,14 +762,8 @@ export default async function ApprovalsPage({
               />
             ) : (
               bookings.map((booking) => {
-                const classGroup = booking.session.classGroup;
-                const classLabel =
-                  [
-                    classGroup?.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-                    classGroup?.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || tCommon("none");
+                // Y16: a one-time revision is named by its own title (the one naming rule).
+                const classLabel = sessionDisplayName(locale, booking.session) || tCommon("none");
                 return (
                   <RequestCard
                     key={booking.id}

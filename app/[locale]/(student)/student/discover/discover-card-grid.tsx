@@ -40,6 +40,7 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
               branchName={card.centerName}
               pausedUntil={card.pausedUntil}
               teacherName={card.teacherName}
+              teacherHref={card.teacherHref}
               imageUrl={card.imageUrl}
               teacherRating={card.teacherRating}
               gradeName={card.gradeName}

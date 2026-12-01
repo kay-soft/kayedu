@@ -13,7 +13,7 @@ import { EXCLUDE_DROP_IN_NO_SHOWS, attendanceDisplay } from "../attendance-rules
 import { CATALOG_OVERRIDE_SELECT, type CatalogNameOverride } from "../catalog.ts";
 import { DEFAULT_TIMEZONE, addDays, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
-import { BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
+import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import type { SessionLabelSource } from "../session-label.ts";
@@ -224,6 +224,9 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
         select: {
           id: true,
           classGroupId: true,
+          // Y16 — a revision (a one-time one has no class: its own title names it).
+          kind: true,
+          title: true,
           status: true,
           closedAt: true,
           rescheduledToId: true,
@@ -348,16 +351,7 @@ async function bookedUpcoming(
       status: true,
       center: { select: { name: true } },
       session: {
-        select: {
-          id: true,
-          classGroupId: true,
-          status: true,
-          closedAt: true,
-          rescheduledToId: true,
-          date: true,
-          startTime: true,
-          timezone: true,
-        },
+        select: { id: true, ...BOOKABLE_NOW_SELECT },
       },
     },
   });

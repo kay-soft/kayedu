@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Clock, DoorOpen, Lock, Printer } from "lucide-react";
+import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { cancelBookingAction } from "@/app/[locale]/(center)/approvals/actions";
@@ -470,6 +470,21 @@ export default async function SessionDetailPage({
                 {sessionRoomNames}
               </span>
             ) : null}
+            {session.kind === "REVISION" ? (
+              // Y16 (D-Y16): a revision's own seats and online booking.
+              <span className="inline-flex items-center gap-1.5">
+                <Users className="size-4 text-text-muted" aria-hidden />
+                {[
+                  session.seatLimit !== null
+                    ? t("revisionInfo.seats", { count: session.seatLimit })
+                    : t("revisionInfo.seatsRooms"),
+                  t("revisionInfo.booking", { mode: t(`newSession.revision.modes.${session.bookingMode ?? "OFF"}`) }),
+                  session.maxBookingSeats !== null ? t("revisionInfo.cap", { count: session.maxBookingSeats }) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            ) : null}
             {displayStatus === "RESCHEDULED" && session.rescheduledToId ? (
               <LinkButton href={ROUTES.centerSession(session.rescheduledToId)}>
                 {t("lifecycle.viewNewSession")}
@@ -561,7 +576,7 @@ export default async function SessionDetailPage({
             canRecordPayment={canRecordPayment}
             bookedStudentIds={bookedProfiles.map((profile) => profile.id)}
             mode={future ? "future" : "checkIn"}
-            hasClass={session.classGroupId !== null}
+            hasClass={session.classGroupId !== null && session.kind !== "REVISION"}
             canEnrol={canEnrol}
             canBook={canBook}
             discount={discountSetup}
@@ -596,11 +611,15 @@ export default async function SessionDetailPage({
                 </p>
                 {future ? (
                   <p className="mb-3 text-xs text-text-muted">
-                    {session.classGroupId ? t("addAttendee.futureHint") : t("addAttendee.oneOffFuture")}
+                    {session.kind === "REVISION"
+                      ? t("addAttendee.revisionFuture")
+                      : session.classGroupId
+                        ? t("addAttendee.futureHint")
+                        : t("addAttendee.oneOffFuture")}
                   </p>
                 ) : null}
                 {canAdd ? <AddAttendeeSearch sessionId={session.id} value={query} /> : null}
-                {future && !session.classGroupId ? null : (
+                {future && !session.classGroupId && session.kind !== "REVISION" ? null : (
                   <div className="mt-4">
                     <ResultsRegion>
                       <AddAttendeePanel
@@ -610,7 +629,7 @@ export default async function SessionDetailPage({
                         canCheckIn={canAdd}
                         future={future}
                         joinChoice={
-                          session.classGroupId
+                          session.classGroupId && session.kind !== "REVISION"
                             ? canEnrol
                               ? "enabled"
                               : "noPermission"

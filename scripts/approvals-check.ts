@@ -730,6 +730,7 @@ async function checkOpenRequests(managerId: string): Promise<void> {
         preferredRoomId: room.id,
         note: null,
         contactPhone: null,
+        revision: false,
       }) as never,
     }),
   });

@@ -442,6 +442,13 @@ export async function rescheduleSession(
           subjectId: session.subjectId,
           gradeId: session.gradeId,
           isManual: session.isManual,
+          // Y16 (D-Y16): a moved revision stays a revision, with its own seats
+          // and booking settings (its bookings are cancelled with the move, as
+          // any reschedule's — "moved, book again").
+          kind: session.kind,
+          seatLimit: session.seatLimit,
+          bookingMode: session.bookingMode,
+          maxBookingSeats: session.maxBookingSeats,
         },
       });
       await writeSessionExtraRooms(tx, centerId, created.id, extraRoomIds);
@@ -614,6 +621,8 @@ export function sessionListSelect(centerId: string) {
     // R5 — a one-time session's own name; `isManual` badges an extra session.
     title: true,
     isManual: true,
+    // Y16 (D-Y16) — a revision is badged "Revision" wherever sessions are listed.
+    kind: true,
     subject: {
       select: {
         nameAr: true,

@@ -363,10 +363,14 @@ export async function addNewAttendeeAction(
   });
   const future = !today.ok && today.reason === "notToday";
   if (!today.ok && !future) return { error: TODAY_REFUSAL_ERROR[today.reason] };
+  // Y16 (D-Y16): nobody enrols through a revision; a future one-time revision
+  // takes a staff booking like a class session.
+  const revision = session.kind === "REVISION";
+  if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
   const enrol = joinAs === "enrol" && session.classGroupId !== null;
   if (enrol && !ctxCan(ctx, "class.manage")) return FORBIDDEN;
   if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return FORBIDDEN;
-  if (future && !session.classGroupId) return { error: "oneOffNotToday" };
+  if (future && !session.classGroupId && !revision) return { error: "oneOffNotToday" };
 
   const contact = { email, phone };
   const resolution = await resolveContact(
@@ -567,10 +571,20 @@ export async function addToFutureSessionAction(
 
   const session = await prisma.session.findFirst({
     where: { id: sessionId, centerId },
-    select: { id: true, classGroupId: true, teacherId: true, classGroup: { select: { gradeId: true } } },
+    select: {
+      id: true,
+      classGroupId: true,
+      kind: true,
+      teacherId: true,
+      gradeId: true,
+      classGroup: { select: { gradeId: true } },
+    },
   });
   if (!session || !(await db.sessions.findById(sessionId))) return NOT_FOUND;
-  if (!session.classGroupId) return { error: "oneOffNotToday" };
+  // Y16 (D-Y16): a revision (a one-time one too) takes a staff booking, never an enrolment.
+  const revision = session.kind === "REVISION";
+  if (!session.classGroupId && !revision) return { error: "oneOffNotToday" };
+  if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
   const enrol = joinAs === "enrol";
   if (!ctxCan(ctx, enrol ? "class.manage" : "approvals.manage")) return FORBIDDEN;
 
@@ -580,14 +594,15 @@ export async function addToFutureSessionAction(
   if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
     return { error: "studentBlocked" };
   }
-  if (await db.enrollments.findExisting(session.classGroupId, studentProfileId)) {
+  // Y16: an enrolled student may be booked into a revision of their class.
+  if (!revision && session.classGroupId && (await db.enrollments.findExisting(session.classGroupId, studentProfileId))) {
     return { error: "alreadyEnrolled" };
   }
 
   const step = await runGradeStep(ctx, {
     studentProfileId,
-    targetGradeId: session.classGroup?.gradeId ?? null,
-    targetKind: "class",
+    targetGradeId: session.classGroup?.gradeId ?? session.gradeId ?? null,
+    targetKind: revision ? "session" : "class",
     decision: gradeDecision,
     locale,
   });
@@ -607,7 +622,7 @@ export async function addToFutureSessionAction(
       }),
     );
     if (!result.ok) return { ...futureOrDeskError(result, locale), ...changed };
-    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
     revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
   } else {
     const result = await runInTransaction(prisma, (tx) =>
@@ -1195,6 +1210,9 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   priceRequired: "price",
   invalidCut: "shareValue",
   cutRequired: "shareValue",
+  // Y16 — a revision's own numbers.
+  invalidSeatLimit: "seatLimit",
+  invalidBookingCap: "maxBookingSeats",
 };
 
 /**
@@ -1243,6 +1261,7 @@ export async function createSessionAction(
         price: value.price,
         centerShareType: value.centerShareType,
         centerShareValue: value.centerShareValue,
+        revision: value.revision,
       },
       { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
     );
@@ -1262,6 +1281,7 @@ export async function createSessionAction(
         date: value.date,
         startTime: value.startTime,
         endTime: value.endTime,
+        revision: value.revision,
       },
       { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
     );

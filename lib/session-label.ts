@@ -33,14 +33,20 @@ export type SessionLabelSource = {
   classGroup?: { subject?: CatalogRef; grade?: CatalogRef } | null;
 };
 
-/** What kind of session this is — decides the badge a list shows. */
-export type SessionKind = "class" | "extra" | "oneOff";
+/**
+ * What kind of session this is — decides the badge a list shows. Y16 (D-Y16):
+ * a REVISION (on a class or one-time) reads "revision" before anything else.
+ */
+export type SessionKind = "class" | "extra" | "oneOff" | "revision";
 
 export function sessionKind(session: {
   classGroupId?: string | null;
   classGroup?: unknown;
   isManual?: boolean | null;
+  /** The `Session.kind` column (REGULAR / REVISION), when selected. */
+  kind?: string | null;
 }): SessionKind {
+  if (session.kind === "REVISION") return "revision";
   const hasClass =
     session.classGroupId !== undefined ? session.classGroupId !== null : Boolean(session.classGroup);
   if (!hasClass) return "oneOff";

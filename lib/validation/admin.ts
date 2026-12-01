@@ -31,13 +31,20 @@ const optionalText = (max: number) =>
 
 const centerName = z.string().trim().min(1, "required").max(120, "tooLong");
 
+/**
+ * Y16 (D-Y16): `/explore/teachers/<id>` is a teacher's public profile, so a
+ * branch may not take a slug that would sit on the same path.
+ */
+export const RESERVED_BRANCH_SLUGS: readonly string[] = ["teachers", "revisions"];
+
 const slug = z
   .string()
   .trim()
   .toLowerCase()
   .min(2, "invalidSlug")
   .max(60, "invalidSlug")
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "invalidSlug");
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "invalidSlug")
+  .refine((value) => !RESERVED_BRANCH_SLUGS.includes(value), "invalidSlug");
 
 const themeColor = z
   .string()

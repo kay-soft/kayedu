@@ -379,7 +379,8 @@ export default async function ReceptionPage({
                       teacherName: card.teacherName,
                       startTime: card.startTime,
                       enrolled: studentSessions.enrolledIds.includes(card.id),
-                      hasClass: card.kind !== "oneOff",
+                      // Y16: a revision offers no "Enrol in the class".
+                      hasClass: card.kind !== "oneOff" && !card.revision,
                       discount: discountSetup(card),
                       workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id)) : undefined,
                     }))}

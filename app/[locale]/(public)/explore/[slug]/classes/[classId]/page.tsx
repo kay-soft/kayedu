@@ -11,7 +11,8 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
-import { publicBranchBySlug, publicClassById } from "@/lib/db/public-catalog";
+import { exploreTeacherHref } from "@/components/explore/explore-revisions";
+import { hiddenPublicProfiles, publicBranchBySlug, publicClassById } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
 
 type Params = {
@@ -57,6 +58,8 @@ export default async function ExploreClassPage({ params, searchParams }: Params)
   const name = branchName(locale, branch);
   const subject = catalogLabelWithSelection(locale, item.subject) ?? t("class.untitled");
   const here = ROUTES.exploreClass(branch.slug, item.id);
+  // Y16 (D-Y16): the teacher's profile, or (hidden) their page at this branch.
+  const hidden = await hiddenPublicProfiles(prisma, [item.teacherUserId]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -79,7 +82,7 @@ export default async function ExploreClassPage({ params, searchParams }: Params)
         }}
         teacher={{
           name: item.teacherName,
-          href: ROUTES.exploreTeacher(branch.slug, item.teacherUserId),
+          href: exploreTeacherHref(branch.slug, item.teacherUserId, hidden),
           rating: item.teacherRating,
         }}
         schedules={item.schedules}

@@ -313,6 +313,8 @@ async function main() {
       details !== null && ownClass === 1 && details.preferredRoomId !== null,
       details ? JSON.stringify(details) : "missing",
     );
+    // Y16 (D-Y16): the seeded request is marked as a revision request.
+    check("Y16: teacher.nasrcity's session request is marked as a revision", details?.revision === true);
   }
   // Y10 (D-Y10): two pending schedule requests at Downtown, each on the teacher's own row.
   const mona = byEmail.get(mail("teacher.downtown"));
@@ -756,6 +758,104 @@ async function main() {
       `${slug}: the seeded address and map link (a Google Maps link that passes lib/map-url.ts)`,
       row?.address === expected?.address && row?.mapUrl === expected?.mapUrl && parseMapUrl(row?.mapUrl ?? "").ok,
       JSON.stringify(row),
+    );
+  }
+
+  // ── Y16 (D-Y16): revisions and a public teacher profile ───────────────
+  // Hand-written from prisma/seed.ts `seedRevisions` / `seedTeacherProfile`.
+  {
+    const dtRevision = await prisma.session.findFirst({
+      where: { center: { slug: "center-60-downtown" }, kind: "REVISION", classGroupId: { not: null } },
+      select: {
+        id: true,
+        seatLimit: true,
+        bookingMode: true,
+        maxBookingSeats: true,
+        priceSnapshot: true,
+        closedAt: true,
+        classGroup: { select: { subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } } },
+        bookings: { select: { status: true } },
+      },
+    });
+    check(
+      "Downtown: a class revision on Physics · Secondary 3 — 60 seats, Instant, no cap, its own price EGP 120, upcoming",
+      dtRevision?.classGroup?.subject?.nameEn === "Physics" &&
+        dtRevision.classGroup.grade?.nameEn === "Secondary 3" &&
+        dtRevision.seatLimit === 60 &&
+        dtRevision.bookingMode === "INSTANT" &&
+        dtRevision.maxBookingSeats === null &&
+        dtRevision.priceSnapshot === 12_000 &&
+        dtRevision.closedAt === null,
+      JSON.stringify(dtRevision),
+    );
+    check(
+      "…3 CONFIRMED bookings (student.nasrcity, student.downtown and an enrolled student)",
+      (dtRevision?.bookings.filter((booking) => booking.status === "CONFIRMED").length ?? 0) === 3,
+    );
+    const mariamBooked = await prisma.sessionBooking.count({
+      where: { sessionId: dtRevision?.id ?? "", status: "CONFIRMED", student: { email: mail("student.nasrcity") } },
+    });
+    check("…one of them by student.nasrcity, who is not a Downtown student", mariamBooked === 1);
+
+    const ncRevision = await prisma.session.findFirst({
+      where: { center: { slug: "center-60-nasr-city" }, kind: "REVISION", classGroupId: null, title: "Biology final revision" },
+      select: {
+        seatLimit: true,
+        bookingMode: true,
+        maxBookingSeats: true,
+        priceSnapshot: true,
+        centerShareType: true,
+        centerShareValue: true,
+        bookings: { select: { status: true } },
+      },
+    });
+    check(
+      'Nasr City: one-time revision "Biology final revision" — Needs approval, at most 40 online, the rooms\' seats, EGP 100 with a 15% cut',
+      ncRevision?.bookingMode === "APPROVAL" &&
+        ncRevision.maxBookingSeats === 40 &&
+        ncRevision.seatLimit === null &&
+        ncRevision.priceSnapshot === 10_000 &&
+        ncRevision.centerShareType === "PERCENTAGE" &&
+        ncRevision.centerShareValue === 15,
+      JSON.stringify(ncRevision),
+    );
+    check(
+      "…3 booking requests: 1 confirmed, 2 pending",
+      (ncRevision?.bookings.filter((booking) => booking.status === "CONFIRMED").length ?? 0) === 1 &&
+        (ncRevision?.bookings.filter((booking) => booking.status === "PENDING").length ?? 0) === 2,
+      JSON.stringify(ncRevision?.bookings),
+    );
+    check(
+      "Only a REVISION carries seat limit / booking mode / cap (the CHECK, restated)",
+      (await count(`SELECT COUNT(*)::int AS n FROM "Session" WHERE "kind" = 'REGULAR'
+        AND ("seatLimit" IS NOT NULL OR "bookingMode" IS NOT NULL OR "maxBookingSeats" IS NOT NULL)`)) === 0,
+    );
+    check(
+      "No revision has an ABSENT row written by the close (revisions are optional)",
+      (await count(`SELECT COUNT(*)::int AS n FROM "SessionAttendee" a JOIN "Session" s ON s."id" = a."sessionId"
+        WHERE s."kind" = 'REVISION' AND a."recordedBy" = 'system'`)) === 0,
+    );
+
+    const hesham = await prisma.user.findFirst({ where: { email: mail("teacher.shared") }, select: { id: true } });
+    const profile = hesham
+      ? await prisma.teacherPublicProfile.findUnique({
+          where: { userId: hesham.id },
+          select: {
+            visible: true,
+            bio: true,
+            photoMembership: { select: { userId: true, role: true, center: { select: { slug: true } } } },
+          },
+        })
+      : null;
+    check(
+      "teacher.shared: a visible public profile with a bio, his Downtown photo chosen",
+      profile?.visible === true &&
+        (profile.bio?.length ?? 0) > 0 &&
+        (profile.bio?.length ?? 0) <= 300 &&
+        profile.photoMembership?.userId === hesham?.id &&
+        profile.photoMembership?.role === "TEACHER" &&
+        profile.photoMembership.center.slug === "center-60-downtown",
+      JSON.stringify(profile),
     );
   }
 

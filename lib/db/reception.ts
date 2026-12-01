@@ -52,6 +52,8 @@ export type ReceptionSessionCard = {
   /** `lib/session-label.ts` — a one-time session shows its own title. */
   label: string;
   kind: SessionKind;
+  /** Y16 (D-Y16) — a revision: badged, and never offers "Enrol in the class". */
+  revision: boolean;
   /** The centre-local teacher name (the TEACHER membership's own record); null if none is on file. */
   teacherName: string | null;
   startTime: string;
@@ -145,6 +147,7 @@ export async function loadReceptionSessions(
       id: row.id,
       label: sessionDisplayName(locale, row),
       kind: sessionKind(row),
+      revision: row.kind === "REVISION",
       teacherName: teacherNameByUserId.get(row.teacherId) ?? null,
       startTime: row.startTime,
       endTime: row.endTime,
@@ -204,6 +207,8 @@ export type ReceptionSessionCheck =
         endTime: string;
         teacherId: string;
         classGroupId: string | null;
+        /** Y16 — REVISION: nobody enrols through it. */
+        kind: "REGULAR" | "REVISION";
         priceSnapshot: number;
         /** Y8 — the grade the grade check compares with: the class's, or a one-time session's own. */
         gradeId: string | null;
@@ -235,6 +240,8 @@ export async function validateReceptionSession(
       closedAt: true,
       teacherId: true,
       classGroupId: true,
+      // Y16 — a revision offers no "Enrol in the class".
+      kind: true,
       priceSnapshot: true,
       timezone: true,
       gradeId: true,
@@ -265,6 +272,7 @@ export async function validateReceptionSession(
       endTime: row.endTime,
       teacherId: row.teacherId,
       classGroupId: row.classGroupId,
+      kind: row.kind,
       priceSnapshot: row.priceSnapshot,
       gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
     },
