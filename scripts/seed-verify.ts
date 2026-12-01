@@ -66,6 +66,7 @@ import { SYSTEMS, seedGradeOrder, seedSubjectLinkCounts } from "../prisma/seed-d
 import { nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
+import { parseMapUrl } from "../lib/map-url.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
@@ -735,6 +736,28 @@ async function main() {
       (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w JOIN "Session" s ON s."id" = w."sessionId"
         WHERE s."centerId" <> w."centerId"`)) === 0,
   );
+
+  // ── Y15 (D-Y15): branch locations ──────────────────────────────────────
+  // Hand-written from prisma/seed.ts `BRANCH_EXTRAS`: Downtown and Nasr City
+  // each carry an address and a Google Maps link; the other branches have neither.
+  const y15Expected: Record<string, { address: string; mapUrl: string } | null> = {
+    "center-60-downtown": {
+      address: "15 Talaat Harb St, Downtown, Cairo",
+      mapUrl: "https://www.google.com/maps/search/?api=1&query=Talaat+Harb+Street+Downtown+Cairo",
+    },
+    "center-60-nasr-city": {
+      address: "42 Abbas El-Akkad St, Nasr City, Cairo",
+      mapUrl: "https://www.google.com/maps/search/?api=1&query=Abbas+El-Akkad+Street+Nasr+City+Cairo",
+    },
+  };
+  for (const [slug, expected] of Object.entries(y15Expected)) {
+    const row = await prisma.centerSettings.findFirst({ where: { center: { slug } }, select: { address: true, mapUrl: true } });
+    check(
+      `${slug}: the seeded address and map link (a Google Maps link that passes lib/map-url.ts)`,
+      row?.address === expected?.address && row?.mapUrl === expected?.mapUrl && parseMapUrl(row?.mapUrl ?? "").ok,
+      JSON.stringify(row),
+    );
+  }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────
   check(

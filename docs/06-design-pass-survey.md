@@ -339,7 +339,7 @@ Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. T
 
 **DES:** "Request to join" is the outlined brand button with a spinner. Still one long column on a phone — capping a browse surface is a product call — **OD-13** (docs/00 §2.2), not guessed.
 
-**F5:** the card is the shared `ClassCard` (`components/explore/class-card.tsx`) that Explore also renders; its subject name links to the Discover class page.
+**F5:** the card is the shared `ClassCard` (`components/explore/class-card.tsx`) that Explore also renders; its subject name links to the Discover class page. **Y15:** the whole card is that link; cards are one size (1 / 2 / 3 / 4 columns), the picture in a fixed 16:9 frame that zooms on hover; Classes · Branches tabs, a Branch filter, branch cards and a Discover branch page (`/student/discover/[centerId]`) — docs/04 §11.46.
 
 ### `app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx` — **F5 (new)**
 A Discover class on the shared `ClassDetail` (the Explore class page's body) under Discover's own rules — any accessible branch, blocks hide it — with the student's own status and the same `ReserveButton`. `PageHeader` with a back link to Discover.
@@ -462,10 +462,10 @@ Entry redirect. No UI. **DES:** signed out it is now the public landing — the 
 Every page renders inside `PublicShell` (`components/explore/public-shell.tsx`: mark, Explore, language toggle, Sign in / Create account or Go to my dashboard; two rows below `sm`) and opens with `PageHeader`. Reads come only from `lib/db/public-catalog.ts` (`check:public`).
 
 ### `app/[locale]/(public)/explore/page.tsx` — **F5 (new)**
-Branches / Classes as two `SoftLink` pills (the Audit tab pattern). Branches: a card grid of `BrandAvatar` + name, 12 per page. Classes: the shared Discover filters (subject / grade / day) and `ClassCard`s, 20 per page. Both through `Pagination` + `ResultsRegion` (T4).
+Branches / Classes as two `SoftLink` pills (the Audit tab pattern; `ViewTabs` since Y15). Branches: a card grid of `BrandAvatar` + name (and, Y15, the address — `BranchCard`), 12 per page. Y15: the class search has a Branch filter. Classes: the shared Discover filters (subject / grade / day) and `ClassCard`s, 20 per page. Both through `Pagination` + `ResultsRegion` (T4).
 
 ### `app/[locale]/(public)/explore/[slug]/page.tsx` — **F5 (new)**
-`PageHeader` with the branch logo as `leading` and a back link to Explore; classes (two-up from `md`, 20 per page) beside a Teachers card (44px rows, average rating only) that drops below on a phone.
+`PageHeader` with the branch logo as `leading` and a back link to Explore; classes (two-up from `md`, 20 per page) beside a Teachers card (44px rows, average rating only) that drops below on a phone. **Y15:** the address and an Open in Maps button under the header; classes full width in the shared card grid, the Teachers card under them.
 
 ### `app/[locale]/(public)/explore/[slug]/classes/[classId]/page.tsx` — **F5 (new)**
 `ClassDetail`: an "About this class" fact list (branch, teacher, grade, period, weekly schedule) and a "Join this class" card (price per session, a seat badge — Open / Few seats left / Full, never a number — and Enrol / Request to join). Stacks to one column below `lg`.

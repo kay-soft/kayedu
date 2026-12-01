@@ -12,6 +12,7 @@ import { scopedWhere } from "./tenant-scope.ts";
 import { teacherRatingAverages } from "./ratings.ts";
 import { pausedUntilFrom } from "./branch-pauses.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
+import { cleanAddress, safeMapUrl } from "../map-url.ts";
 
 /**
  * The public catalog (F5, docs/02-architecture.md §2 "(public)"): everything a
@@ -59,7 +60,9 @@ const PUBLIC_BRANCH_SELECT = {
   nameEn: true,
   logoPath: true,
   themeColor: true,
-  settings: { select: { timezone: true } },
+  // Y15 (D-Y15): the address and map link are public for a listed branch —
+  // listing is the branch's own choice (`publicListing`) to publish them.
+  settings: { select: { timezone: true, address: true, mapUrl: true } },
   // U5: the newest pause not ended early — at most one is current or upcoming,
   // so if one covers today it is this one (`pausedUntilFrom`). Dates only.
   pauses: {
@@ -83,6 +86,10 @@ export type PublicBranch = {
   timeZone: string;
   /** U5 — the last day of a platform admin's pause covering the branch's today, or null. */
   pausedUntil: Date | null;
+  /** Y15 — the branch's own address line, or null. */
+  address: string | null;
+  /** Y15 — an https Google Maps link (re-checked by `safeMapUrl`), or null. */
+  mapUrl: string | null;
 };
 
 function publicBranchWhere(extra: Prisma.CenterWhereInput = {}): Prisma.CenterWhereInput {
@@ -108,6 +115,8 @@ function toPublicBranch(row: PublicBranchRow): PublicBranch {
     themeColor: row.themeColor,
     timeZone,
     pausedUntil: pausedUntilFrom(row.pauses, dateKey(todayInTimezone(timeZone))),
+    address: cleanAddress(row.settings?.address),
+    mapUrl: safeMapUrl(row.settings?.mapUrl),
   };
 }
 
@@ -183,6 +192,15 @@ function publicClassSelect(centerId: string) {
         nameAr: true,
         nameEn: true,
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+        // Y15 (D-Y15) — the grade's education system, with this branch's own name for it.
+        educationSystem: {
+          select: {
+            id: true,
+            nameAr: true,
+            nameEn: true,
+            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+          },
+        },
       },
     },
     // Capacity only (R3: the room set's summed capacity) — never a room name.
@@ -215,7 +233,8 @@ export type PublicClass = {
    */
   imageUrl: string | null;
   subject: CatalogRef;
-  grade: CatalogRef;
+  /** Y15 — with its education system (and the branch's own name for it). */
+  grade: PublicClassRow["grade"];
   schedules: PublicClassRow["schedules"];
   startDate: Date;
   endDate: Date;
@@ -229,7 +248,8 @@ export type PublicClass = {
 
 export type PublicClassWithBranch = PublicClass & { branch: PublicBranch };
 
-export type PublicClassFilters = { subjectId?: string; gradeId?: string; day?: number };
+/** Y15 — `branch` is a listed branch's slug: the search reads that branch only. */
+export type PublicClassFilters = { subjectId?: string; gradeId?: string; day?: number; branch?: string };
 
 /**
  * A class is listed when it is active, still accepts new students, and has
@@ -341,7 +361,8 @@ export async function searchPublicClasses(
   filters: PublicClassFilters,
 ): Promise<PublicClassWithBranch[]> {
   const branches = await db.center.findMany({
-    where: publicBranchWhere(),
+    // Y15 — the Branch filter narrows to one listed branch (still the listed rule).
+    where: publicBranchWhere(filters.branch ? { slug: filters.branch } : {}),
     select: PUBLIC_BRANCH_SELECT,
     orderBy: { name: "asc" },
   });
@@ -512,6 +533,18 @@ export async function publicTeacherPhotoKey(
 }
 
 // ── Filter options ──────────────────────────────────────────────────────────
+
+/**
+ * Y15 — the Branch filter's options on Explore's class search: every listed
+ * branch (the same rule as the branch list), by name. Slug and names only.
+ */
+export async function publicBranchOptions(db: Db): Promise<{ slug: string; name: string; nameEn: string | null }[]> {
+  return db.center.findMany({
+    where: publicBranchWhere(),
+    select: { slug: true, name: true, nameEn: true },
+    orderBy: { name: "asc" },
+  });
+}
 
 const CATALOG_OPTION_SELECT = { id: true, nameAr: true, nameEn: true } as const;
 

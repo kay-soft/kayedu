@@ -68,8 +68,12 @@ export const BOOKING_CAPS = {
   openBookings: 10,
 } as const;
 
-/** How many upcoming sessions a class page lists. */
-export const UPCOMING_SESSIONS_SHOWN = 10;
+/**
+ * How many upcoming sessions a class page lists — the next 3 (Y15, D-Y15; was
+ * 10). Read fresh on every request from the branch's today, so as one starts
+ * the next one takes its place.
+ */
+export const UPCOMING_SESSIONS_SHOWN = 3;
 
 const PENDING: SessionBookingStatus = "PENDING";
 const CONFIRMED: SessionBookingStatus = "CONFIRMED";

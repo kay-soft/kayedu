@@ -1,5 +1,6 @@
 /**
- * The Explore query string (F5): `view`, `subject`, `grade`, `day`, `page`.
+ * The Explore query string (F5): `view`, `subject`, `grade`, `day`, `page`,
+ * and (Y15) `branch` — a listed branch's slug.
  * Nothing here is trusted — an id is only ever a value in a scoped `where`
  * (lib/db/public-catalog.ts), and anything malformed is simply dropped.
  */
@@ -8,6 +9,8 @@ export const EXPLORE_VIEWS = ["branches", "classes"] as const;
 export type ExploreView = (typeof EXPLORE_VIEWS)[number];
 
 const ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+/** The branch slug shape (lib/validation/admin.ts); the read itself decides whether it is listed. */
+const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function id(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
@@ -17,7 +20,13 @@ function id(value: string | undefined): string | undefined {
 export function parseExploreFilters(raw: Record<string, string | undefined>) {
   const day = raw.day?.trim();
   const dayNumber = day && /^[0-6]$/.test(day) ? Number(day) : undefined;
-  return { subjectId: id(raw.subject), gradeId: id(raw.grade), day: dayNumber };
+  const branch = raw.branch?.trim().toLowerCase();
+  return {
+    subjectId: id(raw.subject),
+    gradeId: id(raw.grade),
+    day: dayNumber,
+    branch: branch && branch.length <= 60 && SLUG_PATTERN.test(branch) ? branch : undefined,
+  };
 }
 
 /** Any class filter means the class search; otherwise `view` decides, branches by default. */
@@ -26,5 +35,5 @@ export function parseExploreView(
   filters: ReturnType<typeof parseExploreFilters>,
 ): ExploreView {
   if (raw.view === "classes" || raw.view === "branches") return raw.view;
-  return filters.subjectId || filters.gradeId || filters.day !== undefined ? "classes" : "branches";
+  return filters.subjectId || filters.gradeId || filters.day !== undefined || filters.branch ? "classes" : "branches";
 }

@@ -2318,7 +2318,10 @@
       "invitationGone": "That invitation was already accepted, revoked or has expired.",
       "branchNotGrantable": "This role works at one branch only, so it can't be given another.",
       "invalidBranch": "Choose one of this center's branches.",
-      "removeActive": "Deactivate this member first, then remove them."
+      "removeActive": "Deactivate this member first, then remove them.",
+      "addressTooLong": "Keep the address to 200 characters.",
+      "mapUrlInvalid": "Enter a full link that starts with https://.",
+      "mapUrlHost": "Use a Google Maps link (maps.google.com, google.com/maps, maps.app.goo.gl or goo.gl/maps)."
     },
     "general": {
       "title": "General",
@@ -2379,7 +2382,13 @@
         "remove": "Remove",
         "removeTitle": "Let {name} send requests again?",
         "removeBody": "They can ask this branch for classes and sessions again while it takes requests."
-      }
+      },
+      "locationTitle": "Location",
+      "locationDescription": "Where students find this branch. Shown on the branch's page in Discover, and on Explore while the branch is listed.",
+      "addressLabel": "Address",
+      "addressHint": "One line, up to {max} characters. Leave it empty to hide it.",
+      "mapUrlLabel": "Map link",
+      "mapUrlHint": "A Google Maps link that starts with https:// — from Share in Google Maps (maps.app.goo.gl) or the address bar (google.com/maps)."
     },
     "catalog": {
       "title": "Academic catalog",
@@ -3410,7 +3419,8 @@
       "subject": "Subject",
       "grade": "Grade",
       "day": "Day",
-      "all": "All"
+      "all": "All",
+      "branch": "Branch"
     },
     "status": {
       "open": "Open",
@@ -3469,6 +3479,20 @@
         "bookingSeatsFull": "All the seats this class keeps for single-session bookings are taken for this session.",
         "failed": "Something went wrong. Try again."
       }
+    },
+    "pageSubtitle": "Browse branches and the classes open to new students.",
+    "viewsLabel": "Browse by",
+    "views": {
+      "classes": "Classes",
+      "branches": "Branches"
+    },
+    "branches": {
+      "empty": "No branches to show yet.",
+      "emptyHint": "Branches appear here once they open.",
+      "openClasses": "{count, plural, =0 {No open classes right now} one {# open class} other {# open classes}}"
+    },
+    "branchPage": {
+      "subtitle": "Classes you can join at this branch, and the teachers who teach them."
     }
   },
   "StudentProfile": {
@@ -4530,7 +4554,10 @@
       "classesTitle": "Classes",
       "classesEmpty": "This branch has no classes open to new students right now.",
       "teachersTitle": "Teachers",
-      "teachersEmpty": "No teachers to show yet."
+      "teachersEmpty": "No teachers to show yet.",
+      "addressLabel": "Address",
+      "openInMaps": "Open in Maps",
+      "opensInNewTab": "(opens in a new tab)"
     },
     "teacher": {
       "subtitle": "Teaches at {branch}",
@@ -4549,7 +4576,8 @@
       "price": "Price",
       "status": "Status",
       "joinInstant": "You're enrolled as soon as you confirm. You pay for each session at the branch.",
-      "joinApproval": "The branch reviews each request before you're enrolled. You pay for each session at the branch."
+      "joinApproval": "The branch reviews each request before you're enrolled. You pay for each session at the branch.",
+      "system": "Education system"
     },
     "card": {
       "rating": "★ {value}",

@@ -843,7 +843,8 @@ export async function setTeacherAssistantsAllowed(
 export function listAccessibleCenters(db: Db) {
   return db.center.findMany({
     where: ACCESSIBLE_CENTER,
-    select: { id: true, name: true, logoPath: true, themeColor: true },
+    // Y15: `nameEn` too — Discover names each branch in the active locale.
+    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
     orderBy: { name: "asc" },
   });
 }

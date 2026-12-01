@@ -84,6 +84,7 @@ export default async function ExploreTeacherPage({ params }: Params) {
                   imageUrl={item.imageUrl}
                   teacherRating={item.teacherRating}
                   gradeName={catalogLabelWithSelection(locale, item.grade)}
+                  systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
                   schedules={item.schedules}
                   price={item.price}
                   badge={await seatBadge(item.seats)}

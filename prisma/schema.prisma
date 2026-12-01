@@ -666,6 +666,14 @@ model CenterSettings {
   // teachers who are not members (minus `TeacherRequestBlock`). Off, only this
   // branch's trusted teachers. Edited in Settings → General.
   openToTeacherRequests    Boolean        @default(true)
+  // Y15 (D-Y15): where the branch is — one free-text line (≤ 200 characters,
+  // a CHECK) and an https Google Maps link (maps.google.com, www.google.com/maps,
+  // maps.app.goo.gl, goo.gl/maps — validated by `lib/map-url.ts`; a CHECK keeps
+  // it https). Shown on the branch's Discover page, and on Explore when the
+  // branch is listed (`publicListing` is the branch's own choice to publish them).
+  // Null: not set. Edited in Settings → General (`center.settings.edit`).
+  address                  String?
+  mapUrl                   String?
   createdAt                DateTime       @default(now())
   updatedAt                DateTime       @updatedAt
 }

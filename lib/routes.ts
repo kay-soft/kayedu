@@ -155,6 +155,9 @@ export const ROUTES = {
   studentSchedule: "/student/schedule",
   studentCalendar: "/student/calendar",
   studentDiscover: "/student/discover",
+  // Y15 (D-Y15): Discover's Branches tab and a branch's signed-in page.
+  studentDiscoverBranches: "/student/discover?view=branches",
+  studentDiscoverBranch: (centerId: string) => `/student/discover/${encodeURIComponent(centerId)}`,
   // F5: a Discover class, on the same class page component Explore uses.
   studentDiscoverClass: (centerId: string, classId: string) =>
     `/student/discover/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,

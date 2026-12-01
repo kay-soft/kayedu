@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { PausedNote } from "@/components/explore/paused-note";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Building2, CalendarDays, Clock, GraduationCap, UserRound, Wallet } from "lucide-react";
+import { Building2, CalendarDays, Clock, GraduationCap, Layers, UserRound, Wallet } from "lucide-react";
 
 import { Link } from "@/lib/i18n/navigation";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
@@ -13,7 +13,10 @@ import { formatDate, formatMoney, formatRating, formatTimeRange } from "@/lib/fo
 export type ClassDetailProps = {
   /** U9 — the class cover, else the teacher's photo at this branch (signing-route path), else null. */
   imageUrl?: string | null;
+  /** The branch's own names (lib/catalog.ts, the active locale — Y15). */
   gradeName: string | null;
+  /** Y15 — the branch's own name for the grade's education system. */
+  systemName?: string | null;
   /** `pausedUntil` (U5): a platform admin's pause covers the branch's today. */
   branch: { name: string; href?: string; logoUrl: string | null; themeColor: string; pausedUntil?: Date | null };
   teacher: { name: string; href?: string; rating: number | null };
@@ -37,6 +40,7 @@ export type ClassDetailProps = {
 export async function ClassDetail({
   imageUrl,
   gradeName,
+  systemName,
   branch,
   teacher,
   schedules,
@@ -101,6 +105,12 @@ export async function ClassDetail({
             {gradeName ? (
               <Fact icon={<GraduationCap className="size-4" aria-hidden />} label={t("grade")}>
                 {gradeName}
+              </Fact>
+            ) : null}
+
+            {systemName ? (
+              <Fact icon={<Layers className="size-4" aria-hidden />} label={t("system")}>
+                {systemName}
               </Fact>
             ) : null}
 

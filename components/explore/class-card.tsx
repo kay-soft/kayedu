@@ -15,7 +15,12 @@ export type ClassCardBadge = {
 };
 
 export type ClassCardProps = {
-  /** The class page — the subject name links to it. Omitted where there is no class page (the teacher's own list). */
+  /**
+   * The class page. Y15 (D-Y15): the **whole card** is this link — one
+   * stretched link on the subject name; the action slot sits above it and
+   * still works on its own. Omitted where there is no class page (the
+   * teacher's own list): the card is then not a link at all.
+   */
   href?: string;
   subjectName: string | null;
   branchName: string;
@@ -23,12 +28,15 @@ export type ClassCardProps = {
   /**
    * U9 — the card's picture: the class cover, else the teacher's photo at this
    * branch (both come through the signing routes, never a storage key), else
-   * null — the generated look (accent bar + initial) it always had.
+   * null — the generated look. Y15: always drawn in the same 16:9 frame.
    */
   imageUrl?: string | null;
   /** Average out of 5, or null — never a count (docs/04 §10, §11.5). */
   teacherRating: number | null;
+  /** The branch's own name for the grade (lib/catalog.ts, the active locale). */
   gradeName: string | null;
+  /** Y15 — the branch's own name for the grade's education system, when it has one. */
+  systemName?: string | null;
   schedules: { dayOfWeek: number; startTime: string; endTime: string }[];
   /** Piastres per session. */
   price: number;
@@ -43,6 +51,11 @@ export type ClassCardProps = {
  * The class card (docs/04-design-system.md §10), shared by the public Explore
  * pages and the signed-in student Discover (F5) — one card, not a fork: each
  * caller decides the badge and the action, the card draws the rest.
+ *
+ * Y15 (D-Y15): a bordered card of one size in its grid (`ClassCardGrid`), the
+ * picture in a fixed 16:9 frame at its top, the whole card a link, and on
+ * hover the picture zooms to 1.03 over 150ms while the card lifts with a
+ * shadow — both motions only when the person has not asked for reduced motion.
  */
 export async function ClassCard({
   href,
@@ -52,6 +65,7 @@ export async function ClassCard({
   imageUrl,
   teacherRating,
   gradeName,
+  systemName,
   schedules,
   price,
   badge,
@@ -63,79 +77,120 @@ export async function ClassCard({
   const tClasses = await getTranslations("Classes");
   const dayNames = tClasses.raw("dayNames") as string[];
   const accent = subjectAccentColor(subjectName);
+  const title = subjectName ?? tClasses("columns.untitled");
 
   return (
-    <div
+    <article
+      data-class-card
       className={cn(
-        "relative flex flex-col gap-3 overflow-hidden rounded-xl border border-border bg-surface p-4 shadow-card transition-ui hover:border-border-strong hover:shadow-card-hover",
-        !imageUrl && "pt-5",
+        "group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition-ui",
+        href && "hover:border-border-strong hover:shadow-card-hover motion-safe:hover:-translate-y-0.5",
       )}
     >
-      {imageUrl ? (
-        // The picture replaces the accent bar; the accent stays as a thin line beneath it.
-        <div className="-mx-4 -mt-4 border-b-4" style={{ borderBottomColor: accent }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- private-media signing route, not optimisable by next/image */}
-          <img src={imageUrl} alt="" loading="lazy" className="aspect-[16/9] w-full bg-surface-subtle object-cover object-top" />
-        </div>
-      ) : (
-        <div aria-hidden className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: accent }} />
-      )}
-
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          {href ? (
-            <Link
-              href={href}
-              className="block truncate rounded-sm text-sm font-semibold text-text-primary focus-ring hover:text-brand hover:underline"
-            >
-              {subjectName ?? tClasses("columns.untitled")}
-            </Link>
-          ) : (
-            <p className="truncate text-sm font-semibold text-text-primary">{subjectName ?? tClasses("columns.untitled")}</p>
-          )}
-          <p className="truncate text-xs text-text-muted">{branchName}</p>
-          {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
-        </div>
-        <Badge variant={badge.variant}>{badge.label}</Badge>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <span
-          aria-hidden
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-          style={{ backgroundColor: accent }}
-        >
-          {nameInitial(teacherName)}
-        </span>
-        <span className="min-w-0 truncate text-sm text-text-secondary">{teacherName}</span>
-        {teacherRating !== null ? (
-          <span className="ms-auto shrink-0 text-xs font-medium text-text-muted">
-            {t("rating", { value: formatRating(teacherRating, locale) })}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
-        {gradeName ? <span className="rounded-full border border-border px-2 py-0.5">{gradeName}</span> : null}
-        {schedules.length > 0 ? (
-          <span>
-            {schedules
-              .map((slot) => `${dayNames[slot.dayOfWeek]} ${formatTimeRange(slot.startTime, slot.endTime, locale)}`)
-              .join(" · ")}
-          </span>
+      {/* The frame: the same 16:9 box on every card, cover / teacher photo / generated look. */}
+      <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-subtle">
+        {imageUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- private-media signing route, not optimisable by next/image
+          <img
+            src={imageUrl}
+            alt=""
+            loading="lazy"
+            className="size-full object-cover object-top transition-transform duration-150 ease-out motion-safe:group-hover:scale-[1.03]"
+          />
         ) : (
-          <span>{t("noSchedule")}</span>
+          <div
+            aria-hidden
+            className="flex size-full items-center justify-center transition-transform duration-150 ease-out motion-safe:group-hover:scale-[1.03]"
+            style={{ backgroundColor: accent }}
+          >
+            <span className="flex size-16 items-center justify-center rounded-full bg-surface/20 text-3xl font-bold text-white">
+              {nameInitial(title)}
+            </span>
+          </div>
         )}
+        {/* The subject accent stays as a thin line under the frame. */}
+        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1" style={{ backgroundColor: accent }} />
       </div>
 
-      <p className="text-sm font-semibold text-text-primary">{t("perSession", { price: formatMoney(price, locale) })}</p>
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {href ? (
+              <Link
+                href={href}
+                data-card-link
+                className={cn(
+                  "block truncate text-sm font-semibold text-text-primary outline-none group-hover:text-brand",
+                  // The stretched link: its box covers the whole card.
+                  "after:absolute after:inset-0 after:z-0 after:rounded-xl after:content-['']",
+                  "focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring",
+                )}
+              >
+                {title}
+              </Link>
+            ) : (
+              <p className="truncate text-sm font-semibold text-text-primary">{title}</p>
+            )}
+            <p className="truncate text-xs text-text-muted">{branchName}</p>
+            {pausedUntil ? <PausedNote until={pausedUntil} /> : null}
+          </div>
+          <Badge variant={badge.variant} className="shrink-0">
+            {badge.label}
+          </Badge>
+        </div>
 
-      <div className="mt-auto">{action}</div>
-    </div>
+        <div className="flex items-center gap-2">
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+            style={{ backgroundColor: accent }}
+          >
+            {nameInitial(teacherName)}
+          </span>
+          <span className="min-w-0 truncate text-sm text-text-secondary">{teacherName}</span>
+          {teacherRating !== null ? (
+            <span className="ms-auto shrink-0 text-xs font-medium text-text-muted">
+              {t("rating", { value: formatRating(teacherRating, locale) })}
+            </span>
+          ) : null}
+        </div>
+
+        {gradeName || systemName ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-text-muted">
+            {gradeName ? (
+              <span className="max-w-full truncate rounded-full border border-border px-2 py-0.5">{gradeName}</span>
+            ) : null}
+            {systemName ? (
+              <span className="max-w-full truncate rounded-full border border-border px-2 py-0.5">{systemName}</span>
+            ) : null}
+          </div>
+        ) : null}
+
+        <p className="line-clamp-2 text-xs text-text-muted">
+          {schedules.length > 0
+            ? schedules
+                .map((slot) => `${dayNames[slot.dayOfWeek]} ${formatTimeRange(slot.startTime, slot.endTime, locale)}`)
+                .join(" · ")
+            : t("noSchedule")}
+        </p>
+
+        <p className="mt-auto text-sm font-semibold text-text-primary">
+          {t("perSession", { price: formatMoney(price, locale) })}
+        </p>
+
+        {/* Above the stretched link: its buttons and links act on their own. */}
+        <div className="relative z-10">{action}</div>
+      </div>
+    </article>
   );
 }
 
-/** The card grid (docs/04 §10): one column below `md`, three from `lg`. */
+/**
+ * The card grid (Y15, D-Y15): one column at 375px, two from `md`, three from
+ * `lg`, four from `xl`; every row the same height, so every card is one size.
+ */
 export function ClassCardGrid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">{children}</div>;
+  return (
+    <div className="grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
+  );
 }

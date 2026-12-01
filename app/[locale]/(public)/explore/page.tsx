@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { PausedNote } from "@/components/explore/paused-note";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Building2, SearchX } from "lucide-react";
 
@@ -7,11 +6,11 @@ import { DiscoverFilters } from "@/app/[locale]/(student)/student/discover/disco
 import { Pagination } from "@/components/center/pagination";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
-import { BrandAvatar } from "@/components/shared/brand-avatar";
+import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
+import { ViewTabs } from "@/components/explore/view-tabs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
-import { SoftLink } from "@/components/shared/soft-link";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
@@ -20,12 +19,11 @@ import {
   EXPLORE_BRANCH_PAGE_SIZE,
   EXPLORE_CLASS_PAGE_SIZE,
   listPublicBranches,
+  publicBranchOptions,
   publicFilterOptions,
   searchPublicClasses,
 } from "@/lib/db/public-catalog";
-import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { cn } from "@/lib/utils";
 import { EXPLORE_VIEWS, parseExploreFilters, parseExploreView, type ExploreView } from "@/lib/validation/explore";
 import { parsePageParam } from "@/lib/validation/people";
 
@@ -60,23 +58,15 @@ export default async function ExplorePage({
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
 
-      <nav aria-label={t("viewsLabel")} className="flex flex-wrap gap-2">
-        {EXPLORE_VIEWS.map((kind) => (
-          <SoftLink
-            key={kind}
-            href={viewHref(kind)}
-            aria-current={kind === view ? "page" : undefined}
-            className={cn(
-              "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-ui-fast",
-              kind === view
-                ? "border-brand bg-brand text-brand-foreground"
-                : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
-            )}
-          >
-            {t(`views.${kind}`)}
-          </SoftLink>
-        ))}
-      </nav>
+      <ViewTabs
+        label={t("viewsLabel")}
+        tabs={EXPLORE_VIEWS.map((kind) => ({
+          key: kind,
+          href: viewHref(kind),
+          label: t(`views.${kind}`),
+          current: kind === view,
+        }))}
+      />
 
       {view === "branches" ? (
         <BranchesView page={page} />
@@ -106,29 +96,21 @@ async function BranchesView({ page }: { page: number }) {
       {branches.length === 0 ? (
         <EmptyState icon={<Building2 />} title={t("branchesEmpty")} description={t("branchesEmptyHint")} />
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {branches.map((branch) => {
-            const name = branchName(locale, branch);
-            return (
-              <li key={branch.slug}>
-                <Link
-                  href={ROUTES.exploreBranch(branch.slug)}
-                  className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-surface p-4 shadow-card transition-ui focus-ring hover:border-border-strong hover:shadow-card-hover"
-                >
-                  <BrandAvatar name={name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="lg" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-text-primary">{name}</span>
-                    {branch.pausedUntil ? (
-                      <PausedNote until={branch.pausedUntil} />
-                    ) : (
-                      <span className="block truncate text-sm text-text-muted">{t("branchCardHint")}</span>
-                    )}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <BranchCardGrid>
+          {branches.map((branch) => (
+            <li key={branch.slug} className="min-w-0">
+              <BranchCard
+                href={ROUTES.exploreBranch(branch.slug)}
+                name={branchName(locale, branch)}
+                logoUrl={branch.logoUrl}
+                themeColor={branch.themeColor}
+                address={branch.address}
+                pausedUntil={branch.pausedUntil}
+                hint={t("branchCardHint")}
+              />
+            </li>
+          ))}
+        </BranchCardGrid>
       )}
       <Pagination page={page} pageSize={EXPLORE_BRANCH_PAGE_SIZE} total={total} buildHref={buildHref} />
     </ResultsRegion>
@@ -150,9 +132,11 @@ async function ClassesView({
 }) {
   const t = await getTranslations("Explore");
   const now = new Date();
-  const [classes, options, user] = await Promise.all([
+  const [classes, options, branchOptions, user] = await Promise.all([
     searchPublicClasses(prisma, now, filters),
     publicFilterOptions(prisma),
+    // Y15 — the Branch filter: every listed branch.
+    publicBranchOptions(prisma),
     getCurrentUser(),
   ]);
 
@@ -168,6 +152,7 @@ async function ClassesView({
 
   const buildHref = (target: number) => {
     const params = new URLSearchParams({ view: "classes" });
+    if (filters.branch) params.set("branch", filters.branch);
     if (filters.subjectId) params.set("subject", filters.subjectId);
     if (filters.gradeId) params.set("grade", filters.gradeId);
     if (filters.day !== undefined) params.set("day", String(filters.day));
@@ -178,6 +163,10 @@ async function ClassesView({
   return (
     <>
       <DiscoverFilters
+        branch={filters.branch ?? ""}
+        branches={branchOptions
+          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .sort((a, b) => a.label.localeCompare(b.label, locale))}
         subject={filters.subjectId ?? ""}
         grade={filters.gradeId ?? ""}
         day={filters.day !== undefined ? String(filters.day) : ""}
@@ -207,6 +196,7 @@ async function ClassesView({
                     imageUrl={item.imageUrl}
                     teacherRating={item.teacherRating}
                     gradeName={catalogLabelWithSelection(locale, item.grade)}
+                    systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
                     schedules={item.schedules}
                     price={item.price}
                     badge={await seatBadge(item.seats)}

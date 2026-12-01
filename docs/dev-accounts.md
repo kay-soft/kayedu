@@ -247,6 +247,18 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Built by `seedWorkbookCheckIns` through the real writers: `attachSessionWorkbook`, then per check-in **one transaction** of `recordPayment` + `writePaymentRecordAudit` + `sellSessionWorkbooksOrThrow` (`historicalBackfill`), then `closeSession`. A re-run finds the booklet and the revision day by title, finishes an open one and skips a check-in that has its payment. `seed:verify` checks the booklet's stock, the revision day's two sales and their totals, that each sale sits on its own roster row with a payment, both links and their audit rows, and that every link and session-linked sale stays on its branch.
 
+## Branch locations, Discover branches and the Branch filter (Y15)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Settings → General → **Location** (`owner.center60@…` or `manager.downtown@…`) | Address **15 Talaat Harb St, Downtown, Cairo**, a Google Maps search link | Edit both; a non-Google link is refused ("Use a Google Maps link…"); clearing both hides the location |
+| Nasr City → Settings → General → **Location** | Address **42 Abbas El-Akkad St, Nasr City, Cairo**, a Google Maps search link | The same, per branch |
+| `/explore` → Branches → Center 60 — Downtown (signed out) | The address on the card; on the page, the address and **Open in Maps** | A listed branch's location is public; the other seeded branches show none |
+| `student.downtown@…` → Discover → **Branches** | Branch cards with logo, name, address and "n open classes" | Open one: the Discover branch page (classes, teachers, location) |
+| Discover / Explore → Classes → **Branch** filter | Every accessible (Discover) or listed (Explore) branch | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
+
+- Written by `seedCentre` from `BRANCH_EXTRAS` (only while the branch has neither value), each link checked by `lib/map-url.ts` first. `seed:verify` checks both branches' values.
+
 ## Running it
 
 ```text

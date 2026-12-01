@@ -8,7 +8,9 @@ import { choose, field } from "./support/ui";
  * has no Skip and no close button, so the test rates through it), the schedule, Discover, reservations, and a brand-new
  * sign-up's whole path: a Student sign-up lands on "Your studies" (F4) →
  * grade → skip the optional parent invite → Discover → instant enrolment →
- * the one-time profile completion → the schedule.
+ * the one-time profile completion → the schedule. Y15: Discover's Branches
+ * tab, a branch page with its address and "Open in Maps", the Branch filter,
+ * whole-card links and the class page's next 3 sessions.
  */
 
 test("a seeded student: the rating pop-up is mandatory - no skip, no close, Escape ignored - and rating clears it; every page renders", async ({ as, appLocale, msg }) => {
@@ -44,6 +46,44 @@ test("a seeded student: the rating pop-up is mandatory - no skip, no close, Esca
     await page.goto(`/${appLocale}${route}`);
     await expectHealthy(page, appLocale);
   }
+});
+
+test("Discover (Y15): Branches tab, a branch page with its address and map, the Branch filter, whole-card links, the next 3 sessions", async ({ as, appLocale, msg }) => {
+  const page = await as("studentDowntown");
+  await page.goto(`/${appLocale}/student/discover?view=branches`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("link", { name: msg("StudentDiscover.views.branches"), exact: true })).toHaveAttribute("aria-current", "page");
+  // The seeded Downtown address is on its card; the card opens the branch page.
+  const downtownAddress = "15 Talaat Harb St, Downtown, Cairo";
+  await page.locator("a[data-branch-card]", { hasText: downtownAddress }).click();
+  await expect(page).toHaveURL(/\/student\/discover\/[^/?]+$/);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(downtownAddress)).toBeVisible();
+  const maps = page.getByRole("link", { name: new RegExp(msg("Explore.branch.openInMaps")) });
+  await expect(maps).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\//);
+  await expect(maps).toHaveAttribute("target", "_blank");
+  const branchUrl = page.url();
+  const centerId = branchUrl.split("/").pop()!;
+
+  // The Branch filter narrows Discover to that branch's classes.
+  await page.goto(`/${appLocale}/student/discover?grade=all&branch=${centerId}`);
+  await expectHealthy(page, appLocale);
+  const cards = page.locator("article[data-class-card]");
+  await expect(cards.first()).toBeVisible();
+  const hrefs = await cards.locator("a[data-card-link]").evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
+  expect(hrefs.length).toBeGreaterThan(0);
+  expect(hrefs.every((href) => href.includes(`/student/discover/${centerId}/`))).toBe(true);
+
+  // The whole card is the link: a click on the card body (not the title) opens the class page.
+  const first = cards.first();
+  const box = await first.boundingBox();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height * 0.25);
+  await expect(page).toHaveURL(new RegExp(`/student/discover/${centerId}/[^/?]+`));
+  await expectHealthy(page, appLocale);
+  // Upcoming sessions: the next 3 at most.
+  const upcoming = page.locator("[data-upcoming-sessions]");
+  await expect(upcoming.getByText(msg("StudentDiscover.sessions.title"), { exact: true })).toBeVisible();
+  expect(await upcoming.locator("li").count()).toBeLessThanOrEqual(3);
 });
 
 test("a student with no centre sees their pending and declined requests", async ({ as, appLocale, msg }) => {
@@ -89,7 +129,8 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
   // U8: leave the class again from its page - behind a confirmation, and the
   // Enrol button is back afterwards.
   await page.goto(`/${appLocale}/student/discover?grade=all`);
-  const card = page.locator("div.relative", { has: page.getByText(msg("StudentDiscover.card.enrolled"), { exact: true }) }).last();
+  // Y15: a class card is an <article data-class-card>; its first link is the whole-card link.
+  const card = page.locator("article[data-class-card]", { has: page.getByText(msg("StudentDiscover.card.enrolled"), { exact: true }) }).last();
   await card.getByRole("link").first().click();
   await page.getByRole("button", { name: msg("StudentActions.leave.trigger"), exact: true }).click();
   await expect(page.getByRole("dialog").getByText(msg("StudentActions.leave.description"))).toBeVisible();

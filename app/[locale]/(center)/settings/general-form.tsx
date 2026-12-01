@@ -23,6 +23,7 @@ import { CENTER_TIMEZONES } from "@/lib/branch-setup";
 import { formatMoney } from "@/lib/format";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
+import { ADDRESS_MAX, MAP_URL_MAX } from "@/lib/map-url";
 import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalSettingsSchema } from "@/lib/validation/settings";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
@@ -48,6 +49,9 @@ export type GeneralSettingsValues = {
   publicListing: boolean;
   /** Y9 (D-Y09) — "Any teacher can send class and session requests". */
   openToTeacherRequests: boolean;
+  /** Y15 (D-Y15) — the branch's address and Google Maps link ("" = not set). */
+  address: string;
+  mapUrl: string;
 };
 
 export function GeneralSettingsForm({
@@ -381,6 +385,52 @@ export function GeneralSettingsForm({
             </div>
             <p className="text-xs text-text-muted">{t("policyExplanation")}</p>
           </fieldset>
+        </CardContent>
+      </Card>
+
+      {/* Y15 (D-Y15): where the branch is — shown on its Discover page, and on
+          Explore while it is listed. */}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("locationTitle")}</CardTitle>
+          <CardDescription>{t("locationDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="address">{t("addressLabel")}</Label>
+            <Input
+              id="address"
+              name="address"
+              maxLength={ADDRESS_MAX}
+              autoComplete="street-address"
+              defaultValue={values.address}
+              aria-invalid={fieldErrors?.address ? true : undefined}
+              aria-describedby="address-hint"
+            />
+            <p id="address-hint" className="text-xs text-text-muted">
+              {t("addressHint", { max: ADDRESS_MAX })}
+            </p>
+            {fieldErrors?.address ? <FieldError>{tErrors(fieldErrors.address)}</FieldError> : null}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <Label htmlFor="mapUrl">{t("mapUrlLabel")}</Label>
+            <Input
+              id="mapUrl"
+              name="mapUrl"
+              type="url"
+              dir="ltr"
+              inputMode="url"
+              maxLength={MAP_URL_MAX}
+              placeholder="https://maps.app.goo.gl/…"
+              defaultValue={values.mapUrl}
+              aria-invalid={fieldErrors?.mapUrl ? true : undefined}
+              aria-describedby="mapUrl-hint"
+            />
+            <p id="mapUrl-hint" className="text-xs text-text-muted">
+              {t("mapUrlHint")}
+            </p>
+            {fieldErrors?.mapUrl ? <FieldError>{tErrors(fieldErrors.mapUrl)}</FieldError> : null}
+          </div>
         </CardContent>
       </Card>
 

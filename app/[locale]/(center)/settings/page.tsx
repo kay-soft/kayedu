@@ -48,6 +48,8 @@ export default async function GeneralSettingsPage() {
           teacherDataVisibilityDays: settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS,
           publicListing: settings?.publicListing ?? true,
           openToTeacherRequests: settings?.openToTeacherRequests ?? true,
+          address: settings?.address ?? "",
+          mapUrl: settings?.mapUrl ?? "",
         }}
       />
 

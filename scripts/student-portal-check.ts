@@ -36,6 +36,7 @@ import {
   requestBooking,
   staffBookSession,
   upcomingBookableSessions,
+  UPCOMING_SESSIONS_SHOWN,
 } from "../lib/db/session-bookings.ts";
 import { generateFamilyCode, hashFamilyCode } from "../lib/db/parents.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -60,9 +61,14 @@ import {
   publicClassImage,
   publicClassesForBranch,
   publicTeacherAt,
+  publicBranchOptions,
   searchPublicClasses,
   EXPLORE_BRANCH_PAGE_SIZE,
 } from "../lib/db/public-catalog.ts";
+import { discoverCenter, discoverCenterLocation } from "../lib/db/discover.ts";
+import { parseMapUrl, safeMapUrl } from "../lib/map-url.ts";
+import { generalSettingsSchema } from "../lib/validation/settings.ts";
+import { parseExploreFilters } from "../lib/validation/explore.ts";
 
 const prisma = await gatePrisma();
 
@@ -869,6 +875,138 @@ async function checkPublicCatalog() {
     (await publicTeacherAt(prisma, listedBranch, hiddenTeacher.id, now)) === null,
   );
 
+  // ── Y15 (D-Y15): location, the public branch shape, the Branch filter ──
+  const Y15_ADDRESS = "12 Example Street, Downtown, Cairo";
+  const Y15_MAP = "https://maps.app.goo.gl/y15StudentPortalCheck";
+  await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { address: Y15_ADDRESS, mapUrl: Y15_MAP } });
+  await prisma.centerSettings.update({
+    where: { centerId: unlisted.id },
+    data: { address: "Unlisted street", mapUrl: "https://maps.app.goo.gl/y15Unlisted" },
+  });
+  const y15Listed = await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed);
+  // OLD -> NEW (Y15): the public branch shape gains `address` and `mapUrl` — a
+  // listed branch's own choice to publish them (publicListing). Nothing else.
+  const ALLOWED_BRANCH_KEYS = [
+    "address", "id", "logoUrl", "mapUrl", "name", "nameEn", "pausedUntil", "slug", "themeColor", "timeZone",
+  ].join(",");
+  check(
+    "Y15: a public branch carries exactly the allowlisted fields (address and map link added, no phone or email)",
+    y15Listed !== null && Object.keys(y15Listed).sort().join(",") === ALLOWED_BRANCH_KEYS,
+    Object.keys(y15Listed ?? {}).sort().join(","),
+  );
+  check(
+    "Y15: a listed branch's page shows its address and map link",
+    y15Listed?.address === Y15_ADDRESS && y15Listed?.mapUrl === Y15_MAP,
+    JSON.stringify({ address: y15Listed?.address, mapUrl: y15Listed?.mapUrl }),
+  );
+  check(
+    "Y15: an unlisted branch's address never reaches a guest (the branch itself is null)",
+    (await publicBranchBySlug(prisma, PUBLIC_SLUGS.unlisted)) === null &&
+      !(await listPublicBranches(prisma, 1)).branches.some((branch) => branch.address === "Unlisted street"),
+  );
+  await prisma.$executeRaw`UPDATE "CenterSettings" SET "mapUrl" = 'https://evil.example/maps' WHERE "centerId" = ${listed.id}`;
+  check(
+    "Y15: a stored link that is not Google Maps is never rendered (mapUrl null)",
+    (await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed))?.mapUrl === null,
+  );
+  await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { mapUrl: Y15_MAP } });
+  let y15HttpRefused = false;
+  try {
+    await prisma.$executeRaw`UPDATE "CenterSettings" SET "mapUrl" = 'http://maps.google.com/x' WHERE "centerId" = ${listed.id}`;
+  } catch {
+    y15HttpRefused = true;
+  }
+  let y15LongRefused = false;
+  try {
+    await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { address: "x".repeat(201) } });
+  } catch {
+    y15LongRefused = true;
+  }
+  check("Y15: the database refuses an http map link and a 201-character address (CHECKs)", y15HttpRefused && y15LongRefused);
+
+  const y15OneBranch = await searchPublicClasses(prisma, now, { branch: PUBLIC_SLUGS.listed });
+  check(
+    "Y15: Explore's Branch filter returns that listed branch's classes only",
+    y15OneBranch.length > 0 && y15OneBranch.every((item) => item.branch.slug === PUBLIC_SLUGS.listed),
+  );
+  check(
+    "Y15: the Branch filter on an unlisted branch returns nothing",
+    (await searchPublicClasses(prisma, now, { branch: PUBLIC_SLUGS.unlisted })).length === 0,
+  );
+  const y15Options = new Set((await publicBranchOptions(prisma)).map((option) => option.slug));
+  check(
+    "Y15: the Branch filter lists the listed and GRACE branches, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    y15Options.has(PUBLIC_SLUGS.listed) &&
+      y15Options.has(PUBLIC_SLUGS.grace) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
+  );
+  check(
+    "Y15: the Explore branch param accepts a slug and drops anything else",
+    parseExploreFilters({ branch: "Downtown-1" }).branch === "downtown-1" &&
+      parseExploreFilters({ branch: "../x" }).branch === undefined &&
+      parseExploreFilters({ branch: "" }).branch === undefined,
+  );
+
+  // Discover's branch page: any accessible branch (listed or not), never an archived one.
+  const y15Discover = await discoverCenter(prisma, unlisted.id);
+  check(
+    "Y15: Discover's branch page reads an accessible branch's location, listed on Explore or not",
+    y15Discover?.settings?.address === "Unlisted street" &&
+      (await discoverCenterLocation(prisma, unlisted.id)).address === "Unlisted street",
+  );
+  check(
+    "Y15: Discover's branch page is null for an ARCHIVED or SUSPENDED branch",
+    (await discoverCenter(prisma, archived.id)) === null &&
+      (await discoverCenter(prisma, suspended.id)) === null &&
+      (await discoverCenterLocation(prisma, archived.id)).address === null,
+  );
+  const discoverSource = readFileSync("lib/db/discover.ts", "utf8");
+  const publicSource = readFileSync("lib/db/public-catalog.ts", "utf8");
+  check(
+    "Y15: branch pages read BRANCH_ONLY branches only (Discover through ACCESSIBLE_CENTER, Explore through publicBranchWhere)",
+    /export function discoverCenter\([\s\S]*?\.\.\.ACCESSIBLE_CENTER/.test(discoverSource) &&
+      /export async function discoverCenterLocation[\s\S]*?center: ACCESSIBLE_CENTER/.test(discoverSource) &&
+      /function publicBranchWhere[\s\S]*?\.\.\.BRANCH_ONLY/.test(publicSource) &&
+      /export async function publicBranchOptions[\s\S]*?publicBranchWhere\(\)/.test(publicSource),
+  );
+
+  // The one map-link rule (lib/map-url.ts) and the settings form's schema.
+  const y15Accepts = [
+    "https://maps.google.com/?q=30.04,31.23",
+    "https://www.google.com/maps/place/Cairo",
+    "https://maps.app.goo.gl/AbC123",
+    "https://goo.gl/maps/AbC123",
+  ];
+  const y15Refuses = [
+    "http://maps.google.com/?q=1",
+    "https://maps.google.com.evil.io/x",
+    "https://evil.io/maps",
+    "https://www.google.com/search?q=maps",
+    "https://user:pw@maps.google.com/",
+    "javascript:alert(1)",
+    "maps.app.goo.gl/AbC",
+  ];
+  check(
+    "Y15: a map link must be https on a Google Maps host",
+    y15Accepts.every((url) => parseMapUrl(url).ok) && y15Refuses.every((url) => !parseMapUrl(url).ok) && safeMapUrl("https://evil.io/maps") === null,
+    JSON.stringify([...y15Accepts.filter((url) => !parseMapUrl(url).ok), ...y15Refuses.filter((url) => parseMapUrl(url).ok)]),
+  );
+  const y15Form = {
+    locale: "en", defaultShareType: "PERCENTAGE", shareValue: "15", defaultLateThreshold: "10", timezone: "Africa/Cairo",
+    centerDataVisibilityDays: "30", teacherDataVisibilityDays: "30",
+  };
+  const y15Ok = generalSettingsSchema.safeParse({ ...y15Form, address: "  1  Nile St  ", mapUrl: Y15_MAP });
+  const y15Blank = generalSettingsSchema.safeParse({ ...y15Form, address: "", mapUrl: "" });
+  const y15BadHost = generalSettingsSchema.safeParse({ ...y15Form, mapUrl: "https://evil.io/maps" });
+  const y15TooLong = generalSettingsSchema.safeParse({ ...y15Form, address: "x".repeat(201) });
+  check(
+    "Y15: Settings → General keeps a tidy address and a Google Maps link, stores blanks as null, refuses another host and 201 characters",
+    y15Ok.success && y15Ok.data.address === "1 Nile St" && y15Ok.data.mapUrl === Y15_MAP &&
+      y15Blank.success && y15Blank.data.address === null && y15Blank.data.mapUrl === null &&
+      !y15BadHost.success && y15BadHost.error.issues.some((issue) => issue.message === "mapUrlHost") &&
+      !y15TooLong.success && y15TooLong.error.issues.some((issue) => issue.message === "addressTooLong"),
+  );
+
   await deleteAuditRows(prisma, {
     centerId: { in: [listed.id, grace.id, unlisted.id, onboarding.id, suspended.id, archived.id] },
   });
@@ -1153,6 +1291,21 @@ async function checkSessionBookings(
     "The class page shows the full session as a status, never a count",
     tinySeats.find((row) => row.id === tinySession.id)?.seats === "full" &&
       tinySeats.every((row) => Object.keys(row).sort().join(",") === "date,endTime,id,seats,startTime"),
+  );
+
+  // Y15 (D-Y15): the class page lists the next 3 sessions only, earliest first.
+  const y15Many = await bookingClass("INSTANT", { capacity: 10 });
+  const y15Sessions = [];
+  for (const offset of [6, 2, 5, 3, 4]) y15Sessions.push(await session(y15Many.id, offset));
+  const y15Room = y15Many.roomId
+    ? await prisma.room.findFirst({ where: { id: y15Many.roomId }, select: { id: true, name: true, capacity: true } })
+    : null;
+  const y15Upcoming = await upcomingBookableSessions(prisma, centerA.id, { ...y15Many, room: y15Room, extraRooms: [] });
+  const y15Expected = [...y15Sessions].sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 3).map((row) => row.id);
+  check(
+    "Y15: the class page lists the next 3 upcoming sessions only, earliest first",
+    UPCOMING_SESSIONS_SHOWN === 3 && y15Upcoming.map((row) => row.id).join(",") === y15Expected.join(","),
+    JSON.stringify(y15Upcoming.map((row) => row.date)),
   );
 
   // maxBookingSeats caps CONFIRMED bookings under a roomy seat limit.

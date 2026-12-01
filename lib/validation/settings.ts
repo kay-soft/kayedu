@@ -13,6 +13,7 @@ import {
 } from "../card-layout.ts";
 import { CATALOG_NAME_MAX } from "../catalog.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
+import { ADDRESS_MAX, MAP_URL_MAX, parseMapUrl } from "../map-url.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
   DEFAULT_TEACHER_VISIBILITY_DAYS,
@@ -206,6 +207,9 @@ export const generalSettingsSchema = z
     publicListing: checkbox,
     // Y9 (D-Y09): "Any teacher can send class and session requests".
     openToTeacherRequests: checkbox,
+    // Y15 (D-Y15): where the branch is. Blank = not set (stored null).
+    address: z.string().trim().max(ADDRESS_MAX, "addressTooLong").optional(),
+    mapUrl: z.string().trim().max(MAP_URL_MAX, "tooLong").optional(),
     // Y5 (D-Y05): `allowTeacherAssistants` is not here — only a platform admin
     // changes it (`setTeacherAssistantsAllowed`, /admin/centers/[id]).
   })
@@ -268,6 +272,17 @@ export const generalSettingsSchema = z
       teacherEditDeadlineHours = hours;
     }
 
+    // Y15: an https Google Maps link only (`lib/map-url.ts` is the one rule).
+    let mapUrl: string | null = null;
+    if (value.mapUrl) {
+      const parsed = parseMapUrl(value.mapUrl);
+      if (!parsed.ok) {
+        ctx.addIssue({ code: "custom", path: ["mapUrl"], message: parsed.error });
+        return z.NEVER;
+      }
+      mapUrl = parsed.url;
+    }
+
     return {
       locale: value.locale,
       defaultShareType: value.defaultShareType,
@@ -281,6 +296,8 @@ export const generalSettingsSchema = z
       teacherDataVisibilityDays: value.teacherDataVisibilityDays,
       publicListing: value.publicListing,
       openToTeacherRequests: value.openToTeacherRequests,
+      address: value.address ? value.address.replace(/\s+/g, " ") : null,
+      mapUrl,
     };
   });
 

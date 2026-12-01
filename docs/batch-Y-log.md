@@ -21,7 +21,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
 | Y12 | Settling a teacher is a day view: Pay teacher in one step, the slip, Not settled | done (`check:settlements` run once: 5 Pay all fixture failures from the gate's 20 s transaction budget, fixed, not re-run) | — |
 | Y13 | Workbooks: stock, sales at a set price with the branch's cut, the teacher's position | done (`check:workbooks` run once on staging: 47 pass) | `20261201120000_y13_workbooks` |
 | Y14 | A workbook bought in the same step as checking in; the receipt's Workbooks section | done (`check:workbooks` run once on staging: 69 pass) | `20261201140000_y14_session_workbooks` |
-| Y15 | *(title set when the prompt lands)* | pending | — |
+| Y15 | Discover and Explore: whole-card links, equal cards, branch pages with an address and map, a Branch filter, each branch's own names, the next 3 sessions | done | `20261201160000_y15_branch_location` |
 | Y16 | *(title set when the prompt lands)* | pending | — |
 | Y17 | *(title set when the prompt lands)* | pending | — |
 | Y18 | *(title set when the prompt lands)* | pending | — |
@@ -811,3 +811,50 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
   - **Out of stock is read as "skip that workbook, keep the rest".** If you meant "refuse the whole confirm and let staff untick it", the change is one line in `sellSessionWorkbooksOrThrow` (throw instead of skip) plus the gate's out-of-stock assertion.
   - As since Y11, a refusal that rolls back the money happens *after* the attendance row was written: the check-in path writes attendance first, outside the money transaction. The student is then on the roster unpaid, and the panel's second confirm records the payment and the workbooks. This behaviour is unchanged, but a workbook refusal can now reach it too.
   - Untouched by Y14: the CP1 items (SEC-10 RLS on `TeacherRequestBlock`, two jsonb key-order audit assertions), Y11's two `check:reception` call-text assertions, and the title of Y13's Net assertion.
+
+## Y15 — Discover and Explore: cards, branch pages with an address and map, the Branch filter
+- Status: done. No STOP condition: no money or permission change; every new read is `centerId`-scoped or a branch listing through `ACCESSIBLE_CENTER` (Discover) or `publicBranchWhere` (Explore), both carrying `BRANCH_ONLY`; nothing is deleted. The one tenant-isolation choice the prompt left open (reading each branch's location for the Branches tab) is a per-branch read, not a `centerId IN (...)` query (rule 1).
+- Testing items: not numbered in the prompt (Discover and Explore browsing).
+- What changed:
+  - **Class cards** on Discover and Explore are one size in a 1 / 2 / 3 / 4-column grid, bordered, and the **whole card opens the class page** (Enrol / Request to join still work on their own). The picture sits in a fixed 16:9 frame at the top — the cover, the teacher's photo, or a coloured panel with the subject's initial — and on hover it zooms slightly while the card lifts (no motion under reduced motion).
+  - Cards and class pages show **each branch's own names** for the subject, the grade and, new, the education system. The filters keep the global names.
+  - A **Branch** filter on Discover's Classes tab and on Explore's class search.
+  - **Settings → General → Location**: Address (one line, 200 characters) and Map link (a Google Maps link only). Branch pages show the address and an **Open in Maps** button.
+  - Discover has **Classes · Branches** tabs. Branches lists branch cards (logo, name, address, open classes); each opens a new signed-in **branch page** with the location, the classes and the teachers. Explore's branch page gains the address and the map button; both branch pages show the classes full width with the Teachers card under them.
+  - A class page lists only the **next 3 upcoming sessions**; as one starts, the next appears.
+- Decisions taken (D-Y15, recorded in docs/00 §5.1; the prompt's 8 plus these):
+  9. The **education system** shown is the grade's (`CatalogGrade.educationSystem` with the branch's own name), read nested under the grade, so the public class shape's top-level keys are unchanged. Only the public branch shape changes (`address`, `mapUrl`).
+  10. **One map-link rule**, `lib/map-url.ts`: https only, no credentials or port, exact hosts (`maps.google.com`; `www.google.com` and `google.com` under `/maps`; `maps.app.goo.gl`; `goo.gl/maps`), a look-alike refused, stored normalised, re-checked on every read (`safeMapUrl`). Database CHECKs: address 1–200 characters after trimming, link `https://` and ≤ 500.
+  11. The address's inner whitespace is collapsed and a blank stores null.
+  12. **Audit:** `center.settings.update` records `hasAddress` / `hasMapUrl` (booleans), never the text.
+  13. Branch filter values: Discover `?branch=<centerId>`, Explore `?branch=<slug>` (the public pages never put an id in a URL). The Branch filter comes first in the row.
+  14. "Open classes" on a Discover branch card = the classes this student would see there (active, accepting new students, not blocked for them), the same set the Classes tab shows. Explore's branch cards use the same card with the address and no count.
+  15. Branch page layout on both surfaces: header, location line, classes full width, then the Teachers card (was beside two-up classes on Explore).
+  16. No empty "Revisions" section and no teacher links on the Discover branch page yet; Y16 adds both.
+  17. Discover's header now says what the page is; the "N classes found" count moved above the results, as on Explore. The Discover class page's branch links to the Discover branch page.
+  18. Equal cards: rows of one height (`auto-rows-fr`), the schedule clamped to two lines, the price and the action pinned to the card's foot.
+  19. Discover's union, blocks and statuses moved from the page into `loadDiscover` (`discover-data.ts`), shared by both tabs and the branch page; still per-branch scoped reads, five in flight.
+  20. The map button opens a new tab (`noopener noreferrer`) with a screen-reader note.
+- Migration: `20261201160000_y15_branch_location` — applied to staging and dev (`npm run db:deploy:staging`, then `npx prisma migrate deploy` with `KAYEDU_ENV` unset, then `npx prisma generate`; all succeeded). The read-only diff against dev held no `DROP INDEX`. Hand-written: the two CHECKs (`CenterSettings_address_length`, `CenterSettings_mapUrl_https`). No new hand-written index (CLAUDE.md rule 7 unchanged).
+- Seed: Downtown "15 Talaat Harb St, Downtown, Cairo" and Nasr City "42 Abbas El-Akkad St, Nasr City, Cairo", each with a Google Maps search link (`BRANCH_EXTRAS` in `seedCentre`, written only while both values are unset, each link checked by `parseMapUrl` first). Not run (Y24's local dry run). `seed:verify` (Y15 section) and `docs/dev-accounts.md` (Branch locations… (Y15)) updated.
+- Checks run: `npx prisma validate` -> pass; `npx tsc --noEmit` -> pass; `npx eslint .` -> pass. Edited, not run: `check:student-portal` (a Y15 block in the F5 public-catalog section and one next-3-sessions assertion in the F6 section), `seed:verify` (Y15 section), e2e `student.spec` (card locator; a new read-only Discover journey). No Explore e2e spec exists. `check:public` (static) was not edited; its rules still hold by inspection (the new `publicBranchOptions` read is a `center` read with a `select`).
+- Assertions changed:
+  - `scripts/student-portal-check.ts`: additions only. The new `ALLOWED_BRANCH_KEYS` assertion is the OLD -> NEW the prompt allows (the public branch shape now includes `address` and `mapUrl`; there was no branch-shape assertion before). `ALLOWED_CLASS_KEYS` is untouched.
+  - `e2e/student.spec.ts`: the enrolled-card locator `div.relative` -> `article[data-class-card]` (UI only, allowed). New test added.
+- Docs changed: `docs/00-master-product-spec.md` (§4.3 items 2 and 2a; §4.7 items 1, 2 and "Never shown"; OD-13 note; §5.1 D-Y15 and the delivered list); `docs/01-data-model.md` (CenterSettings); `docs/02-architecture.md` (tree; the public-catalog paragraph); `docs/03-build-order.md` (Y15); `docs/04-design-system.md` (§10 card and grid; §11.24 and §11.25 notes; new §11.46); `docs/06-design-pass-survey.md` (Discover and Explore entries); `docs/dev-accounts.md`; this log. `docs/05`: nothing delivered or deferred. CLAUDE.md: no rule's wording changes.
+- Manual checks (each in EN and AR, at 375px and 1280px):
+  1. As `student.downtown@…`, open Discover. The tabs read **Classes · Branches**; the filter row starts with **Branch**. At 1280px the cards are 4 across (3 at 1024px, 2 at 768px, 1 at 375px), every card the same height, each with a border and a 16:9 picture or coloured panel of one size.
+  2. Hover a card: the picture zooms slightly and the card lifts with a shadow. With the OS "reduce motion" setting on, nothing moves (the shadow still changes).
+  3. Click anywhere on a card (the picture, the teacher line, empty space): the class page opens. Click **Enroll** / **Request to join** on a card: its confirmation opens and the page does not navigate. Tab through: the card's focus ring shows around the whole card, then the action button.
+  4. As the owner, rename a subject, a grade and an education system in Settings → Academic catalog (English and Arabic names). Discover and Explore cards and class pages show the renamed values in each language; the filter lists keep the global names.
+  5. Pick a branch in the **Branch** filter: only that branch's cards remain; "All" brings the rest back. Same on Explore → Classes.
+  6. Settings → General → **Location** as `owner.center60@…` at Downtown: the seeded address and link show. Enter `https://evil.example/maps`: "Use a Google Maps link…" under the field, everything else typed stays. Enter `http://maps.google.com/x`: "Enter a full link that starts with https://". Save a valid `https://maps.app.goo.gl/…` link. At 375px the two fields stack; at 1280px they sit side by side. The map field reads left to right in Arabic.
+  7. Signed out, `/explore` → Branches: Downtown's card shows its address. Open it: the address and **Open in Maps** (opens Google Maps in a new tab). Classes are full width with the Teachers card under them. Al Nokhba shows no location line.
+  8. Turn **Public listing** off for Downtown: its Explore page is a 404, but Discover → Branches → Downtown still shows the address and map button.
+  9. Discover → **Branches**: cards with logo, name, address and "n open classes" (Arabic plural forms in AR). Open Downtown: the header, the location line, the class cards (your enrolled/pending statuses on them) and Teachers (names and ratings, not links yet). The back link returns to the Branches tab.
+  10. A Discover class page: the **Education system** line after Grade; the branch name links to its Discover branch page. **Upcoming sessions** lists at most 3; after the first one starts (or by checking the next day), the next session appears in the list.
+- For review:
+  - The Discover **Branches** tab loads every branch's classes to count the open ones (the same reads as the Classes tab). Fine at today's size; if branch counts grow, a per-branch `count` would be cheaper but would then ignore the student's blocks.
+  - `google.com/maps` without `www` is accepted alongside `www.google.com/maps` (the same site); say if you want it refused.
+  - Y16 hooks: the Discover branch page has no Revisions section and the teacher rows are plain rows (`BranchTeachers` takes an optional `href` per teacher).
+  - Untouched by Y15: the CP1 items, Y11's two `check:reception` call-text assertions, and the title of Y13's Net assertion.

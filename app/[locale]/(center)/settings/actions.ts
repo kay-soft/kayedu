@@ -739,6 +739,8 @@ export async function saveGeneralSettingsAction(
     teacherDataVisibilityDays,
     publicListing,
     openToTeacherRequests,
+    address,
+    mapUrl,
   } = parsed.data;
 
   const before = await scope.db.settings.get();
@@ -754,6 +756,8 @@ export async function saveGeneralSettingsAction(
     teacherDataVisibilityDays,
     publicListing,
     openToTeacherRequests,
+    address,
+    mapUrl,
   });
 
   // The default center cut is money configuration, so the change is audited
@@ -778,6 +782,9 @@ export async function saveGeneralSettingsAction(
           teacherEditDeadlineHours: before.teacherEditDeadlineHours,
           publicListing: before.publicListing,
           openToTeacherRequests: before.openToTeacherRequests,
+          // Y15: whether each is set — never the text (audit rows carry no free text).
+          hasAddress: before.address !== null,
+          hasMapUrl: before.mapUrl !== null,
         }
       : null,
     after: {
@@ -795,6 +802,9 @@ export async function saveGeneralSettingsAction(
       publicListing,
       // Y9: who may send this branch class and session requests.
       openToTeacherRequests,
+      // Y15: the branch's address and map link — set or not, never the text.
+      hasAddress: address !== null,
+      hasMapUrl: mapUrl !== null,
       // Y5: allowTeacherAssistants left this form — the admin writer audits it.
     },
   });

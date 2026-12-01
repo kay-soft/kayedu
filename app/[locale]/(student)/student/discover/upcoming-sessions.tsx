@@ -12,7 +12,7 @@ import { formatDate, formatTimeRange } from "@/lib/format";
 import { sessionWhen, type JoinSummary } from "@/lib/join-summary";
 
 /**
- * A class page's "Upcoming sessions" (F6, docs/04 §10): the next sessions
+ * A class page's "Upcoming sessions" (F6, docs/04 §10): the next 3 sessions (Y15)
  * still open for booking, each with its date, time and seats (a status, never
  * a number) and — when the class allows it and the student is not enrolled —
  * "Attend this session only". The student's own booking on a session shows
@@ -40,7 +40,7 @@ export async function UpcomingSessions({
   const note = enrolled ? t("enrolledNote") : mode === "OFF" ? t("offNote") : mode === "APPROVAL" ? t("approvalNote") : t("instantNote");
 
   return (
-    <Card>
+    <Card data-upcoming-sessions>
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{note}</CardDescription>

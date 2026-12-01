@@ -111,6 +111,7 @@ import {
   zonedDateTimeToUtc,
 } from "../lib/scheduling.ts";
 import { cardLayoutDocumentSchema } from "../lib/validation/settings.ts";
+import { ADDRESS_MAX, parseMapUrl } from "../lib/map-url.ts";
 import { MAX_TEACHER_VISIBILITY_DAYS } from "../lib/db/visibility.ts";
 
 import { SeedAuth, offlineAuth, projectRefOf, runAuthPreflight, type AuthPort } from "./seed-data/auth.ts";
@@ -423,9 +424,24 @@ const NASR_CITY_CARD_LAYOUT = {
  * default card on purpose so the old and new looks are both on screen.
  * `npm run check:card-layout` reads this literal and proves it valid.
  */
-const BRANCH_EXTRAS: Partial<Record<BranchKey, { cardLayout?: unknown }>> = {
-  nasrcity: { cardLayout: NASR_CITY_CARD_LAYOUT },
+const BRANCH_EXTRAS: Partial<Record<BranchKey, { cardLayout?: unknown; location?: { address: string; mapUrl: string } }>> = {
+  // Y15 (D-Y15): an address and a Google Maps link on Downtown and Nasr City;
+  // the other seeded branches keep none, so a "not set" branch page shows too.
+  downtown: {
+    location: {
+      address: "15 Talaat Harb St, Downtown, Cairo",
+      mapUrl: "https://www.google.com/maps/search/?api=1&query=Talaat+Harb+Street+Downtown+Cairo",
+    },
+  },
+  nasrcity: {
+    cardLayout: NASR_CITY_CARD_LAYOUT,
+    location: {
+      address: "42 Abbas El-Akkad St, Nasr City, Cairo",
+      mapUrl: "https://www.google.com/maps/search/?api=1&query=Abbas+El-Akkad+Street+Nasr+City+Cairo",
+    },
+  },
 };
+
 
 async function seedCentre(
   branch: BranchDef,
@@ -483,6 +499,19 @@ async function seedCentre(
         data: { cardLayout: layout as Prisma.InputJsonValue },
       });
       line("  styled ID card layout");
+    }
+  }
+  if (extras?.location) {
+    // Y15: only while the branch has neither of its own — a value someone set stays.
+    const settings = await prisma.centerSettings.findUniqueOrThrow({ where: { centerId: center.id } });
+    if (settings.address === null && settings.mapUrl === null) {
+      const map = parseMapUrl(extras.location.mapUrl);
+      if (!map.ok || extras.location.address.length > ADDRESS_MAX) throw new Error(`Bad seed location for ${branch.name}`);
+      await prisma.centerSettings.update({
+        where: { centerId: center.id },
+        data: { address: extras.location.address, mapUrl: map.url },
+      });
+      line("  address and map link");
     }
   }
   if (branch.customMethod) {
