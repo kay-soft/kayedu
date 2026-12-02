@@ -91,6 +91,28 @@ import {
   revokePremium,
 } from "../lib/db/premium.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
+import {
+  ADMIN_USER_AUDIT_ACTIONS,
+  adminUserDetail,
+  banUser,
+  listAdminUsers,
+  platformAbuseWatch,
+  platformOwnerList,
+  searchAdminUsers,
+  setTemporaryPassword,
+  setUserGradeByAdmin,
+  signOutUserEverywhere,
+  unbanUser,
+  updateUserByAdmin,
+  type AdminUserFilters,
+} from "../lib/db/admin-users.ts";
+import { accountRestriction } from "../lib/auth/account-status.ts";
+import { completeForcedPasswordChange } from "../lib/auth/account.ts";
+import { latestSessionEndReason } from "../lib/auth/session-cutoff.ts";
+import { TEMPORARY_PASSWORD_PATTERN } from "../lib/auth/temporary-password.ts";
+import { passwordChecks } from "../lib/password-policy.ts";
+import { EXPECTED_ADMIN_NAV } from "./lib/expected-nav.ts";
+import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -132,6 +154,12 @@ async function cleanup() {
     action: { startsWith: "platform.premium." },
     entityType: "User",
     entityId: { in: premiumFixtures.map((user) => user.id) },
+  });
+  // Y19: the account-support rows name their User too; and the gate's own rate-limit buckets.
+  const y19Fixtures = await prisma.user.findMany({ where: { email: { startsWith: Y19_EMAIL_PREFIX } }, select: { id: true } });
+  await deleteAuditRows(prisma, { entityType: "User", entityId: { in: y19Fixtures.map((user) => user.id) } });
+  await prisma.rateLimitBucket.deleteMany({
+    where: { OR: [{ key: { contains: "admin-check-y19" } }, ...y19Fixtures.map((user) => ({ key: { endsWith: `:${user.id}` } }))] },
   });
   await prisma.user.deleteMany({ where: { email: { startsWith: "admin-check-" } } });
   // CatalogSubject is global (M13) — it doesn't cascade away with the
@@ -556,6 +584,7 @@ async function main() {
 
   await checkOrganizationsAndLimits(admin.id, centerA.organizationId);
   await checkPremium(admin.id, centerA.id);
+  await checkAdminUsers(admin.id, centerA.id);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -712,6 +741,8 @@ async function checkOrganizationsAndLimits(adminId: string, centerAOrganizationI
   );
 }
 
+const Y19_EMAIL_PREFIX = "admin-check-y19-";
+
 // ── 9. W6 (D-W35): premium — the predicate, the date rules, admin-only writes ─
 
 const PREMIUM_TARGET_EMAIL = "admin-check-premium-target@kayedu.test";
@@ -832,6 +863,9 @@ async function checkPremium(adminId: string, centerId: string) {
   await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: null } });
 
   // ── 9f. Lookup: exact email only, one neutral answer ──────────────────────
+  // Y19 old -> new (the Y19 prompt's allowed change): "no listing, no partial
+  // search of users" -> the Teachers lookup stays exact-email only (below), and
+  // the Users list (§10) exists for platform admins only, refused to everyone else.
   const exact = await findPremiumAccountByEmail(prisma, { actorUserId: adminId, email: `  ${PREMIUM_TARGET_EMAIL.toUpperCase()}  ` });
   check("Lookup is case-insensitive and trimmed", exact.ok && exact.account?.userId === target.id && exact.account.premiumUntil === null);
   const partial = await findPremiumAccountByEmail(prisma, { actorUserId: adminId, email: "admin-check-premium-target" });
@@ -1002,6 +1036,266 @@ async function checkPremium(adminId: string, centerId: string) {
   check("Only lib/db/premium.ts writes User.premiumUntil", writers.length === 1 && writers[0] === "lib/db/premium.ts", writers.join(", "));
   const deciders = files.filter((file) => file !== "lib/auth/premium.ts" && /premiumUntil\??\.getTime\(\)|premiumUntil\s*[<>]=?|[<>]=?\s*\w*\.premiumUntil/.test(stripComments(readSource(join(process.cwd(), file)))));
   check("Nothing outside lib/auth/premium.ts (and the writer's notLater rule) compares premiumUntil with a time", deciders.every((file) => file === "lib/db/premium.ts"), deciders.join(", "));
+}
+
+// ── 10. Y19 (D-Y19): Users, ban, account support, owners, watch ─────────────
+
+async function checkAdminUsers(adminId: string, centerId: string) {
+  console.log("\nY19 — users, ban, account support, owners, watch (D-Y19)");
+  const email = (key: string) => `${Y19_EMAIL_PREFIX}${key}@kayedu.test`;
+  const freePhone = async (): Promise<string> => {
+    for (;;) {
+      const candidate = `+20101${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+      if ((await prisma.user.count({ where: { phone: candidate } })) === 0) return candidate;
+    }
+  };
+  const phone = await freePhone();
+  const target = await prisma.user.create({
+    data: { firstName: "Yasmin", lastName: "Watchcase", email: email("target"), locale: "en", authId: randomUUID(), phone, contactPhone: "+201234567890" },
+  });
+  const bare = await prisma.user.create({ data: { firstName: "Bare", lastName: "Account", email: email("bare"), locale: "en" } });
+  const otherAdmin = await prisma.user.create({ data: { firstName: "Other", lastName: "Admin", email: email("admin2"), locale: "en", isPlatformAdmin: true, authId: randomUUID() } });
+  const owner = await prisma.user.create({ data: { firstName: "Olfat", lastName: "Owner", email: email("owner"), locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId, role: "OWNER" } });
+  const nonAdmins: { label: string; id: string | null }[] = [
+    { label: "no actor", id: null },
+    { label: "an account with no relation", id: bare.id },
+    { label: "a centre OWNER", id: owner.id },
+  ];
+  const noFilters: AdminUserFilters = { query: "", kind: null, banned: null, premium: null, createdFrom: null, createdTo: null };
+  const portCalls: string[] = [];
+  const fakePort = { setPassword: async (authId: string, password: string) => (portCalls.push(`${authId}:${password}`), true) };
+
+  // ── 10a. Admin only — the users list exists for platform admins only ──────
+  for (const actor of nonAdmins) {
+    const results = [
+      await listAdminUsers(prisma, { actorUserId: actor.id, filters: noFilters, page: 1 }),
+      await searchAdminUsers(prisma, { actorUserId: actor.id, query: "Watchcase" }),
+      await adminUserDetail(prisma, { actorUserId: actor.id, userId: target.id }),
+      await platformOwnerList(prisma, { actorUserId: actor.id }),
+      await platformAbuseWatch(prisma, { actorUserId: actor.id }),
+      await banUser(prisma, { actorUserId: actor.id, userId: target.id, reason: "x" }),
+      await unbanUser(prisma, { actorUserId: actor.id, userId: target.id }),
+      await signOutUserEverywhere(prisma, { actorUserId: actor.id, userId: target.id }),
+      await setTemporaryPassword(prisma, fakePort, { actorUserId: actor.id, userId: target.id }),
+      await updateUserByAdmin(prisma, { actorUserId: actor.id, userId: target.id, profile: { firstName: "X", lastName: "Y", contactPhone: null, locale: "ar" } }),
+      await setUserGradeByAdmin(prisma, { actorUserId: actor.id, userId: target.id, gradeId: null }),
+    ];
+    check(
+      `${actor.label}: the users list, search, user page, owners, watch and every support write are forbidden`,
+      results.every((result) => !result.ok && result.error === "forbidden"),
+    );
+  }
+  const untouched = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check(
+    "…and nothing changed: not banned, no cut-off, no forced change, the name kept, the port never called",
+    untouched.bannedAt === null && untouched.sessionCutoffAt === null && !untouched.mustChangePassword && untouched.firstName === "Yasmin" && portCalls.length === 0,
+  );
+
+  // ── 10b. Search: name, email, and phone in any format ─────────────────────
+  const national = phone.slice(3); // "10…" after "+20"
+  const arabicDigits = `0${national}`.replace(/[0-9]/g, (digit) => "٠١٢٣٤٥٦٧٨٩"[Number(digit)]);
+  const finds = async (query: string) => {
+    const found = await listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query }, page: 1 });
+    return found.ok && found.rows.some((row) => row.id === target.id);
+  };
+  for (const query of [`+20 ${national.slice(0, 3)} ${national.slice(3)}`, `0${national}`, `0020${national}`, national.slice(-6), arabicDigits]) {
+    check(`Phone search finds the account by "${query}"`, await finds(query));
+  }
+  check("The contact phone finds it too (+201234567890 as 01234567890)", await finds("01234567890"));
+  check("Part of a name, part of an email and several words find it", (await finds("watchc")) && (await finds(`${Y19_EMAIL_PREFIX}tar`)) && (await finds("yasmin watch")));
+  check("An unrelated query does not find it", !(await finds("zzz-no-such-person")));
+  const typeAhead = await searchAdminUsers(prisma, { actorUserId: adminId, query: "Watchcase" });
+  check("The type-ahead returns at most 8, the account among them", typeAhead.ok && typeAhead.rows.length <= 8 && typeAhead.rows.some((row) => row.id === target.id));
+  const scoped = (filters: Partial<AdminUserFilters>) =>
+    listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query: Y19_EMAIL_PREFIX, ...filters }, page: 1 });
+  const ids = (result: Awaited<ReturnType<typeof scoped>>) => (result.ok ? result.rows.map((row) => row.id) : []);
+  check("Kind filter: owner = staff, the other admin = admin, the bare account = none", ids(await scoped({ kind: "staff" })).includes(owner.id) &&
+    ids(await scoped({ kind: "admin" })).includes(otherAdmin.id) && ids(await scoped({ kind: "none" })).includes(bare.id) && !ids(await scoped({ kind: "none" })).includes(owner.id));
+  check("Premium filter: none of the fixtures is premium now; all are never-premium", ids(await scoped({ premium: "active" })).length === 0 && ids(await scoped({ premium: "never" })).includes(target.id));
+  const firstPage = await listAdminUsers(prisma, { actorUserId: adminId, filters: noFilters, page: 1 });
+  check("The list pages at 50", firstPage.ok && firstPage.rows.length <= 50 && firstPage.total >= firstPage.rows.length);
+
+  // ── 10c. Ban — reasons, self, admins, the cut-off, the audit row ──────────
+  const reason = "Repeated fake bookings across branches — admin-check";
+  const selfBan = await banUser(prisma, { actorUserId: adminId, userId: adminId, reason });
+  const adminBan = await banUser(prisma, { actorUserId: adminId, userId: otherAdmin.id, reason });
+  const blank = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason: "   " });
+  const long = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason: "x".repeat(501) });
+  check("Ban refuses oneself (selfBan), a platform admin (adminTarget), a blank and a 501-character reason",
+    !selfBan.ok && selfBan.error === "selfBan" && !adminBan.ok && adminBan.error === "adminTarget" &&
+    !blank.ok && blank.error === "reasonRequired" && !long.ok && long.error === "reasonTooLong");
+  const banned = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason });
+  const afterBan = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Ban sets bannedAt, the reason and bannedBy", banned.ok && afterBan.bannedAt !== null && afterBan.bannedReason === reason && afterBan.bannedBy === adminId);
+  check("Ban signs them out everywhere: a cut-off keeping no session, the notice removedByAdmin",
+    afterBan.sessionCutoffAt !== null && afterBan.sessionCutoffKeepId === null && (await latestSessionEndReason(prisma, target.id)) === "removedByAdmin");
+  check("A banned account is restricted to the suspended page (every experience goes through accountRestriction)", accountRestriction(afterBan) === "suspended");
+  const again = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason });
+  check("Banning twice is alreadyBanned", !again.ok && again.error === "alreadyBanned");
+  let checkRefusedSelf = false;
+  try {
+    await prisma.user.update({ where: { id: bare.id }, data: { bannedAt: new Date(), bannedReason: "x", bannedBy: bare.id } });
+  } catch {
+    checkRefusedSelf = true;
+  }
+  let checkRefusedAdmin = false;
+  try {
+    await prisma.user.update({ where: { id: otherAdmin.id }, data: { bannedAt: new Date(), bannedReason: "x", bannedBy: adminId } });
+  } catch {
+    checkRefusedAdmin = true;
+  }
+  let checkRefusedPartial = false;
+  try {
+    await prisma.user.update({ where: { id: bare.id }, data: { bannedAt: new Date() } });
+  } catch {
+    checkRefusedPartial = true;
+  }
+  check("The database refuses a self-ban, a banned admin and a ban without its reason (User_ban_check)", checkRefusedSelf && checkRefusedAdmin && checkRefusedPartial);
+  const bannedFilter = ids(await scoped({ banned: "banned" }));
+  check("The banned filter lists it; not-banned does not", bannedFilter.includes(target.id) && !ids(await scoped({ banned: "notBanned" })).includes(target.id));
+
+  // ── 10d. Unban ────────────────────────────────────────────────────────────
+  const unbanned = await unbanUser(prisma, { actorUserId: adminId, userId: target.id });
+  const afterUnban = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const unbanAgain = await unbanUser(prisma, { actorUserId: adminId, userId: target.id });
+  check("Unban clears all three columns and the restriction; twice is notBanned",
+    unbanned.ok && afterUnban.bannedAt === null && afterUnban.bannedReason === null && afterUnban.bannedBy === null &&
+      accountRestriction(afterUnban) === null && !unbanAgain.ok && unbanAgain.error === "notBanned");
+
+  // ── 10e. Sign out everywhere ──────────────────────────────────────────────
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const signedOut = await signOutUserEverywhere(prisma, { actorUserId: adminId, userId: target.id });
+  const afterSignOut = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const selfSignOut = await signOutUserEverywhere(prisma, { actorUserId: adminId, userId: adminId });
+  check("Sign out everywhere moves the cut-off and keeps no session; not for oneself",
+    signedOut.ok && afterSignOut.sessionCutoffAt!.getTime() > afterBan.sessionCutoffAt!.getTime() && afterSignOut.sessionCutoffKeepId === null &&
+      !selfSignOut.ok && selfSignOut.error === "self");
+
+  // ── 10f. Temporary password ───────────────────────────────────────────────
+  const noLogin = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: bare.id });
+  const toAdmin = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: otherAdmin.id });
+  const toSelf = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: adminId });
+  const failing = await setTemporaryPassword(prisma, { setPassword: async () => false }, { actorUserId: adminId, userId: target.id });
+  const afterFailing = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Temporary password: no login (noLogin), a platform admin, oneself refused; a Supabase failure writes nothing",
+    !noLogin.ok && noLogin.error === "noLogin" && !toAdmin.ok && toAdmin.error === "adminTarget" && !toSelf.ok && toSelf.error === "self" &&
+      !failing.ok && failing.error === "failed" && !afterFailing.mustChangePassword && portCalls.length === 0);
+  const temporary = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: target.id });
+  const afterTemporary = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const password = temporary.ok ? temporary.password : "";
+  const met = passwordChecks(password);
+  check("The password is shown once, meets the policy, and was set on the person's own login",
+    temporary.ok && TEMPORARY_PASSWORD_PATTERN.test(password) && met.length && met.letter && met.digit && portCalls.length === 1 && portCalls[0] === `${target.authId}:${password}`);
+  check("…the account must change it (restricted to the forced change) and every session was cut",
+    afterTemporary.mustChangePassword && accountRestriction(afterTemporary) === "mustChangePassword" && afterTemporary.sessionCutoffAt!.getTime() >= afterSignOut.sessionCutoffAt!.getTime());
+
+  // ── 10g. The forced change ────────────────────────────────────────────────
+  const ip = `admin-check-y19-${randomUUID()}`;
+  const set: string[] = [];
+  const forced = await completeForcedPasswordChange(
+    prisma,
+    { setPassword: async (next: string) => (set.push(next), { ok: true as const }) },
+    { user: afterTemporary, ip },
+    { newPassword: "my-own-pass-42" },
+  );
+  const afterForced = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const notRequired = await completeForcedPasswordChange(prisma, { setPassword: async () => ({ ok: true as const }) }, { user: afterForced, ip }, { newPassword: "my-own-pass-43" });
+  check("The forced change sets the new password and clears the flag; a second one is notRequired",
+    forced.ok && set.length === 1 && !afterForced.mustChangePassword && accountRestriction(afterForced) === null && !notRequired.ok && notRequired.error === "notRequired");
+
+  // ── 10h. Edit ─────────────────────────────────────────────────────────────
+  const unchanged = await updateUserByAdmin(prisma, {
+    actorUserId: adminId,
+    userId: target.id,
+    profile: { firstName: "Yasmin", lastName: "Watchcase", contactPhone: "+201234567890", locale: "en" },
+  });
+  const edited = await updateUserByAdmin(prisma, {
+    actorUserId: adminId,
+    userId: target.id,
+    profile: { firstName: "Yasmine", lastName: "Watchcase", contactPhone: null, locale: "ar" },
+  });
+  const afterEdit = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Edit: an unchanged form writes nothing; a change writes the User row only, never User.phone",
+    unchanged.ok && unchanged.changed.length === 0 && edited.ok && JSON.stringify(edited.changed) === JSON.stringify(["firstName", "contactPhone", "locale"]) &&
+      afterEdit.firstName === "Yasmine" && afterEdit.contactPhone === null && afterEdit.locale === "ar" && afterEdit.phone === phone);
+
+  // ── 10i. Audit rows: centre-less, ids and enums only, no reason, no password ─
+  const rows = await prisma.auditLog.findMany({ where: { entityType: "User", entityId: target.id }, orderBy: { createdAt: "asc" } });
+  const actions = rows.map((row) => row.action);
+  const serialised = JSON.stringify(rows);
+  check("Every support write is audited (ban, unban, sign out, temporary password, update) and each cut-off too",
+    [ADMIN_USER_AUDIT_ACTIONS.ban, ADMIN_USER_AUDIT_ACTIONS.unban, ADMIN_USER_AUDIT_ACTIONS.signOut, ADMIN_USER_AUDIT_ACTIONS.temporaryPassword, ADMIN_USER_AUDIT_ACTIONS.update]
+      .every((action) => actions.filter((candidate) => candidate === action).length === 1) &&
+      actions.filter((action) => action === "user.sessions.cutoff").length === 3 && actions.includes("account.password.change"));
+  check("No row carries the reason, the password, a name, an email or a phone, and none names a centre",
+    rows.every((row) => row.centerId === null && forbiddenAuditKey(row.after) === null && forbiddenAuditKey(row.before) === null) &&
+      !serialised.includes(reason) && (password === "" || !serialised.includes(password)) && !serialised.includes("Yasmin") && !serialised.includes("@") && !serialised.includes(national),
+    serialised.slice(0, 400));
+  const update = rows.find((row) => row.action === ADMIN_USER_AUDIT_ACTIONS.update);
+  check("The update row carries the changed field names only", JSON.stringify(update?.after) === JSON.stringify({ fields: ["firstName", "contactPhone", "locale"] }));
+
+  // ── 10j. The user page ────────────────────────────────────────────────────
+  const detail = await adminUserDetail(prisma, { actorUserId: adminId, userId: target.id });
+  const ownerDetail = await adminUserDetail(prisma, { actorUserId: adminId, userId: owner.id });
+  const missing = await adminUserDetail(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000" });
+  check("The user page lists the recent platform rows about the account, newest first",
+    detail.ok && detail.account !== null && detail.account.audit.length >= 5 && detail.account.audit[0].createdAt.getTime() >= detail.account.audit[detail.account.audit.length - 1].createdAt.getTime());
+  check("…an Owner's page shows the branch membership; an unknown id is account: null",
+    ownerDetail.ok && ownerDetail.account?.memberships.some((membership) => membership.role === "OWNER" && membership.center.id === centerId) === true && missing.ok && missing.account === null);
+
+  // ── 10k. Owners ───────────────────────────────────────────────────────────
+  const owners = await platformOwnerList(prisma, { actorUserId: adminId });
+  const listed = owners.ok ? owners.owners.find((row) => row.userId === owner.id) : undefined;
+  check("Owners lists the Owner with their organization and its branches",
+    listed !== undefined && listed.organizations.some((organization) => organization.branches.some((branch) => branch.id === centerId)));
+  const personal = await prisma.center.findMany({ where: { kind: "PERSONAL" }, select: { id: true } });
+  const personalIds = new Set(personal.map((center) => center.id));
+  check("…and never a PERSONAL workspace (rule 13)", owners.ok && owners.owners.every((row) => row.organizations.every((organization) => organization.branches.every((branch) => !personalIds.has(branch.id)))));
+
+  // ── 10l. Watch — counts only; the IP buckets cannot be joined ─────────────
+  const now = new Date();
+  const windowMs = 60 * 60_000;
+  await prisma.rateLimitBucket.create({ data: { key: `selfServicePerUser:${bare.id}`, windowStart: new Date(now.getTime() - (now.getTime() % windowMs)), count: 7 } });
+  await prisma.changeRequest.create({ data: { centerId, type: "NEW_CLASS", requestedBy: bare.id, payload: {} } });
+  const watch = await platformAbuseWatch(prisma, { actorUserId: adminId, now });
+  const watched = watch.ok ? watch.rows.find((row) => row.userId === bare.id) : undefined;
+  check("Watch counts the account's teacher request and its rate-limit window, and ranks by total",
+    watched !== undefined && watched.teachRequests === 1 && watched.rateLimited === 7 && watched.total === 8 &&
+      watch.ok && watch.rows.every((row, index) => index === 0 || watch.rows[index - 1].total >= row.total));
+  check("…counts only: a row holds numbers and the account's name, never a reservation, class or session",
+    watched !== undefined && Object.keys(watched).sort().join() ===
+      ["bannedAt", "bookingsCancelled", "bookingsMade", "bookingsRejected", "email", "firstName", "isPlatformAdmin", "lastName", "rateLimited", "reservationsCancelled", "reservationsMade", "reservationsRejected", "teachRequests", "total", "userId"].sort().join());
+
+  // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
+  const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
+  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
+  const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
+    (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
+  );
+  check("No other experience's nav links /admin/users, /admin/owners or /admin/watch",
+    otherNavs.every((nav) => nav.every((item) => !["/admin/users", "/admin/owners", "/admin/watch"].includes(item.href))));
+  const usersActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/actions.ts")));
+  const exportedActions = [...usersActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Every Users action starts with requirePlatformAdmin()",
+    exportedActions.length === 7 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    exportedActions.map(([, name]) => name).join(", "));
+  for (const page of ["users/page.tsx", "users/[id]/page.tsx", "owners/page.tsx", "watch/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const session = stripComments(readSource(join(process.cwd(), "lib/auth/session.ts")));
+  const identityBody = session.slice(session.indexOf("export const getAppIdentity"), session.indexOf("const getCutOffCheckedIdentity"));
+  check("The ban and the forced change are enforced in getAppIdentity (every page, action and route handler)",
+    /accountRestriction\(identity\.user\)/.test(identityBody) && /redirect\(/.test(identityBody));
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const writers = files.filter((file) => /data:\s*\{[^}]*\b(bannedAt|bannedReason|bannedBy)\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/admin-users.ts writes the ban columns", writers.length === 1 && writers[0] === "lib/db/admin-users.ts", writers.join(", "));
+  const temporaryWriters = files.filter((file) => /data:\s*\{[^}]*mustChangePassword:\s*true/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/admin-users.ts sets mustChangePassword", temporaryWriters.length === 1 && temporaryWriters[0] === "lib/db/admin-users.ts", temporaryWriters.join(", "));
+  const adminPages = sourceFiles("app/[locale]/(admin)/admin/users").concat(sourceFiles("app/[locale]/(admin)/admin/watch"), ["lib/db/admin-users.ts"]);
+  check("Nothing on the admin's user pages reads an assessment answer, an option's correctness or an attempt (rule 11)",
+    adminPages.every((file) => !/assessmentAnswer|assessmentOption|isCorrect|assessmentAttempt/.test(stripComments(readSource(join(process.cwd(), file))))));
 }
 
 main()

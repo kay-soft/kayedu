@@ -30,15 +30,15 @@ import { cn } from "@/lib/utils";
  * the fallback is the same button without the query, so there is never a
  * frame with no toggle.
  */
-export function LocaleToggle({ className }: { className?: string }) {
+export function LocaleToggle({ className, persist = true }: { className?: string; persist?: boolean }) {
   return (
-    <Suspense fallback={<ToggleLink query={null} className={className} />}>
-      <ToggleWithQuery className={className} />
+    <Suspense fallback={<ToggleLink query={null} className={className} persist={persist} />}>
+      <ToggleWithQuery className={className} persist={persist} />
     </Suspense>
   );
 }
 
-function ToggleWithQuery({ className }: { className?: string }) {
+function ToggleWithQuery({ className, persist }: { className?: string; persist: boolean }) {
   const searchParams = useSearchParams();
   // Rebuilt as a record that keeps repeated keys (`?a=1&a=2`), which
   // `Object.fromEntries` would collapse.
@@ -48,15 +48,18 @@ function ToggleWithQuery({ className }: { className?: string }) {
     if (existing === undefined) query[key] = value;
     else query[key] = Array.isArray(existing) ? [...existing, value] : [existing, value];
   }
-  return <ToggleLink query={query} className={className} />;
+  return <ToggleLink query={query} className={className} persist={persist} />;
 }
 
 function ToggleLink({
   query,
   className,
+  persist,
 }: {
   query: Record<string, string | string[]> | null;
   className?: string;
+  /** Y19: false on the suspended and forced-change pages, whose account may save nothing. */
+  persist: boolean;
 }) {
   const t = useTranslations("LocaleToggle");
   const locale = useLocale();
@@ -74,6 +77,7 @@ function ToggleLink({
       // User.locale (a guest's is a no-op — the NEXT_LOCALE cookie keeps it).
       // Fire-and-forget: the navigation never waits on it and never fails on it.
       onClick={() => {
+        if (!persist) return;
         saveOwnLocaleAction(target).catch((error: unknown) => {
           console.warn("The language preference was not saved:", error);
         });

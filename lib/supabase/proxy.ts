@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { supabaseCookieOptions, supabaseEnv } from "@/lib/supabase/env";
 import { storedAccessToken } from "@/lib/supabase/stored-session";
 import { isSessionCutOff, latestSessionEndReason, readSessionClaims } from "@/lib/auth/session-cutoff";
+import { accountRestriction, isRestrictionExempt, restrictedPath } from "@/lib/auth/account-status";
 import { routing } from "@/lib/i18n/routing";
 import { ROUTES } from "@/lib/routes";
 import { prisma } from "@/lib/db/client";
@@ -107,6 +108,43 @@ async function endedByCutoff(request: NextRequest, storedToken: string): Promise
   }
 }
 
+/** The request's locale segment and the locale-less rest of its path. */
+function splitLocale(request: NextRequest): { locale: string; path: string } {
+  const segments = request.nextUrl.pathname.split("/");
+  const segment = segments[1] ?? "";
+  if ((routing.locales as readonly string[]).includes(segment)) {
+    return { locale: segment, path: `/${segments.slice(2).join("/")}`.replace(/\/+$/, "") || "/" };
+  }
+  return { locale: routing.defaultLocale, path: request.nextUrl.pathname.replace(/\/+$/, "") || "/" };
+}
+
+/**
+ * Y19 (D-Y19): a banned account, or one that must change a temporary
+ * password, is sent from **every page** — public Explore pages included — to
+ * its one page (`lib/auth/account-status.ts`). One indexed read of the
+ * person's own `User` row per signed-in page request. `getAppIdentity` holds
+ * the same rule for every Server Action and route handler, so an action post
+ * is left to it here (a redirect would break its fetch). Fails open on a read
+ * error: the server-side gate still refuses everything.
+ */
+async function restrictedRedirect(request: NextRequest, authId: string): Promise<NextResponse | null | "restricted"> {
+  if (request.headers.has("next-action")) return null;
+  try {
+    const user = await prisma.user.findUnique({
+      where: { authId },
+      select: { bannedAt: true, mustChangePassword: true },
+    });
+    const restriction = accountRestriction(user);
+    if (!restriction) return null;
+    const { locale, path } = splitLocale(request);
+    if (isRestrictionExempt(path, restriction)) return "restricted";
+    return NextResponse.redirect(new URL(`/${locale}${restrictedPath(restriction)}`, request.url));
+  } catch (error) {
+    logBestEffort("account status check")(error);
+    return null;
+  }
+}
+
 /**
  * Refreshes the Supabase auth session and writes any rotated cookies onto the
  * response the i18n proxy already produced (so its rewrite/redirect survives).
@@ -146,6 +184,15 @@ export async function refreshSupabaseSession(
     return (stored ? await endedByCutoff(request, stored) : null) ?? response;
   }
   const { data } = verified;
+
+  // Y19: a restricted account goes to its one page and is flagged nothing.
+  const restricted = await restrictedRedirect(request, data.user.id);
+  if (restricted === "restricted") return response;
+  if (restricted) {
+    for (const cookie of response.cookies.getAll()) restricted.cookies.set(cookie);
+    return restricted;
+  }
+
   if (isPrefetch(request)) return response;
 
   await flagAccessNotices(request, response, data.user.id, readSessionClaims(token).signedInAt);

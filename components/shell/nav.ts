@@ -35,7 +35,10 @@ export type ShellIconName =
   | "assistants"
   | "workspaces"
   | "earnings"
-  | "workbooks";
+  | "workbooks"
+  | "users"
+  | "owners"
+  | "watch";
 
 export type ShellNavItem = {
   href: string;
@@ -168,6 +171,10 @@ const ADMIN_NAV: NavDef[] = [
   { href: ROUTES.adminCatalog, labelKey: "catalog", icon: "catalog" },
   // W6 (D-W35): "Teachers" — premium for an account, by exact email.
   { href: ROUTES.adminTeachers, labelKey: "premium", icon: "teachers" },
+  // Y19 (D-Y19): every account, every Owner, and the self-service watch.
+  { href: ROUTES.adminUsers, labelKey: "users", icon: "users" },
+  { href: ROUTES.adminOwners, labelKey: "owners", icon: "owners" },
+  { href: ROUTES.adminWatch, labelKey: "watch", icon: "watch" },
 ];
 
 /**

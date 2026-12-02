@@ -41,6 +41,8 @@ export async function setAccountGrade(
   userId: string,
   gradeId: string | null,
   now: Date = new Date(),
+  /** Y19 (D-Y19): runs on the change's own transaction, only when the grade changed — the platform admin's audit row. */
+  onChanged?: (tx: Prisma.TransactionClient, from: string | null) => Promise<void>,
 ): Promise<AccountGradeResult> {
   const user = await db.user.findUnique({ where: { id: userId }, select: { gradeId: true } });
   if (!user) return { ok: false, error: "notFound" };
@@ -56,6 +58,7 @@ export async function setAccountGrade(
     const changed = await tx.user.updateMany({ where: { id: userId, gradeId: user.gradeId }, data: { gradeId } });
     if (changed.count !== 1) return { ok: false, error: "notFound" };
     await recordSelfGradeChange(tx, userId, gradeId, now);
+    if (onChanged) await onChanged(tx, user.gradeId);
     return { ok: true, gradeId };
   });
 }

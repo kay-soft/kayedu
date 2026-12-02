@@ -63,3 +63,11 @@ export const EXPECTED_ASSISTANT_NAV = {
  */
 export const EXPECTED_STUDENT_NAV = ["schedule", "myClasses", "calendar", "assessments", "discover", "reservations"];
 export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar"];
+
+/**
+ * The platform admin's nav — hand-written, the same oracle discipline. One
+ * constant for `seed:verify`, `check:admin` and `e2e/navigation.spec.ts`
+ * (Y19: the first two each kept a copy until then).
+ * W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): + "users", "owners", "watch".
+ */
+export const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium", "users", "owners", "watch"];

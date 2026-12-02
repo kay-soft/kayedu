@@ -7,6 +7,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { resolveAppIdentity, type AppIdentity } from "@/lib/auth/identity-link";
 import { isSessionCutOff, readSessionClaims, type SessionClaims } from "@/lib/auth/session-cutoff";
+import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 
@@ -77,13 +78,47 @@ export function syncUserFromAuth(authUser: AuthUser): Promise<AppIdentity> {
  * row is already loaded, so an account with no cut-off pays nothing; one with
  * a cut-off compares it with the verified token's claims, and a session past
  * it never reaches a page.
+ *
+ * Y19 (D-Y19): **the account-status gate lives here too**, right after the
+ * cut-off — a banned account is sent to "Your account is suspended", one with
+ * a temporary password to the forced change, from every page, Server Action
+ * and route handler alike (`lib/auth/account-status.ts`). The `User` row is
+ * already loaded, so it costs nothing.
  */
 export const getAppIdentity = cache(async (): Promise<AppIdentity | null> => {
+  const identity = await getCutOffCheckedIdentity();
+  if (identity?.kind === "user") {
+    const restriction = accountRestriction(identity.user);
+    if (restriction) {
+      redirect({ href: restrictedPath(restriction), locale: await getLocale() });
+      throw new Error("redirect failed");
+    }
+  }
+  return identity;
+});
+
+/**
+ * The login's `User`, after Y2's cut-off (D-Y02) — the shared first half of
+ * `getAppIdentity` and `getRestrictedAccountUser`. A session past the cut-off
+ * never gets further than this.
+ */
+const getCutOffCheckedIdentity = cache(async (): Promise<AppIdentity | null> => {
   const { user: authUser, claims } = await getVerifiedAuth();
   if (!authUser) return null;
   const identity = await syncUserFromAuth(authUser);
   if (identity.kind === "user" && isSessionCutOff(identity.user, claims)) await leaveCutOffSession();
   return identity;
+});
+
+/**
+ * Y19 (D-Y19): the signed-in `User` **without** the account-status gate (the
+ * cut-off still applies) — only for the suspended page, the forced-change page
+ * and its action, which are where that gate sends a restricted account. Never
+ * a page or action anyone else reaches: `check:security` lists its callers.
+ */
+export const getRestrictedAccountUser = cache(async (): Promise<User | null> => {
+  const identity = await getCutOffCheckedIdentity();
+  return identity?.kind === "user" ? identity.user : null;
 });
 
 /**

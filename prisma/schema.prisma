@@ -390,6 +390,21 @@ model User {
   // by lib/auth/session-cutoff.ts, with an audited `user.sessions.cutoff` row.
   sessionCutoffAt     DateTime?
   sessionCutoffKeepId String?
+  // Y19 (D-Y19): a platform admin's ban. While `bannedAt` is set every request
+  // of this account lands on "Your account is suspended" (the reason, "Contact
+  // KayEdu"), with no data and no actions; banning also cuts every session
+  // (Y2's cut-off). Permanent until unbanned, which clears all three. Written
+  // only by lib/db/admin-users.ts (audited `platform.user.ban`/`.unban`, ids
+  // only — the reason lives here). Hand-written CHECK `User_ban_check`: all
+  // three or none, a non-blank reason of at most 500 characters, never the
+  // actor themselves and never a platform admin.
+  bannedAt        DateTime?
+  bannedReason    String?
+  bannedBy        String?
+  // Y19 (D-Y19): set when a platform admin sets a temporary password; every
+  // request then lands on the forced change screen until the person picks a
+  // new password (lib/auth/account.ts's `completeForcedPasswordChange`).
+  mustChangePassword Boolean @default(false)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -441,6 +456,11 @@ model User {
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
+
+  // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
+  // premium (backlog entry 44's "an index if the list grows").
+  @@index([createdAt])
+  @@index([premiumUntil])
 }
 
 /**

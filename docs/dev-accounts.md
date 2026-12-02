@@ -28,7 +28,7 @@
 | `teacher.downtown@example.com` | Mona El-Sayed | Teacher | Center 60 — Downtown |
 | `teacher.nasrcity@example.com` | Salma Reda | Teacher | Center 60 — Nasr City |
 | `teacher.crossorg@example.com` | Mahmoud Gaber | Teacher | Center 60 — Nasr City + Al Nokhba Academy |
-| `teacher.new@example.com` | Walid Ashour | Teacher (no centre yet — a full pending class request at Downtown, Y9) | — |
+| `teacher.new@example.com` | Walid Ashour | Teacher (no centre yet — requests to teach) | — |
 | `student.downtown@example.com` | Youssef Hassan | Student | Center 60 — Downtown |
 | `student.both@example.com` | Farida Salah | Student (studies at both organizations) | Center 60 — Downtown + Al Nokhba Academy |
 | `student.nasrcity@example.com` | Mariam Ibrahim | Student | Center 60 — Nasr City |
@@ -42,6 +42,7 @@
 | `student.workspace@example.com` | Seif Ragab | Workspace student (linked by invitation) | workspace “Premium Physics” |
 | `student.invited@example.com` | Malak Ezzat | Student (with a pending workspace invitation) | Center 60 — Downtown |
 | `multi.experience@example.com` | Rami Wahba | Teacher + student + parent (the role switcher) | Center 60 — Downtown (+ student.new's parent) |
+| `user.banned@example.com` | Tamer Fathy | Banned account (sign-in shows only “Your account is suspended”) | — |
 <!-- accounts:end -->
 
 ## What each should see
@@ -296,6 +297,22 @@ Egyptian National's school year ends on **30 June** — always already past at s
 
 - Written by `seedYearEnd` (`prisma/seed.ts`, `DEV_Y_YEAR_END` in `prisma/seed-data/plan.ts`): the two account grades through `setAccountGrade` **before** the year end is set (so neither counts as "set their grade themselves"), then the year end through `updateCatalogEntry`, then Farida's Stay through `recordYearDecision`. Each step is skipped when already done. `seed:verify` has a Y18 section.
 - e2e answers the dialog **Remind me later** on every signed-in page (`e2e/support/year-end.ts`), which writes nothing — the seeded state survives a run.
+
+## Users, a banned account and account support (Y19)
+
+`user.banned@…` (Tamer Fathy) is banned by the platform admin with the reason *"Dozens of fake session bookings across branches in one week. Contact KayEdu to discuss reinstating the account."*
+
+| Where | What you see | Try |
+|---|---|---|
+| Sign in as `user.banned@…` | Only **"Your account is suspended"** with the reason, "Contact KayEdu…" and **Sign out** | Open any address (`/en/explore`, `/en/account`, `/en/student/discover`) → back on the suspended page |
+| `admin@…` → **Users** | Every account, newest first, 50 a page | Search `user.banned`, part of a name, or a seeded phone in any format (`+20 10…`, `010…`, Arabic digits); filter Kind, Banned, Premium (Premium now: `teacher.premium`; Expired: `teacher.expired`), Created |
+| `admin@…` → Users → Tamer Fathy | Banned badge, the reason, who banned and when; the recent platform rows (Banned, Sessions ended) | **Unban** → sign in as `user.banned` works normally; ban again with a reason (they are signed out at once) |
+| `admin@…` → any non-admin account → **Set a temporary password** | The password once, with Copy | Sign in with it → **Choose a new password** before anything else |
+| `admin@…` → **Owners** | Every Owner with their center and its branches | Open an Owner's account or a branch |
+| `admin@…` → **Watch** | Accounts ranked by self-service activity in the last 7 days (reservations, bookings, teacher requests, rate-limit window) and the self-service limits | **Ban** from a row |
+
+- Written by `seedBannedAccount` (`prisma/seed.ts`, `BANNED_USER` and `DEV_Y_BAN` in `prisma/seed-data/plan.ts`) through the real writer `banUser`; an account already banned is left as it is. `seed:verify` has a Y19 section.
+- Setting a temporary password on a seeded account replaces its seed password: on the **Choose a new password** screen, type the seed password again to put it back.
 
 ## Running it
 

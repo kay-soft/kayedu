@@ -135,6 +135,49 @@ export async function changePassword(
 }
 
 /**
+ * **The forced change after a temporary password (Y19, D-Y19).** Only for an
+ * account whose `mustChangePassword` is set (`notRequired` otherwise); no
+ * current password is asked — setting the temporary password cut every
+ * session, so the only session that can reach here signed in with it.
+ * Rate-limited like every credential change, then Supabase sets the new
+ * password for this session's login, then — on one transaction — the flag is
+ * cleared (only if still set) and `account.password.change` is audited with
+ * `{ forced: true }`.
+ */
+export async function completeForcedPasswordChange(
+  db: Db,
+  port: Pick<AccountAuthPort, "setPassword">,
+  caller: Pick<AccountCaller, "user" | "ip">,
+  input: { newPassword: string },
+): Promise<AccountResult> {
+  if (!caller.user.mustChangePassword) return { ok: false, error: "notRequired" };
+  const allowed = await checkRateLimits([
+    { name: "accountVerifyPerUser", key: caller.user.id },
+    { name: "accountVerifyPerIp", key: caller.ip },
+  ]);
+  if (!allowed) return { ok: false, error: "rateLimited" };
+
+  const set = await port.setPassword(input.newPassword);
+  if (!set.ok) {
+    return set.code === "weakPassword"
+      ? { ok: false, fieldErrors: { newPassword: "weakPassword" } }
+      : { ok: false, error: "failed" };
+  }
+  await inTransaction(db, async (tx) => {
+    await tx.user.updateMany({ where: { id: caller.user.id, mustChangePassword: true }, data: { mustChangePassword: false } });
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: caller.user.id,
+      action: "account.password.change",
+      entityType: "User",
+      entityId: caller.user.id,
+      after: { forced: true },
+    });
+  });
+  return { ok: true, status: "passwordChanged" };
+}
+
+/**
  * Account → Sign-in & security → "Sign out of all other devices" (Y2, D-Y02).
  * No password: it only ever takes access away, from this person's own other
  * sessions. The cut-off (this session kept) commits first — it is the

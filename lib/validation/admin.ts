@@ -3,7 +3,9 @@ import { z } from "zod";
 // Relative imports on purpose — `npm run check:admin` exercises the real
 // schemas outside the Next.js runtime (same reasoning as
 // lib/validation/settings.ts).
-import { localeSchema } from "./auth.ts";
+import { localeSchema, personName } from "./auth.ts";
+import { optionalPhone } from "./phone-schema.ts";
+import { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS } from "../admin-user-filters.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
@@ -330,4 +332,51 @@ export const premiumGrantSchema = z.object({
 export const premiumRevokeSchema = z.object({
   locale: localeSchema,
   userId: premiumUserId,
+});
+
+// ── Y19 (D-Y19): Users, ban and account support ─────────────────────────────
+
+const userIdField = z.string().trim().min(1, "accountNotFound").max(64, "accountNotFound");
+
+/** The Users list's URL state — anything unknown is dropped, never an error. */
+export const adminUserListParamsSchema = z.object({
+  q: z.string().trim().max(100).optional().catch(undefined),
+  kind: z.enum(USER_KINDS).optional().catch(undefined),
+  banned: z.enum(BAN_FILTERS).optional().catch(undefined),
+  premium: z.enum(PREMIUM_FILTERS).optional().catch(undefined),
+  from: dateKeyField.optional().catch(undefined),
+  to: dateKeyField.optional().catch(undefined),
+});
+
+export const banUserSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  reason: z.string({ error: "reasonRequired" }).trim().min(1, "reasonRequired").max(BAN_REASON_MAX, "reasonTooLong"),
+});
+
+/** Unban, sign out everywhere and the temporary password: the account alone. */
+export const adminUserTargetSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+});
+
+export const adminUserProfileSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  firstName: personName,
+  lastName: personName,
+  // Normalized through lib/phone.ts — the one normalizer (rule 10).
+  contactPhone: optionalPhone,
+  preferredLocale: localeSchema,
+});
+
+export const adminUserGradeSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  gradeId: z
+    .string()
+    .trim()
+    .max(64, "notFound")
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : null)),
 });

@@ -24,6 +24,13 @@ export const ROUTES = {
    * `/login?reason=<key>`.
    */
   sessionEnded: "/auth/session-ended",
+  /**
+   * Y19 (D-Y19): where every request of a banned account lands — the reason
+   * and "Contact KayEdu", no data and no actions (`(restricted)` group).
+   */
+  accountSuspended: "/account-suspended",
+  /** Y19 (D-Y19): the forced change after a temporary password, before anything else. */
+  changePassword: "/change-password",
   selectCenter: "/select-center",
   /**
    * F3: a parent accepts a code here. The code travels in the URL fragment
@@ -197,6 +204,12 @@ export const ROUTES = {
   adminCatalog: "/admin/catalog",
   // W6 (D-W35): premium for an account, found by its exact email.
   adminTeachers: "/admin/teachers",
+  // Y19 (D-Y19): every account (paged, searched, filtered), one account's
+  // page, every Owner with their organization, and the self-service watch.
+  adminUsers: "/admin/users",
+  adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
+  adminOwners: "/admin/owners",
+  adminWatch: "/admin/watch",
 } as const;
 
 /**

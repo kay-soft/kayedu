@@ -104,3 +104,24 @@ export type TeacherHistoryState = {
 };
 
 export const IDLE_TEACHER_HISTORY_STATE: TeacherHistoryState = {};
+
+/**
+ * The forced change after a temporary password (Y19, D-Y19): a new password
+ * under the policy, typed twice. No current password — see
+ * `completeForcedPasswordChange` (lib/auth/account.ts).
+ */
+export const forcedPasswordSchema = z
+  .object({
+    newPassword: password,
+    confirmPassword: z.string().max(72, "tooLong"),
+    locale: localeSchema,
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "passwordMismatch",
+  });
+
+/** Keys under `Account.errors`. A success redirects, so there is no status. */
+export type ForcedPasswordState = { error?: string; fieldErrors?: Record<string, string> };
+
+export const IDLE_FORCED_PASSWORD_STATE: ForcedPasswordState = {};

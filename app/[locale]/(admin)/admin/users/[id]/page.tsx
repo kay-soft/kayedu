@@ -1,0 +1,317 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import { notFound } from "next/navigation";
+import { getLocale, getTranslations } from "next-intl/server";
+
+import {
+  BanUserButton,
+  EditUserButton,
+  SignOutEverywhereButton,
+  TemporaryPasswordControl,
+  UnbanUserButton,
+  UserGradeButton,
+} from "@/app/[locale]/(admin)/admin/users/user-support";
+import { UserKindBadges } from "@/app/[locale]/(admin)/admin/users/user-kind-badges";
+import { Ltr } from "@/components/shared/ltr";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageSection } from "@/components/shared/page-section";
+import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
+import { Badge } from "@/components/ui/badge";
+import { premiumStatus } from "@/lib/auth/premium";
+import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
+import { listCatalogGrades } from "@/lib/db/catalog";
+import { prisma } from "@/lib/db/client";
+import { branchName } from "@/lib/branch-name";
+import { catalogLabel } from "@/lib/catalog";
+import { formatDateTime } from "@/lib/format";
+import { fullName } from "@/lib/identity";
+import { Link } from "@/lib/i18n/navigation";
+import { formatPhone } from "@/lib/phone";
+import { ROUTES } from "@/lib/routes";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { gradePickerData } from "@/lib/student-grade-options";
+import { lastSignInAt } from "@/lib/supabase/admin-auth";
+import type { UserKind } from "@/lib/admin-user-filters";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("AdminUsers.detail");
+  return { title: t("metaTitle") };
+}
+
+/** An audit action's label key: next-intl keys cannot hold a dot. */
+function auditKey(action: string): string {
+  return action.replace(/\./g, "_");
+}
+
+function kindsOf(account: AdminUserDetail): UserKind[] {
+  const live = account.memberships.filter((membership) => membership.active && membership.center.kind === "BRANCH");
+  const kinds: UserKind[] = [];
+  if (account.isPlatformAdmin) kinds.push("admin");
+  if (live.some((membership) => membership.role !== "TEACHER")) kinds.push("staff");
+  if (account.memberships.some((membership) => membership.active && membership.role === "TEACHER")) kinds.push("teacher");
+  if (account.studentProfiles.length > 0) kinds.push("student");
+  if (account.familyLinksAsParent.length > 0) kinds.push("parent");
+  if (kinds.length === 0) kinds.push("none");
+  return kinds;
+}
+
+/**
+ * One account (Y19, D-Y19): who they are, what they belong to, premium,
+ * assistant links and the recent platform audit rows about them — and the
+ * support actions (ban/unban, sign out everywhere, a temporary password,
+ * edit the name, contact phone, language and account grade). Platform admin
+ * only. Nothing here reads an assessment answer (rule 11) or money.
+ */
+export default async function AdminUserPage({ params }: { params: Promise<{ id: string }> }) {
+  const admin = await requirePlatformAdmin();
+  const { id } = await params;
+  const locale = await getLocale();
+  const t = await getTranslations("AdminUsers.detail");
+  const tAudit = await getTranslations("AdminUsers.audit");
+  const tRoles = await getTranslations("Roles");
+
+  const found = await adminUserDetail(prisma, { actorUserId: admin.id, userId: id });
+  const account = found.ok ? found.account : null;
+  if (!account) notFound();
+
+  const [signedIn, grades] = await Promise.all([lastSignInAt(account.authId), listCatalogGrades(prisma, undefined, false)]);
+  const picker = gradePickerData(locale, grades, account.gradeId, { noSystem: t("noSystem"), inactive: t("inactive") });
+  const systemLabels = new Map(picker.systems.map((system) => [system.value, system.label]));
+  const gradeOptions = picker.grades.map((grade) => ({
+    value: grade.value,
+    label: `${systemLabels.get(grade.systemId) ?? ""} · ${grade.label}`,
+  }));
+
+  const now = new Date();
+  const name = fullName(account);
+  const when = (value: Date) => formatDateTime(value, locale, DEFAULT_TIMEZONE);
+  const isSelf = account.id === admin.id;
+  const staff = account.memberships.filter((membership) => membership.role !== "TEACHER" && membership.center.kind === "BRANCH");
+  const teaching = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "BRANCH");
+  const workspaces = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "PERSONAL" && !membership.center.deletedAt);
+  const branchLabel = (center: AdminUserDetail["memberships"][number]["center"]) => {
+    const label = branchName(locale, center);
+    const organization = branchName(locale, center.organization);
+    return organization && organization !== label ? `${label} — ${organization}` : label;
+  };
+  const grade = account.grade
+    ? `${account.grade.educationSystem ? `${catalogLabel(locale, account.grade.educationSystem)} · ` : ""}${catalogLabel(locale, account.grade)}`
+    : t("none");
+
+  const facts: { label: string; value: ReactNode }[] = [
+    { label: t("email"), value: account.email ? <Ltr>{account.email}</Ltr> : t("none") },
+    { label: t("phone"), value: account.phone ? <Ltr>{formatPhone(account.phone)}</Ltr> : t("none") },
+    { label: t("contactPhone"), value: account.contactPhone ? <Ltr>{formatPhone(account.contactPhone)}</Ltr> : t("none") },
+    { label: t("created"), value: when(account.createdAt) },
+    { label: t("lastSignIn"), value: account.authId ? (signedIn ? when(signedIn) : t("unknown")) : t("noLogin") },
+    { label: t("language"), value: t(`languages.${account.locale === "ar" ? "ar" : "en"}`) },
+    { label: t("grade"), value: grade },
+    { label: t("premium"), value: <PremiumStatusBadge status={premiumStatus(account.premiumUntil, now)} /> },
+  ];
+
+  const relationList = (
+    items: { key: string; primary: string; secondary?: ReactNode }[],
+    empty: string,
+  ) =>
+    items.length === 0 ? (
+      <p className="text-sm text-text-muted">{empty}</p>
+    ) : (
+      <ul className="flex flex-col divide-y divide-border">
+        {items.map((item) => (
+          <li key={item.key} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+            <span className="min-w-0 text-sm font-medium text-text-primary">{item.primary}</span>
+            {item.secondary ? <span className="flex flex-wrap items-center gap-1 text-sm text-text-secondary">{item.secondary}</span> : null}
+          </li>
+        ))}
+      </ul>
+    );
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={name}
+        description={t("subtitle")}
+        back={{ href: ROUTES.adminUsers, label: t("back") }}
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <UserKindBadges kinds={kindsOf(account)} />
+        {account.bannedAt ? <Badge variant="danger">{t("bannedBadge")}</Badge> : null}
+        {account.mustChangePassword ? <Badge variant="warning">{t("mustChangeBadge")}</Badge> : null}
+      </div>
+
+      {account.bannedAt ? (
+        <div className="flex flex-col gap-2 rounded-xl border border-danger/30 bg-danger-bg/60 p-4">
+          <p className="text-sm font-medium text-text-primary">
+            {t("bannedSince", {
+              date: when(account.bannedAt),
+              admin: account.bannedByName ? fullName(account.bannedByName) : t("unknown"),
+            })}
+          </p>
+          <p className="text-xs font-medium text-text-secondary">{t("bannedReason")}</p>
+          <p className="text-sm break-words whitespace-pre-line text-text-primary">{account.bannedReason}</p>
+        </div>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="flex flex-col gap-6 lg:col-span-2">
+          <PageSection title={t("sections.account")}>
+            <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+              {facts.map((fact) => (
+                <div key={fact.label} className="flex min-w-0 flex-col gap-0.5">
+                  <dt className="text-xs font-medium text-text-secondary">{fact.label}</dt>
+                  <dd className="min-w-0 text-sm break-words text-text-primary">{fact.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </PageSection>
+
+          <PageSection title={t("sections.belongs")}>
+            <div className="flex flex-col gap-5">
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-text-primary">{t("staffBranches")}</h3>
+                {relationList(
+                  staff.map((membership) => ({
+                    key: membership.id,
+                    primary: branchLabel(membership.center),
+                    secondary: (
+                      <>
+                        <Badge variant="neutral">{tRoles(membership.role)}</Badge>
+                        {!membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                      </>
+                    ),
+                  })),
+                  t("noneYet"),
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-text-primary">{t("teacherBranches")}</h3>
+                {relationList(
+                  teaching.map((membership) => ({
+                    key: membership.id,
+                    primary: branchLabel(membership.center),
+                    secondary: !membership.active ? <Badge variant="neutral">{t("inactive")}</Badge> : undefined,
+                  })),
+                  t("noneYet"),
+                )}
+                <p className="text-sm text-text-secondary">{t("workspaces", { count: workspaces.length })}</p>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-text-primary">{t("studentBranches")}</h3>
+                {relationList(
+                  account.studentProfiles.map((profile) => ({
+                    key: profile.id,
+                    primary: branchLabel(profile.center),
+                    secondary: (
+                      <>
+                        <Ltr>{profile.studentCode}</Ltr>
+                        {!profile.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                      </>
+                    ),
+                  })),
+                  t("noneYet"),
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-text-primary">{t("children")}</h3>
+                {relationList(
+                  account.familyLinksAsParent.map((link) => ({
+                    key: link.id,
+                    primary: fullName(link.studentUser),
+                    secondary: (
+                      <Link href={ROUTES.adminUser(link.studentUser.id)} className="rounded-sm text-brand focus-ring hover:underline">
+                        {t("openAccount")}
+                      </Link>
+                    ),
+                  })),
+                  t("noneYet"),
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="text-sm font-semibold text-text-primary">{t("assistants")}</h3>
+                {relationList(
+                  [
+                    ...account.assistantsAsTeacher.map((link) => ({
+                      key: link.id,
+                      primary: fullName(link.assistant),
+                      secondary: (
+                        <>
+                          <Badge variant="neutral">{t("theirAssistant")}</Badge>
+                          <Link href={ROUTES.adminUser(link.assistant.id)} className="rounded-sm text-brand focus-ring hover:underline">
+                            {t("openAccount")}
+                          </Link>
+                        </>
+                      ),
+                    })),
+                    ...account.assistantLinks.map((link) => ({
+                      key: link.id,
+                      primary: fullName(link.teacher),
+                      secondary: (
+                        <>
+                          <Badge variant="neutral">{t("assistsTeacher")}</Badge>
+                          <Link href={ROUTES.adminUser(link.teacher.id)} className="rounded-sm text-brand focus-ring hover:underline">
+                            {t("openAccount")}
+                          </Link>
+                        </>
+                      ),
+                    })),
+                  ],
+                  t("noneYet"),
+                )}
+              </div>
+            </div>
+          </PageSection>
+
+          <PageSection title={t("sections.audit")} description={t("auditHint")}>
+            {account.audit.length === 0 ? (
+              <p className="text-sm text-text-muted">{t("auditEmpty")}</p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-border">
+                {account.audit.map((row) => (
+                  <li key={row.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <span className="text-sm text-text-primary">{tAudit.has(auditKey(row.action)) ? tAudit(auditKey(row.action)) : row.action}</span>
+                    <span className="text-xs text-text-secondary">
+                      {t("auditBy", { name: row.actor ? fullName(row.actor) : t("unknown"), date: when(row.createdAt) })}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </PageSection>
+        </div>
+
+        <div className="flex flex-col gap-6">
+          <PageSection title={t("sections.support")} description={isSelf ? t("selfHint") : undefined}>
+            <div className="flex flex-col gap-3">
+              <EditUserButton
+                userId={account.id}
+                firstName={account.firstName}
+                lastName={account.lastName}
+                contactPhone={account.contactPhone ? formatPhone(account.contactPhone) : ""}
+                preferredLocale={account.locale === "ar" ? "ar" : "en"}
+              />
+              <UserGradeButton userId={account.id} gradeId={account.gradeId ?? ""} options={gradeOptions} />
+              {!isSelf ? (
+                <>
+                  <SignOutEverywhereButton userId={account.id} name={name} />
+                  {account.isPlatformAdmin ? null : account.authId ? (
+                    <TemporaryPasswordControl userId={account.id} name={name} />
+                  ) : (
+                    <p className="text-sm text-text-secondary">{t("noLoginHint")}</p>
+                  )}
+                </>
+              ) : null}
+            </div>
+          </PageSection>
+
+          {!isSelf && !account.isPlatformAdmin ? (
+            <PageSection title={t("sections.ban")} description={account.bannedAt ? t("unbanHint") : t("banHint")}>
+              {account.bannedAt ? <UnbanUserButton userId={account.id} name={name} /> : <BanUserButton userId={account.id} name={name} />}
+            </PageSection>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

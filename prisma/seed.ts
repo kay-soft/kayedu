@@ -98,6 +98,7 @@ import { saveTeacherPublicProfile } from "../lib/db/teacher-profiles.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
+import { banUser } from "../lib/db/admin-users.ts";
 import { updateCatalogEntry } from "../lib/db/catalog-admin.ts";
 import { pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
 import {
@@ -130,8 +131,10 @@ import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-reque
 import { fileScheduleRequest } from "../lib/db/schedule-requests.ts";
 import { normalizePhone } from "../lib/phone.ts";
 import {
+  BANNED_USER,
   BRANCHES,
   DEV_FAMILY_CODES,
+  DEV_Y_BAN,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
   DEV_Y_YEAR_END,
@@ -2339,6 +2342,24 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
 }
 
 /**
+ * Y19 (D-Y19) — `user.banned` (`BANNED_USER`), banned by the seeded platform
+ * admin through the real writer (`banUser`: the reason on the row, every
+ * session cut, `platform.user.ban` audited). Resumable: an account already
+ * banned is left as it is.
+ */
+async function seedBannedAccount(adminId: string) {
+  line("\n■ Banned account (Y19)");
+  const user = await ensurePerson(BANNED_USER);
+  if (user.bannedAt) {
+    line(`  ${BANNED_USER.email}: already banned`);
+    return;
+  }
+  const result = await banUser(prisma, { actorUserId: adminId, userId: user.id, reason: DEV_Y_BAN.reason });
+  if (!result.ok) throw new Error(`seed: banning ${BANNED_USER.email} failed: ${result.error}`);
+  line(`  ${BANNED_USER.email}: banned`);
+}
+
+/**
  * Y18 (D-Y18) — the school year's end (`DEV_Y_YEAR_END`). Through the real
  * writers, in this order, each step skipped when already done (RESUMABLE):
  * 1. the two students' account grades (`setAccountGrade`), while Egyptian
@@ -2608,6 +2629,9 @@ async function main() {
   await seedTeacherProfile(centres);
   // Y18 — after every student exists; the year end after their account grades.
   await seedYearEnd(catalog, admin.id);
+
+  // Y19 — the banned account, through the admin's own writer.
+  await seedBannedAccount(admin.id);
 
   // Parents once their children exist.
   await seedParents(centres);

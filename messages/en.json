@@ -180,6 +180,9 @@
     "platform": "Platform",
     "catalog": "Catalog",
     "premium": "Teachers",
+    "users": "Users",
+    "owners": "Owners",
+    "watch": "Watch",
     "settings": "Settings",
     "calendar": "Calendar",
     "profile": "Profile",
@@ -362,6 +365,22 @@
       "signedOutEverywhere": "You were signed out because this account was signed out of all other devices.",
       "passwordChanged": "You were signed out because this account's password was changed.",
       "removedByAdmin": "You were signed out by the platform administrator."
+    },
+    "suspended": {
+      "title": "Your account is suspended",
+      "description": "You can't use KayEdu with this account right now.",
+      "reasonLabel": "Reason",
+      "contact": "Contact KayEdu if you think this is a mistake or to ask about it.",
+      "signOut": "Sign out"
+    },
+    "forcedPassword": {
+      "title": "Choose a new password",
+      "description": "You signed in with a temporary password. Choose your own password to continue.",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "submit": "Save and continue",
+      "submitting": "Saving…",
+      "signOut": "Sign out"
     }
   },
   "Staff": {
@@ -4363,7 +4382,8 @@
       "failed": "Something went wrong. Try again.",
       "invalidNumber": "Enter a whole number in the allowed range.",
       "forbidden": "This setting is only for teachers.",
-      "classesRunning": "Finish or leave the classes of your current grade first."
+      "classesRunning": "Finish or leave the classes of your current grade first.",
+      "notRequired": "Your password doesn't need to be changed."
     },
     "study": {
       "title": "Study details",
@@ -5083,7 +5103,7 @@
     "subtitle": "Grant, extend or end premium for one account, found by its exact email. Premium belongs to the person, not to a branch.",
     "lookup": {
       "title": "Find an account",
-      "description": "Type the account's full email address. Nothing is listed, and part of an email finds nothing.",
+      "description": "Type the account's full email address. Part of an email finds nothing here — to browse or search accounts, use Users.",
       "label": "Email",
       "hint": "The exact email the person signs in with.",
       "submit": "Find",
@@ -5126,6 +5146,238 @@
       "invalidDate": "Choose a valid date.",
       "dateInPast": "Choose today or a later date.",
       "dateTooFar": "Choose a date no later than {max}."
+    }
+  },
+  "AdminUsers": {
+    "title": "Users",
+    "subtitle": "Every account on KayEdu, newest first. Search by name, email or phone in any format.",
+    "search": {
+      "label": "Search accounts",
+      "placeholder": "Name, email or phone",
+      "submit": "Search"
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter accounts",
+      "done": "Done",
+      "reset": "Reset filters",
+      "kind": "Kind",
+      "anyKind": "Any kind",
+      "kinds": {
+        "staff": "Staff",
+        "teacher": "Teacher",
+        "student": "Student",
+        "parent": "Parent",
+        "admin": "Admin",
+        "none": "None"
+      },
+      "banned": "Banned",
+      "anyBan": "Banned or not",
+      "bans": {
+        "banned": "Banned",
+        "notBanned": "Not banned"
+      },
+      "premium": "Premium",
+      "anyPremium": "Any",
+      "premiums": {
+        "active": "Premium now",
+        "endingSoon": "Ending within 15 days",
+        "expired": "Expired",
+        "never": "Never premium"
+      },
+      "createdFrom": "Created from",
+      "createdTo": "Created to"
+    },
+    "count": "{count, plural, one {{formatted} account} other {{formatted} accounts}}",
+    "noMatches": "No accounts match",
+    "noMatchesHint": "Try a different search, or clear the filters.",
+    "clear": "Clear search and filters",
+    "empty": "No accounts yet",
+    "columns": {
+      "name": "Name",
+      "contact": "Email and phone",
+      "kind": "Kind",
+      "status": "Status",
+      "created": "Created"
+    },
+    "banned": "Banned",
+    "ban": {
+      "open": "Ban",
+      "title": "Ban {name}?",
+      "description": "They are signed out everywhere at once. Until you unban them, every page shows \"Your account is suspended\" with the reason below.",
+      "reason": "Reason (they will see this)",
+      "reasonHint": "Up to {max} characters.",
+      "confirm": "Ban account",
+      "done": "{name} is banned and signed out everywhere."
+    },
+    "unban": {
+      "open": "Unban",
+      "title": "Unban {name}?",
+      "description": "They can use KayEdu again the next time they sign in.",
+      "confirm": "Unban",
+      "done": "{name} is unbanned."
+    },
+    "signOut": {
+      "open": "Sign out everywhere",
+      "title": "Sign {name} out everywhere?",
+      "description": "Every browser signed in to this account is signed out on its next click. They can sign in again.",
+      "confirm": "Sign out everywhere",
+      "done": "Signed out everywhere."
+    },
+    "temporaryPassword": {
+      "open": "Set a temporary password",
+      "title": "Set a temporary password for {name}?",
+      "description": "Their current password stops working and they are signed out everywhere. You'll see the new password once — give it to them. They must choose their own password when they next sign in.",
+      "confirm": "Set temporary password",
+      "label": "Temporary password",
+      "hint": "Shown once only. Copy it now — leaving this page loses it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Select the password and copy it."
+    },
+    "edit": {
+      "open": "Edit details",
+      "title": "Edit account details",
+      "description": "The platform name, contact phone and language. Each branch keeps its own record of the person.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "contactPhone": "Contact phone",
+      "contactPhoneHint": "Optional. Any Egyptian mobile format.",
+      "language": "Language",
+      "languages": {
+        "en": "English",
+        "ar": "العربية"
+      },
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Account details saved.",
+      "unchanged": "Nothing changed."
+    },
+    "grade": {
+      "open": "Change account grade",
+      "title": "Account grade",
+      "description": "The grade the student says they're in. It never changes a branch's record.",
+      "label": "Grade",
+      "none": "No grade",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Account grade saved."
+    },
+    "errors": {
+      "forbidden": "Only a KayEdu platform admin can do this.",
+      "accountNotFound": "This account no longer exists.",
+      "selfBan": "You can't ban yourself.",
+      "adminTarget": "A platform admin can't be banned or given a temporary password.",
+      "alreadyBanned": "This account is already banned.",
+      "notBanned": "This account isn't banned.",
+      "reasonRequired": "Write the reason the person will see.",
+      "reasonTooLong": "Keep the reason to 500 characters or fewer.",
+      "stale": "This account just changed. Reload the page and try again.",
+      "self": "Use your own Account page for this.",
+      "noLogin": "This person has never signed in, so there is no password to set.",
+      "failed": "That didn't work. Try again.",
+      "classesRunning": "Classes of the current grade are still running. They must finish or be left first:",
+      "notFound": "Choose a grade from the list.",
+      "required": "Required.",
+      "tooLong": "Too long.",
+      "invalidPhone": "Enter a valid Egyptian mobile number."
+    },
+    "detail": {
+      "metaTitle": "Account",
+      "subtitle": "One account across KayEdu.",
+      "back": "Users",
+      "bannedBadge": "Banned",
+      "mustChangeBadge": "Must change password",
+      "bannedSince": "Banned on {date} by {admin}.",
+      "bannedReason": "Reason shown to them",
+      "sections": {
+        "account": "Account",
+        "belongs": "What they belong to",
+        "audit": "Recent platform activity",
+        "support": "Account support",
+        "ban": "Ban"
+      },
+      "email": "Email",
+      "phone": "Phone (staff-entered)",
+      "contactPhone": "Contact phone (their own)",
+      "created": "Created",
+      "lastSignIn": "Last sign-in",
+      "language": "Language",
+      "grade": "Account grade",
+      "premium": "Premium",
+      "languages": {
+        "en": "English",
+        "ar": "Arabic"
+      },
+      "none": "—",
+      "unknown": "Unknown",
+      "noLogin": "Never signed in",
+      "noSystem": "Other grades",
+      "inactive": "Inactive",
+      "staffBranches": "Staff at",
+      "teacherBranches": "Teaches at",
+      "studentBranches": "Student at",
+      "children": "Children",
+      "assistants": "Assistant links",
+      "workspaces": "{count, plural, =0 {No personal workspaces} one {# personal workspace} other {# personal workspaces}}",
+      "noneYet": "None",
+      "openAccount": "Open account",
+      "theirAssistant": "Their assistant",
+      "assistsTeacher": "Assists this teacher",
+      "auditHint": "Bans, support actions, premium and session sign-outs about this account.",
+      "auditEmpty": "Nothing yet.",
+      "auditBy": "{name} · {date}",
+      "selfHint": "This is your own account. Ban, sign-out and temporary passwords are for other accounts.",
+      "noLoginHint": "This person has never signed in, so there is no password to set.",
+      "banHint": "Blocks every page and action until you unban them.",
+      "unbanHint": "They see \"Your account is suspended\" until you unban them."
+    },
+    "audit": {
+      "platform_user_ban": "Banned",
+      "platform_user_unban": "Unbanned",
+      "platform_user_update": "Account details changed",
+      "platform_user_signOut": "Signed out everywhere",
+      "platform_user_temporaryPassword": "Temporary password set",
+      "platform_premium_grant": "Premium granted",
+      "platform_premium_extend": "Premium extended",
+      "platform_premium_revoke": "Premium revoked",
+      "user_sessions_cutoff": "Sessions ended"
+    }
+  },
+  "AdminOwners": {
+    "title": "Owners",
+    "subtitle": "Every owner with their center and its branches.",
+    "empty": "No owners yet",
+    "banned": "Banned"
+  },
+  "AdminWatch": {
+    "title": "Watch",
+    "subtitle": "Accounts with the most self-service activity in the last {days} days. Counts only.",
+    "empty": "No self-service activity in this period.",
+    "columns": {
+      "account": "Account",
+      "reservations": "Class requests",
+      "bookings": "Session bookings",
+      "teachRequests": "Teacher requests",
+      "rateLimited": "Recent attempts",
+      "total": "Total",
+      "actions": "Actions"
+    },
+    "triple": "{made} made · {cancelled} cancelled · {rejected} rejected",
+    "banned": "Banned",
+    "open": "Open",
+    "legend": "Class requests and session bookings: made · cancelled by them · rejected by a branch. Teacher requests: new class or session requests filed. Recent attempts: what the rate limiter counts for this account in its current window.",
+    "caps": {
+      "title": "Self-service limits",
+      "description": "The limits every account already has, for reference.",
+      "openReservations": "Open class requests per account",
+      "activeEnrollments": "Active enrolments when joining instantly",
+      "openBookings": "Open session bookings per account",
+      "selfServicePerUser": "Self-service actions per account, per hour",
+      "selfServicePerIp": "Self-service actions per network, per hour",
+      "teachRequestPerUser": "Teacher requests per account, per day",
+      "teachRequestPerIp": "Teacher requests per network, per day",
+      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
     }
   },
   "Assistants": {

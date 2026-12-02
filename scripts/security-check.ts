@@ -37,6 +37,9 @@ import {
   readSessionClaims,
 } from "../lib/auth/session-cutoff.ts";
 import { updateAccountProfile } from "../lib/db/account.ts";
+import { banUser, setTemporaryPassword, unbanUser } from "../lib/db/admin-users.ts";
+import { accountRestriction, isRestrictionExempt, restrictedPath } from "../lib/auth/account-status.ts";
+import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { PASSWORD_MIN_LENGTH } from "../lib/password-policy.ts";
@@ -676,6 +679,62 @@ async function main() {
         /isSessionCutOff\(identity\.user, claims\)/.test(identityBody) &&
           askers.join() === ["app/[locale]/auth/session-ended/route.ts", "lib/auth/session.ts", "lib/supabase/proxy.ts"].join(),
       ],
+    ];
+  });
+
+  await assertSec("Y19", "a banned account reaches no page or action; a temporary password forces the change first (D-Y19)", async () => {
+    const platformAdmin = await prisma.user.create({
+      data: { email: EMAIL("y19-admin"), firstName: "Sec", lastName: "y19-admin", locale: "en", isPlatformAdmin: true },
+    });
+    const person = await makeUser("y19-person", { authId: randomUUID() });
+    const owner = await makeUser("y19-owner");
+    await prisma.membership.create({ data: { userId: owner.id, centerId: orgCenter.id, role: "OWNER" } });
+
+    // Only a platform admin bans — a centre Owner calling the writer directly gets nothing.
+    const byOwner = await banUser(prisma, { actorUserId: owner.id, userId: person.id, reason: "sec-check" });
+    const banned = await banUser(prisma, { actorUserId: platformAdmin.id, userId: person.id, reason: "sec-check" });
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const exempt = (path: string) => isRestrictionExempt(path, "suspended");
+    const unbanned = await unbanUser(prisma, { actorUserId: platformAdmin.id, userId: person.id });
+    const free = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+
+    // The temporary password forces the change; the forced change is the only way out.
+    const temporary = await setTemporaryPassword(prisma, { setPassword: async () => true }, { actorUserId: platformAdmin.id, userId: person.id });
+    const forcedRow = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const ip = `${PREFIX}${randomUUID()}`;
+    rateLimitKeys.add(`accountVerifyPerUser:${person.id}`);
+    rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    const changed = await completeForcedPasswordChange(prisma, { setPassword: async () => ({ ok: true }) }, { user: forcedRow, ip }, { newPassword: "fresh-pass-77" });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    await deleteAuditRows(prisma, { entityType: "User", entityId: person.id });
+
+    // Statics: the one gate on the shared path, and nothing else reads an account without it.
+    const sessionSource = read("lib/auth/session.ts");
+    const identityBody = sessionSource.slice(sessionSource.indexOf("export const getAppIdentity"), sessionSource.indexOf("const getCutOffCheckedIdentity"));
+    const ungatedReaders = [...walk("app"), ...walk("lib"), ...walk("components")]
+      .filter((file) => /\bgetRestrictedAccountUser\(/.test(read(file)))
+      .filter((file) => file !== "lib/auth/session.ts")
+      .sort();
+    const directSync = [...walk("app"), ...walk("components")].filter((file) => /\bsyncUserFromAuth\(|\bresolveAppIdentity\(/.test(read(file))).sort();
+    const signIn = exportedBody("app/[locale]/(auth)/actions.ts", "signInAction");
+    const proxySource = read("lib/supabase/proxy.ts");
+    const restrictedLayout = read("app/[locale]/(restricted)/layout.tsx");
+
+    return [
+      ["a centre Owner cannot ban (forbidden), a platform admin can", !byOwner.ok && byOwner.error === "forbidden" && banned.ok],
+      ["a ban cuts every session (none kept) and restricts the account to the suspended page", row.sessionCutoffAt !== null && row.sessionCutoffKeepId === null && accountRestriction(row) === "suspended" && restrictedPath("suspended") === "/account-suspended"],
+      ["a suspended account passes only its own page, sign-in and the auth routes", exempt("/account-suspended") && exempt("/login") && exempt("/auth/session-ended") && !exempt("/") && !exempt("/dashboard") && !exempt("/explore") && !exempt("/account") && !exempt("/change-password") && !exempt("/student/schedule")],
+      ["unban lifts the restriction", unbanned.ok && accountRestriction(free) === null],
+      ["a temporary password restricts the account to the forced change; the change lifts it", temporary.ok && accountRestriction(forcedRow) === "mustChangePassword" && changed.ok && accountRestriction(after) === null],
+      ["a ban wins over a forced change", accountRestriction({ bannedAt: new Date(), mustChangePassword: true }) === "suspended"],
+      ["getAppIdentity — every page, Server Action and route handler — redirects a restricted account", /accountRestriction\(identity\.user\)/.test(identityBody) && /restrictedPath\(restriction\)/.test(identityBody)],
+      [
+        "only the two restricted pages and the forced change's action read an account without that gate",
+        ungatedReaders.join() === ["app/[locale]/(restricted)/account-suspended/page.tsx", "app/[locale]/(restricted)/change-password/actions.ts", "app/[locale]/(restricted)/change-password/page.tsx"].join(),
+      ],
+      ["only sign-in and sign-up resolve a login directly, and sign-in sends a restricted account to its page", directSync.join() === ["app/[locale]/(auth)/actions.ts"].join() && /accountRestriction\(identity\.user\)/.test(signIn)],
+      ["the proxy sends every page request of a restricted account (public pages too) to its page, before any notice is flagged", /restrictedRedirect\(request, data\.user\.id\)/.test(proxySource) && proxySource.indexOf("restrictedRedirect(request, data.user.id)") < proxySource.indexOf("await flagAccessNotices(")],
+      ["the restricted pages' frame has no bell and its language toggle saves nothing", !/HubBell/.test(restrictedLayout) && /persist=\{false\}/.test(restrictedLayout)],
     ];
   });
 

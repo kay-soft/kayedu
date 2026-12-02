@@ -268,6 +268,8 @@
 
 **Depends on.** A support process (backlog entry 9's support tickets, or the pilot's own escalation route); OD-2 for what an admin may see of a minor's family.
 
+*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)*
+
 ---
 
 ## 27. ~~A real order for catalog grades (a "next grade" in promotion)~~ — delivered at Y7 (D-Y07)
@@ -442,13 +444,9 @@
 
 ---
 
-## 44. An admin premium overview and an expiring-soon list
+## 44. ~~An admin premium overview and an expiring-soon list~~ — delivered at Y19 (D-Y19)
 
-**What it is.** A page under `/admin/teachers` listing the accounts that are premium now, with their end dates, and a list of those ending within the next few weeks, so KayEdu can follow up on renewals.
-
-**Why deferred.** W6 (D-W35) deliberately builds an exact-email lookup only: no listing, no partial search, no browsing of users. A list of premium accounts is a list of users with names and emails, so it needs its own decision on what the admin may browse. The renewal conversation happens outside the product in v1 ("Contact KayEdu").
-
-**Depends on.** A decision on what a list may show (name, email, end date) and to which admins; paging and a count read over `User.premiumUntil` (an index if the list grows); the same `requirePlatformAdmin()` and `lib/db/premium.ts` re-check.
+**Delivered, not dropped.** Y19 re-decided D-W35's lookup-only rule: the platform admin's **Users** list (`/admin/users`, platform admins only) filters by premium — **Premium now**, **Ending within 15 days** (the card's 14-day "ending soon" window, inclusive), **Expired** and **Never premium** — with each account's status and end date, 50 a page, over a new `User(premiumUntil)` index (`03-build-order.md` Y19, `00-master-product-spec.md` §5.1 D-Y19). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 45's notices.
 
 ---
 

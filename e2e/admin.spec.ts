@@ -289,3 +289,105 @@ test("@write premium: grant to a date, the account's card shows it, revoke, Not 
     await db.$disconnect();
   }
 });
+
+// Y19 (D-Y19): find an account by phone in any format, ban it (signed out at
+// once, the reason on every page), unban it, set a temporary password that
+// must be changed, and see the watch list. The account is an e2e-tagged login
+// made through the Supabase admin API (as the premium journey above); the
+// `e2eTag` fixture deletes it, and the teardown removes its audit rows.
+test("@write users: find by phone, ban and unban, temporary password forces a change, watch", async ({ as, page, appLocale, msg, e2eTag }) => {
+  test.setTimeout(10 * 60_000);
+  assertSafeToWrite("e2e: users fixture");
+  const email = e2eEmail(e2eTag, "users");
+  const lastName = `Users ${e2eTag}`;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("e2e users: NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set");
+  const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: created, error } = await supabase.auth.admin.createUser({
+    email,
+    password: E2E_PASSWORD,
+    email_confirm: true,
+    user_metadata: { first_name: "Ban", last_name: lastName, locale: appLocale },
+  });
+  if (error || !created.user) throw error ?? new Error("e2e users: could not create the login");
+  const authId = created.user.id;
+  const reason = `E2E ${e2eTag}: repeated fake bookings`;
+
+  const db = new PrismaClient();
+  try {
+    // The account signs in once, so its User row exists; give it a contact phone to search by.
+    await signInWith(page, appLocale, email);
+    const national = `10${String(Date.now()).slice(-8)}`;
+    await db.user.update({ where: { authId }, data: { contactPhone: `+20${national}` } });
+
+    // The admin finds it by phone, written the local way with spaces.
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/users?q=${encodeURIComponent(`0${national.slice(0, 3)} ${national.slice(3)}`)}`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("link", { name: new RegExp(lastName) }).first().click();
+    await expect(admin).toHaveURL(/\/admin\/users\/[0-9a-f-]+$/);
+    await expectHealthy(admin, appLocale);
+
+    // Ban, with the reason they will see.
+    await admin.getByRole("button", { name: msg("AdminUsers.ban.open"), exact: true }).click();
+    const banDialog = openDialog(admin);
+    await banDialog.getByLabel(msg("AdminUsers.ban.reason")).fill(reason);
+    await banDialog.getByRole("button", { name: msg("AdminUsers.ban.confirm"), exact: true }).click();
+    await expect(admin.getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true }).first()).toBeVisible();
+
+    // Their next click signs them out, with the notice; signing in again shows only the suspended page.
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).toHaveURL(/\/login\?reason=removedByAdmin/);
+    await expect(page.getByText(msg("Auth.sessionEnded.removedByAdmin"))).toBeVisible();
+    await signInWith(page, appLocale, email);
+    await expect(page).toHaveURL(/\/account-suspended$/);
+    await expect(page.getByText(reason)).toBeVisible();
+    await page.goto(`/${appLocale}/explore`);
+    await expect(page).toHaveURL(/\/account-suspended$/);
+
+    // Unban: their next request reaches the app again.
+    await admin.getByRole("button", { name: msg("AdminUsers.unban.open"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("AdminUsers.unban.confirm"), exact: true }).click();
+    await expect(admin.getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true })).toHaveCount(0);
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).not.toHaveURL(/\/account-suspended/);
+
+    // A temporary password, shown once; it signs in, and the change comes before anything else.
+    await admin.getByRole("button", { name: msg("AdminUsers.temporaryPassword.open"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("AdminUsers.temporaryPassword.confirm"), exact: true }).click();
+    const passwordField = admin.getByLabel(msg("AdminUsers.temporaryPassword.label"));
+    await expect(passwordField).toHaveValue(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+    const temporary = await passwordField.inputValue();
+
+    await page.goto(`/${appLocale}/login`);
+    await page.getByLabel(msg("Auth.fields.email"), { exact: true }).fill(email);
+    await page.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(temporary);
+    await page.getByRole("button", { name: msg("Auth.login.submit"), exact: true }).click();
+    await expect(page).toHaveURL(/\/change-password$/, { timeout: 120_000 });
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).toHaveURL(/\/change-password$/);
+    await page.getByLabel(msg("Auth.forcedPassword.newPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await page.getByLabel(msg("Auth.forcedPassword.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await page.getByRole("button", { name: msg("Auth.forcedPassword.submit"), exact: true }).click();
+    await expect(page).not.toHaveURL(/\/change-password/, { timeout: 120_000 });
+
+    // Owners and Watch render for the admin; none of the three pages for anyone else.
+    for (const path of ["owners", "watch"]) {
+      await admin.goto(`/${appLocale}/admin/${path}`);
+      await expectHealthy(admin, appLocale);
+    }
+    for (const path of ["users", "owners", "watch"]) {
+      await page.goto(`/${appLocale}/admin/${path}`);
+      await expect(page).not.toHaveURL(new RegExp(`/admin/${path}`));
+    }
+  } finally {
+    const user = await db.user.findUnique({ where: { authId }, select: { id: true } });
+    if (user) {
+      await deleteAuditRows(db, { entityType: "User", entityId: user.id });
+    } else {
+      await supabase.auth.admin.deleteUser(authId);
+    }
+    await db.$disconnect();
+  }
+});

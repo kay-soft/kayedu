@@ -543,6 +543,24 @@ export const DEV_Y_CLASH = {
   price: 14_000,
 } as const;
 
+/**
+ * Y19 (D-Y19): an account a platform admin has banned — signing in shows only
+ * "Your account is suspended" with this reason. A plain sign-up-style account
+ * (no branch), with a staff-style phone so the admin's phone search finds it.
+ * Banned through the real writer (`banUser`), by the seeded platform admin.
+ */
+export const BANNED_USER: PersonDef = {
+  key: "banned",
+  first: "Tamer",
+  last: "Fathy",
+  email: mail("user.banned"),
+  locale: "en",
+};
+
+export const DEV_Y_BAN = {
+  reason: "Dozens of fake session bookings across branches in one week. Contact KayEdu to discuss reinstating the account.",
+} as const;
+
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
 export const MULTI_DEFAULT_EXPERIENCE = "teacher";
 
@@ -698,5 +716,7 @@ export function seedAccounts(): SeedAccount[] {
   add(W_PEOPLE.wsStudent, "Workspace student (linked by invitation)", ws);
   add(W_PEOPLE.invited, "Student (with a pending workspace invitation)", "Center 60 — Downtown");
   add(W_PEOPLE.multi, "Teacher + student + parent (the role switcher)", "Center 60 — Downtown (+ student.new's parent)");
+  // Y19 (D-Y19).
+  add(BANNED_USER, "Banned account (sign-in shows only “Your account is suspended”)", "—");
   return out;
 }

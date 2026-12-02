@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import {
+  EXPECTED_ADMIN_NAV,
   EXPECTED_ASSISTANT_NAV,
   EXPECTED_CENTER_NAV,
   EXPECTED_PARENT_NAV,
@@ -58,8 +59,8 @@ const ROLES: RoleCase[] = [
   // Y17: the shared oracle (+ "myClasses" after Schedule).
   { account: "studentDowntown", nav: EXPECTED_STUDENT_NAV, home: "/student/schedule" },
   { account: "parentFamily", nav: EXPECTED_PARENT_NAV, home: "/parent" },
-  // W6 (D-W35): + "premium" (Teachers).
-  { account: "admin", nav: ["centers", "platform", "catalog", "premium"], home: "/admin/centers" },
+  // W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): the shared oracle (+ Users, Owners, Watch).
+  { account: "admin", nav: EXPECTED_ADMIN_NAV, home: "/admin/centers" },
   // X1: an assistant-only account has one experience and lands in its shell,
   // under the teacher's id (`/assistant/<teacherUserId>`).
   { account: "assistantPremium", nav: [...EXPECTED_ASSISTANT_NAV.FULL], home: "/assistant/[^/]+" },

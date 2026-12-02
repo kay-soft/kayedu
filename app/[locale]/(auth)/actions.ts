@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
+import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
@@ -152,6 +153,14 @@ export async function signInAction(
     return identity.kind === "unconfirmed"
       ? { status: "emailConfirmationRequired", email }
       : { error: "invalidCredentials" };
+  }
+
+  // Y19 (D-Y19): a banned account's sign-in succeeds only to show "Your
+  // account is suspended"; a temporary password lands on the forced change.
+  const restriction = accountRestriction(identity.user);
+  if (restriction) {
+    redirect({ href: restrictedPath(restriction), locale: preferredLocale(identity.user, locale) });
+    return {};
   }
 
   const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));

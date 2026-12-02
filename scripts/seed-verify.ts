@@ -57,6 +57,7 @@ import { discountedSplit, workbookSaleSplit, type DiscountInput } from "../lib/m
 import { workbookFigures } from "../lib/db/workbooks.ts";
 import { CENTER_NAV, TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV, navForExperience } from "../components/shell/nav.ts";
 import {
+  EXPECTED_ADMIN_NAV,
   EXPECTED_ASSISTANT_NAV,
   EXPECTED_CENTER_NAV as SHARED_EXPECTED_CENTER_NAV,
   EXPECTED_PARENT_NAV,
@@ -72,6 +73,7 @@ import { parseMapUrl } from "../lib/map-url.ts";
 import { findStudentClashes } from "../lib/student-clashes.ts";
 import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
+import { accountRestriction } from "../lib/auth/account-status.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
@@ -82,6 +84,7 @@ import {
   DEV_Y_OVER_CAPACITY,
   DEV_Y_OWNER_INVITE,
   DEV_Y_YEAR_END,
+  DEV_Y_BAN,
   EXPIRED_WORKSPACE,
   MULTI_DEFAULT_EXPERIENCE,
   PREMIUM_WORKSPACE,
@@ -130,8 +133,7 @@ function check(name: string, passed: boolean, detail = "") {
  */
 const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = SHARED_EXPECTED_CENTER_NAV;
 // U7: Calendar joins the teacher, student and parent nav. (Teacher, student and parent lists: scripts/lib/expected-nav.ts — Y17 moved the last two there.)
-// W6 (D-W35): + "premium" (Teachers).
-const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium"];
+// The admin nav: the shared oracle (scripts/lib/expected-nav.ts; Y19 moved it there and added Users, Owners, Watch).
 
 /**
  * U3 — the bookable test classes (single-session attendance, F6) per branch
@@ -422,7 +424,7 @@ async function main() {
     `${unstamped.length} without it — re-run the seed`,
   );
   check("No account claim is pending in the demo world", (await prisma.accountClaim.count({ where: { status: "PENDING" } })) === 0);
-  check("Admin nav is the 4 platform items", same(navForExperience("admin", "PLATFORM_ADMIN").map((i) => i.labelKey), EXPECTED_ADMIN_NAV));
+  check(`Admin nav is the ${EXPECTED_ADMIN_NAV.length} platform items`, same(navForExperience("admin", "PLATFORM_ADMIN").map((i) => i.labelKey), EXPECTED_ADMIN_NAV));
 
   // The nav ⇄ page-gate rule (docs/02 §6.2) holds for the real definitions.
   for (const [experience, defs] of [["center", CENTER_NAV], ["teacher", TEACHER_NAV]] as const) {
@@ -989,6 +991,28 @@ async function main() {
       `…${DEV_Y_YEAR_END.stayed.email} chose Stay this year: STAYED, still ${DEV_Y_YEAR_END.stayed.grade}, nothing owed`,
       stay?.decision === "STAYED" && stayed?.grade?.nameEn === DEV_Y_YEAR_END.stayed.grade && (stayed ? await pendingYearPrompt(prisma, stayed.id, now) : 1) === null,
     );
+  }
+
+  // ── Y19 (D-Y19): the banned account ─────────────────────────────────────
+  // Hand-written from prisma/seed.ts `seedBannedAccount` / plan.ts `DEV_Y_BAN`.
+  {
+    const banned = await prisma.user.findUnique({
+      where: { email: mail("user.banned") },
+      select: { id: true, authId: true, bannedAt: true, bannedReason: true, bannedBy: true, mustChangePassword: true, sessionCutoffAt: true, sessionCutoffKeepId: true },
+    });
+    const admin = await prisma.user.findUnique({ where: { email: mail("admin") }, select: { id: true } });
+    check(
+      "Y19: user.banned can sign in, is banned by the platform admin with the seeded reason, and is restricted to the suspended page",
+      banned !== null && banned.authId !== null && banned.bannedAt !== null && banned.bannedReason === DEV_Y_BAN.reason &&
+        banned.bannedBy === admin?.id && accountRestriction(banned) === "suspended",
+    );
+    check("…its sessions were cut (none kept), with no forced password change", banned?.sessionCutoffAt != null && banned.sessionCutoffKeepId === null && banned.mustChangePassword === false);
+    const banRows = banned ? await prisma.auditLog.findMany({ where: { action: "platform.user.ban", entityType: "User", entityId: banned.id } }) : [];
+    check(
+      "…with exactly one platform.user.ban audit row, centre-less, and no reason in it",
+      banRows.length === 1 && banRows[0].centerId === null && banRows[0].actorUserId === admin?.id && !JSON.stringify(banRows[0]).includes(DEV_Y_BAN.reason),
+    );
+    check("No other seeded account is banned or must change its password", (await prisma.user.count({ where: { OR: [{ bannedAt: { not: null } }, { mustChangePassword: true }], NOT: { id: banned?.id ?? "" } } })) === 0);
   }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────
