@@ -484,9 +484,10 @@ export async function listStudentAssessments(
   db: Db,
   student: AssessmentStudent,
   now: Date,
-  options: { within?: { from: Date; to: Date } } = {},
+  // Y17 (D-Y17 item 2): `classGroupId` narrows the list to one class — My classes' class page.
+  options: { within?: { from: Date; to: Date }; classGroupId?: string } = {},
 ): Promise<StudentAssessmentListItem[]> {
-  const { within } = options;
+  const { within, classGroupId } = options;
   const { centerId, studentProfileId } = student;
   const open = await db.assessmentAttempt.findMany({
     where: scopedWhere(centerId, { studentProfileId, submittedAt: null }),
@@ -499,6 +500,7 @@ export async function listStudentAssessments(
       student,
       within
         ? {
+            ...(classGroupId ? { classGroupId } : {}),
             // Under AND: `visibleTo` keeps its own OR at the top level.
             AND: [
               {
@@ -509,7 +511,9 @@ export async function listStudentAssessments(
               },
             ],
           }
-        : {},
+        : classGroupId
+          ? { classGroupId }
+          : {},
     ),
     select: {
       id: true,

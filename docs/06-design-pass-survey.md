@@ -333,6 +333,12 @@ Consistent. No change.
 The student's month calendar on the shared `SessionCalendar` (docs/04 §11.28) across every branch: Present green, Late amber, Absent red, Upcoming blue, Booked blue ring, Requested dashed amber, Cancelled grey struck through; a legend; the tapped day's sessions below, each with a text badge, its branch and room. No branch switcher anywhere in the student shell (U7).
 **W8b:** a workspace session's day-list row carries the workspace's name, the teacher's name (`CalendarEntry.privateClass`) and a neutral **Private class** badge, and no room (D-W39). The parent calendar never sets it.
 
+### `app/[locale]/(student)/student/classes/page.tsx` — **Y17 (new)**
+My classes: `PageHeader` and a card grid (1 / 2 from `md` / 3 from `xl`) of the student's running classes — title link, branch or **Private class**, teacher, weekly schedule, next session, **Open class** and **Leave class** in the card footer. Empty → `EmptyState` with **Find a class** (docs/04 §11.48).
+
+### `app/[locale]/(student)/student/classes/[centerId]/[classId]/page.tsx` — **Y17 (new)**
+A class of the student's: `PageHeader` with **Leave class** as the action, the schedule and period card, the attendance counts as a dense three-up `StatGrid`, then three full-height cards from `lg` (stacked below) — upcoming sessions, exams and homework — whose rows are 44px links. Titles and times only (docs/04 §11.48).
+
 ### `app/[locale]/(student)/student/discover/page.tsx`
 Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. The class card's subject-accent top border is the documented rotating subject palette (docs/04 §2), not a status colour.
 **F4:** the grade filter is pre-selected from the student's account grade; its "All" option posts the explicit `all` when a grade is pre-selected.
@@ -419,6 +425,12 @@ One workspace session for the assistant: `PageHeader` (session name, the workspa
 
 ### `app/[locale]/(parent)/parent/calendar/page.tsx` — **U7 (new)**
 The selected child's month calendar, read-only, on the shared `SessionCalendar` — the same colours, legend and day list as the student's own. The child selector above it (`?child=`, kept while moving between months); no child at a branch → an info `EmptyState` with a link back to the parent portal.
+
+### `app/[locale]/(parent)/parent/classes/page.tsx` — **Y17 (new)**
+The selected child's classes: the student's My classes card grid, read-only (no Leave), with the child heading above it (the selector for two or more, `?child=`). No child at a branch → an info `EmptyState` with a link back to the parent portal.
+
+### `app/[locale]/(parent)/parent/classes/[classId]/page.tsx` — **Y17 (new)**
+One of the selected child's classes: the student's class page without Leave and without the exams and homework columns — the schedule and period, attendance counts and the upcoming sessions card in a two-column row from `lg`. Not the child's → 404.
 
 ---
 

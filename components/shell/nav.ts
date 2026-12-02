@@ -141,8 +141,10 @@ export const TEACHER_NAV: NavDef[] = [
   { href: ROUTES.teacherProfile, labelKey: "profile", icon: "profile" },
 ];
 
+// Y17 (D-Y17 item 1): "My classes" right after Schedule, before Discover.
 const STUDENT_NAV: NavDef[] = [
   { href: ROUTES.studentSchedule, labelKey: "schedule", icon: "schedule" },
+  { href: ROUTES.studentClasses, labelKey: "myClasses", icon: "classes" },
   { href: ROUTES.studentCalendar, labelKey: "calendar", icon: "calendar" },
   { href: ROUTES.studentAssessments, labelKey: "assessments", icon: "assessments" },
   { href: ROUTES.studentDiscover, labelKey: "discover", icon: "discover" },
@@ -153,8 +155,10 @@ const STUDENT_NAV: NavDef[] = [
 // §4.5) and, since U7, its calendar — per selected child. No permission gate:
 // a parent's `can()` is unconditionally false (lib/auth/permissions.ts), so
 // there is nothing this nav needs to hide.
+// Y17 (D-Y17 item 4): + My classes for the selected child, read-only.
 const PARENT_NAV: NavDef[] = [
   { href: ROUTES.parentHome, labelKey: "schedule", icon: "schedule" },
+  { href: ROUTES.parentClasses, labelKey: "myClasses", icon: "classes" },
   { href: ROUTES.parentCalendar, labelKey: "calendar", icon: "calendar" },
 ];
 

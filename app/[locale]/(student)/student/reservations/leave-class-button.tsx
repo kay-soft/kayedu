@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect } from "react";
 import { LogOut } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { leaveClassAction } from "@/app/[locale]/(student)/student/reservations/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
+import { useRouter } from "@/lib/i18n/navigation";
 import { IDLE_STUDENT_STATE } from "@/lib/validation/student";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -13,15 +15,20 @@ import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedba
  * page, the schedule and the calendar's day list. Always behind the
  * confirmation that says what stays on record and that they can ask to join
  * again. The parent portal never renders this.
+ *
+ * Y17 (D-Y17): `afterLeaveHref` — on My classes' class page, a class just left
+ * is no longer the student's to read, so the page moves back to the list.
  */
 export function LeaveClassButton({
   centerId,
   classGroupId,
   fullWidth,
+  afterLeaveHref,
 }: {
   centerId: string;
   classGroupId: string;
   fullWidth?: boolean;
+  afterLeaveHref?: string;
 }) {
   const t = useTranslations("StudentActions.leave");
   const locale = useLocale();
@@ -30,6 +37,11 @@ export function LeaveClassButton({
     success: () => t("done"),
     error: (key) => t(`errors.${key === "forbidden" ? "forbidden" : "notFound"}`),
   });
+
+  const router = useRouter();
+  useEffect(() => {
+    if (state.status === "left" && afterLeaveHref) router.replace(afterLeaveHref);
+  }, [state.status, afterLeaveHref, router]);
 
   if (state.status === "left") return null;
 

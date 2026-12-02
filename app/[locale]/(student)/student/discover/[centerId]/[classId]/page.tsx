@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { DiscoverAction } from "@/app/[locale]/(student)/student/discover/discover-action";
 import { DISCOVER_STATUS_BADGE, discoverCardStatus } from "@/app/[locale]/(student)/student/discover/card-status";
 import { UpcomingSessions } from "@/app/[locale]/(student)/student/discover/upcoming-sessions";
+import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { ClassDetail } from "@/components/explore/class-detail";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -100,6 +101,18 @@ export default async function StudentDiscoverClassPage({
     startDate: row.startDate,
     endDate: row.endDate,
   });
+  // Y17 (D-Y17 item 3): Enrol / Request to join warns about the student's own schedule.
+  const classClashes =
+    status === "enrolled" || status === "pending" || status === "full"
+      ? []
+      : await joinClashes({
+          kind: "class",
+          centerId: center.id,
+          classGroupId: row.id,
+          slots: row.schedules,
+          startDate: row.startDate,
+          endDate: row.endDate,
+        });
 
   return (
     <div className="flex flex-col gap-6">
@@ -132,7 +145,7 @@ export default async function StudentDiscoverClassPage({
             classGroupId={row.id}
             requiresConfirmation={row.requiresConfirmation}
             labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-            summary={summary}
+            summary={{ ...summary, clashes: classClashes }}
             canLeave={isEnrolled}
             pendingReservationId={pendingReservationId}
           />
@@ -141,6 +154,7 @@ export default async function StudentDiscoverClassPage({
 
       <UpcomingSessions
         centerId={center.id}
+        classGroupId={row.id}
         sessions={upcoming}
         mode={row.sessionBookingMode}
         enrolled={isEnrolled}

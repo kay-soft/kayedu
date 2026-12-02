@@ -189,7 +189,8 @@
     "overview": "نظرة عامة",
     "workspaces": "مساحات العمل",
     "earnings": "الأرباح",
-    "workbooks": "المذكرات"
+    "workbooks": "المذكرات",
+    "myClasses": "فصولي"
   },
   "Roles": {
     "OWNER": "المالك",
@@ -3425,7 +3426,10 @@
       "when": "الحصة",
       "noCharge": "لن يُخصم شيء الآن — تدفع في الفرع عند كل حصة.",
       "confirm": "تأكيد",
-      "cancel": "إلغاء"
+      "cancel": "إلغاء",
+      "clashTitle": "هذا يتعارض مع جدولك",
+      "clashNote": "يمكنك المتابعة رغم ذلك — لا شيء يمنعك من الانضمام إلى الاثنين.",
+      "continueAnyway": "المتابعة على أي حال"
     }
   },
   "StudentSchedule": {
@@ -3443,6 +3447,63 @@
     "upcomingEmptyHint": "ستظهر هنا حصص الفصول الملتحق بها.",
     "pastEmptyHint": "يظهر حضورك هنا بعد تسجيل الحصة.",
     "showMoreUpcoming": "{count, plural, one {عرض حصة قادمة أخرى} two {عرض حصتين قادمتين أخريين} few {عرض {count, number, arab} حصص قادمة أخرى} many {عرض {count, number, arab} حصة قادمة أخرى} other {عرض {count, number, arab} حصة قادمة أخرى}}"
+  },
+  "StudentClasses": {
+    "title": "فصولي",
+    "subtitle": "كل فصل أنت فيه، في كل فرع، مع ما هو قادم في كل منها.",
+    "empty": "لست في أي فصل بعد",
+    "emptyHint": "ابحث عن فصل في «اكتشف». بعد التسجيل يظهر هنا مع حصته القادمة.",
+    "findClass": "ابحث عن فصل",
+    "privateClass": "فصل خاص",
+    "teacherLine": "المعلم: {name}",
+    "schedule": "الجدول الأسبوعي",
+    "nextSession": "الحصة القادمة",
+    "noNextSession": "لا توجد حصة مجدولة بعد",
+    "open": "فتح الفصل",
+    "untitled": "فصل",
+    "back": "فصولي",
+    "period": "مدة الفصل",
+    "periodValue": "من {from} إلى {to}",
+    "placeLine": "{place} · {teacher}",
+    "privateWith": "فصل خاص · {name}",
+    "attendanceTitle": "حضورك في هذا الفصل",
+    "present": "حاضر",
+    "late": "متأخر",
+    "absent": "غائب",
+    "upcomingSessions": "الحصص القادمة",
+    "upcomingSessionsHint": "الحصص الثلاث التالية. عندما تنتهي حصة تظهر التي بعدها.",
+    "noSessions": "لا توجد حصة قادمة",
+    "upcomingExams": "الامتحانات القادمة",
+    "upcomingExamsHint": "المنشورة التي لم تُغلق بعد.",
+    "noExams": "لا يوجد امتحان قادم",
+    "upcomingHomework": "الواجبات القادمة",
+    "upcomingHomeworkHint": "المفتوحة، مع موعد تسليمها.",
+    "noHomework": "لا يوجد واجب مستحق",
+    "examWindow": "يُفتح {start} · يُغلق {end}",
+    "parentTitle": "الفصول",
+    "parentSubtitle": "فصول ابنك في فرعه، مع ما هو قادم في كل منها.",
+    "parentNoChild": "اربط ابنًا يدرس في فرع لعرض فصوله.",
+    "parentBack": "الانتقال إلى بوابة وليّ الأمر",
+    "parentEmpty": "ليس في أي فصل بعد",
+    "parentEmptyHint": "عندما ينضم ابنك إلى فصل في هذا الفرع يظهر هنا.",
+    "parentPlaceLine": "{child} · {place} · {teacher}",
+    "clash": {
+      "weekdaysPlural": [
+        "أيام الأحد",
+        "أيام الاثنين",
+        "أيام الثلاثاء",
+        "أيام الأربعاء",
+        "أيام الخميس",
+        "أيام الجمعة",
+        "أيام السبت"
+      ],
+      "untitled": "فصل",
+      "class": "هذا يتعارض مع {label} في {place} {when}.",
+      "privateClass": "هذا يتعارض مع {label}، فصلك الخاص مع {teacher}، {when}.",
+      "booking": "هذا يتعارض مع حصتك المحجوزة {label} في {place} يوم {when}.",
+      "leaveLink": "مغادرة ذلك الفصل",
+      "cancelLink": "إلغاء ذلك الحجز"
+    }
   },
   "StudentDiscover": {
     "title": "اكتشف",

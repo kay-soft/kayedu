@@ -3,6 +3,7 @@ import type { SessionBookingMode, SessionBookingStatus } from "@prisma/client";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { BookSessionButton, MyBookingSlot } from "@/app/[locale]/(student)/student/discover/book-session-button";
+import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { seatBadge } from "@/components/explore/enrol-action";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import { sessionWhen, type JoinSummary } from "@/lib/join-summary";
  */
 export async function UpcomingSessions({
   centerId,
+  classGroupId,
   sessions,
   mode,
   enrolled,
@@ -27,6 +29,8 @@ export async function UpcomingSessions({
   summary,
 }: {
   centerId: string;
+  /** Y17: the class these sessions belong to — the clash check skips it. */
+  classGroupId: string;
   sessions: UpcomingSession[];
   mode: SessionBookingMode;
   enrolled: boolean;
@@ -65,7 +69,20 @@ export async function UpcomingSessions({
                       centerId={centerId}
                       sessionId={session.id}
                       mode={mode}
-                      summary={{ ...summary, when: sessionWhen(locale, session) }}
+                      summary={{
+                        ...summary,
+                        when: sessionWhen(locale, session),
+                        // Y17 (D-Y17 item 3): the student's own schedule on that day.
+                        clashes: await joinClashes({
+                          kind: "session",
+                          centerId,
+                          sessionId: session.id,
+                          classGroupId,
+                          date: session.date,
+                          startTime: session.startTime,
+                          endTime: session.endTime,
+                        }),
+                      }}
                     />
                   );
                 }

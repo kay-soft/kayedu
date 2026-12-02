@@ -69,8 +69,11 @@ app/
       rating-popup.tsx          # the pop-up itself — closing it persists nothing; Skip does (M17)
       student/                  # /student/schedule, /student/discover, /student/reservations (M8)
                                 #   + /student/onboarding — "Your studies": account grade, then an optional parent invite (F4)
+                                #   + /student/classes, /student/classes/[centerId]/[classId] — My classes (Y17, D-Y17):
+                                #     the student's own profiles (studentBranches); classes/clashes.ts = the join dialogs' clash read
     (parent)/parent/            # child selector + per-child mirror of the student portal (M16) — no Server Action;
                                 #   "Link your child" only carries a code to /family/join (F3)
+                                #   + /parent/classes, /parent/classes/[classId] — the child's My classes, read-only (Y17)
       student/discover/[centerId]/            # Y15: a branch on Discover — address, Open in Maps, its classes and teachers
                                               #   (Y16: and its upcoming revisions; teachers link to their profiles)
       student/discover/[centerId]/revisions/[sessionId]/  # Y16: a revision, signed in — Book (F6 with its own settings)

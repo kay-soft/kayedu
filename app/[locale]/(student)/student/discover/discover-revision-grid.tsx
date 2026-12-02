@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { BookSessionButton, MyBookingSlot } from "@/app/[locale]/(student)/student/discover/book-session-button";
 import type { DiscoverRevision } from "@/app/[locale]/(student)/student/discover/discover-data";
+import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { ClassCardGrid } from "@/components/explore/class-card";
 import { seatBadge } from "@/components/explore/enrol-action";
 import { RevisionCard } from "@/components/explore/revision-card";
@@ -37,13 +38,23 @@ export async function RevisionAction({ revision }: { revision: DiscoverRevision 
     teacher: revision.teacherName,
     price: revision.price,
   });
+  // Y17 (D-Y17 item 3): the student's own schedule on that day.
+  const clashes = await joinClashes({
+    kind: "session",
+    centerId: revision.centerId,
+    sessionId: revision.id,
+    classGroupId: revision.classGroupId,
+    date: revision.date,
+    startTime: revision.startTime,
+    endTime: revision.endTime,
+  });
   return (
     <BookSessionButton
       centerId={revision.centerId}
       sessionId={revision.id}
       mode={revision.bookingMode}
       label={t("book")}
-      summary={{ ...summary, when: sessionWhen(locale, revision) }}
+      summary={{ ...summary, when: sessionWhen(locale, revision), clashes }}
     />
   );
 }

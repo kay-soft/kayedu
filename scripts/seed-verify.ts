@@ -59,6 +59,8 @@ import { CENTER_NAV, TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV, navForExperience }
 import {
   EXPECTED_ASSISTANT_NAV,
   EXPECTED_CENTER_NAV as SHARED_EXPECTED_CENTER_NAV,
+  EXPECTED_PARENT_NAV,
+  EXPECTED_STUDENT_NAV,
   EXPECTED_TEACHER_NAV,
   EXPECTED_WORKSPACE_ONLY_TEACHER_NAV,
 } from "./lib/expected-nav.ts";
@@ -67,10 +69,12 @@ import { nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
 import { parseMapUrl } from "../lib/map-url.ts";
+import { findStudentClashes } from "../lib/student-clashes.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
+  DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
   DEV_Y_HOLIDAY,
   DEV_Y_OVER_CAPACITY,
@@ -122,9 +126,7 @@ function check(name: string, passed: boolean, detail = "") {
  * there and added "workbooks").
  */
 const EXPECTED_CENTER_NAV: Record<StaffRole, string[]> = SHARED_EXPECTED_CENTER_NAV;
-// U7: Calendar joins the teacher, student and parent nav. (Teacher list: scripts/lib/expected-nav.ts.)
-const EXPECTED_STUDENT_NAV = ["schedule", "calendar", "assessments", "discover", "reservations"];
-const EXPECTED_PARENT_NAV = ["schedule", "calendar"];
+// U7: Calendar joins the teacher, student and parent nav. (Teacher, student and parent lists: scripts/lib/expected-nav.ts — Y17 moved the last two there.)
 // W6 (D-W35): + "premium" (Teachers).
 const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium"];
 
@@ -369,8 +371,8 @@ async function main() {
     const profiles = await prisma.studentProfile.findMany({ where: { userId: both.id }, include: { center: true } });
     check("The shared student studies in two organizations", new Set(profiles.map((p) => p.center.organizationId)).size === 2);
   }
-  check("Student nav is the 5 student items", same(navForExperience("student", "STUDENT").map((i) => i.labelKey), EXPECTED_STUDENT_NAV));
-  check("Parent nav is the 2 parent items", same(navForExperience("parent", "PARENT").map((i) => i.labelKey), EXPECTED_PARENT_NAV));
+  check("Student nav is the 6 student items", same(navForExperience("student", "STUDENT").map((i) => i.labelKey), EXPECTED_STUDENT_NAV));
+  check("Parent nav is the 3 parent items", same(navForExperience("parent", "PARENT").map((i) => i.labelKey), EXPECTED_PARENT_NAV));
 
   // F3: families are FamilyLinks (a real code issued and accepted, or the
   // migration's LEGACY_VERIFIED copy of a verified ParentLink).
@@ -857,6 +859,98 @@ async function main() {
         profile.photoMembership.center.slug === "center-60-downtown",
       JSON.stringify(profile),
     );
+  }
+
+  // ── Y17 (D-Y17): a class that clashes with student.downtown's schedule ──
+  // Hand-written from prisma/seed.ts `seedClashClass` / plan.ts `DEV_Y_CLASH`.
+  {
+    const dtBranch = BRANCHES.find((branch) => branch.key === DEV_Y_CLASH.branch)!;
+    const heldDef = dtBranch.classes.find((def) => def.key === DEV_Y_CLASH.clashesWithClassKey)!;
+    const clashClass = await prisma.classGroup.findFirst({
+      where: {
+        center: { slug: dtBranch.slug },
+        subject: { nameEn: DEV_Y_CLASH.subject },
+        grade: { nameEn: DEV_Y_CLASH.grade, educationSystem: { nameEn: SYSTEMS[DEV_Y_CLASH.system].en } },
+      },
+      select: {
+        id: true,
+        centerId: true,
+        active: true,
+        acceptsNewStudents: true,
+        requiresConfirmation: true,
+        startDate: true,
+        endDate: true,
+        schedules: { select: { dayOfWeek: true, startTime: true, endTime: true } },
+        _count: { select: { enrollments: true } },
+      },
+    });
+    check(
+      `Y17: Downtown has ${DEV_Y_CLASH.subject} · ${DEV_Y_CLASH.grade} on Saturdays ${DEV_Y_CLASH.start}–${DEV_Y_CLASH.end}, active, Instant, open, no one enrolled`,
+      clashClass !== null &&
+        clashClass.active &&
+        clashClass.acceptsNewStudents &&
+        !clashClass.requiresConfirmation &&
+        clashClass._count.enrollments === 0 &&
+        clashClass.schedules.length === 1 &&
+        clashClass.schedules[0].dayOfWeek === DEV_Y_CLASH.day &&
+        clashClass.schedules[0].startTime === DEV_Y_CLASH.start &&
+        clashClass.schedules[0].endTime === DEV_Y_CLASH.end,
+      JSON.stringify(clashClass),
+    );
+    const held = await prisma.enrollment.findFirst({
+      where: {
+        status: "ACTIVE",
+        studentProfile: { user: { email: mail("student.downtown") } },
+        classGroup: {
+          center: { slug: dtBranch.slug },
+          active: true,
+          schedules: { some: { dayOfWeek: heldDef.day, startTime: heldDef.start, endTime: heldDef.end } },
+        },
+      },
+      select: {
+        classGroup: {
+          select: {
+            id: true,
+            centerId: true,
+            startDate: true,
+            endDate: true,
+            schedules: { select: { dayOfWeek: true, startTime: true, endTime: true } },
+          },
+        },
+      },
+    });
+    check(`…student.downtown is ACTIVE in ${heldDef.key} at that weekday and time`, held !== null);
+    const clashes =
+      clashClass && held
+        ? findStudentClashes(
+            {
+              classes: [
+                {
+                  kind: "class",
+                  centerId: held.classGroup.centerId,
+                  classGroupId: held.classGroup.id,
+                  label: heldDef.key,
+                  place: dtBranch.name,
+                  privateClass: false,
+                  teacherName: null,
+                  slots: held.classGroup.schedules,
+                  startDate: held.classGroup.startDate,
+                  endDate: held.classGroup.endDate,
+                },
+              ],
+              bookings: [],
+            },
+            {
+              kind: "class",
+              centerId: clashClass.centerId,
+              classGroupId: clashClass.id,
+              slots: clashClass.schedules,
+              startDate: clashClass.startDate,
+              endDate: clashClass.endDate,
+            },
+          )
+        : [];
+    check("…so enrolling in it warns (findStudentClashes: one class clash on the Saturday slot)", clashes.length === 1 && clashes[0].kind === "class");
   }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────

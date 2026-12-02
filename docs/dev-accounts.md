@@ -57,8 +57,8 @@ Navigation is gated on the stored permission matrix (`PermissionGrant`), with ea
 | Teacher with only a workspace (`teacher.expired`) | Workspaces · Calendar · Exams & homework · Earnings · Assistants · Branches |
 | Assistant, Full (`assistant.premium`) | Home · Exams & homework · Classes · Workspaces · Requests · Overview · Earnings |
 | Assistant, custom check-in + payments (`assistant.checkin`) | Home · Workspaces |
-| Student | Schedule · Calendar · Exams & homework · Discover · Reservations |
-| Parent | Schedule · Calendar |
+| Student | Schedule · My classes · Calendar · Exams & homework · Discover · Reservations |
+| Parent | Schedule · My classes · Calendar |
 | Platform admin | Centers · Platform · Catalog · Teachers (W6: premium by exact email) |
 
 The teacher, workspace-only and assistant lists are the hand-written oracles in `scripts/lib/expected-nav.ts` (`EXPECTED_TEACHER_NAV`, `EXPECTED_WORKSPACE_ONLY_TEACHER_NAV`, `EXPECTED_ASSISTANT_NAV`); `seed:verify`, `check:permissions` and `e2e/navigation.spec.ts` read them.
@@ -271,6 +271,17 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 | `teacher.nasrcity@…` → Sessions | Her pending session request is marked **Revision** | Approve it as `manager.nasrcity@…`: New session opens with Revision ticked |
 
 - Written by `seedRevisions` / `seedTeacherProfile` (`prisma/seed.ts`) through `createManualSession` / `createOneOffSession`, `requestBooking`, `confirmBooking` and `saveTeacherPublicProfile`; resumable. No seeded teacher has an uploaded photo, so the profile shows initials until a Downtown photo is uploaded (then it is the chosen one). `seed:verify` has a Y16 section.
+
+## My classes and the clash warning (Y17)
+
+| Where / as whom | What you see | Try |
+|---|---|---|
+| `student.downtown@…` → **My classes** | His running classes: **Pure Mathematics · Secondary 2** (Downtown, Hesham, Saturdays 16:00–18:00), **Physics · Secondary 2** (teacher.premium's, Thursdays 15:00–16:30) — each with its weekly schedule, next session, **Open class** and **Leave class** | Open a class → the schedule and period, **Your attendance in this class** (Present / Late / Absent), and the three columns: next 3 sessions, upcoming exams, upcoming homework (teacher.premium's class lists "Electricity quiz" and "Homework: circuits"; no score anywhere) |
+| `student.downtown@…` → Discover (Secondary 2 pre-selected) → **English · Secondary 2** at Downtown | Karim's class, **Saturdays 16:00–18:00**, Instant, no one enrolled — the same weekday and time as his Mathematics | **Enrol** → the dialog opens with "This overlaps your schedule — This overlaps Pure Mathematics · Secondary 2 at Center 60 — Downtown on Saturdays 4:00 – 6:00 PM" and **Leave that class**; the confirm reads **Continue anyway** (Cancel to leave the seed as it is) |
+| `student.workspace@…` → **My classes** | The workspace's Physics · Secondary 3, tagged **Private class** with "Premium Physics" | The class page lists the open quiz and the homework |
+| `parent.family@…` → **My classes** | The selected child's classes at that branch, with no Leave; the child selector when there are two | Open a class → schedule, attendance counts and the next 3 sessions — no exams or homework (parents see none in v1) |
+
+- Written by `seedClashClass` (`prisma/seed.ts`, `DEV_Y_CLASH` in `prisma/seed-data/plan.ts`) through `createClassWithSessions`, from tomorrow to the full-year term's end; found again by subject, grade and teacher, so a re-run adds nothing. `seed:verify` has a Y17 section.
 
 ## Running it
 

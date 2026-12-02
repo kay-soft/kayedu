@@ -158,13 +158,9 @@
 
 ---
 
-## 15. Student schedule-conflict warnings
+## 15. ~~Student schedule-conflict warnings~~ — delivered at Y17 (D-Y17)
 
-**What it is.** Warning a student who enrolls in a class that overlaps one they are already in.
-
-**Why deferred.** Conflict detection in Phase 1 protects the center's resources — a room cannot hold two classes, a teacher cannot be in two places (`02-architecture.md` §11). A student double-booking themselves harms only themselves, and across centers it is the cross-tenant read entry 2 describes. Within one center it is genuinely small, and it would be a warning rather than a refusal, since a student may legitimately intend to drop one.
-
-**Depends on.** Nothing blocking within a single center — it is queued behind higher-value work rather than by a precondition. The cross-center version inherits entry 2's consent problem entirely.
+**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
 
 ---
 

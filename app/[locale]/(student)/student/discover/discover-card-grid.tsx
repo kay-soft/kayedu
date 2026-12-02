@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { DISCOVER_STATUS_BADGE } from "@/app/[locale]/(student)/student/discover/card-status";
 import { DiscoverAction } from "@/app/[locale]/(student)/student/discover/discover-action";
 import type { DiscoverCard } from "@/app/[locale]/(student)/student/discover/discover-data";
+import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { buildJoinSummary } from "@/lib/join-summary";
 import { ROUTES } from "@/lib/routes";
@@ -32,6 +33,18 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
             startDate: card.startDate,
             endDate: card.endDate,
           });
+          // Y17 (D-Y17 item 3): only a card that still offers Enrol / Request to join warns.
+          const joinable = card.status !== "enrolled" && card.status !== "pending" && card.status !== "full";
+          const clashes = joinable
+            ? await joinClashes({
+                kind: "class",
+                centerId: card.centerId,
+                classGroupId: card.classGroupId,
+                slots: card.schedules,
+                startDate: card.startDate,
+                endDate: card.endDate,
+              })
+            : [];
           return (
             <ClassCard
               key={`${card.centerId}:${card.classGroupId}`}
@@ -55,7 +68,7 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
                   classGroupId={card.classGroupId}
                   requiresConfirmation={card.requiresConfirmation}
                   labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-                  summary={summary}
+                  summary={{ ...summary, clashes }}
                 />
               }
             />

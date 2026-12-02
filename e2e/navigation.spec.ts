@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "../scripts/lib/expected-nav";
+import {
+  EXPECTED_ASSISTANT_NAV,
+  EXPECTED_CENTER_NAV,
+  EXPECTED_PARENT_NAV,
+  EXPECTED_STUDENT_NAV,
+  EXPECTED_TEACHER_NAV,
+} from "../scripts/lib/expected-nav";
 import { SEED, type AccountKey } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
@@ -49,8 +55,9 @@ const ROLES: RoleCase[] = [
   // No relation yet: the root shows the hub (with "Find a branch to teach at");
   // any teacher route sends them to the directory (M15) — never to Discover.
   { account: "teacherNew", nav: ["centers"], home: "/teacher/centers", entry: "/teacher/dashboard" },
-  { account: "studentDowntown", nav: ["schedule", "calendar", "assessments", "discover", "reservations"], home: "/student/schedule" },
-  { account: "parentFamily", nav: ["schedule", "calendar"], home: "/parent" },
+  // Y17: the shared oracle (+ "myClasses" after Schedule).
+  { account: "studentDowntown", nav: EXPECTED_STUDENT_NAV, home: "/student/schedule" },
+  { account: "parentFamily", nav: EXPECTED_PARENT_NAV, home: "/parent" },
   // W6 (D-W35): + "premium" (Teachers).
   { account: "admin", nav: ["centers", "platform", "catalog", "premium"], home: "/admin/centers" },
   // X1: an assistant-only account has one experience and lands in its shell,

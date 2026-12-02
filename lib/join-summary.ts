@@ -22,7 +22,16 @@ export type JoinSummary = {
   period?: string;
   /** One session: "Sunday 1 Nov 2026 · 16:00 – 18:00". */
   when?: string;
+  /**
+   * Y17 (D-Y17 item 3): what this overlaps in the student's own schedule —
+   * already worded ("This overlaps English · Grade 10 at Downtown on Sundays
+   * 4–6 PM") with a link to leave that class (or cancel that booking). Never
+   * a refusal: with any clash the dialog's Confirm reads "Continue anyway".
+   */
+  clashes?: JoinClash[];
 };
+
+export type JoinClash = { text: string; href: string; linkLabel: string };
 
 /** The class-level facts, shared by the whole-class and single-session summaries. */
 export async function buildJoinSummary(input: {

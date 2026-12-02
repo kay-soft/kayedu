@@ -172,6 +172,10 @@ export const ROUTES = {
   studentDiscoverClass: (centerId: string, classId: string) =>
     `/student/discover/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
   studentReservations: "/student/reservations",
+  // Y17 (D-Y17): My classes — every class the student is in, and each class's page.
+  studentClasses: "/student/classes",
+  studentClass: (centerId: string, classId: string) =>
+    `/student/classes/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
   studentAssessments: "/student/assessments",
   studentAssessment: (id: string) => `/student/assessments/${id}`,
   /** Not a page: the beacon a one-sitting exam sends when it closes (no locale prefix). */
@@ -181,6 +185,9 @@ export const ROUTES = {
   studentOnboarding: "/student/onboarding",
   parentHome: "/parent",
   parentCalendar: "/parent/calendar",
+  // Y17 (D-Y17 item 4): the selected child's classes, read-only (`?child=` carries the child).
+  parentClasses: "/parent/classes",
+  parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
   // F1: reached from a button on /admin/centers, not from the sidebar.

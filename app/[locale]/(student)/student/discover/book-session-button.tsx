@@ -7,7 +7,7 @@ import type { SessionBookingMode } from "@prisma/client";
 import { bookSessionAction } from "@/app/[locale]/(student)/student/reservations/booking-actions";
 import { CancelBookingButton } from "@/app/[locale]/(student)/student/reservations/cancel-booking-button";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { JoinSummaryList } from "@/components/student/join-summary-list";
+import { JoinSummaryList, useJoinSubmitLabel } from "@/components/student/join-summary-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { JoinSummary } from "@/lib/join-summary";
@@ -41,6 +41,7 @@ export function BookSessionButton({
   const t = useTranslations("StudentDiscover.sessions");
   const tErrors = useTranslations("StudentDiscover.sessions.errors");
   const tJoin = useTranslations("StudentActions.join");
+  const submitLabel = useJoinSubmitLabel(summary);
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction, pending] = useGuardedActionState(bookSessionAction, IDLE_STUDENT_STATE);
@@ -58,7 +59,7 @@ export function BookSessionButton({
         title={tJoin("bookTitle")}
         description={mode === "APPROVAL" ? tJoin("bookApprovalOutcome") : tJoin("bookInstantOutcome")}
         cancelLabel={tJoin("cancel")}
-        submitLabel={tJoin("confirm")}
+        submitLabel={submitLabel}
         submitPending={pending}
         trigger={
           <Button

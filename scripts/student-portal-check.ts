@@ -74,6 +74,8 @@ import { discoverCenter, discoverCenterLocation } from "../lib/db/discover.ts";
 import { parseMapUrl, safeMapUrl } from "../lib/map-url.ts";
 import { generalSettingsSchema } from "../lib/validation/settings.ts";
 import { parseExploreFilters } from "../lib/validation/explore.ts";
+import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
+import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
 
 const prisma = await gatePrisma();
 
@@ -422,6 +424,268 @@ async function main() {
   await checkPublicCatalog();
   await checkSessionBookings(centerA, centerB, teacherA);
   await checkCalendar(centerA, centerB, teacherA);
+  await checkMyClasses(centerA, centerB, teacherA, teacherB);
+}
+
+/**
+ * Y17 (D-Y17) — My classes and the student's own clash check. The reads
+ * (`lib/db/student-classes.ts`) return only this profile's ACTIVE enrolments
+ * at this branch, the next REGULAR sessions still to come and its attendance
+ * counts; the overlap rule (`lib/student-clashes.ts`) warns on the student's
+ * own enrolments and confirmed bookings and never refuses; and the pages read
+ * only the student's own profiles — nothing staff-side imports any of it.
+ */
+async function checkMyClasses(
+  centerA: { id: string },
+  centerB: { id: string },
+  teacherA: { id: string },
+  teacherB: { id: string },
+): Promise<void> {
+  console.log("\nY17 — My classes and the student's own clash check");
+
+  // ── The overlap rule (pure) ────────────────────────────────────────────
+  const busyClass = (over: Partial<BusyClass> = {}): BusyClass => ({
+    kind: "class",
+    centerId: "c1",
+    classGroupId: "held",
+    label: "English · Grade 10",
+    place: "Downtown",
+    privateClass: false,
+    teacherName: null,
+    slots: [{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }],
+    startDate: dayMarker("2026-09-01"),
+    endDate: dayMarker("2027-06-30"),
+    ...over,
+  });
+  const booking = (over: Partial<BusyBooking> = {}): BusyBooking => ({
+    kind: "booking",
+    centerId: "c2",
+    sessionId: "booked",
+    classGroupId: null,
+    label: "Physics revision",
+    place: "Nasr City",
+    date: dayMarker("2026-12-06"), // a Sunday
+    startTime: "10:00",
+    endTime: "12:00",
+    ...over,
+  });
+  const candidateClass = (slots: { dayOfWeek: number; startTime: string; endTime: string }[], over: { startDate?: string; endDate?: string; classGroupId?: string } = {}) => ({
+    kind: "class" as const,
+    centerId: "c3",
+    classGroupId: over.classGroupId ?? "new",
+    slots,
+    startDate: dayMarker(over.startDate ?? "2026-10-01"),
+    endDate: dayMarker(over.endDate ?? "2027-05-31"),
+  });
+  const candidateSession = (date: string, startTime: string, endTime: string, classGroupId: string | null = null, sessionId = "s-new") => ({
+    kind: "session" as const,
+    centerId: "c3",
+    sessionId,
+    classGroupId,
+    date: dayMarker(date),
+    startTime,
+    endTime,
+  });
+  const busy = { classes: [busyClass()], bookings: [booking()] };
+
+  const sameSlot = findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "17:00", endTime: "19:00" }]));
+  check(
+    "A class meeting on the same weekday at an overlapping time is a clash, naming the overlapped slot",
+    sameSlot.length === 1 && sameSlot[0].kind === "class" && sameSlot[0].slots.length === 1 && sameSlot[0].slots[0].startTime === "16:00",
+    JSON.stringify(sameSlot),
+  );
+  check(
+    "Back-to-back is not a clash (16:00–18:00 then 18:00–20:00)",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "18:00", endTime: "20:00" }])).length === 0,
+  );
+  check(
+    "Another weekday is not a clash",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 1, startTime: "16:00", endTime: "18:00" }])).length === 0,
+  );
+  check(
+    "Periods that do not overlap are not a clash",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }], { startDate: "2027-07-01", endDate: "2027-09-30" })).length === 0,
+  );
+  check(
+    "A class is never a clash with itself",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }], { classGroupId: "held" })).length === 0,
+  );
+  const classOverBooking = findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "11:00", endTime: "13:00" }]));
+  check(
+    "A class whose weekly slot falls on a confirmed booking's day and time is a clash with that booking",
+    classOverBooking.length === 1 && classOverBooking[0].kind === "booking" && classOverBooking[0].item.sessionId === "booked",
+    JSON.stringify(classOverBooking),
+  );
+  const sessionOverClass = findStudentClashes(busy, candidateSession("2026-12-13", "15:00", "16:30"));
+  check(
+    "One session on a day the student's class meets, at an overlapping time, is a clash",
+    sessionOverClass.length === 1 && sessionOverClass[0].kind === "class",
+  );
+  check(
+    "One session outside the class's period is not a clash",
+    findStudentClashes(busy, candidateSession("2027-07-04", "16:00", "18:00")).length === 0,
+  );
+  check(
+    "One session overlapping a confirmed booking on the same day is a clash; on another day it is not",
+    findStudentClashes(busy, candidateSession("2026-12-06", "11:30", "12:30")).some((clash) => clash.kind === "booking") &&
+      !findStudentClashes(busy, candidateSession("2026-12-07", "11:30", "12:30")).some((clash) => clash.kind === "booking"),
+  );
+  check(
+    "A session is never a clash with its own booking, nor a revision with the student's own class",
+    findStudentClashes(busy, candidateSession("2026-12-06", "10:00", "12:00", null, "booked")).length === 0 &&
+      findStudentClashes(busy, candidateSession("2026-12-13", "16:00", "18:00", "held")).length === 0,
+  );
+  check("Nothing busy, nothing to warn about", findStudentClashes({ classes: [], bookings: [] }, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }])).length === 0);
+
+  // ── The reads (database) ───────────────────────────────────────────────
+  const DAY = 24 * 60 * 60 * 1000;
+  const utcDay = (offset: number) => {
+    const d = new Date(Date.now() + offset * DAY);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  };
+  const today = utcDay(0);
+  const now = new Date();
+
+  const mine = await makeClass(centerA.id, teacherA.id);
+  const left = await makeClass(centerA.id, teacherA.id);
+  const inactive = await makeClass(centerA.id, teacherA.id);
+  const ended = await makeClass(centerA.id, teacherA.id);
+  const notMine = await makeClass(centerA.id, teacherA.id);
+  const atB = await makeClass(centerB.id, teacherB.id);
+  const student = await makeStudentUser("y17-classes");
+  const other = await makeStudentUser("y17-other");
+  for (const klass of [mine, left, inactive, ended]) {
+    const result = await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: klass.id, studentUserId: student.id }));
+    check(`fixture: enrolled in ${klass.id === mine.id ? "the class" : "a fixture class"}`, result.ok);
+  }
+  const atBResult = await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerB.id, classGroupId: atB.id, studentUserId: student.id }));
+  check("fixture: enrolled at the other branch too", atBResult.ok);
+  await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: notMine.id, studentUserId: other.id }));
+  await prisma.$transaction((tx) => leaveClass(tx, { centerId: centerA.id, classGroupId: left.id, studentUserId: student.id }));
+  await prisma.classGroup.update({ where: { id: inactive.id }, data: { active: false } });
+  await prisma.classGroup.update({ where: { id: ended.id }, data: { endDate: utcDay(-1) } });
+  const profileA = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: student.id } });
+  const profileB = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerB.id, userId: student.id } });
+
+  const listedA = (await studentActiveClasses(prisma, centerA.id, profileA.id, today)).map((row) => row.classGroup.id);
+  check(
+    "My classes at a branch: only this profile's ACTIVE enrolments in active, running classes (not one left, deactivated, ended or another student's)",
+    listedA.length === 1 && listedA[0] === mine.id,
+    JSON.stringify(listedA),
+  );
+  check(
+    "My classes is per branch: branch A's read never returns branch B's class, and B's profile read at A returns nothing",
+    !listedA.includes(atB.id) && (await studentActiveClasses(prisma, centerA.id, profileB.id, today)).length === 0,
+  );
+  check(
+    "A class page answers only for the profile's own ACTIVE class (another student's, a left one, another branch's → null)",
+    (await studentActiveClass(prisma, centerA.id, profileA.id, mine.id, today)) !== null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, notMine.id, today)) === null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, left.id, today)) === null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, atB.id, today)) === null,
+  );
+
+  let hour = 6;
+  const session = (offset: number, extra: { status?: "CANCELLED"; kind?: "REVISION"; startTime?: string; endTime?: string; closedAt?: Date } = {}) => {
+    hour += 1;
+    const { startTime, endTime, ...rest } = extra;
+    return prisma.session.create({
+      data: scopedData(centerA.id, {
+        classGroupId: mine.id,
+        teacherId: teacherA.id,
+        date: utcDay(offset),
+        startTime: startTime ?? `${String(hour).padStart(2, "0")}:00`,
+        endTime: endTime ?? `${String(hour).padStart(2, "0")}:45`,
+        priceSnapshot: 10_000,
+        timezone: "UTC",
+        ...(rest.kind === "REVISION" ? { seatLimit: 10, bookingMode: "INSTANT" as const } : {}),
+        ...rest,
+      }),
+    });
+  };
+  const endedToday = await session(0, { startTime: "00:00", endTime: "00:01" });
+  const cancelled = await session(1, { status: "CANCELLED" });
+  const revision = await session(2, { kind: "REVISION" });
+  const next1 = await session(3);
+  const next2 = await session(4);
+  const next3 = await session(5);
+  const next4 = await session(6);
+  const upcoming = await nextClassSessions(prisma, centerA.id, mine.id, today, now, 3, "UTC");
+  check(
+    "The next 3 sessions: REGULAR only, never cancelled, never one that already ended today, soonest first",
+    upcoming.map((row) => row.id).join() === [next1.id, next2.id, next3.id].join() &&
+      ![endedToday.id, cancelled.id, revision.id, next4.id].some((id) => upcoming.some((row) => row.id === id)),
+    JSON.stringify(upcoming.map((row) => row.id)),
+  );
+  check(
+    "As one passes, the next appears (read again after the first has ended)",
+    (await nextClassSessions(prisma, centerA.id, mine.id, utcDay(3), new Date(utcDay(4).getTime() - 60_000), 3, "UTC"))
+      .map((row) => row.id)
+      .join() === [next2.id, next3.id, next4.id].join(),
+  );
+
+  const past = (offset: number) => session(offset, { closedAt: new Date() });
+  const attend = async (offset: number, attendanceStatus: "PRESENT" | "LATE" | "ABSENT", isDropIn = false) => {
+    const row = await past(offset);
+    await prisma.sessionAttendee.create({
+      data: scopedData(centerA.id, { sessionId: row.id, studentProfileId: profileA.id, attendanceStatus, isDropIn, recordedBy: teacherA.id }),
+    });
+  };
+  await attend(-5, "PRESENT");
+  await attend(-4, "PRESENT");
+  await attend(-3, "LATE");
+  await attend(-2, "ABSENT");
+  await attend(-1, "ABSENT", true); // a drop-in's "never came" row is not a session (T5)
+  const summary = await classAttendanceSummary(prisma, centerA.id, profileA.id, mine.id);
+  check(
+    "The attendance summary counts this profile's Present, Late and Absent in this class (a drop-in no-show left out)",
+    summary.present === 2 && summary.late === 1 && summary.absent === 1,
+    JSON.stringify(summary),
+  );
+  check(
+    "The attendance summary is per branch: branch B reads nothing for branch A's class",
+    JSON.stringify(await classAttendanceSummary(prisma, centerB.id, profileA.id, mine.id)) === JSON.stringify({ present: 0, late: 0, absent: 0 }),
+  );
+
+  // ── Statics: the student's own reads only; staff never warn ────────────
+  const source = (path: string) => readFileSync(path, "utf8");
+  const studentData = source("app/[locale]/(student)/student/classes/data.ts");
+  const clashSource = source("app/[locale]/(student)/student/classes/clashes.ts");
+  check(
+    "My classes reads the student's own profiles only (studentBranches), never a centre context or a staff helper",
+    /studentBranches\(userId\)/.test(studentData) &&
+      !/getTenantContext|getStudentContexts\(|scoped\(|requireExperience|getTeacherContexts/.test(studentData + clashSource),
+  );
+  check(
+    "The clash check reads the signed-in student's own classes and own bookings (loadMyClasses, studentBookedUpcoming(prisma, user.id …))",
+    /loadMyClasses\(user\.id/.test(clashSource) && /studentBookedUpcoming\(prisma, user\.id/.test(clashSource) && /getCurrentUser\(\)/.test(clashSource),
+  );
+  check(
+    "The clash check only warns: lib/student-clashes.ts refuses nothing and no write imports it",
+    !/throw |error:|refus/.test(source("lib/student-clashes.ts").replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")) &&
+      !/student-clashes|classes\/clashes/.test(source("lib/db/reservations.ts") + source("lib/db/session-bookings.ts")),
+  );
+  const staffFiles = ["app/[locale]/(center)", "app/[locale]/(teacher)", "app/[locale]/(admin)", "app/[locale]/(assistant)"];
+  const { readdirSync, statSync } = await import("node:fs");
+  const walkTree = (dir: string): string[] => {
+    try {
+      return readdirSync(dir).flatMap((name) => {
+        const full = `${dir}/${name}`;
+        return statSync(full).isDirectory() ? walkTree(full) : /\.(ts|tsx)$/.test(name) ? [full] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+  const staffOffenders = staffFiles.flatMap(walkTree).filter((file) => /student-clashes|classes\/clashes|lib\/my-classes|db\/student-classes/.test(source(file)));
+  check("No staff, teacher, assistant or admin file reads My classes or the clash check", staffOffenders.length === 0, staffOffenders.join(", "));
+  check(
+    "My classes and the clash check select no money (no price, payment or share in the reads)",
+    !/\b(price|priceSnapshot|payments?|centerShare\w*|teacherShare\w*)\b/.test(source("lib/db/student-classes.ts").replace(/\/\*\*[\s\S]*?\*\//g, "")),
+  );
+
+  // The fixture's leave wrote an `enrollment.leave` row; the log is append-only, so the gate removes its own.
+  await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 
 /**

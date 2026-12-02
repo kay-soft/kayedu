@@ -63,5 +63,7 @@ export async function leaveClassAction(
   revalidatePath(`/${locale}${ROUTES.studentCalendar}`);
   revalidatePath(`/${locale}${ROUTES.studentReservations}`);
   revalidatePath(`/${locale}${ROUTES.studentDiscover}`, "layout");
+  // Y17 (D-Y17): My classes and each class's page.
+  revalidatePath(`/${locale}${ROUTES.studentClasses}`, "layout");
   return { status: "left" };
 }

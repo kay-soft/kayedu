@@ -210,6 +210,8 @@ export type DiscoverRevision = {
   id: string;
   centerId: string;
   centerName: string;
+  /** Y17: a class revision's class (null: one-time) — the clash check skips the student's own class. */
+  classGroupId: string | null;
   date: Date;
   startTime: string;
   endTime: string;
@@ -296,6 +298,7 @@ export async function loadDiscoverRevisions({
           id: row.id,
           centerId: center.id,
           centerName: branchName(locale, center),
+          classGroupId: row.classGroupId,
           date: row.date,
           startTime: row.startTime,
           endTime: row.endTime,

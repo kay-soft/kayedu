@@ -54,3 +54,12 @@ export const EXPECTED_ASSISTANT_NAV = {
   FULL: ["home", "assessments", "classes", "workspaces", "requests", "overview", "earnings"],
   CHECKIN: ["home", "workspaces"],
 } as const;
+
+/**
+ * The student and parent navs — hand-written, the same oracle discipline. One
+ * constant each for `seed:verify` and `e2e/navigation.spec.ts` (Y17: they each
+ * kept a copy until then).
+ * Y17 (D-Y17 items 1, 4): + "myClasses" right after Schedule, in both.
+ */
+export const EXPECTED_STUDENT_NAV = ["schedule", "myClasses", "calendar", "assessments", "discover", "reservations"];
+export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar"];

@@ -189,7 +189,8 @@
     "overview": "Overview",
     "workspaces": "Workspaces",
     "earnings": "Earnings",
-    "workbooks": "Workbooks"
+    "workbooks": "Workbooks",
+    "myClasses": "My classes"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -3425,7 +3426,10 @@
       "when": "Session",
       "noCharge": "Nothing is charged now — you pay at the desk at each session.",
       "confirm": "Confirm",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "clashTitle": "This overlaps your schedule",
+      "clashNote": "You can still go ahead — nothing stops you joining both.",
+      "continueAnyway": "Continue anyway"
     }
   },
   "StudentSchedule": {
@@ -3443,6 +3447,63 @@
     "upcomingEmptyHint": "Sessions for the classes you are enrolled in will appear here.",
     "pastEmptyHint": "Your attendance shows up here after a session is marked.",
     "showMoreUpcoming": "{count, plural, one {Show # more upcoming session} other {Show # more upcoming sessions}}"
+  },
+  "StudentClasses": {
+    "title": "My classes",
+    "subtitle": "Every class you're in, at every branch, with what's coming up in each.",
+    "empty": "You're not in any class yet",
+    "emptyHint": "Find a class on Discover. Once you're enrolled it shows here with its next session.",
+    "findClass": "Find a class",
+    "privateClass": "Private class",
+    "teacherLine": "Teacher: {name}",
+    "schedule": "Weekly schedule",
+    "nextSession": "Next session",
+    "noNextSession": "No session scheduled yet",
+    "open": "Open class",
+    "untitled": "Class",
+    "back": "My classes",
+    "period": "Runs",
+    "periodValue": "{from} to {to}",
+    "placeLine": "{place} · {teacher}",
+    "privateWith": "Private class · {name}",
+    "attendanceTitle": "Your attendance in this class",
+    "present": "Present",
+    "late": "Late",
+    "absent": "Absent",
+    "upcomingSessions": "Upcoming sessions",
+    "upcomingSessionsHint": "The next 3. As one passes, the next appears.",
+    "noSessions": "No upcoming session",
+    "upcomingExams": "Upcoming exams",
+    "upcomingExamsHint": "Published and not closed yet.",
+    "noExams": "No exam coming up",
+    "upcomingHomework": "Upcoming homework",
+    "upcomingHomeworkHint": "Still open, with its deadline.",
+    "noHomework": "No homework due",
+    "examWindow": "Opens {start} · closes {end}",
+    "parentTitle": "Classes",
+    "parentSubtitle": "Your child's classes at their branch, with what's coming up in each.",
+    "parentNoChild": "Link a child who studies at a branch to see their classes.",
+    "parentBack": "Go to the parent portal",
+    "parentEmpty": "Not in any class yet",
+    "parentEmptyHint": "When your child joins a class at this branch, it shows here.",
+    "parentPlaceLine": "{child} · {place} · {teacher}",
+    "clash": {
+      "weekdaysPlural": [
+        "Sundays",
+        "Mondays",
+        "Tuesdays",
+        "Wednesdays",
+        "Thursdays",
+        "Fridays",
+        "Saturdays"
+      ],
+      "untitled": "a class",
+      "class": "This overlaps {label} at {place} on {when}.",
+      "privateClass": "This overlaps {label}, your private class with {teacher}, on {when}.",
+      "booking": "This overlaps your booked session {label} at {place} on {when}.",
+      "leaveLink": "Leave that class",
+      "cancelLink": "Cancel that booking"
+    }
   },
   "StudentDiscover": {
     "title": "Discover",

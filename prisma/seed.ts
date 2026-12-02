@@ -130,6 +130,7 @@ import { normalizePhone } from "../lib/phone.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
+  DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
@@ -2285,6 +2286,55 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
   }
 }
 
+/**
+ * Y17 (D-Y17) — a Downtown class at the same weekday and time as one
+ * student.downtown is enrolled in (`DEV_Y_CLASH`), open for enrolment and
+ * enrolled by no one, so Enrol on Discover shows the clash warning. Through
+ * the real writer; found again by subject, grade and teacher (resumable).
+ */
+async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record<TermKey, TermWindow>, today: Date) {
+  const ctx = centres.find((centre) => centre.branch.key === DEV_Y_CLASH.branch);
+  const teacherId = ctx?.teacherIds[DEV_Y_CLASH.teacher];
+  const room = ctx?.rooms[DEV_Y_CLASH.room];
+  if (!ctx || !teacherId || !room) return;
+  line("\n■ Clash class (Y17)");
+  const centerId = ctx.center.id;
+  const { subjectId, gradeId } = catalog.pair(DEV_Y_CLASH.system, DEV_Y_CLASH.grade, DEV_Y_CLASH.subject);
+  const existing = await prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, teacherId }, select: { id: true } });
+  if (existing) {
+    line(`  ${DEV_Y_CLASH.subject} · ${DEV_Y_CLASH.grade}: already there`);
+    return;
+  }
+  const created = await createClassWithSessions(
+    prisma,
+    centerId,
+    {
+      teacherId,
+      subjectId,
+      gradeId,
+      educationSystemId: catalog.systemIds[DEV_Y_CLASH.system],
+      roomId: room.id,
+      extraRoomIds: [],
+      price: DEV_Y_CLASH.price,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 15,
+      lateThresholdMinutes: 10,
+      acceptsNewStudents: true,
+      requiresConfirmation: false,
+      sessionBookingMode: "OFF",
+      maxBookingSeats: null,
+      overCapacityEnabled: false,
+      maxStudents: null,
+      startDate: addDays(today, 1),
+      endDate: terms.FULL.endDate,
+      slots: [{ dayOfWeek: DEV_Y_CLASH.day, startTime: DEV_Y_CLASH.start, endTime: DEV_Y_CLASH.end }],
+    },
+    { confirmConflicts: true, actorUserId: ctx.actorId, now: new Date() },
+  );
+  if (!created.ok) throw new Error(`Clash class: ${created.error}`);
+  line(`  ${DEV_Y_CLASH.subject} · ${DEV_Y_CLASH.grade} (Saturdays ${DEV_Y_CLASH.start}–${DEV_Y_CLASH.end}), Instant, no one enrolled — clashes with ${DEV_Y_CLASH.clashesWithClassKey}`);
+}
+
 /** Y16 — teacher.shared (Hesham) has a public bio and picks his Downtown photo. Written once. */
 async function seedTeacherProfile(centres: Centre[]) {
   const downtown = centres.find((ctx) => ctx.branch.key === "downtown");
@@ -2503,6 +2553,7 @@ async function main() {
 
   // Y16 — revisions with bookings (across branches) and teacher.shared's public profile.
   await seedRevisions(centres, catalog, today);
+  await seedClashClass(centres, catalog, terms, today);
   await seedTeacherProfile(centres);
 
   // Parents once their children exist.

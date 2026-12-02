@@ -503,6 +503,29 @@ export const DEV_Y_GRADE_WARNING = {
 
 export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
 
+/**
+ * Y17 (D-Y17): a Downtown class that clashes with student.downtown's own
+ * schedule — English · Secondary 2 (Karim, Room 1) at the same weekday and
+ * time as Mathematics · Secondary 2 (`dt-math-s2`, Saturdays 16:00–18:00),
+ * which Youssef is enrolled in. Instant enrolment, open, and enrolled by no
+ * one, so Enrol on Discover shows the clash warning. Created by the real
+ * writer (`createClassWithSessions`) from tomorrow to the full-year term's
+ * end; found again by its subject, grade and teacher, so a re-run adds nothing.
+ */
+export const DEV_Y_CLASH = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  grade: "Secondary 2",
+  subject: "English",
+  teacher: "karim",
+  room: 0,
+  clashesWithClassKey: "dt-math-s2",
+  day: 6,
+  start: "16:00",
+  end: "18:00",
+  price: 14_000,
+} as const;
+
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
 export const MULTI_DEFAULT_EXPERIENCE = "teacher";
 

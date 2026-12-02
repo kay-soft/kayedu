@@ -1,4 +1,5 @@
 import { e2eEmail } from "../scripts/lib/e2e-users";
+import { SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
 import { choose, field } from "./support/ui";
@@ -10,7 +11,9 @@ import { choose, field } from "./support/ui";
  * grade → skip the optional parent invite → Discover → instant enrolment →
  * the one-time profile completion → the schedule. Y15: Discover's Branches
  * tab, a branch page with its address and "Open in Maps", the Branch filter,
- * whole-card links and the class page's next 3 sessions.
+ * whole-card links and the class page's next 3 sessions. Y17: My classes,
+ * a class page's three columns, the parent's read-only mirror, and the clash
+ * warning on the seeded English · Secondary 2 class (cancelled, not joined).
  */
 
 test("a seeded student: the rating pop-up is mandatory - no skip, no close, Escape ignored - and rating clears it; every page renders", async ({ as, appLocale, msg }) => {
@@ -179,4 +182,59 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   await expect(dialog.getByText(msg("StudentActions.join.bookInstantOutcome"))).toBeVisible();
   await dialog.getByRole("button", { name: msg("StudentActions.join.confirm"), exact: true }).click();
   await expect(card.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
+});
+
+test("My classes (Y17): the list with each class's next session, a class page's three columns, and the parent's read-only mirror", async ({ as, appLocale, msg }) => {
+  const page = await as("studentDowntown");
+  await page.goto(`/${appLocale}/student/classes`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("heading", { name: msg("StudentClasses.title"), exact: true })).toBeVisible();
+  // Every card states its weekly schedule and next session, with Open and Leave class.
+  const open = page.getByRole("link", { name: msg("StudentClasses.open"), exact: true });
+  expect(await open.count()).toBeGreaterThan(0);
+  await expect(page.getByText(msg("StudentClasses.nextSession"), { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: msg("StudentActions.leave.trigger"), exact: true }).first()).toBeVisible();
+
+  await open.first().click();
+  await expect(page).toHaveURL(/\/student\/classes\/[^/?]+\/[^/?]+$/);
+  await expectHealthy(page, appLocale);
+  for (const key of ["StudentClasses.upcomingSessions", "StudentClasses.upcomingExams", "StudentClasses.upcomingHomework", "StudentClasses.attendanceTitle"]) {
+    await expect(page.getByText(msg(key), { exact: true }).first()).toBeVisible();
+  }
+  // Read-only: nothing here shows a score.
+  await expect(page.getByText(/%/)).toHaveCount(0);
+
+  // The parent sees the selected child's classes, with no Leave.
+  const parent = await as("parentFamily");
+  await parent.goto(`/${appLocale}/parent/classes`);
+  await expectHealthy(parent, appLocale);
+  await expect(parent.getByRole("heading", { name: msg("StudentClasses.parentTitle"), exact: true })).toBeVisible();
+  await expect(parent.getByRole("button", { name: msg("StudentActions.leave.trigger"), exact: true })).toHaveCount(0);
+  const parentOpen = parent.getByRole("link", { name: msg("StudentClasses.open"), exact: true });
+  if ((await parentOpen.count()) > 0) {
+    await parentOpen.first().click();
+    await expect(parent).toHaveURL(/\/parent\/classes\/[^/?]+\?child=/);
+    await expectHealthy(parent, appLocale);
+    await expect(parent.getByText(msg("StudentClasses.upcomingSessions"), { exact: true })).toBeVisible();
+    await expect(parent.getByText(msg("StudentClasses.upcomingExams"), { exact: true })).toHaveCount(0);
+  }
+});
+
+test("Clash warning (Y17): enrolling in the seeded Saturday 16:00 English class warns about Mathematics and still allows it", async ({ as, appLocale, msg }) => {
+  const page = await as("studentDowntown");
+  // Youssef's own grade pre-selects Secondary 2; the seeded clash class is English · Secondary 2 at Downtown.
+  await page.goto(`/${appLocale}/student/discover`);
+  await expectHealthy(page, appLocale);
+  const card = page.locator("article[data-class-card]", { hasText: /English|الإنجليزية/ }).filter({ hasText: SEED.downtown }).first();
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: msg("StudentDiscover.card.enroll"), exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const warning = dialog.locator("[data-join-clash]");
+  await expect(warning).toBeVisible();
+  await expect(warning.getByText(msg("StudentActions.join.clashTitle"), { exact: true })).toBeVisible();
+  await expect(warning.getByRole("link", { name: msg("StudentClasses.clash.leaveLink"), exact: true })).toHaveAttribute("href", /\/student\/classes\//);
+  // It never refuses: the confirm reads "Continue anyway". Cancel — nothing is written.
+  await expect(dialog.getByRole("button", { name: msg("StudentActions.join.continueAnyway"), exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: msg("StudentActions.join.cancel"), exact: true }).click();
+  await expect(dialog).toBeHidden();
 });
