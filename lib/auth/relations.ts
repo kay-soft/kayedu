@@ -23,7 +23,16 @@ export type CenterRelation = {
   memberships: Membership[];
   studentProfile: StudentProfile | null;
   roles: TenantRole[];
+  /**
+   * Y20 (D-Y20): set only on the one relation a live support session gives a
+   * platform admin (`lib/auth/tenant.ts`) — an OWNER-equivalent at that one
+   * branch, with no `Membership` row. `resolveCenterRelations` never sets it.
+   */
+  support?: RelationSupport;
 };
+
+/** Y20: the support session behind a support relation. */
+export type RelationSupport = { sessionId: string; endsAt: Date };
 
 export type OwnerOrgGroup = {
   organizationId: string;

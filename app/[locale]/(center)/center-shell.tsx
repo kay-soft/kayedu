@@ -10,6 +10,8 @@ import {
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { navForExperience, withPendingCount } from "@/components/shell/nav";
 import { PauseBanner } from "@/components/shell/pause-banner";
+import { SupportBanner } from "@/components/shell/support-banner";
+import { centreTimeZone } from "@/lib/scheduling";
 import { rollupExperienceKey, staffExperienceKey } from "@/lib/auth/experiences";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
@@ -88,6 +90,10 @@ export async function centerShell(): Promise<ShellFrame> {
       experiences,
       defaultCollapsed,
       unreadNotifications,
+      // Y20 (D-Y20): KayEdu in support mode — the red strip with Exit.
+      banner: ctx.support ? (
+        <SupportBanner branch={ctx.center.name} endsAt={ctx.support.endsAt} timeZone={centreTimeZone(ctx.settings)} />
+      ) : undefined,
     },
     lead: pause ? <PauseBanner until={pause.endDate} /> : null,
   };

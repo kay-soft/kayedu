@@ -75,6 +75,11 @@ export type AppShellProps = {
   defaultCollapsed: boolean;
   /** W1: the bell's count — server-rendered on every navigation, never polled. */
   unreadNotifications: number;
+  /**
+   * Y20 (D-Y20): a strip across the top of the app bar — support mode's red
+   * banner. Part of the sticky header, so it never scrolls away.
+   */
+  banner?: ReactNode;
   children: ReactNode;
 };
 
@@ -257,6 +262,7 @@ export function AppShell({
   disabledHrefs,
   defaultCollapsed,
   unreadNotifications,
+  banner,
   children,
 }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -380,6 +386,7 @@ export function AppShell({
         {/* The app bar (docs/04 §5): branch context on the start edge, account
             and language on the end edge, one baseline, real controls. */}
         <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
+          {banner}
           {/* The start cluster (sidebar toggle, branch switcher) sits at the
               start edge of the main column, directly beside the sidebar, on
               the standard gutter. The end cluster still ends at the content's

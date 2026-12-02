@@ -416,6 +416,8 @@ model User {
   // F6 — this User's own single-session bookings, as a STUDENT.
   sessionBookings      SessionBooking[]
   auditLogs            AuditLog[]
+  // Y20 (D-Y20): support sessions this platform admin opened.
+  supportSessions      SupportSession[]
   // M14 — this user's own payout history, as a TEACHER. Named distinctly
   // from `taughtSessions`/`taughtClasses` since a Settlement references the
   // teacher, not a class or session.
@@ -605,6 +607,8 @@ model Center {
   holidays          Holiday[]
   terms             CenterTerm[]
   auditLogs         AuditLog[]
+  // Y20 (D-Y20): KayEdu support sessions opened at this branch.
+  supportSessions   SupportSession[]
   permissionGrants  PermissionGrant[]
   branchGrants      MembershipBranchGrant[]   @relation("MembershipBranchGrantCenter")
   refunds           Refund[]
@@ -2452,11 +2456,62 @@ model AuditLog {
   before      Json?
   after       Json?
   createdAt   DateTime @default(now())
+  // Y20 (D-Y20): who wrote it — a branch's own person (USER), or KayEdu in
+  // support mode (PLATFORM_SUPPORT, with the support session's id). Set by the
+  // BEFORE INSERT trigger `AuditLog_support_mode` from the actor's live
+  // SupportSession (the app never has to remember); the branch's own Audit
+  // trail reads USER rows only. `supportSessionId` is a plain id, like
+  // `onBehalfOfUserId` — no relation, so no referential action ever touches
+  // this append-only table.
+  actorKind        AuditActorKind @default(USER)
+  supportSessionId String?
 
   @@index([centerId])
   @@index([entityType, entityId])
   // SYS: the audit screen reads a centre's newest rows.
   @@index([centerId, createdAt])
+  // Y20: /admin/audit reads support rows and platform rows, newest first.
+  @@index([actorKind, createdAt])
+  @@index([supportSessionId])
+}
+
+// Y20 (D-Y20): who wrote an audit row.
+enum AuditActorKind {
+  USER
+  PLATFORM_SUPPORT
+}
+
+// Y20 (D-Y20): why a support session ended before its time. A session that
+// simply ran out has no row change — it is over once `endsAt` has passed
+// (computed per request, rule 12); the next one it is replaced by closes it as
+// EXPIRED for the record.
+enum SupportSessionEnd {
+  EXIT
+  SIGN_OUT
+  REPLACED
+  EXPIRED
+}
+
+// Y20 (D-Y20): KayEdu opening a branch as support — 60 minutes of an
+// OWNER-equivalent context at that one branch, money read-only, every write
+// audited PLATFORM_SUPPORT. Live while `endedAt` is null and now < `endsAt`.
+// At most one open (endedAt null) per admin: the partial unique index
+// `SupportSession_one_open_per_admin` (hand-written, CLAUDE.md rule 7). The
+// reason lives here, never in an audit row (D-20).
+model SupportSession {
+  id          String             @id @default(uuid())
+  adminUserId String
+  admin       User               @relation(fields: [adminUserId], references: [id])
+  centerId    String
+  center      Center             @relation(fields: [centerId], references: [id])
+  reason      String
+  startedAt   DateTime           @default(now())
+  endsAt      DateTime
+  endedAt     DateTime?
+  endReason   SupportSessionEnd?
+
+  @@index([adminUserId, startedAt])
+  @@index([centerId, startedAt])
 }
 
 // ─────────────────────────────────────────────────────────────

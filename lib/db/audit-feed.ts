@@ -98,8 +98,11 @@ export async function loadAuditFeed(
   page: { take: number; skip: number },
 ): Promise<{ entries: AuditEntry[]; total: number }> {
   // D-W11: centre staff read nothing about assessments, the trail included.
+  // Y20 (D-Y20, the founder's choice): nor KayEdu's support-mode rows — only
+  // the branch's own people's (USER). KayEdu reads those on its own pages.
   const where: Prisma.AuditLogWhereInput = {
     centerId,
+    actorKind: "USER",
     entityType: { notIn: TEACHER_ONLY_ENTITIES },
     ...FILTER_WHERE[filter],
   };

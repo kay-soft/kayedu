@@ -2,16 +2,18 @@ import { PrismaClient } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 
 import { formatDay } from "@/lib/format";
+import { loadAuditFeed } from "@/lib/db/audit-feed";
 
 import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eEmail } from "../scripts/lib/e2e-users";
 
-import { uniqueTag } from "./support/accounts";
+import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
+import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { dayFromToday, field, openDialog, pickDate } from "./support/ui";
+import { dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from "./support/ui";
 
 /**
  * Journey 1 — the platform admin (SYS Part A): provision a branch (and the
@@ -387,6 +389,115 @@ test("@write users: find by phone, ban and unban, temporary password forces a ch
       await deleteAuditRows(db, { entityType: "User", entityId: user.id });
     } else {
       await supabase.auth.admin.deleteUser(authId);
+    }
+    await db.$disconnect();
+  }
+});
+
+// Y20 (D-Y20): support mode, end to end — the Done-when. A paid student on a
+// live one-time session at Downtown first (the manager, as the daily loop);
+// then the admin opens Downtown as support with a reason, adds, edits and
+// deletes a room, is refused the payment void, and exits. KayEdu's audit shows
+// the room rows marked as support; the branch's own trail reads none of them.
+// The test removes its own support session and its rows afterwards.
+test("@write support mode: open Downtown with a reason, edit a room, a void is refused, exit; KayEdu's audit shows it, the branch's trail does not", async ({ as, appLocale, msg }) => {
+  test.setTimeout(10 * 60_000);
+  test.skip(cairoTime(0) > "23:49", "needs a few minutes before Cairo midnight for a live session to survive the run");
+  assertSafeToWrite("e2e: support mode");
+  const tag = uniqueTag("Sup");
+
+  // A paid attendee to try a void on.
+  const manager = await as("manager");
+  const title = `${tag} Support`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+  await registerStudent(manager, appLocale, tag);
+  await openDeskPanel(manager, appLocale, title, tag);
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  const db = new PrismaClient();
+  let supportSessionId: string | null = null;
+  try {
+    const downtown = await db.center.findFirstOrThrow({ where: { name: SEED.downtown } });
+    const admin = await as("admin");
+
+    // Open as support: the reason is required.
+    await admin.goto(`/${appLocale}/admin/centers/${downtown.id}`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminSupport.open.button"), exact: true }).click();
+    const dialog = openDialog(admin);
+    const confirm = dialog.getByRole("button", { name: msg("AdminSupport.open.confirm"), exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(msg("AdminSupport.open.reason"), { exact: true }).fill(`E2E ${tag}: rooms page check`);
+    await confirm.click();
+    await expect(admin).toHaveURL(new RegExp(`/${appLocale}/dashboard$`));
+    const banner = admin.getByRole("status").filter({ hasText: new RegExp(escapeRegExp(SEED.downtown)) });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByRole("button", { name: msg("AdminSupport.exit"), exact: true })).toBeVisible();
+    const session = await db.supportSession.findFirstOrThrow({ where: { centerId: downtown.id, endedAt: null }, orderBy: { startedAt: "desc" } });
+    supportSessionId = session.id;
+
+    // A room: add it, edit its capacity, delete it — through the branch's own screens.
+    const roomName = `${tag} Room`;
+    await admin.goto(`/${appLocale}/settings/rooms`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("Settings.rooms.addButton"), exact: true }).click();
+    const add = openDialog(admin);
+    await add.getByLabel(field(msg("Settings.rooms.fields.name"))).first().fill(roomName);
+    await add.getByLabel(field(msg("Settings.rooms.fields.capacity"))).first().fill("12");
+    await add.getByRole("button", { name: msg("Settings.common.add"), exact: true }).click();
+    await expect(add).toBeHidden();
+    await rowWith(admin, roomName).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
+    const edit = openDialog(admin);
+    await edit.getByLabel(field(msg("Settings.rooms.fields.capacity"))).first().fill("14");
+    await edit.getByRole("button", { name: msg("Settings.common.save"), exact: true }).click();
+    await expect(edit).toBeHidden();
+    const room = await db.room.findFirstOrThrow({ where: { centerId: downtown.id, name: roomName } });
+    expect(room.capacity).toBe(14);
+    await rowWith(admin, roomName).getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
+    await expect(admin.getByText(roomName)).toHaveCount(0);
+
+    // Money is read-only: switching the paid student to Absent (a void) is refused.
+    await admin.goto(sessionPath);
+    await expectHealthy(admin, appLocale);
+    const row = admin.getByRole("listitem").filter({ hasText: tag }).first();
+    await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
+    const voidDialog = openDialog(admin);
+    await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: support must not void");
+    await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();
+    await expect(admin.getByText(msg("Sessions.errors.supportReadOnlyMoney")).first()).toBeVisible();
+    const payment = await db.payment.findFirstOrThrow({
+      where: { centerId: downtown.id, sessionAttendee: { studentProfile: { lastName: tag } } },
+    });
+    expect(payment.voided).toBe(false);
+
+    // Exit: back on the branch's admin page, the session closed.
+    await banner.getByRole("button", { name: msg("AdminSupport.exit"), exact: true }).click();
+    await expect(admin).toHaveURL(new RegExp(`/admin/centers/${downtown.id}$`));
+    expect((await db.supportSession.findUniqueOrThrow({ where: { id: session.id } })).endReason).toBe("EXIT");
+
+    // KayEdu sees the room rows, marked as support, on both audit pages…
+    const roomRows = await db.auditLog.findMany({ where: { entityType: "Room", entityId: room.id } });
+    expect(roomRows.map((item) => item.action).sort()).toEqual(["room.create", "room.delete", "room.update"]);
+    expect(roomRows.every((item) => item.actorKind === "PLATFORM_SUPPORT" && item.supportSessionId === session.id)).toBe(true);
+    await admin.goto(`/${appLocale}/admin/audit?action=room.update&branch=${downtown.id}`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
+    await admin.goto(`/${appLocale}/admin/centers/${downtown.id}/audit?action=room`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
+
+    // …and the branch's own Audit trail reads none of them.
+    const feed = await loadAuditFeed(db, downtown.id, "all", { take: 200, skip: 0 });
+    const ids = new Set(roomRows.map((item) => item.id));
+    expect(feed.entries.some((entry) => ids.has(entry.id))).toBe(false);
+  } finally {
+    if (supportSessionId) {
+      await deleteAuditRows(db, { OR: [{ supportSessionId }, { entityType: "SupportSession", entityId: supportSessionId }] });
+      await db.supportSession.deleteMany({ where: { id: supportSessionId } });
     }
     await db.$disconnect();
   }

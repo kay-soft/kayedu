@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import {
   createAttendance,
   findAttendee,
@@ -323,6 +324,9 @@ export async function checkInAction(
   const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
   const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision } = parsed.data;
+  // Y20 (D-Y20): a check-in with a payment is money — read-only in support
+  // mode, refused before anything is written. A check-in alone is allowed.
+  if (paymentMethodId && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   // Y11 (D-Y11) — the payment's discount: the session's own (default, checked
   // against the stamp the desk saw), removed, or this student's. Anything but

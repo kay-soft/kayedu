@@ -129,6 +129,16 @@ async function toggleRoomRecord(formData: FormData): Promise<ActionState> {
   }
 
   await scope.db.rooms.update(row.id, { active: parsed.data.active });
+  // Y20 (D-Y20): a room's own changes are audited (ids and the flag only).
+  if (row.active !== parsed.data.active) {
+    await writeAuditLog({
+      centerId: scope.ctx.center.id,
+      actorUserId: scope.ctx.user.id,
+      action: parsed.data.active ? "room.activate" : "room.deactivate",
+      entityType: "Room",
+      entityId: row.id,
+    });
+  }
   revalidateSettings(parsed.data.locale);
   return { status: "saved" };
 }
@@ -177,6 +187,13 @@ async function deleteRoomRecord(formData: FormData): Promise<ActionState> {
     }
     throw error;
   }
+  await writeAuditLog({
+    centerId: scope.ctx.center.id,
+    actorUserId: scope.ctx.user.id,
+    action: "room.delete",
+    entityType: "Room",
+    entityId: row.id,
+  });
 
   revalidateSettings(parsed.data.locale);
   return { status: "deleted" };

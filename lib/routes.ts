@@ -197,6 +197,8 @@ export const ROUTES = {
   parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
+  // Y20 (D-Y20): everything audited at one branch, support rows marked.
+  adminCenterAudit: (id: string) => `/admin/centers/${id}/audit`,
   // F1: reached from a button on /admin/centers, not from the sidebar.
   adminOrganizations: "/admin/organizations",
   adminOrganization: (id: string) => `/admin/organizations/${id}`,
@@ -210,6 +212,8 @@ export const ROUTES = {
   adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
   adminOwners: "/admin/owners",
   adminWatch: "/admin/watch",
+  // Y20 (D-Y20): every platform.* row and every support-mode row.
+  adminAudit: "/admin/audit",
 } as const;
 
 /**

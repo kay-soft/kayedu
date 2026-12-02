@@ -7,6 +7,11 @@
  * It exercises the real scoping primitives from lib/db/tenant-scope.ts (the
  * same ones lib/db/scoped.ts is built on), creates two throwaway centers,
  * asserts the cross-center reads are denied, and cleans up after itself.
+ *
+ * Y20 (D-Y20) adds §10: a platform admin's support session gives exactly one
+ * relation — its branch — so a support context never reaches another branch
+ * (a named-branch lookup, a scoped read, the Whole Management roll-up), and
+ * the session marks only rows written at its own branch.
  */
 import { join } from "node:path";
 
@@ -20,7 +25,9 @@ import {
   revokeFamilyLink,
 } from "../lib/db/parents.ts";
 import { canInContext, type Permission } from "../lib/auth/permissions.ts";
-import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations.ts";
+import { resolveCenterRelations, resolveOwnerOrgGroups, roleForExperience, type CenterRelation } from "../lib/auth/relations.ts";
+import { endSupportSession, liveSupportSession, startSupportSession } from "../lib/db/support-sessions.ts";
+import { writeAuditRow } from "../lib/db/audit-row.ts";
 import { grantMembershipBranch, loadPermissionGrants } from "../lib/db/permissions.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { confirmGradePromotion, promotionPreview, undoGradePromotion } from "../lib/db/promotion.ts";
@@ -50,6 +57,8 @@ const SLUG_B = "isolation-check-b";
 // F1: a sibling branch in Center A's organization.
 const SLUG_A2 = "isolation-check-a2";
 const ROOT = join(import.meta.dirname, "..");
+// Y20: the platform admin who opens Center A as support.
+const SUPPORT_ADMIN_EMAIL = "isolation-support-admin@kayedu.test";
 
 let failures = 0;
 
@@ -68,6 +77,8 @@ async function cleanup() {
   if (fixtureCenters.length > 0) {
     await deleteAuditRows(prisma, { centerId: { in: fixtureCenters.map((center) => center.id) } });
   }
+  // Y20: support sessions restrict their branch and admin from going.
+  await prisma.supportSession.deleteMany({ where: { admin: { email: SUPPORT_ADMIN_EMAIL } } });
   await prisma.rateLimitBucket.deleteMany({ where: { key: { contains: "isolation-family-" } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "isolation-family-" } } });
   // The sibling first (it shares Center A's organization), then the rest.
@@ -90,6 +101,7 @@ async function cleanup() {
           "isolation-teacher@kayedu.test",
           // F6 — after the centres: its booking (RESTRICT on the User) went with them.
           "isolation-f6-booker@kayedu.test",
+          SUPPORT_ADMIN_EMAIL,
         ],
       },
     },
@@ -192,6 +204,44 @@ async function main() {
   await checkFamilyLinks(centerA.id, centerB.id, userA.id, userB.id);
   await checkGradePromotionIsolation(centerA.id, centerB.id, userA.id);
   await checkSessionBookingIsolation(centerA.id, centerB.id, userA.id, userB.id);
+  await checkSupportModeIsolation(centerA.id, centerB.id, roomA.id, roomB.id);
+}
+
+// ── 10. Y20 (D-Y20): a support context never reaches another branch ─────────
+// `lib/auth/tenant.ts` needs the Next runtime, so this composes what it does:
+// the live session (`liveSupportSession`) → the one support relation
+// (`supportRelation`: the session's branch, OWNER, no Membership) → the
+// lookups every resolver makes on the relation list.
+
+async function checkSupportModeIsolation(centerAId: string, centerBId: string, roomAId: string, roomBId: string) {
+  console.log("\nY20 — support mode reaches one branch only");
+  const admin = await prisma.user.create({
+    data: { email: SUPPORT_ADMIN_EMAIL, firstName: "Support", lastName: "Admin", isPlatformAdmin: true },
+  });
+  check("The admin holds no relation of their own anywhere", (await resolveCenterRelations(prisma, admin.id)).length === 0);
+  const started = await startSupportSession(prisma, { actorUserId: admin.id, centerId: centerAId, reason: "Isolation check" });
+  const live = await liveSupportSession(prisma, admin.id);
+  check("The live support session names Center A", started.ok && live?.centerId === centerAId);
+  if (!live) return;
+  const relations: CenterRelation[] = [
+    { center: live.center, memberships: [], studentProfile: null, roles: ["OWNER"], support: { sessionId: live.id, endsAt: live.endsAt } },
+  ];
+  check("A named-branch lookup for Center B finds nothing (getTenantContextForBranch → null)",
+    relations.find((item) => item.center.id === centerBId) === undefined);
+  check("…and the support relation is a centre-staff OWNER at A", roleForExperience(relations[0], "center") === "OWNER");
+  check("No Whole Management roll-up comes from a support relation", (await resolveOwnerOrgGroups(prisma, relations)).length === 0);
+  const db = scopedWith(prisma, { center: { id: live.center.id }, user: { locale: "en" }, role: "OWNER", isPlatformAdmin: false, settings: null });
+  check("The support context reads Center A's room", (await db.rooms.findById(roomAId))?.id === roomAId);
+  check("The support context cannot read Center B's room by id", (await db.rooms.findById(roomBId)) === null);
+  const rowB = await writeAuditRow(prisma, { centerId: centerBId, actorUserId: admin.id, action: "isolation-check.y20", entityType: "Room", entityId: roomBId });
+  const rowA = await writeAuditRow(prisma, { centerId: centerAId, actorUserId: admin.id, action: "isolation-check.y20", entityType: "Room", entityId: roomAId });
+  check("The session marks a row at its own branch, never one at another",
+    rowA.supportSessionId === live.id && rowA.actorKind === "PLATFORM_SUPPORT" && rowB.supportSessionId === null && rowB.actorKind === "USER");
+  const tenant = readSource(join(ROOT, "lib", "auth", "tenant.ts"));
+  check("While a session lives, getUserCenterRelations returns that one relation and nothing else (static)",
+    /if \(support\) return \[supportRelation\(support\)\];\s*return resolveCenterRelations\(prisma, userId\);/.test(tenant));
+  await endSupportSession(prisma, { actorUserId: admin.id, reason: "EXIT" });
+  check("After Exit nothing is live — the admin reaches no branch", (await liveSupportSession(prisma, admin.id)) === null);
 }
 
 // ── 9. F6: a single-session booking belongs to one branch ──────────────────

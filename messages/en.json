@@ -1517,7 +1517,8 @@
       "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
       "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
-      "invalidBookingMode": "Pick how online booking works."
+      "invalidBookingMode": "Pick how online booking works.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1903,7 +1904,8 @@
       "tooLong": "This value is too long.",
       "alreadyVoided": "This expense was already voided.",
       "futureDate": "An expense can't be dated in the future.",
-      "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first."
+      "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "emptyHint": "Record what the branch spends and it is subtracted from the centre's share in Analytics.",
     "clearFilters": "Clear filters",
@@ -2186,7 +2188,8 @@
       "amountChanged": "The amount changed since this page loaded. Check the row and pay again.",
       "periodSettlementsRetired": "Period settlements are no longer made. Pay each session from the Settlements day view.",
       "listChanged": "This teacher's list changed since it loaded, so nothing was paid. Check it and try again.",
-      "tooManySessions": "That's too many sessions for one payment. Pick a shorter period."
+      "tooManySessions": "That's too many sessions for one payment. Pick a shorter period.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "teacherEmptyHint": "When a branch pays you for a session, it shows here with the day it was paid.",
     "cancelDraft": "Cancel draft",
@@ -4249,6 +4252,15 @@
         "teacher": {
           "pay": "Workbook teacher paid"
         }
+      },
+      "room": {
+        "create": "Room added",
+        "update": "Room changed",
+        "activate": "Room activated",
+        "deactivate": "Room deactivated",
+        "delete": "Room deleted",
+        "link": "Rooms linked",
+        "unlink": "Rooms unlinked"
       }
     },
     "fields": {
@@ -4267,7 +4279,8 @@
       "discountBearer": "Borne by",
       "discountSnapshot": "Discount",
       "discountCenterPartSnapshot": "Branch's part",
-      "discountTeacherPartSnapshot": "Teacher's part"
+      "discountTeacherPartSnapshot": "Teacher's part",
+      "capacity": "Capacity"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -6500,7 +6513,8 @@
       "sessionRescheduled": "This session was moved. Use the new session.",
       "alreadyOffered": "This session already offers that workbook.",
       "notAttached": "That workbook isn't attached to this session.",
-      "tooManyWorkbooks": "Tick at most 10 workbooks at once."
+      "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -6615,6 +6629,80 @@
       "MOVED": "{year} school year: you moved up to the next grade on {date}.",
       "STAYED": "{year} school year: you chose to stay in your grade on {date}.",
       "CHANGED": "{year} school year: you set your grade yourself on {date}."
+    }
+  },
+  "AdminSupport": {
+    "open": {
+      "button": "Open as support",
+      "title": "Open {branch} as support",
+      "description": "Work in this branch's own screens for {minutes} minutes, to fix a problem.",
+      "rules": {
+        "owner": "You act as the branch's Owner, at this branch only.",
+        "money": "Money is read-only: no payments, voids, refunds, discounts, settlements, expenses, workbook sales or teacher payments.",
+        "audit": "Everything you change is audited as KayEdu support. The branch's own Audit trail does not show it.",
+        "ends": "It ends when you press Exit, when you sign out, or after {minutes} minutes."
+      },
+      "reason": "Reason",
+      "reasonHint": "Why you are opening this branch — kept with the session for KayEdu's audit. Up to {max} characters.",
+      "confirm": "Open as support",
+      "cancel": "Cancel"
+    },
+    "errors": {
+      "generic": "Couldn't open support mode. Try again.",
+      "reasonRequired": "Enter the reason.",
+      "reasonTooLong": "The reason is too long.",
+      "forbidden": "Only a platform administrator can do this.",
+      "notFound": "This branch no longer exists.",
+      "supportBranchUnavailable": "Support mode opens only a branch that is onboarding, active or in grace."
+    },
+    "section": {
+      "title": "Support mode",
+      "description": "Open this branch's own screens as its Owner for {minutes} minutes. Money stays read-only and everything is audited for KayEdu.",
+      "liveHere": "You are in support mode here until {time}.",
+      "unavailable": "Support mode opens only a branch that is onboarding, active or in grace.",
+      "continue": "Go to the branch"
+    },
+    "exit": "Exit",
+    "banner": "Support mode — {branch} — ends {time}",
+    "bannerMoney": "Money is read-only.",
+    "audit": {
+      "viewAll": "View all activity",
+      "supportBadge": "KayEdu support",
+      "platformTitle": "Audit",
+      "platformSubtitle": "Every platform action and everything done in support mode, newest first.",
+      "branchTitle": "Branch activity",
+      "branchSubtitle": "Everything audited at {branch}, including KayEdu support, newest first.",
+      "backToBranch": "Back to the branch",
+      "count": "{count, plural, one {{formatted} entry} other {{formatted} entries}}",
+      "noMatches": "Nothing matches these filters",
+      "noMatchesHint": "Try another admin, action or date.",
+      "clear": "Clear filters",
+      "empty": "Nothing has been audited yet.",
+      "columns": {
+        "when": "When",
+        "action": "Action",
+        "branch": "Branch",
+        "who": "Who",
+        "record": "Record"
+      },
+      "noBranch": "No branch",
+      "system": "System",
+      "supportSession": "Support session opened {start} — “{reason}”",
+      "details": "Details"
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter activity",
+      "done": "Done",
+      "reset": "Reset filters",
+      "admin": "Who",
+      "anyone": "Anyone",
+      "branch": "Branch",
+      "anyBranch": "Any branch",
+      "action": "Action",
+      "actionPlaceholder": "e.g. platform.support",
+      "from": "From",
+      "to": "To"
     }
   }
 }

@@ -1,9 +1,8 @@
-import type { Page } from "@playwright/test";
-
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
-import { t, tPattern, type AppLocale } from "./support/i18n";
-import { choose, field, dayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { t, tPattern } from "./support/i18n";
+import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
+import { choose, field, openDialog } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -30,40 +29,6 @@ test("the desk renders, a search finds a seeded student, and profit pages refuse
     await expect(page, `${route} is not the receptionist's`).not.toHaveURL(new RegExp(`/${appLocale}${route}$`));
   }
 });
-
-/** "HH:mm" in Cairo, `offsetMinutes` from now - clamped to the same Cairo day (00:00-23:59). */
-function cairoTime(offsetMinutes: number): string {
-  const format = (at: Date) =>
-    new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Cairo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
-  const now = format(new Date());
-  const shifted = format(new Date(Date.now() + offsetMinutes * 60_000));
-  // A shift that crossed midnight wrapped round the clock: stay on today's side of it.
-  if (offsetMinutes < 0 && shifted > now) return "00:00";
-  if (offsetMinutes > 0 && shifted < now) return "23:59";
-  return shifted;
-}
-
-async function createLiveOneOff(page: Page, locale: AppLocale, title: string) {
-  const tr = (key: string) => t(locale, key);
-  await page.goto(`/${locale}/sessions`);
-  await page.getByRole("button", { name: tr("Sessions.newSession.button"), exact: true }).click();
-  const dialog = openDialog(page);
-  await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
-  await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
-  await choose(dialog, tr("Classes.fields.teacher"), /.+/);
-  await pickDate(dialog, locale, tr("Sessions.newSession.date"), dayFromToday(0));
-  const start = dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true });
-  await start.fill(cairoTime(-15));
-  await start.press("Tab");
-  const end = dialog.getByLabel(tr("Sessions.newSession.endTime"), { exact: true });
-  await end.fill(cairoTime(45));
-  await end.press("Tab");
-  await choose(dialog, tr("RoomSets.room"), /.+/);
-  await dialog.getByLabel(tr("Classes.fields.price"), { exact: true }).fill("100");
-  await submitConfirmingConflicts(dialog, locale, tr("Sessions.newSession.submit"));
-  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
-  return page.url();
-}
 
 test("@write the daily loop: register, check in, switch to Absent (voids), end, receipt, print", async ({ as, appLocale, msg }) => {
   // The session is live from (now - 15 min, clamped to 00:00) to (now + 45 min,
@@ -156,30 +121,6 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await expect(manager.getByText(msg("Students.enrollments.empty"))).toHaveCount(enrolledBefore);
 });
 
-/** Registers a brand-new student (unique last name and phone) from the Students page. */
-async function registerStudent(page: Page, locale: AppLocale, last: string) {
-  const tr = (key: string) => t(locale, key);
-  await page.goto(`/${locale}/students`);
-  await page.getByRole("button", { name: tr("Students.add"), exact: true }).click();
-  const add = openDialog(page);
-  await add.getByLabel(field(tr("People.fields.firstName"))).fill("Dees");
-  await add.getByLabel(field(tr("People.fields.lastName"))).fill(last);
-  await add.getByLabel(field(tr("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
-  await add.getByRole("button", { name: tr("Students.add"), exact: true }).click();
-  await expect(add).toBeHidden();
-}
-
-/** Session mode at the desk: find the student and open their confirm panel. */
-async function openDeskPanel(page: Page, locale: AppLocale, title: string, last: string) {
-  const tr = (key: string) => t(locale, key);
-  await page.goto(`/${locale}/reception`);
-  const card = page.getByRole("listitem").filter({ hasText: title }).first();
-  await card.getByRole("link", { name: tr("Reception.card.startAttending") }).or(card.getByRole("button", { name: tr("Reception.card.startAttending") })).first().click();
-  await expect(page.getByText(tr("Reception.sessionMode.attending")).first()).toBeVisible();
-  await page.getByPlaceholder(tr("Reception.sessionMode.placeholder")).fill(last);
-  await page.getByText(new RegExp(last)).first().click();
-  await expect(page.getByRole("button", { name: tr("Reception.submit"), exact: true })).toBeVisible();
-}
 
 test("@write discounts: a session-wide discount pre-fills at the desk, one student gets their own, roster and receipt show both", async ({ as, appLocale, msg }) => {
   // Y11 (D-Y11). Same live one-time session as the daily loop.

@@ -10,6 +10,7 @@ import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
 import { premiumEndDayError } from "../auth/premium.ts";
+import { SUPPORT_REASON_MAX } from "../support-mode.ts";
 import { visibilityWindowField } from "./settings.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
@@ -379,4 +380,33 @@ export const adminUserGradeSchema = z.object({
     .max(64, "notFound")
     .optional()
     .transform((value) => (value && value.length > 0 ? value : null)),
+});
+
+// ── Support mode (Y20, D-Y20) ───────────────────────────────────────────────
+
+/** "Open as support" on /admin/centers/[id]: the branch and a required reason. */
+export const supportStartSchema = z.object({
+  locale: localeSchema,
+  id: centerId,
+  reason: z
+    .string({ error: "reasonRequired" })
+    .trim()
+    .min(1, "reasonRequired")
+    .max(SUPPORT_REASON_MAX, "reasonTooLong"),
+});
+
+/** The audit pages' filters (/admin/audit, /admin/centers/[id]/audit) — a bad value reads as unset. */
+export const platformAuditParamsSchema = z.object({
+  admin: z.string().trim().min(1).max(64).optional().catch(undefined),
+  branch: z.string().trim().min(1).max(64).optional().catch(undefined),
+  action: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[A-Za-z0-9._-]*$/)
+    .optional()
+    .catch(undefined)
+    .transform((value) => (value && value.length > 0 ? value : undefined)),
+  from: dateKeyField.optional().catch(undefined),
+  to: dateKeyField.optional().catch(undefined),
 });

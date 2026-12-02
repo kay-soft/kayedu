@@ -47,6 +47,7 @@ import {
 } from "@/lib/validation/auth";
 import type { Role, User } from "@prisma/client";
 import { logBestEffort } from "@/lib/log";
+import { endSupportSession } from "@/lib/db/support-sessions";
 import { acceptInvitationFor, invitationProblem, type AcceptInvitationResult } from "@/lib/db/staff-membership";
 import { clearStaleDefaultExperience, resolveDefaultExperience } from "@/lib/auth/default-experience";
 
@@ -304,6 +305,14 @@ export async function resendConfirmationAction(
 
 export async function signOutAction(formData: FormData): Promise<void> {
   const locale = readLocale(formData);
+
+  // Y20 (D-Y20): signing out ends a platform admin's support session — before
+  // the session goes, while the account is still known. Best effort: a
+  // failure never keeps anyone signed in (the session runs out at its end).
+  const user = await getCurrentUser();
+  if (user?.isPlatformAdmin) {
+    await endSupportSession(prisma, { actorUserId: user.id, reason: "SIGN_OUT" }).catch(logBestEffort("support.end.signOut"));
+  }
 
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();

@@ -5,6 +5,7 @@ import type { Prisma, Settlement } from "@prisma/client";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -89,6 +90,7 @@ export async function createSessionSettlementAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = createSessionSettlementSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
@@ -168,6 +170,7 @@ export async function payAllForTeacherAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = payAllForTeacherSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
@@ -216,6 +219,7 @@ export async function createPeriodSettlementAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = createPeriodSettlementSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -275,6 +279,7 @@ export async function approveSettlementAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = settlementIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
@@ -311,6 +316,7 @@ export async function paySettlementAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = settlementIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
@@ -348,6 +354,7 @@ export async function cancelSettlementAction(
   const ctx = await settlementScope();
   if (isPickBranch(ctx)) return ctx;
   if (!ctx) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = settlementIdSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };

@@ -35,6 +35,13 @@ export type AuditRowInput = {
    * everyone else's rows, the teacher's own included.
    */
   onBehalfOfUserId?: string | null;
+  /**
+   * Y20 (D-Y20): set only by the support session's own start and end rows.
+   * Every other row an admin writes in support mode is marked by the database
+   * (the BEFORE INSERT trigger `AuditLog_support_mode`), so no writer has to
+   * remember it; a branch's own people's rows stay USER.
+   */
+  support?: { sessionId: string } | null;
   /** Dotted action name, e.g. "payment.void", "settlement.approve". */
   action: string;
   entityType: string;
@@ -116,6 +123,7 @@ export function auditRowData(input: AuditRowInput): Prisma.AuditLogUncheckedCrea
     centerId: input.centerId,
     actorUserId: input.actorUserId,
     onBehalfOfUserId: input.onBehalfOfUserId ?? null,
+    ...(input.support ? { actorKind: "PLATFORM_SUPPORT" as const, supportSessionId: input.support.sessionId } : {}),
     action: input.action,
     entityType: input.entityType,
     entityId: input.entityId,

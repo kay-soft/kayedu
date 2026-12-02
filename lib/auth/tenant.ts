@@ -25,9 +25,11 @@ import {
   type CenterRelation,
   type Experience,
   type OwnerOrgGroup,
+  type RelationSupport,
 } from "@/lib/auth/relations";
 import { onboardingPath } from "@/lib/auth/onboarding";
 import { loadPermissionGrants } from "@/lib/db/permissions";
+import { liveSupportSession, type LiveSupportSession } from "@/lib/db/support-sessions";
 import { activeChildLinks } from "@/lib/db/parents";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { hasWorkspaceStudentProfile, studentWorkspaceProfiles } from "@/lib/db/workspace-students";
@@ -44,6 +46,9 @@ import {
 import { centerLogoSrc } from "@/lib/storage-paths";
 
 export type { CenterRelation, Experience, OwnerOrgGroup };
+
+/** Y20 (D-Y20): a context built from a live support session. */
+export type TenantSupport = RelationSupport;
 
 /**
  * Everything a request needs to be safely tenant-scoped
@@ -84,6 +89,15 @@ export type TenantContext = {
    * other request.
    */
   rollupOrganizationId: string | null;
+  /**
+   * Y20 (D-Y20): set when a platform admin acts in **support mode** — the
+   * branch is the support session's, the role an OWNER-equivalent with no
+   * `Membership`, `isPlatformAdmin` false (the branch's own view, the
+   * visibility window included). Money actions refuse
+   * `supportReadOnlyMoney`; the database refuses money writes and marks every
+   * audit row (`lib/db/support-sessions.ts`). `null` for everyone else.
+   */
+  support: TenantSupport | null;
 };
 
 /** The role a user acts with at a center when no experience is requested. */
@@ -99,8 +113,41 @@ export function primaryRole(relation: CenterRelation): TenantRole {
  * still takes effect on the very next request (security fix 17, below).
  */
 export const getUserCenterRelations = cache(
-  async (userId: string): Promise<CenterRelation[]> => resolveCenterRelations(prisma, userId),
+  async (userId: string): Promise<CenterRelation[]> => {
+    // Y20 (D-Y20): while the signed-in platform admin's support session is
+    // live, its branch is their one and only relation — an OWNER-equivalent
+    // with no Membership row. Every resolver that reads relations (the
+    // context, a named branch's context, the switcher, the hub) therefore
+    // reaches exactly that branch and no other; `centerId` isolation is
+    // untouched. Only for the signed-in admin themself: their read is cached,
+    // so everyone else pays nothing for it.
+    const current = await getCurrentUser();
+    const support = current?.id === userId && current.isPlatformAdmin ? await getLiveSupport() : null;
+    if (support) return [supportRelation(support)];
+    return resolveCenterRelations(prisma, userId);
+  },
 );
+
+/**
+ * The signed-in platform admin's live support session (Y20), or `null` —
+ * read once per request, and only for a platform admin. Past `endsAt` it is
+ * simply not live (computed per request, no cron — rule 12).
+ */
+export const getLiveSupport = cache(async (): Promise<LiveSupportSession | null> => {
+  const user = await getCurrentUser();
+  if (!user?.isPlatformAdmin) return null;
+  return liveSupportSession(prisma, user.id, new Date());
+});
+
+function supportRelation(session: LiveSupportSession): CenterRelation {
+  return {
+    center: session.center,
+    memberships: [],
+    studentProfile: null,
+    roles: ["OWNER"],
+    support: { sessionId: session.id, endsAt: session.endsAt },
+  };
+}
 
 /**
  * The organizations this user is an Owner of, where the organization actually
@@ -187,9 +234,12 @@ async function buildContext(
     role,
     roles: relation.roles,
     grants,
-    isPlatformAdmin: user.isPlatformAdmin,
+    // Y20: in support mode the admin sees the branch as its Owner does —
+    // the visibility window included.
+    isPlatformAdmin: relation.support ? false : user.isPlatformAdmin,
     experienceDenied,
     rollupOrganizationId: null,
+    support: relation.support ?? null,
   };
 }
 
@@ -226,6 +276,11 @@ export const getTenantContext = cache(
     if (!user) return redirectTo(ROUTES.login);
 
     const relations = await getUserCenterRelations(user.id);
+
+    // Y20 (D-Y20): support mode — the session's branch, whatever the
+    // active-branch cookie says (it never names this branch for an admin).
+    const supportRelationInUse = relations.find((item) => item.support);
+    if (supportRelationInUse) return buildContext(user, supportRelationInUse, experience);
 
     if (relations.length === 0) {
       if (user.isPlatformAdmin) return redirectTo(ROUTES.adminCenters);

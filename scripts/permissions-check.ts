@@ -49,6 +49,13 @@
  *     permission any role can hold (every matrix cell open) is a branch
  *     action, Settings → Branches does not exist; and every branch is created
  *     through the one `provisionBranch` (the platform admin's paths).
+ * 10. (Y20, D-Y20) Support mode: the support relation is an OWNER with no
+ *     Membership at exactly one branch, so its context holds every centre
+ *     action an Owner holds (and nothing platform-wide); it is the admin's only
+ *     relation while the session lives; and money writes are refused — a real
+ *     money writer (`payWorkbookTeacher`) by direct call is rolled back with
+ *     supportReadOnlyMoney, while the branch's own Owner's goes through — and
+ *     every centre money action refuses before writing.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -93,6 +100,8 @@ import {
   savePermissionGrants,
 } from "../lib/db/permissions.ts";
 import { readSource } from "./lib/source.ts";
+import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } from "../lib/db/support-sessions.ts";
+import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
 
 const prisma = await gatePrisma();
 
@@ -122,6 +131,8 @@ async function cleanup() {
   // Y2: part 9 writes audit rows (append-only — the maintenance opt-in).
   const centres = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B] } }, select: { id: true } });
   if (centres.length > 0) await deleteAuditRows(prisma, { centerId: { in: centres.map((centre) => centre.id) } });
+  // Y20: a support session restricts its branch and admin from going.
+  await prisma.supportSession.deleteMany({ where: { admin: { email: { startsWith: "permissions-check-" } } } });
   await prisma.center.deleteMany({
     where: { slug: { in: [SLUG_A, SLUG_B, SLUG_P1_ADMIN, SLUG_P1_SEED, SLUG_P1_BARE] } },
   });
@@ -340,6 +351,104 @@ async function main() {
   checkBranchCreatePermission();
   checkDiscountPermissions();
   checkWorkbookPermissions();
+  await checkSupportMode(centerA.id, centerB.id);
+}
+
+// ── 10. Y20 (D-Y20): support mode — OWNER-equivalent at one branch, money refused ──
+
+async function checkSupportMode(centerId: string, otherCenterId: string) {
+  console.log("\nY20 — support mode is an OWNER at one branch, with money read-only (D-Y20)");
+  const tenant = readSource(join(ROOT, "lib/auth/tenant.ts"));
+  const relationFn = tenant.slice(tenant.indexOf("function supportRelation("), tenant.indexOf("function supportRelation(") + 400);
+  check("The support relation is an OWNER with no Membership row and no student profile, at the session's one branch",
+    /center: session\.center,/.test(relationFn) && /memberships: \[\],/.test(relationFn) && /studentProfile: null,/.test(relationFn) && /roles: \["OWNER"\],/.test(relationFn));
+  const relations = tenant.slice(tenant.indexOf("export const getUserCenterRelations"), tenant.indexOf("export const getLiveSupport"));
+  check("While a support session lives it is the admin's ONLY relation (no other branch resolves)",
+    /if \(support\) return \[supportRelation\(support\)\];/.test(relations) && /current\.isPlatformAdmin/.test(relations));
+  const context = tenant.slice(tenant.indexOf("export const getTenantContext"), tenant.indexOf("export const getTeacherContexts"));
+  check("getTenantContext uses the support relation whatever the active-branch cookie says",
+    context.indexOf("item.support") > -1 && context.indexOf("item.support") < context.indexOf("getActiveCenterId()"));
+  const build = tenant.slice(tenant.indexOf("async function buildContext("), tenant.indexOf("export const getTenantContext"));
+  check("A support context carries the session and reads as the branch's Owner does (isPlatformAdmin false)",
+    /isPlatformAdmin: relation\.support \? false : user\.isPlatformAdmin/.test(build) && /support: relation\.support \?\? null/.test(build));
+
+  // OWNER-equivalent: the role the context resolves holds what an Owner holds.
+  // SEC-45: OWNER holds every non-platform action whatever rows exist — none here.
+  const ownerGrants: PermissionGrants = {};
+  const notHeld = PERMISSIONS.filter((permission) => permission !== "platform.manage" && !can("OWNER", permission, ownerGrants));
+  check("The support role (OWNER) holds every centre action", notHeld.length === 0, notHeld.join(", "));
+  check("…and nothing platform-wide (platform.manage stays the admin console's)", !can("OWNER", "platform.manage", ownerGrants));
+
+  // Money writes are refused — a real writer, by direct call.
+  const admin = await prisma.user.create({
+    data: { firstName: "Support", lastName: "Admin", email: "permissions-check-y20-admin@kayedu.test", locale: "en", isPlatformAdmin: true },
+  });
+  const owner = await prisma.user.create({ data: { firstName: "Own", lastName: "Er", email: "permissions-check-y20-owner@kayedu.test", locale: "en" } });
+  await prisma.membership.create({ data: scopedData(centerId, { userId: owner.id, role: "OWNER" as Role, joinedAt: new Date() }) });
+  const { user: teacher } = await makeTeacher(centerId, "permissions-check-y20-teacher@kayedu.test", "Y20");
+  const workbook = await prisma.$transaction((tx) =>
+    createWorkbook(tx, {
+      centerId,
+      teacherId: teacher.id,
+      actorUserId: owner.id,
+      title: "Y20 workbook",
+      price: 5000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 10,
+      classGroupId: null,
+    }),
+  );
+  check("Fixture: a workbook to pay its teacher for", workbook.ok);
+  if (!workbook.ok) return;
+  const started = await startSupportSession(prisma, { actorUserId: admin.id, centerId, reason: "Permissions check" });
+  check("Fixture: the admin opens the branch as support", started.ok);
+  const pay = (actorUserId: string) =>
+    prisma.$transaction((tx) =>
+      payWorkbookTeacher(tx, { centerId, workbookId: workbook.workbookId, kind: "ADVANCE", amount: 1000, note: null, actorUserId }),
+    );
+  let refusal: unknown = null;
+  try {
+    await pay(admin.id);
+  } catch (error) {
+    refusal = error;
+  }
+  check("A money write by the support admin is refused in the data layer (supportReadOnlyMoney)", isSupportReadOnlyMoneyError(refusal), String(refusal));
+  check("…and rolled back: no teacher payment was kept",
+    (await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: workbook.workbookId } })) === 0);
+  const ownerPaid = await pay(owner.id);
+  check("The branch's own Owner pays as before", ownerPaid.ok);
+  const otherBranch = await prisma.$transaction((tx) =>
+    payWorkbookTeacher(tx, { centerId: otherCenterId, workbookId: workbook.workbookId, kind: "ADVANCE", amount: 1000, note: null, actorUserId: admin.id }),
+  );
+  check("The same workbook is not found from another branch (centerId isolation unchanged)", !otherBranch.ok && otherBranch.error === "notFound");
+  await endSupportSession(prisma, { actorUserId: admin.id, reason: "EXIT" });
+
+  // Every centre money action refuses before writing, with the message the screen shows.
+  const moneyActions: Record<string, string[]> = {
+    "app/[locale]/(center)/sessions/actions.ts": ["setAttendanceAction", "recordPaymentAction", "setSessionDiscountAction", "voidPaymentAction", "refundPaymentAction"],
+    "app/[locale]/(center)/reception/actions.ts": ["checkInAction"],
+    "app/[locale]/(center)/settlements/actions.ts": [
+      "createSessionSettlementAction",
+      "payAllForTeacherAction",
+      "createPeriodSettlementAction",
+      "approveSettlementAction",
+      "paySettlementAction",
+      "cancelSettlementAction",
+    ],
+    "app/[locale]/(center)/expenses/actions.ts": ["createExpenseAction", "voidExpenseAction"],
+    "app/[locale]/(center)/workbooks/actions.ts": ["sellWorkbookAction", "voidWorkbookSaleAction", "payWorkbookTeacherAction"],
+  };
+  for (const [file, names] of Object.entries(moneyActions)) {
+    const source = readSource(join(ROOT, file));
+    for (const name of names) {
+      const start = source.indexOf(`export async function ${name}(`);
+      const end = source.indexOf("\nexport ", start + 10);
+      const body = source.slice(start, end === -1 ? undefined : end);
+      const refusal = body.indexOf("return SUPPORT_READ_ONLY_MONEY");
+      const firstWrite = body.search(/\$transaction|runInTransaction\(/);
+      check(`${name} refuses supportReadOnlyMoney before any write`, start > -1 && refusal > -1 && (firstWrite === -1 || refusal < firstWrite));
+    }
+  }
 }
 
 // ── 9. Y2: removing a former staff member, and the access notices ─────────

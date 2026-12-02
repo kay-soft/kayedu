@@ -27,6 +27,8 @@ const PAGE_SIZE = 50;
 /** Money and status fields an audit row may carry, shown as "before → after". */
 const DIFF_KEYS = [
   "price",
+  // Y20 (D-Y20): a room edit shows its capacity before → after.
+  "capacity",
   "centerShareType",
   "centerShareValue",
   "defaultShareType",

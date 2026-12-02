@@ -175,6 +175,8 @@ const ADMIN_NAV: NavDef[] = [
   { href: ROUTES.adminUsers, labelKey: "users", icon: "users" },
   { href: ROUTES.adminOwners, labelKey: "owners", icon: "owners" },
   { href: ROUTES.adminWatch, labelKey: "watch", icon: "watch" },
+  // Y20 (D-Y20): every platform.* row and every support-mode row.
+  { href: ROUTES.adminAudit, labelKey: "audit", icon: "audit" },
 ];
 
 /**

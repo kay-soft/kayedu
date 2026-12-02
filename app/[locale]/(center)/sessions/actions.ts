@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import {
   changeAttendanceStatus,
   createAttendance,
@@ -293,6 +294,8 @@ export async function setAttendanceAction(
   const mayVoidPayment = ctxCan(ctx, "payment.void");
   if (status === "ABSENT") {
     const activePayment = await db.payments.findActiveForAttendee(existing.id);
+    // Y20 (D-Y20): this change would void a payment — money is read-only in support mode.
+    if (activePayment && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
     if (activePayment && !mayVoidPayment) return FORBIDDEN;
     if (activePayment && !confirmVoid) return { error: "voidConfirmationRequired" };
     if (activePayment && !reason) return { fieldErrors: { reason: "reasonRequired" } };
@@ -646,6 +649,7 @@ export async function recordPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.record")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const fields = Object.fromEntries(formData);
   const parsed = recordPaymentSchema.safeParse(fields);
@@ -759,6 +763,7 @@ export async function setSessionDiscountAction(
   if (isPickBranch(scope)) return scope;
   const { ctx, db } = scope;
   if (!ctxCan(ctx, "session.discount")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = sessionDiscountSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -801,6 +806,7 @@ export async function voidPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.void")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = voidPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -850,6 +856,7 @@ export async function refundPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.refund")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = refundPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };

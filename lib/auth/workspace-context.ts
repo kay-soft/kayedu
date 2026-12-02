@@ -45,6 +45,7 @@ export const getWorkspaceContext = cache(async (workspaceId: string): Promise<Wo
     isPlatformAdmin: false,
     experienceDenied: false,
     rollupOrganizationId: null,
+    support: null,
     workspace: access,
   };
 });

@@ -6,6 +6,7 @@ import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -163,6 +164,7 @@ export async function sellWorkbookAction(
 ): Promise<WorkbookActionState> {
   const scope = await actionScope("workbook.sell");
   if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workbookId, quantity, paymentMethodId, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
@@ -287,6 +289,7 @@ export async function voidWorkbookSaleAction(
 ): Promise<WorkbookActionState> {
   const scope = await actionScope("workbook.sell");
   if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, saleId, reason } = parsed.data;
@@ -315,6 +318,7 @@ export async function payWorkbookTeacherAction(
 ): Promise<WorkbookActionState> {
   const scope = await actionScope("workbook.manage");
   if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookTeacherPaySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workbookId, kind, amount, note } = parsed.data;

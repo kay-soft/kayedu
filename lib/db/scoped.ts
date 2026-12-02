@@ -1343,9 +1343,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     auditLogs: {
+      // Y20 (D-Y20): a branch's own reads never include KayEdu's support rows.
       list: (take = 50) =>
         prisma.auditLog.findMany({
-          where: { centerId },
+          where: { centerId, actorKind: "USER" },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take,
           include: { actor: true },

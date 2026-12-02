@@ -40,6 +40,16 @@
  * actions and nav, and — since W7a — `requirePremium` called only from
  * `lib/db/assistants.ts`).
  *
+ * Y20 (D-Y20) adds §11: support mode — a session starts only for a platform
+ * admin, with a reason, on an accessible branch; it lasts 60 minutes and is
+ * over at its end with no job; Exit and signing out close it; a new one
+ * replaces (or records as EXPIRED) the last; at most one open per admin (the
+ * hand-written partial unique index `SupportSession_one_open_per_admin`);
+ * every row the admin writes at the branch while it is live is marked
+ * PLATFORM_SUPPORT with its session (the database trigger), and its money
+ * writes are refused there; the branch's own Audit trail leaves those rows out
+ * while KayEdu's audit reads show them.
+ *
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
@@ -117,6 +127,21 @@ import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { readSource } from "./lib/source.ts";
+import {
+  SUPPORT_AUDIT_ACTIONS,
+  SUPPORT_READ_ONLY_MONEY_ACTIONS,
+  SUPPORT_SESSION_MINUTES,
+  endSupportSession,
+  isSupportReadOnlyMoneyError,
+  isSupportSessionLive,
+  listPlatformAudit,
+  liveSupportSession,
+  startSupportSession,
+  type PlatformAuditFilters,
+} from "../lib/db/support-sessions.ts";
+import { writeAuditRow } from "../lib/db/audit-row.ts";
+import { loadAuditFeed } from "../lib/db/audit-feed.ts";
+import { supportStartSchema } from "../lib/validation/admin.ts";
 
 const prisma = await gatePrisma();
 
@@ -142,6 +167,18 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y20: support sessions restrict their branch and admin from going — they and their rows go first.
+  const y20Sessions = await prisma.supportSession.findMany({
+    where: { OR: [{ admin: { email: { startsWith: "admin-check-" } } }, { center: { slug: { in: [SLUG_A, SLUG_B] } } }] },
+    select: { id: true },
+  });
+  if (y20Sessions.length > 0) {
+    const ids = y20Sessions.map((row) => row.id);
+    await deleteAuditRows(prisma, { OR: [{ supportSessionId: { in: ids } }, { entityType: "SupportSession", entityId: { in: ids } }] });
+    await prisma.supportSession.deleteMany({ where: { id: { in: ids } } });
+  }
+  await deleteAuditRows(prisma, { action: { startsWith: "y20-check." } });
+  await deleteAuditRows(prisma, { actor: { email: { startsWith: "admin-check-y20-" } } });
   const f1Orgs = await prisma.organization.findMany({ where: { name: F1_ORG_NAME }, select: { id: true } });
   await deleteAuditRows(prisma, { entityType: "Organization", entityId: { in: f1Orgs.map((org) => org.id) } });
   await prisma.center.deleteMany({
@@ -585,6 +622,7 @@ async function main() {
   await checkOrganizationsAndLimits(admin.id, centerA.organizationId);
   await checkPremium(admin.id, centerA.id);
   await checkAdminUsers(admin.id, centerA.id);
+  await checkSupportMode(admin.id, centerA.id, centerB.id);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -1269,7 +1307,7 @@ async function checkAdminUsers(adminId: string, centerId: string) {
 
   // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
-  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
+  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
   const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
     (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
   );
@@ -1296,6 +1334,198 @@ async function checkAdminUsers(adminId: string, centerId: string) {
   const adminPages = sourceFiles("app/[locale]/(admin)/admin/users").concat(sourceFiles("app/[locale]/(admin)/admin/watch"), ["lib/db/admin-users.ts"]);
   check("Nothing on the admin's user pages reads an assessment answer, an option's correctness or an attempt (rule 11)",
     adminPages.every((file) => !/assessmentAnswer|assessmentOption|isCorrect|assessmentAttempt/.test(stripComments(readSource(join(process.cwd(), file))))));
+}
+
+
+// ── 11. Y20 (D-Y20): support mode ───────────────────────────────────────────
+
+async function checkSupportMode(adminId: string, centerId: string, otherCenterId: string) {
+  console.log("\nY20 — support mode: sessions, expiry, exit, audit, money read-only (D-Y20)");
+  const owner = await prisma.user.create({ data: { firstName: "Sara", lastName: "Owner", email: "admin-check-y20-owner@kayedu.test", locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId, role: "OWNER" } });
+  const otherAdmin = await prisma.user.create({
+    data: { firstName: "Second", lastName: "Admin", email: "admin-check-y20-admin2@kayedu.test", locale: "en", isPlatformAdmin: true },
+  });
+  const reason = "Owner reports the rooms page shows a deleted room";
+
+  // ── 11a. Who may start one, and the reason ────────────────────────────────
+  for (const actor of [{ label: "no actor", id: "" }, { label: "a centre OWNER", id: owner.id }]) {
+    const refused = await startSupportSession(prisma, { actorUserId: actor.id, centerId, reason });
+    check(`Support mode is refused to ${actor.label} (forbidden)`, !refused.ok && refused.error === "forbidden");
+  }
+  const blank = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason: "   " });
+  check("A support session needs a reason (reasonRequired)", !blank.ok && blank.error === "reasonRequired");
+  const long = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason: "x".repeat(501) });
+  check("A reason over 500 characters is refused (reasonTooLong)", !long.ok && long.error === "reasonTooLong");
+  check("The form refuses an empty reason too",
+    !supportStartSchema.safeParse({ locale: "en", id: centerId, reason: " " }).success &&
+      supportStartSchema.safeParse({ locale: "en", id: centerId, reason }).success);
+  await prisma.center.update({ where: { id: otherCenterId }, data: { lifecycleState: "SUSPENDED" } });
+  const suspended = await startSupportSession(prisma, { actorUserId: adminId, centerId: otherCenterId, reason });
+  check("A suspended branch cannot be opened as support (branchUnavailable)", !suspended.ok && suspended.error === "branchUnavailable");
+  await prisma.center.update({ where: { id: otherCenterId }, data: { lifecycleState: "ACTIVE" } });
+  check("No session row was written by a refusal", (await prisma.supportSession.count({ where: { adminUserId: adminId } })) === 0);
+
+  // ── 11b. Start: 60 minutes, the start row, the reason on the session only ─
+  const started = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  check("A platform admin opens the branch as support", started.ok);
+  if (!started.ok) return;
+  const session = started.session;
+  check(`It lasts ${SUPPORT_SESSION_MINUTES} minutes from its start`,
+    session.endsAt.getTime() - session.startedAt.getTime() === SUPPORT_SESSION_MINUTES * 60_000 && session.endedAt === null);
+  check("The reason is kept on the session", session.reason === reason);
+  const startRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.start, entityId: session.id } });
+  check("platform.support.start is audited on the branch, marked PLATFORM_SUPPORT with its session",
+    startRow?.centerId === centerId && startRow.actorUserId === adminId && startRow.actorKind === "PLATFORM_SUPPORT" && startRow.supportSessionId === session.id);
+  check("The start row carries no reason (D-20)",
+    forbiddenAuditKey(startRow?.after) === null && !JSON.stringify(startRow?.after ?? {}).includes(reason));
+
+  // ── 11c. Live until its end — computed, no job ────────────────────────────
+  const live = await liveSupportSession(prisma, adminId, new Date(session.startedAt.getTime() + 1000));
+  check("The session is live for its admin, with its branch", live?.id === session.id && live.center.id === centerId);
+  check("Nobody else has a live session from it", (await liveSupportSession(prisma, otherAdmin.id)) === null && (await liveSupportSession(prisma, owner.id)) === null);
+  const lastMs = new Date(session.endsAt.getTime() - 1);
+  check("Live one millisecond before its end; over at its end (no job, rule 12)",
+    (await liveSupportSession(prisma, adminId, lastMs))?.id === session.id &&
+      (await liveSupportSession(prisma, adminId, session.endsAt)) === null &&
+      isSupportSessionLive(session, lastMs) && !isSupportSessionLive(session, session.endsAt));
+
+  // ── 11d. Every row the admin writes there is a support row ─────────────────
+  const adminRow = await writeAuditRow(prisma, { centerId, actorUserId: adminId, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  check("A write by the admin at the branch is marked PLATFORM_SUPPORT with the session, by the database",
+    adminRow.actorKind === "PLATFORM_SUPPORT" && adminRow.supportSessionId === session.id);
+  const ownerRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  check("The branch's own Owner's row stays USER", ownerRow.actorKind === "USER" && ownerRow.supportSessionId === null);
+  const elsewhere = await writeAuditRow(prisma, { centerId: otherCenterId, actorUserId: adminId, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  check("A row at another branch is never marked with this session", elsewhere.actorKind === "USER" && elsewhere.supportSessionId === null);
+  let forged = false;
+  try {
+    await prisma.auditLog.create({ data: { centerId, actorUserId: owner.id, action: "y20-check.forged", entityType: "Room", entityId: randomUUID(), actorKind: "PLATFORM_SUPPORT" } });
+    forged = true;
+  } catch {
+    forged = false;
+  }
+  check("A PLATFORM_SUPPORT row without its session is refused (AuditLog_actor_kind_check)", !forged);
+  let flipped = false;
+  try {
+    await prisma.auditLog.update({ where: { id: adminRow.id }, data: { actorKind: "USER", supportSessionId: null } });
+    flipped = true;
+  } catch {
+    flipped = false;
+  }
+  check("A support row can never be turned back into USER (append-only)", !flipped);
+
+  // ── 11e. Money is read-only — refused by the database ─────────────────────
+  for (const action of [...SUPPORT_READ_ONLY_MONEY_ACTIONS, "settlement.pay", "settlement.create", "settlement.adjust"]) {
+    let refusal: unknown = null;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await writeAuditRow(tx, { centerId, actorUserId: adminId, action, entityType: "Payment", entityId: randomUUID() });
+      });
+    } catch (error) {
+      refusal = error;
+    }
+    check(`${action} by the admin in support mode is refused (supportReadOnlyMoney)`, isSupportReadOnlyMoneyError(refusal), String(refusal));
+  }
+  const ownerMoney = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.void", entityType: "Payment", entityId: randomUUID() });
+  check("The branch's own Owner still voids (the refusal is the support session's alone)", ownerMoney.actorKind === "USER");
+  const migration = readSource(join(process.cwd(), "prisma/migrations/20261202140000_y20_support_mode/migration.sql"));
+  const sqlList = migration.slice(migration.indexOf("IF NEW.\"action\" IN ("), migration.indexOf("RAISE EXCEPTION 'supportReadOnlyMoney"));
+  const sqlActions = [...sqlList.matchAll(/'([a-z.]+)'/g)].map((match) => match[1]).filter((action) => action !== "settlement.%");
+  check("The database's money list is exactly SUPPORT_READ_ONLY_MONEY_ACTIONS (+ settlement.*)",
+    JSON.stringify([...sqlActions].sort()) === JSON.stringify([...SUPPORT_READ_ONLY_MONEY_ACTIONS].sort()) && /LIKE 'settlement\.%'/.test(sqlList),
+    sqlActions.join(", "));
+
+  // ── 11f. The branch's own trail leaves support rows out; KayEdu's shows them ─
+  const feed = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 });
+  const feedIds = new Set(feed.entries.map((entry) => entry.id));
+  check("The branch's own Audit trail shows its Owner's row and none of the support rows",
+    feedIds.has(ownerRow.id) && !feedIds.has(adminRow.id) && !feedIds.has(startRow?.id ?? "") &&
+      feed.entries.every((entry) => entry.action !== SUPPORT_AUDIT_ACTIONS.start));
+  const noFilters: PlatformAuditFilters = { actorUserId: null, centerId: null, action: null, from: null, to: null };
+  const platform = await listPlatformAudit(prisma, { actorUserId: adminId, scope: "platform", filters: { ...noFilters, centerId }, page: 1 });
+  const platformIds = new Set(platform.ok ? platform.rows.map((row) => row.id) : []);
+  check("/admin/audit shows the support rows and the platform rows, not the Owner's own",
+    platformIds.has(adminRow.id) && platformIds.has(startRow?.id ?? "") && !platformIds.has(ownerRow.id));
+  const supportShown = platform.ok ? platform.rows.find((row) => row.id === adminRow.id) : undefined;
+  check("A support row names its session and the reason typed (from the session, not the row)", supportShown?.support?.id === session.id && supportShown.support.reason === reason);
+  const branchAudit = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: noFilters, page: 1 });
+  const branchIds = new Set(branchAudit.ok ? branchAudit.rows.map((row) => row.id) : []);
+  check("The branch's admin audit page shows everything there, support rows marked",
+    branchIds.has(adminRow.id) && branchIds.has(ownerRow.id) && !branchIds.has(elsewhere.id) &&
+      (branchAudit.ok ? branchAudit.rows.find((row) => row.id === adminRow.id)?.actorKind : null) === "PLATFORM_SUPPORT");
+  const byAction = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, action: "platform.support" }, page: 1 });
+  check("The action filter matches an action's start", byAction.ok && byAction.rows.length > 0 && byAction.rows.every((row) => row.action.startsWith("platform.support")));
+  for (const actor of ["", owner.id]) {
+    const refused = await listPlatformAudit(prisma, { actorUserId: actor, scope: "platform", filters: noFilters, page: 1 });
+    check(`KayEdu's audit is refused to ${actor ? "a centre OWNER" : "no actor"}`, !refused.ok);
+  }
+
+  // ── 11g. Exit ends it ──────────────────────────────────────────────────────
+  const exited = await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  const closed = await prisma.supportSession.findUnique({ where: { id: session.id } });
+  check("Exit closes the session (EXIT, now) and nothing is live", exited.closed.length === 1 && closed?.endReason === "EXIT" && closed.endedAt !== null && (await liveSupportSession(prisma, adminId)) === null);
+  const endRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.end, entityId: session.id } });
+  check("platform.support.end is audited with the end reason, marked with its session",
+    endRow?.actorKind === "PLATFORM_SUPPORT" && endRow.supportSessionId === session.id && (endRow.after as { endReason?: string } | null)?.endReason === "EXIT");
+  check("Exit with nothing open changes nothing", (await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" })).closed.length === 0);
+  let reopened = false;
+  try {
+    await prisma.supportSession.update({ where: { id: session.id }, data: { endedAt: null, endReason: null } });
+    reopened = true;
+  } catch {
+    reopened = false;
+  }
+  check("A closed session never reopens (SupportSession_close_only)", !reopened);
+
+  // ── 11h. Sign-out, replacement, expiry, one open per admin ────────────────
+  const second = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const signedOut = await endSupportSession(prisma, { actorUserId: adminId, reason: "SIGN_OUT" });
+  check("Signing out closes it (SIGN_OUT)", second.ok && signedOut.closed[0]?.endReason === "SIGN_OUT");
+  const third = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const fourth = await startSupportSession(prisma, { actorUserId: adminId, centerId: otherCenterId, reason });
+  const replaced = third.ok ? await prisma.supportSession.findUnique({ where: { id: third.session.id } }) : null;
+  check("Opening another branch replaces the live session (REPLACED) — one branch at a time", fourth.ok && replaced?.endReason === "REPLACED");
+  check("Only the newest is live, at the other branch", (await liveSupportSession(prisma, adminId))?.centerId === otherCenterId);
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  const past = new Date(Date.now() - (SUPPORT_SESSION_MINUTES + 5) * 60_000);
+  const stale = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason, now: past });
+  check("A session started over an hour ago is not live now", stale.ok && (await liveSupportSession(prisma, adminId)) === null);
+  await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const expired = stale.ok ? await prisma.supportSession.findUnique({ where: { id: stale.session.id } }) : null;
+  check("The next one records it EXPIRED at its own end", expired?.endReason === "EXPIRED" && expired.endedAt?.getTime() === expired.endsAt.getTime());
+  let secondOpen = false;
+  try {
+    await prisma.supportSession.create({ data: { adminUserId: adminId, centerId, reason, endsAt: new Date(Date.now() + 60_000) } });
+    secondOpen = true;
+  } catch {
+    secondOpen = false;
+  }
+  check("At most one open session per admin (SupportSession_one_open_per_admin)", !secondOpen);
+  const index = await prisma.$queryRaw<{ indexdef: string }[]>`
+    SELECT indexdef FROM pg_indexes WHERE indexname = 'SupportSession_one_open_per_admin'`;
+  check("The hand-written partial unique index exists (CLAUDE.md rule 7)",
+    index.length === 1 && /UNIQUE/i.test(index[0].indexdef) && /"endedAt" IS NULL/.test(index[0].indexdef), index[0]?.indexdef ?? "missing");
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+
+  // ── 11i. Statics ───────────────────────────────────────────────────────────
+  const supportActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/support-actions.ts")));
+  const supportExports = [...supportActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Both support actions start with requirePlatformAdmin()",
+    supportExports.length === 2 && supportExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    supportExports.map(([, name]) => name).join(", "));
+  const auth = stripComments(readSource(join(process.cwd(), "app/[locale]/(auth)/actions.ts")));
+  const signOut = auth.slice(auth.indexOf("export async function signOutAction"));
+  check("Signing out ends the support session before the sign-out",
+    /endSupportSession\(prisma, \{ actorUserId: user\.id, reason: "SIGN_OUT" \}\)/.test(signOut) &&
+      signOut.indexOf("endSupportSession(") < signOut.indexOf("supabase.auth.signOut()"));
+  for (const page of ["audit/page.tsx", "centers/[id]/audit/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const centerPage = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/[id]/page.tsx")));
+  check("The branch's admin page keeps the Settings card's \"Allow teacher assistants\" (Y5) and offers Open as support",
+    /<BranchSettingsForm[\s\S]*?allowTeacherAssistants=/.test(centerPage) && /<SupportOpenButton /.test(centerPage));
 }
 
 main()
