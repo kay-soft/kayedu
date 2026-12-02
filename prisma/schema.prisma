@@ -296,6 +296,20 @@ enum NotificationKind {
   // Y2 (D-Y02): this person's access at a branch changed. Payload {centerId,
   // access}: access is their role there now, or "removed".
   ACCESS_CHANGED
+  // Y18 (D-Y18): the school year of the student's account grade has ended —
+  // computed on read, one per (system, year). Payload {systemId, yearKey}:
+  // yearKey is the four-digit year the school year ended in. No centerId.
+  GRADE_YEAR_END
+}
+
+// Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
+// <next grade>"; STAYED — "Stay in <grade>"; CHANGED — they set their account
+// grade themselves (Account → Study details or onboarding) while the year was
+// current, which answers the prompt too.
+enum YearDecision {
+  MOVED
+  STAYED
+  CHANGED
 }
 
 // W8b (D-W39): a workspace student invitation's state. At most one PENDING
@@ -425,6 +439,8 @@ model User {
   // W10 (D-W43) — workspace share codes this teacher issued / this account redeemed.
   workspaceShareCodesIssued WorkspaceShareCode[] @relation("WorkspaceShareCodeCreatedBy")
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
+  // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
+  yearDecisions             StudentYearDecision[]
 }
 
 /**
@@ -838,13 +854,43 @@ model CatalogEducationSystem {
   // never read at payment time, so changing it moves zero existing classes
   // and zero recorded payments.
   defaultFixedCenterShare Int      @default(0)
+  // Y18 (D-Y18): the day this system's school year ends, set by the platform
+  // admin at /admin/catalog — both null = no year-end prompt for this system;
+  // both set or both null (a CHECK). From that day each year, a student whose
+  // account grade is in this system and has a next grade is asked once whether
+  // to move up (lib/school-year.ts). Not per branch: branches keep their own
+  // promotion (Y7).
+  yearEndMonth            Int?
+  yearEndDay              Int?
   active                  Boolean  @default(true)
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  grades      CatalogGrade[]
-  selections  CenterCatalogSelection[]
-  classGroups ClassGroup[]
+  grades        CatalogGrade[]
+  selections    CenterCatalogSelection[]
+  classGroups   ClassGroup[]
+  yearDecisions StudentYearDecision[]
+}
+
+// Y18 (D-Y18): a student's answer to one school year's end — global, like
+// `User.gradeId` (the account grade, the student's own statement; no
+// centerId). Written by lib/db/school-year.ts only: "Move" (with the account
+// grade change, on one transaction), "Stay", or the student setting their
+// grade themselves. "Remind me later" writes nothing. One per user, system and
+// year; `yearKey` is the calendar year the school year ended in (2026 = the
+// 2025/26 year).
+model StudentYearDecision {
+  id       String                 @id @default(uuid())
+  userId   String
+  user     User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  systemId String
+  system   CatalogEducationSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  yearKey  Int
+  decision YearDecision
+  at       DateTime               @default(now())
+
+  @@unique([userId, systemId, yearKey])
+  @@index([systemId])
 }
 
 model CatalogGrade {

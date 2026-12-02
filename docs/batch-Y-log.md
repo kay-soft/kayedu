@@ -24,7 +24,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
 | Y15 | Discover and Explore: whole-card links, equal cards, branch pages with an address and map, a Branch filter, each branch's own names, the next 3 sessions | done | `20261201160000_y15_branch_location` |
 | Y16 | Teacher profiles; revision sessions anyone can book; a Revisions tab on Discover and Explore | done | `20261201180000_y16_revisions_teacher_profiles` |
 | Y17 | My classes; the student's own clash warnings; the parent's read-only mirror | done | — |
-| Y18 | *(title set when the prompt lands)* | pending | — |
+| Y18 | The school year's end: asked once a year whether to move up a grade | stopped (the dev deploy failed: P1001, dev database unreachable) | `20261202100000_y18_school_year_end` (staging only) |
 | Y19 | *(title set when the prompt lands)* | pending | — |
 | Y20 | *(title set when the prompt lands)* | pending | — |
 | Y21 | *(title set when the prompt lands)* | pending | — |
@@ -962,3 +962,33 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
   - **Explore's signed-in Enrol has no clash check** (decision 6). Say if a signed-in visitor on Explore should be sent to the Discover class page to enrol instead.
   - **Leaving from a class page** re-renders that page (now not theirs → 404) for a moment before the move back to My classes; if it flickers, the follow-up is to skip the class-layout revalidation there.
   - `check:workspaces` was not edited: My classes reads profiles through `studentBranches`. If CP2 prefers My classes listed as a named reader in that gate, that's a one-line addition.
+
+---
+
+## Y18 — The school year's end: asked once a year whether to move up a grade
+- Status: **stopped** — STOP condition (c), a migration failed. Step (1) `npm run db:deploy:staging` applied `20261202100000_y18_school_year_end` to staging. Step (2), `npx prisma migrate deploy` with `KAYEDU_ENV` unset (the dev project in `.env`), failed before applying anything:
+  ```
+  Datasource "db": PostgreSQL database "postgres", schema "public" at "aws-0-eu-central-1.pooler.supabase.com:5432"
+  69 migrations found in prisma/migrations
+  Error: P1001
+  Can't reach database server at `aws-0-eu-central-1.pooler.supabase.com:5432`
+  ```
+  The read-only `migrate diff --from-url <DIRECT_URL>` against the same host had connected a few minutes earlier, so this looks like a transient network or pooler outage, not a problem with the SQL (staging took it). Per the prompt it was **not retried** and no other command was tried. Step (3) `npx prisma generate` ran (the client now knows the new schema).
+- Testing items: not numbered in the prompt (the year-end grade prompt).
+- What changed: nothing a user would see yet. Only the schema and the migration are in place; no application code, gate, spec, seed or doc (other than this log) was changed.
+- Decisions taken (D-Y18): none recorded yet. Choices already made in the migration, for review:
+  1. `yearKey` is the **calendar year the school year ended in** (`Int`; 2026 = the 2025/26 year), CHECK 2000–9999.
+  2. `StudentYearDecision.decision` is a new enum `YearDecision { MOVED, STAYED, CHANGED }` — `CHANGED` is planned for a student who sets their account grade themselves (Study details or onboarding) while the year is current, so they are not asked again about a year they already answered (and a new sign-up is not asked about the year end before they joined). Say if you want only MOVED/STAYED.
+  3. `CatalogEducationSystem_year_end_check`: both parts null, or month 1–12 and a real day of that month (29 Feb allowed; planned to read as the 28th in a non-leap year).
+  4. The notification payload CHECK (`Notification_payload_ids_only_check`, dropped and re-created as in Y2) allows one more non-id key, `yearKey` — a four-digit string, `GRADE_YEAR_END` only. Its other key, `systemId`, is a uuid like every id.
+  5. `StudentYearDecision` cascades on the user and the system; no `centerId` (global, like `User.gradeId`).
+- Migration: `20261202100000_y18_school_year_end` — **applied to staging only; NOT applied to dev** (P1001 above). The read-only diff against dev held no `DROP INDEX` to remove; no new hand-written index (CLAUDE.md rule 7 unchanged).
+- Seed: none.
+- Checks run: `npx prisma validate` -> pass; `npm run db:deploy:staging` -> applied; `npx prisma migrate deploy` (dev) -> **P1001, failed**; `npx prisma generate` -> pass. Not run: `tsc`, `eslint` (no code changed). Edited, not run: none.
+- Assertions changed: none.
+- Docs changed: this log only.
+- Manual checks: none yet.
+- For review:
+  - **To resume:** once the dev database is reachable, run `npx prisma migrate deploy` in a shell without `KAYEDU_ENV` (it applies only `20261202100000_y18_school_year_end`), then re-run Y18 — it will find the schema and migration already in place and continue with the code, gates, spec, seed and docs.
+  - Staging and dev now differ by this one migration until then; nothing reads the new columns or table yet, so neither environment behaves differently.
+
