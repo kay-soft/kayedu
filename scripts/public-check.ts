@@ -299,7 +299,14 @@ check("a signed-out visitor to / lands on Explore", /if \(!identity\) redirect\(
 
 const discover = code("app/[locale]/(student)/student/discover/page.tsx");
 const discoverClass = code("app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx");
-check("Discover reuses the shared ClassCard and ClassDetail (no fork)", /<ClassCard\b/.test(discover) && /<ClassDetail\b/.test(discoverClass));
+// Y15 (D-Y15): the page renders its cards through DiscoverCardGrid, which renders the shared ClassCard.
+const discoverGrid = code("app/[locale]/(student)/student/discover/discover-card-grid.tsx");
+check(
+  "Discover reuses the shared ClassCard and ClassDetail (no fork)",
+  (/<ClassCard\b/.test(discover) || (/<DiscoverCardGrid\b/.test(discover) && /<ClassCard\b/.test(discoverGrid))) &&
+    /from "@\/components\/explore\/class-card"/.test(discoverGrid) &&
+    /<ClassDetail\b/.test(discoverClass),
+);
 
 // ── 6. Images (U9) ───────────────────────────────────────────────────────────
 console.log("\nClass and teacher images");

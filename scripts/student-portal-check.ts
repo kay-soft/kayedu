@@ -109,6 +109,8 @@ async function cleanup() {
   await prisma.center.deleteMany({
     where: { slug: { in: [SLUG_A, SLUG_B, ...Object.values(PUBLIC_SLUGS), "student-portal-check-pub-personal"] } },
   });
+  // The PERSONAL fixture's organization names its teacher as owner (ON DELETE RESTRICT): it goes first.
+  await prisma.organization.deleteMany({ where: { name: "student-portal-check-pub-personal" } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "student-portal-check-" } } });
   // F4 fixture grades are global catalog rows — they do not cascade away with the centres.
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: "Student-Portal-Check" } } });
@@ -1307,7 +1309,8 @@ async function checkPublicCatalog() {
       name: "student-portal-check-pub-personal",
       kind: "PERSONAL",
       lifecycleState: "ACTIVE",
-      organization: { create: { name: "student-portal-check-pub-personal" } },
+      // A PERSONAL centre belongs to its teacher's personal organization (W8a CHECK).
+      organization: { create: { name: "student-portal-check-pub-personal", ownerUserId: teacher.id } },
       settings: { create: { publicListing: true } },
     },
   });

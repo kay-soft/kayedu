@@ -116,7 +116,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
   // M18 (spec §4.3 item 4): a self-registered student's `StudentProfile` is
   // an auto-seeded stub (name/email/phone/altPhone only, from
   // `ensureStudentProfile`) until they complete it themselves — never a
-  // permanent stub. Every /student/* request goes through this layout, so
+  // permanent stub. Every request under /student goes through this layout, so
   // gating here (by substituting the form for `children`, not redirecting)
   // covers the whole route group with no pathname check needed, and a
   // receptionist-added student (whose profile is already whole,

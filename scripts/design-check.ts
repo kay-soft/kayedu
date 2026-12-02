@@ -353,6 +353,8 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/family/join/page.tsx": "auth screen (F3, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/assistant-join/page.tsx": "auth screen (W7a, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/workspace-join/page.tsx": "auth screen (W10, guests too) — AuthCard carries the heading",
+  "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
+  "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
@@ -672,6 +674,9 @@ const VOID_ACTION_ALLOWLIST: Record<string, string> = {
   selectCenterAction: "ends in redirect() into the chosen branch",
   selectTeacherBranchAction: "ends in redirect() back into the teacher portal (U7)",
   switchExperienceAction: "ends in redirect() into the chosen experience's landing page (W5)",
+  exitSupportAction: "ends in redirect() to the branch's admin page (Y20); the banner's Exit has nothing to report back",
+  remindYearLaterAction:
+    "sets this sign-in's cookie only (Y18, D-Y18): it writes no row and has no refusal to report; the page re-renders without the dialog, or redirects to `next`",
 };
 
 function checkActionsReturnResults() {

@@ -351,14 +351,16 @@ test("@write users: find by phone, ban and unban, temporary password forces a ch
     // Unban: their next request reaches the app again.
     await admin.getByRole("button", { name: msg("AdminUsers.unban.open"), exact: true }).click();
     await openDialog(admin).getByRole("button", { name: msg("AdminUsers.unban.confirm"), exact: true }).click();
-    await expect(admin.getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true })).toHaveCount(0);
+    // The badge goes; the ban stays in "Recent platform activity" (its label is also "Banned").
+    await expect(admin.locator('[data-slot="badge"]').getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true })).toHaveCount(0);
     await page.goto(`/${appLocale}/account?from=hub`);
     await expect(page).not.toHaveURL(/\/account-suspended/);
 
     // A temporary password, shown once; it signs in, and the change comes before anything else.
     await admin.getByRole("button", { name: msg("AdminUsers.temporaryPassword.open"), exact: true }).click();
     await openDialog(admin).getByRole("button", { name: msg("AdminUsers.temporaryPassword.confirm"), exact: true }).click();
-    const passwordField = admin.getByLabel(msg("AdminUsers.temporaryPassword.label"));
+    // Exact: the confirm dialog is labelled "Set a temporary password for …?", which a substring match also finds.
+    const passwordField = admin.getByLabel(msg("AdminUsers.temporaryPassword.label"), { exact: true });
     await expect(passwordField).toHaveValue(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
     const temporary = await passwordField.inputValue();
 
@@ -410,8 +412,10 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
   const manager = await as("manager");
   const title = `${tag} Support`;
   const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
-  await registerStudent(manager, appLocale, tag);
-  await openDeskPanel(manager, appLocale, title, tag);
+  // Its own surname, not the title's tag: the desk picks the first text matching it (as in reception.spec).
+  const student = uniqueTag("Sus");
+  await registerStudent(manager, appLocale, student);
+  await openDeskPanel(manager, appLocale, title, student);
   await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
   await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
 
@@ -461,16 +465,19 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
     // Money is read-only: switching the paid student to Absent (a void) is refused.
     await admin.goto(sessionPath);
     await expectHealthy(admin, appLocale);
-    const row = admin.getByRole("listitem").filter({ hasText: tag }).first();
+    const row = admin.getByRole("listitem").filter({ hasText: student }).first();
     await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
     const voidDialog = openDialog(admin);
     await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: support must not void");
     await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();
     await expect(admin.getByText(msg("Sessions.errors.supportReadOnlyMoney")).first()).toBeVisible();
     const payment = await db.payment.findFirstOrThrow({
-      where: { centerId: downtown.id, sessionAttendee: { studentProfile: { lastName: tag } } },
+      where: { centerId: downtown.id, sessionAttendee: { studentProfile: { lastName: student } } },
     });
     expect(payment.voided).toBe(false);
+    // The refusal shows inside the still-open dialog; close it so the page behind is reachable again.
+    await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.cancel"), exact: true }).click();
+    await expect(voidDialog).toBeHidden();
 
     // Exit: back on the branch's admin page, the session closed.
     await banner.getByRole("button", { name: msg("AdminSupport.exit"), exact: true }).click();

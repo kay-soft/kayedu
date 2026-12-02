@@ -81,6 +81,16 @@ Branch cards had hover but **no selected state** — the branch you are already 
 **W8b:** a pending workspace invitation (D-W39) shows as a card above the choices — an amber-tinted `article` with an Invitation badge, "<teacher> invited you to their private classes in “<workspace>”", one line of what Confirm does, and **Cancel** (outline) / **Confirm** (primary), 44px, full width and stacked below `sm`; Cancel turns the card into a one-line "You declined…" status in place, Confirm opens the student calendar. While one is pending the hub no longer skips straight to a single experience.
 **W10:** a last choice card, **Join a private class** ("Have a code from a teacher? Enter it here"), in the idle choice style with a graduation-cap mark and the chevron, opening `/workspace-join` (D-W43).
 
+## Restricted (route group `(restricted)`, Y19)
+
+Both pages render in the signed-out frame (`AuthFrame`) with the language toggle only; `AuthCard` carries the heading, so they are `PageHeader`-exempt like the auth screens (`check:design`). The group has its own `error.tsx` and `not-found.tsx`.
+
+### `app/[locale]/(restricted)/account-suspended/page.tsx` — **Y19 (new)**
+"Your account is suspended": the reason in a red block with a `Ban` icon, "Contact KayEdu…", and an outline full-width **Sign out**. One column at every width, 44px. `04-design-system.md` §11.50.
+
+### `app/[locale]/(restricted)/change-password/page.tsx` — **Y19 (new)**
+"Choose a new password": `NewPasswordField` with its live checklist, a confirm field (kept form), **Save and continue** full width and a ghost **Sign out**. One column, 44px. §11.50.
+
 ## Account (every experience)
 
 ### `app/[locale]/account/page.tsx`
@@ -350,6 +360,15 @@ Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. T
 ### `app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx` — **F5 (new)**
 A Discover class on the shared `ClassDetail` (the Explore class page's body) under Discover's own rules — any accessible branch, blocks hide it — with the student's own status and the same `ReserveButton`. `PageHeader` with a back link to Discover.
 
+### `app/[locale]/(student)/student/discover/[centerId]/page.tsx` — **Y15 (new)**
+The signed-in branch page: `PageHeader` (logo as `leading`, back to Discover), `BranchLocation` (address and Open in Maps, stacked on a phone), the branch's classes full width in the shared card grid, then the Teachers card. `04-design-system.md` §11.46.
+
+### `app/[locale]/(student)/student/discover/[centerId]/revisions/[sessionId]/page.tsx` — **Y16 (new)**
+The revision page under Discover's rules: the shared `RevisionDetail` (facts and **Book a seat**, stacked at 375px) with the student's own booking state. §11.47.
+
+### `app/[locale]/(student)/student/discover/teachers/[teacherUserId]/page.tsx` — **Y16 (new)**
+The teacher profile under Discover's rules (accessible branches only, blocks respected): the same layout as Explore's profile. §11.47.
+
 ### `app/[locale]/(student)/student/reservations/page.tsx`
 `CardContent … pt-6` double padding. **R10a:** removed.
 
@@ -460,6 +479,24 @@ Consistent. No change.
 ### `app/[locale]/(admin)/admin/teachers/page.tsx` — **W6 (new)**
 Teachers (premium, D-W35): `PageHeader`, a **Find an account** card (one email field, LTR, and Find beside it from `sm`, stacked below), then either the neutral empty state "No account with that email" or one card for the match: name with a text status badge (Not premium / Premium until <date> green / Expired on <date>, plus an amber "Ends in n days"), the email row, an end-date `DatePicker` with Grant or Extend, and, while premium, **Revoke premium** behind the shared `ConfirmAction`. One column at every width; 44px targets. `04-design-system.md` §11.36.
 
+### `app/[locale]/(admin)/admin/users/page.tsx` — **Y19 (new)**
+Every account: the list pattern — one card with the type-ahead search (name, email or phone), the `ListFilters` row (Kind, Banned, Premium, Created from / to; a sheet below `md`), a count line, rows as stacked cards below `md` and a table row from `md`, `Pagination` at 50. `04-design-system.md` §11.50.
+
+### `app/[locale]/(admin)/admin/users/[id]/page.tsx` — **Y19 (new)**
+`PageHeader` (the name, Back to Users, kind / Banned / Must change password badges); a red block with the ban's reason while banned; then two thirds / one third from `lg`, stacked below: Account facts, What they belong to and Recent platform activity on the left, Account support and Ban on the right (full-width buttons below `sm`). §11.50.
+
+### `app/[locale]/(admin)/admin/owners/page.tsx` — **Y19 (new)**
+`PageHeader`, then one card per Owner (one column, two from `md`, three from `xl`): the name links to the account, the email, each organization with its branches and lifecycle badges. §11.50.
+
+### `app/[locale]/(admin)/admin/watch/page.tsx` — **Y19 (new)**
+`PageHeader` (the last 7 days), one card of rows (stacked below `md`): account, the self-service counts, Total, **Open** · **Ban**; a legend, then the Self-service limits `dl`. Empty: a green "No self-service activity in this period." §11.50.
+
+### `app/[locale]/(admin)/admin/audit/page.tsx` — **Y20 (new)**
+KayEdu's audit: the list pattern — `ListFilters` (Who, Branch, Action, From / To; a sheet below `md`), a count line, rows as stacked cards below `md` and a row from `md`; a support row carries the **KayEdu support** `danger` badge and its session block; Details is a 44px disclosure with the before/after JSON scrolling inside its own box only. §11.51.
+
+### `app/[locale]/(admin)/admin/centers/[id]/audit/page.tsx` — **Y20 (new)**
+The same list for one branch (no Branch filter or column), with a back link to the branch's admin page. §11.51.
+
 ---
 
 ## Other
@@ -484,6 +521,12 @@ Branches / Classes as two `SoftLink` pills (the Audit tab pattern; `ViewTabs` si
 
 ### `app/[locale]/(public)/explore/[slug]/teachers/[teacherUserId]/page.tsx` — **F5 (new)**
 `PageHeader` with an initial avatar and the rating as a neutral badge in `meta` (omitted when none); the teacher's classes at this branch as `ClassCard`s.
+
+### `app/[locale]/(public)/explore/teachers/[teacherUserId]/page.tsx` — **Y16 (new)**
+The public teacher profile: `PageHeader` with the chosen photo as `leading` and the average as a neutral badge; an About card (bio, Teaches and Grades chips); one section per branch with its open classes and upcoming revisions in the shared card grid. `04-design-system.md` §11.47.
+
+### `app/[locale]/(public)/explore/[slug]/revisions/[sessionId]/page.tsx` — **Y16 (new)**
+`RevisionDetail`: `PageHeader` (name, branch, a `brand` Revision badge, back to Revisions); the facts card two-up from `sm` and the **Book a seat** card beside it from `lg`, stacked at 375px; a guest sees **Sign in to book**. §11.47.
 
 ### `app/[locale]/[...rest]/page.tsx` — **DES (new)**
 The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the bilingual `app/[locale]/not-found.tsx` instead of Next's bare English default page. Renders nothing itself.

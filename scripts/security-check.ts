@@ -2344,10 +2344,18 @@ async function sec2cAssertions() {
       return index;
     });
     const page = read("app/[locale]/(student)/student/discover/page.tsx");
+    // Y15 (D-Y15) moved Discover's per-branch reads into discover-data.ts; the bound moved with them.
+    const data = read("app/[locale]/(student)/student/discover/discover-data.ts");
     return [
       [`50 centres, limit 5: peak ${peak} in flight`, peak <= 5 && peak > 1],
       ["results stay in input order", order.every((value, index) => value === index)],
-      ["the Discover page fans out through it, never Promise.all over every centre", /mapWithConcurrency\(\s*centers,\s*DISCOVER_CENTER_CONCURRENCY/.test(page) && !/Promise\.all\(\s*centers\.map/.test(page)],
+      [
+        "the Discover page fans out through it, never Promise.all over every centre",
+        /mapWithConcurrency\(\s*centers,\s*DISCOVER_CENTER_CONCURRENCY/.test(data) &&
+          /const DISCOVER_CENTER_CONCURRENCY = 5;/.test(data) &&
+          !/Promise\.all\(\s*centers\.map/.test(page) &&
+          !/Promise\.all\(\s*centers\.map/.test(data),
+      ],
     ];
   });
 

@@ -218,11 +218,11 @@ function DiscountForm({
 
   return (
     <form
-      // Stops an Enter here from reaching a surrounding desk's confirm handler.
-      onKeyDown={(event) => event.stopPropagation()}
       onSubmit={submit}
       action={onApply ? undefined : formAction}
       className="flex min-h-0 flex-1 flex-col"
+      // Stops an Enter here from reaching a surrounding desk's confirm handler.
+      onKeyDown={(event) => event.stopPropagation()}
     >
       {hiddenFields}
       <input type="hidden" name="discountKind" value={draft.kind} />
