@@ -98,6 +98,8 @@ import { saveTeacherPublicProfile } from "../lib/db/teacher-profiles.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
+import { updateCatalogEntry } from "../lib/db/catalog-admin.ts";
+import { pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
 import {
   approveSettlement,
   createPeriodSettlement,
@@ -132,6 +134,7 @@ import {
   DEV_FAMILY_CODES,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
+  DEV_Y_YEAR_END,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
   DISCOVER_STUDENT,
@@ -2335,6 +2338,54 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
   line(`  ${DEV_Y_CLASH.subject} · ${DEV_Y_CLASH.grade} (Saturdays ${DEV_Y_CLASH.start}–${DEV_Y_CLASH.end}), Instant, no one enrolled — clashes with ${DEV_Y_CLASH.clashesWithClassKey}`);
 }
 
+/**
+ * Y18 (D-Y18) — the school year's end (`DEV_Y_YEAR_END`). Through the real
+ * writers, in this order, each step skipped when already done (RESUMABLE):
+ * 1. the two students' account grades (`setAccountGrade`), while Egyptian
+ *    National has no year end yet — so no CHANGED decision is recorded;
+ * 2. Egyptian National's year end, 30 June (`updateCatalogEntry`, the
+ *    platform admin's writer, audited; its name and default cut unchanged);
+ * 3. Farida's Stay for this year (`recordYearDecision`).
+ * student.downtown is then owed the prompt; nothing is written for them.
+ */
+async function seedYearEnd(catalog: Catalog, adminId: string) {
+  line("\n■ School year end (Y18)");
+  const systemId = catalog.systemIds[DEV_Y_YEAR_END.system];
+  const system = await prisma.catalogEducationSystem.findUniqueOrThrow({ where: { id: systemId } });
+  const people = [DEV_Y_YEAR_END.prompted, DEV_Y_YEAR_END.stayed];
+  for (const person of people) {
+    const user = await prisma.user.findUnique({ where: { email: mail(person.email) }, select: { id: true, gradeId: true } });
+    if (!user) throw new Error(`Year end: ${person.email} must exist`);
+    if (user.gradeId) continue;
+    if (system.yearEndMonth !== null) {
+      line(`  ${person.email}: no account grade but the year end is already set — setting it now records CHANGED (no prompt)`);
+    }
+    const result = await setAccountGrade(prisma, user.id, catalog.grade(DEV_Y_YEAR_END.system, person.grade).id);
+    if (!result.ok) throw new Error(`Year end: ${person.email}'s account grade: ${result.error}`);
+    line(`  ${person.email}: account grade ${person.grade}`);
+  }
+  if (system.yearEndMonth !== DEV_Y_YEAR_END.month || system.yearEndDay !== DEV_Y_YEAR_END.day) {
+    const updated = await updateCatalogEntry(prisma, adminId, "EDUCATION_SYSTEM", systemId, {
+      nameEn: system.nameEn,
+      nameAr: system.nameAr,
+      defaultFixedCenterShare: system.defaultFixedCenterShare,
+      yearEndMonth: DEV_Y_YEAR_END.month,
+      yearEndDay: DEV_Y_YEAR_END.day,
+    });
+    if (!updated.ok) throw new Error(`Year end: ${updated.error}`);
+    line(`  ${system.nameEn}: the school year ends on ${DEV_Y_YEAR_END.day}/${DEV_Y_YEAR_END.month}`);
+  }
+  const stayer = await prisma.user.findUniqueOrThrow({ where: { email: mail(DEV_Y_YEAR_END.stayed.email) }, select: { id: true } });
+  const owed = await pendingYearPrompt(prisma, stayer.id, new Date());
+  if (owed) {
+    const stayed = await recordYearDecision(prisma, stayer.id, { systemId: owed.systemId, yearKey: owed.yearKey, decision: "STAY" });
+    if (!stayed.ok) throw new Error(`Year end: Stay: ${stayed.error}`);
+    line(`  ${DEV_Y_YEAR_END.stayed.email}: chose Stay for ${owed.yearKey}`);
+  }
+  const prompted = await prisma.user.findUniqueOrThrow({ where: { email: mail(DEV_Y_YEAR_END.prompted.email) }, select: { id: true } });
+  line(`  ${DEV_Y_YEAR_END.prompted.email}: ${(await pendingYearPrompt(prisma, prompted.id, new Date())) ? "owed the prompt" : "NOT owed the prompt (decided earlier)"}`);
+}
+
 /** Y16 — teacher.shared (Hesham) has a public bio and picks his Downtown photo. Written once. */
 async function seedTeacherProfile(centres: Centre[]) {
   const downtown = centres.find((ctx) => ctx.branch.key === "downtown");
@@ -2555,6 +2606,8 @@ async function main() {
   await seedRevisions(centres, catalog, today);
   await seedClashClass(centres, catalog, terms, today);
   await seedTeacherProfile(centres);
+  // Y18 — after every student exists; the year end after their account grades.
+  await seedYearEnd(catalog, admin.id);
 
   // Parents once their children exist.
   await seedParents(centres);

@@ -30,6 +30,10 @@
  *     `deleteAssessment` and `syncAssessmentSoonNotices`: each assessment kind,
  *     the thresholds at their edges, dedupe on repeat and concurrent reads, every
  *     hiding case of the re-check, rolled-back writers, deletion, ids only.
+ *  16–20. Y18 (D-Y18), through the real `syncYearEndNotice`, `recordYearDecision`
+ *     and `setAccountGrade`: the year-end notice computed on read, one per system
+ *     and year, hidden after a decision; Move (account grade only), Stay, CHANGED;
+ *     the grade change refused while classes of the grade run; the payload CHECK.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -56,6 +60,7 @@ import {
   NotificationPayloadError,
   countUnread,
   hiddenAssessmentNoticeIds,
+  hiddenYearEndNoticeIds,
   listNotifications,
   loadNotificationSubjects,
   markAllNotificationsRead,
@@ -66,8 +71,12 @@ import {
   notifyReservationResolved,
   notifySessionCancelled,
   syncAssessmentSoonNotices,
+  syncYearEndNotice,
   type NotificationReach,
 } from "../lib/db/notifications.ts";
+import { setAccountGrade } from "../lib/db/account-study.ts";
+import { gradeChangeBlockers, pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
+import { currentYearKey, schoolToday } from "../lib/school-year.ts";
 import { confirmReservation, rejectReservation } from "../lib/db/reservations.ts";
 import { confirmBooking, rejectBooking } from "../lib/db/session-bookings.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
@@ -82,6 +91,7 @@ import {
 } from "../lib/notifications/kinds.ts";
 import { emailEnabled, queueNotificationEmails } from "../lib/notify/email.ts";
 import { readSource } from "./lib/source.ts";
+import { EXPECTED_NOTIFICATION_KINDS } from "./lib/expected-notification-kinds.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -102,6 +112,8 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y18 first: its users point at its grades, which go before their system.
+  await cleanupYearEnd();
   // Notices cascade with their branch and with their recipient. The W3b branch's
   // assessment writers audit, and the log is append-only (a trigger).
   const audited = await prisma.center.findMany({ where: { slug: SLUG_W3B }, select: { id: true } });
@@ -333,7 +345,7 @@ function checkAssessmentNoticeTexts() {
   const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
   check(
     "The soon sync runs only for a person with a student profile",
-    /relation\.studentProfile/.test(reachSource) && /if \(studentCenterIds\.length > 0\) await syncAssessmentSoonNotices/.test(reachSource),
+    /relation\.studentProfile/.test(reachSource) && /studentCenterIds\.length > 0 \? syncAssessmentSoonNotices\(/.test(reachSource),
   );
   const parentCalendar = readSource(`${ROOT}/app/[locale]/(parent)/parent/calendar/page.tsx`);
   check("The parent's calendar reads no assessment", !/assessment/i.test(parentCalendar));
@@ -749,6 +761,219 @@ async function checkAssessmentNotices() {
   checkAssessmentNoticeTexts();
 }
 
+// ── 16–20. Y18 (D-Y18): the school year's end ───────────────────────────────
+
+const SLUG_Y18 = `${STEM}-y18`;
+const Y18_SYSTEM = `${STEM} Y18 System`;
+
+/**
+ * The year-end prompt against real rows: computed on read and one notice per
+ * system and year; hidden (never deleted) once decided; Move changes only the
+ * account grade and is refused while classes of the current grade run (an
+ * ended class doesn't block); Stay records and changes nothing; a grade the
+ * student sets themselves answers the year (CHANGED); no year end, or the
+ * last grade, asks nothing; the payload's one non-id key.
+ */
+async function checkYearEnd() {
+  console.log("\n16. Y18 — the year-end prompt, computed on read");
+  const now = new Date();
+  const today = schoolToday(now);
+  const [month, dayOfMonth] = [Number(today.slice(5, 7)), Number(today.slice(8, 10))];
+  // Today's own day: the year end is reached from the day itself.
+  const system = await prisma.catalogEducationSystem.create({
+    data: { nameAr: `${Y18_SYSTEM} ar`, nameEn: Y18_SYSTEM, yearEndMonth: month, yearEndDay: dayOfMonth === 29 && month === 2 ? 28 : dayOfMonth },
+  });
+  const grade = (n: number) =>
+    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, educationSystemId: system.id, sortOrder: n } });
+  const [g1, g2, g3] = [await grade(1), await grade(2), await grade(3)];
+  const yearKey = currentYearKey({ month: system.yearEndMonth!, day: system.yearEndDay! }, now)!;
+  check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
+
+  const center = await makeCenter(SLUG_Y18);
+  const teacher = await makeUser("y18-teacher");
+  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const newcomer = await makeUser("y18-newcomer");
+  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id } });
+
+  const profile = await prisma.studentProfile.create({
+    data: { centerId: center.id, userId: mover.id, studentCode: "y18-mover", firstName: "S", lastName: "mover", gradeId: g1.id },
+  });
+  const running = await makeClass(center.id, teacher.id, { gradeId: g1.id });
+  const ended = await makeClass(center.id, teacher.id, { gradeId: g1.id, startDate: day(-90).date, endDate: day(-1).date });
+  const otherGrade = await makeClass(center.id, teacher.id, { gradeId: g2.id });
+  for (const classGroupId of [running.id, ended.id, otherGrade.id]) {
+    await prisma.enrollment.create({ data: { centerId: center.id, studentProfileId: profile.id, classGroupId, status: "ACTIVE" } });
+  }
+
+  const prompt = await pendingYearPrompt(prisma, mover.id, now);
+  check(
+    "A student whose account grade has a next grade is owed the prompt: this system, this year, grade 1 → grade 2",
+    prompt?.systemId === system.id && prompt.yearKey === yearKey && prompt.fromGrade.id === g1.id && prompt.toGrade.id === g2.id,
+  );
+  check("The last grade of a system is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
+  check("No account grade, no prompt", (await pendingYearPrompt(prisma, newcomer.id, now)) === null);
+
+  await syncYearEndNotice(prisma, mover.id, now);
+  await syncYearEndNotice(prisma, mover.id, now);
+  await Promise.all([syncYearEndNotice(prisma, mover.id, now), syncYearEndNotice(prisma, mover.id, now)]);
+  const notices = await rowsFor(mover.id, "GRADE_YEAR_END");
+  check("One notice per system and year, however often (and concurrently) it is read", notices.length === 1, String(notices.length));
+  check(
+    "The notice holds the system's id and the four-digit year only, and no branch",
+    notices[0]?.centerId === null && samePayload(notices[0]?.payload, { systemId: system.id, yearKey: String(yearKey) }) &&
+      notices[0]?.dedupeKey === dedupeKeys.gradeYearEnd(system.id, yearKey),
+  );
+  const reachOf = async (userId: string): Promise<NotificationReach> => ({
+    ...(await reach(userId)),
+    hiddenNoticeIds: await hiddenYearEndNoticeIds(prisma, userId, await pendingYearPrompt(prisma, userId, now)),
+  });
+  check("While owed, the notice is in the bell", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 1);
+  check("No notice for a student with nothing owed", (await syncYearEndNotice(prisma, last.id, now)) === null && (await rowsFor(last.id, "GRADE_YEAR_END")).length === 0);
+  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account#study-details");
+
+  console.log("\n17. Y18 — changing the account grade while classes of it run");
+  const refused = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  check(
+    "Move is refused while a running class of the current grade has an ACTIVE enrolment — that class only, never the ended one or another grade's",
+    !refused.ok && refused.error === "classesRunning" && refused.blockers.length === 1 && refused.blockers[0].classGroupId === running.id &&
+      refused.blockers[0].centerId === center.id,
+    JSON.stringify(refused),
+  );
+  const self = await setAccountGrade(prisma, mover.id, g3.id, now);
+  check("Study details' change is refused the same way, with the same list", !self.ok && self.error === "classesRunning" && self.blockers.length === 1);
+  const cleared = await setAccountGrade(prisma, mover.id, null, now);
+  check("Clearing the grade is a change too, and refused", !cleared.ok && cleared.error === "classesRunning");
+  check(
+    "A refusal writes nothing: the grade, no decision, the prompt still owed",
+    (await prisma.user.findUniqueOrThrow({ where: { id: mover.id } })).gradeId === g1.id &&
+      (await prisma.studentYearDecision.count({ where: { userId: mover.id } })) === 0 &&
+      (await pendingYearPrompt(prisma, mover.id, now)) !== null,
+  );
+  // The class ends: it no longer blocks.
+  await prisma.classGroup.update({ where: { id: running.id }, data: { endDate: day(-1).date } });
+  check("An ended class doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+  await prisma.classGroup.update({ where: { id: running.id }, data: { endDate: day(120).date, active: false } });
+  check("A deactivated class doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+  await prisma.enrollment.updateMany({ where: { centerId: center.id, classGroupId: running.id }, data: { status: "REMOVED" } });
+  await prisma.classGroup.update({ where: { id: running.id }, data: { active: true } });
+  check("A class left (no ACTIVE enrolment) doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+
+  console.log("\n18. Y18 — Move, Stay, and what the student set themselves");
+  const stale = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey: yearKey - 1, decision: "MOVE" }, now);
+  check("A posted year that is not the owed one is notPending, and writes nothing", !stale.ok && stale.error === "notPending");
+  const moved = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  const afterMove = await prisma.user.findUniqueOrThrow({ where: { id: mover.id } });
+  const branchRecord = await prisma.studentProfile.findUniqueOrThrow({ where: { id: profile.id } });
+  check("Move sets the account grade to the next grade", moved.ok && moved.decision === "MOVED" && afterMove.gradeId === g2.id);
+  check("Move leaves the branch record unchanged (the two-layer rule)", branchRecord.gradeId === g1.id);
+  check(
+    "Move records MOVED once, for this system and year",
+    (await prisma.studentYearDecision.findMany({ where: { userId: mover.id } })).map((row) => `${row.systemId}:${row.yearKey}:${row.decision}`).join() ===
+      `${system.id}:${yearKey}:MOVED`,
+  );
+  check("After a decision nothing is owed", (await pendingYearPrompt(prisma, mover.id, now)) === null);
+  check(
+    "…and the notice is hidden from the bell, not deleted",
+    (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0 && (await rowsFor(mover.id, "GRADE_YEAR_END")).length === 1,
+  );
+  const again = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  check(
+    "A second Move (another tab) is notPending and never moves twice",
+    !again.ok && again.error === "notPending" && (await prisma.user.findUniqueOrThrow({ where: { id: mover.id } })).gradeId === g2.id,
+  );
+  check("The next sync writes no new notice this year", (await syncYearEndNotice(prisma, mover.id, now)) === null && (await rowsFor(mover.id, "GRADE_YEAR_END")).length === 1);
+
+  const stayed = await recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "STAY" }, now);
+  check(
+    "Stay records STAYED and keeps the grade; the prompt stops",
+    stayed.ok && stayed.decision === "STAYED" && (await prisma.user.findUniqueOrThrow({ where: { id: stayer.id } })).gradeId === g1.id &&
+      (await pendingYearPrompt(prisma, stayer.id, now)) === null,
+  );
+  const [concurrentA, concurrentB] = await Promise.all([
+    recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "STAY" }, now),
+    recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "MOVE" }, now),
+  ]);
+  check("Answering again is notPending either way", !concurrentA.ok && !concurrentB.ok && (await prisma.studentYearDecision.count({ where: { userId: stayer.id } })) === 1);
+
+  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now);
+  check(
+    "A grade the student sets themselves answers this year (CHANGED): a new sign-up is not asked about a year end before their first grade",
+    fresh.ok && (await prisma.studentYearDecision.findFirst({ where: { userId: newcomer.id } }))?.decision === "CHANGED" &&
+      (await pendingYearPrompt(prisma, newcomer.id, now)) === null,
+  );
+
+  console.log("\n19. Y18 — no year end, no prompt");
+  await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: null, yearEndDay: null } });
+  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id } });
+  check("A system with no year end asks nothing", (await pendingYearPrompt(prisma, unset.id, now)) === null);
+  check("…and the old notice stays hidden", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0);
+  let halfRefused = false;
+  try {
+    await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: 6 } });
+  } catch {
+    halfRefused = true;
+  }
+  let badDayRefused = false;
+  try {
+    await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: 4, yearEndDay: 31 } });
+  } catch {
+    badDayRefused = true;
+  }
+  check("The database refuses a half-set year end and a day the month doesn't have", halfRefused && badDayRefused);
+
+  console.log("\n20. Y18 — the payload and the text");
+  check(
+    "The payload is the system's id and a four-digit year — nothing else",
+    isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id, yearKey: "2026" }) &&
+      !isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id, yearKey: "26" }) &&
+      !isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id }) &&
+      !isIdsOnlyPayload("SESSION_CANCELLED", { sessionId: system.id, yearKey: "2026" }),
+  );
+  let otherKindRefused = false;
+  try {
+    await prisma.notification.create({
+      data: { userId: unset.id, kind: "SESSION_CANCELLED", centerId: center.id, payload: { sessionId: system.id, yearKey: "2026" }, dedupeKey: `${STEM}-y18-bad-1` },
+    });
+  } catch {
+    otherKindRefused = true;
+  }
+  let textRefused = false;
+  try {
+    await prisma.notification.create({
+      data: { userId: unset.id, kind: "GRADE_YEAR_END", centerId: null, payload: { systemId: system.id, yearKey: "Grade 9" }, dedupeKey: `${STEM}-y18-bad-2` },
+    });
+  } catch {
+    textRefused = true;
+  }
+  check("The database CHECK refuses a yearKey on another kind, and text in place of the year", otherKindRefused && textRefused);
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    let text = "";
+    try {
+      text = String(new IntlMessageFormat(kinds.GRADE_YEAR_END, locale).format({ year: "2025/26", system: "SYS" }));
+    } catch (error) {
+      text = `ERROR ${String(error)}`;
+    }
+    check(`${locale} GRADE_YEAR_END names the school year and the system`, text.includes("2025/26") && text.includes("SYS"), text);
+  }
+  const subjects = await loadNotificationSubjects(prisma, notices);
+  check("The text's system name is read at read time", subjects.educationSystems.get(system.id)?.nameEn === Y18_SYSTEM);
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check(
+    "The year-end notice is synced on read for anyone (no cron) and re-checked on every read",
+    /syncYearEndNotice\(prisma, userId, now\)/.test(reachSource) && /hiddenYearEndNoticeIds\(prisma, userId, prompt, options\)/.test(reachSource),
+  );
+}
+
+async function cleanupYearEnd() {
+  await prisma.center.deleteMany({ where: { slug: SLUG_Y18 } });
+  // Decisions cascade with their user and their system; users go first (they point at the grades).
+  await prisma.user.deleteMany({ where: { email: { startsWith: `${STEM}-y18-` } } });
+  await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: Y18_SYSTEM } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: Y18_SYSTEM } });
+}
+
 async function main() {
   await cleanup();
   checkStatic();
@@ -1060,25 +1285,10 @@ async function main() {
     databaseRefused = true;
   }
   check("The database CHECK refuses a name in a payload", databaseRefused);
-  // A hand-written list, not a count: adding a kind must be a deliberate edit here too.
-  const EXPECTED_KINDS = [
-    // Y2 (D-Y02): a change to the reader's own access.
-    "ACCESS_CHANGED",
-    "ASSESSMENT_DUE_SOON",
-    "ASSESSMENT_EXTENDED",
-    "ASSESSMENT_OPENS_SOON",
-    "ASSESSMENT_PUBLISHED",
-    "BOOKING_APPROVED",
-    "BOOKING_DECLINED",
-    "ENROLLMENT_APPROVED",
-    "ENROLLMENT_DECLINED",
-    "SESSION_CANCELLED",
-    "SESSION_RESCHEDULED",
-    "WORKSPACE_INVITATION",
-  ];
+  // A hand-written list, not a count: adding a kind must be a deliberate edit there too (Y18: one shared constant).
   check(
-    "Every kind declares its ids (the catalogue is exactly the twelve expected kinds)",
-    [...NOTIFICATION_KIND_LIST].sort().join() === EXPECTED_KINDS.join(),
+    `Every kind declares its ids (the catalogue is exactly the ${EXPECTED_NOTIFICATION_KINDS.length} expected kinds)`,
+    [...NOTIFICATION_KIND_LIST].sort().join() === EXPECTED_NOTIFICATION_KINDS.join(),
     NOTIFICATION_KIND_LIST.join(),
   );
 
@@ -1093,6 +1303,7 @@ async function main() {
   check("Notification carries zero policies (deny-all to the Data API)", Number(policies?.count ?? -1) === 0);
 
   await checkAssessmentNotices();
+  await checkYearEnd();
 }
 
 main()

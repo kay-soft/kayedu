@@ -10,6 +10,7 @@ import {
 } from "@/app/[locale]/account/family-controls";
 import { LeaveAssistantButton } from "@/app/[locale]/account/assistant-controls";
 import { StudyDetailsForm } from "@/app/[locale]/account/study-details-form";
+import { YearEndChoice } from "@/components/student/year-end-choice";
 import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
@@ -24,6 +25,9 @@ import { premiumStatus } from "@/lib/auth/premium";
 import { hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { showsStudyDetails } from "@/lib/db/account-study";
+import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
+import { schoolYearLabel } from "@/lib/school-year";
+import { yearPromptView } from "@/lib/year-prompt-view";
 import { listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
@@ -54,20 +58,26 @@ export type AccountSectionProps = { user: User };
 export async function StudyDetailsSection({ user }: AccountSectionProps) {
   if (!(await showsStudyDetails(prisma, user))) return null;
 
-  const [t, tPicker, tCommon, locale, grades] = await Promise.all([
+  const now = new Date();
+  const [t, tPicker, tCommon, tYear, locale, grades, prompt, decision] = await Promise.all([
     getTranslations("Account.study"),
     getTranslations("Account.study.picker"),
     getTranslations("Settings.common"),
+    getTranslations("YearEnd"),
     getLocale(),
     listCatalogGrades(prisma, undefined, false),
+    // Y18 (D-Y18): this year's prompt, or this year's decision, for the account grade's system.
+    pendingYearPrompt(prisma, user.id, now),
+    currentYearDecision(prisma, user.id, now),
   ]);
   const data = gradePickerData(locale, grades, user.gradeId, {
     noSystem: tPicker("noSystem"),
     inactive: tCommon("inactive"),
   });
+  const promptView = prompt ? yearPromptView(prompt, locale) : null;
 
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="study-details" title={t("title")} description={t("description")}>
       {/* Y4 (docs/04 §15): one card is one cell of the page's grid, not a full-width row. */}
       <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <Card>
@@ -75,7 +85,22 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
             <CardTitle as="h3">{t("cardTitle")}</CardTitle>
             <CardDescription>{t("cardDescription")}</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-col gap-4">
+            {promptView ? (
+              <div className="flex flex-col gap-3 rounded-lg border border-warning/30 bg-warning-bg p-3">
+                <p className="text-sm font-medium text-warning-fg">
+                  {tYear("title", { year: promptView.year })} {tYear("question", { grade: promptView.toGrade })}
+                </p>
+                <YearEndChoice prompt={promptView} />
+              </div>
+            ) : decision ? (
+              <p className="text-sm text-text-secondary">
+                {tYear(`decided.${decision.decision}`, {
+                  year: schoolYearLabel(decision.yearKey),
+                  date: formatDate(decision.at, locale),
+                })}
+              </p>
+            ) : null}
             <StudyDetailsForm data={data} gradeId={user.gradeId ?? ""} />
           </CardContent>
         </Card>

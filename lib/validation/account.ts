@@ -5,6 +5,7 @@ import { z } from "zod";
 import { email, localeSchema, password, personName } from "./auth.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { MAX_TEACHER_HISTORY_DAYS } from "../db/visibility.ts";
+import type { GradeBlockerView } from "./school-year.ts";
 
 /**
  * Account settings (F2). Message keys resolve under `Account.errors`, which
@@ -69,6 +70,8 @@ export type StudyDetailsState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "saved";
+  /** Y18 (D-Y18): set with `error: "classesRunning"` — the running classes of the current grade, each with Leave class. */
+  blockers?: GradeBlockerView[];
 };
 
 export const IDLE_STUDY_STATE: StudyDetailsState = {};

@@ -57,6 +57,8 @@ function refusal(error: CatalogWriteError): CatalogAdminActionState {
       return { fieldErrors: { nameEn: error } };
     case "invalidShare":
       return { fieldErrors: { defaultFixedCenterShare: error } };
+    case "invalidYearEnd":
+      return { fieldErrors: { yearEndDay: error } };
     case "parentNotFound":
       return { fieldErrors: { parentId: error } };
     case "gradeNotFound":

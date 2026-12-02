@@ -3913,7 +3913,10 @@
       "defaultShare": "Default centre cut (EGP)",
       "defaultShareHint": "The amount a new class starts from when its cut is a fixed amount. It is a starting point only: changing it never moves an existing class or a recorded payment.",
       "grades": "Grades",
-      "gradesHint": "Tick every grade that teaches this subject. A grade still taught by an active class can’t be unticked."
+      "gradesHint": "Tick every grade that teaches this subject. A grade still taught by an active class can’t be unticked.",
+      "yearEndMonth": "School year ends — month",
+      "yearEndDay": "Day",
+      "yearEndHint": "From this day each year, students in this system are asked once whether to move to the next grade. Leave both empty to never ask."
     },
     "placeholders": {
       "educationSystem": {
@@ -3946,7 +3949,8 @@
       "linkInUse": "Nothing was saved. These grades are still taught by active classes, so they stay linked:",
       "gradeNotFound": "One of the chosen grades no longer exists.",
       "orderMismatch": "The grades changed while you were reordering. Reload the page and try again.",
-      "cannotMove": "That grade can't move any further."
+      "cannotMove": "That grade can't move any further.",
+      "invalidYearEnd": "Choose both a month and a day that exists in that month, or leave both empty."
     },
     "gradeFilter": "Filter subjects by grade",
     "allGrades": "All grades",
@@ -3958,7 +3962,9 @@
       "position": "{position} of {total}",
       "up": "Move {name} up",
       "down": "Move {name} down"
-    }
+    },
+    "yearEndValue": "School year ends {date}",
+    "noYearEnd": "Not set"
   },
   "AdminPlatform": {
     "title": "Platform",
@@ -4356,7 +4362,8 @@
       "rateLimited": "Too many attempts — wait a few minutes, then try again.",
       "failed": "Something went wrong. Try again.",
       "invalidNumber": "Enter a whole number in the allowed range.",
-      "forbidden": "This setting is only for teachers."
+      "forbidden": "This setting is only for teachers.",
+      "classesRunning": "Finish or leave the classes of your current grade first."
     },
     "study": {
       "title": "Study details",
@@ -4962,7 +4969,8 @@
       "ASSESSMENT_OPENS_SOON": "The exam “{title}” for {className} at {branch} opens soon: {start}. It closes {end}.",
       "ASSESSMENT_DUE_SOON": "The homework “{title}” for {className} at {branch} is due soon: {end}.",
       "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel.",
-      "ACCESS_CHANGED": "{access, select, role {Your role at {branch} is now {role}.} other {You no longer have access to {branch}.}}"
+      "ACCESS_CHANGED": "{access, select, role {Your role at {branch} is now {role}.} other {You no longer have access to {branch}.}}",
+      "GRADE_YEAR_END": "The {year} school year has ended for {system}. Choose whether to move to the next grade in Account → Study details."
     }
   },
   "StudentAssessments": {
@@ -6324,5 +6332,37 @@
     "backToExplore": "Explore",
     "backToDiscover": "Discover",
     "fullProfile": "Full profile"
+  },
+  "YearEnd": {
+    "title": "The {year} school year has ended.",
+    "question": "Move to {grade}?",
+    "accountOnly": "This changes only the grade on your account (now {grade}). Each branch keeps its own record of your grade.",
+    "move": "Move to {grade}",
+    "stay": "Stay in {grade}",
+    "later": "Remind me later",
+    "done": "Done",
+    "moved": {
+      "title": "You're now in {grade}.",
+      "body": "Discover now suggests classes for {grade}. Your branches keep their own record until they update it."
+    },
+    "stayed": {
+      "title": "You're staying in {grade}.",
+      "body": "You can change your grade any time in Account → Study details."
+    },
+    "errors": {
+      "notPending": "This has already been answered, or the school year changed. Refresh the page.",
+      "classesRunning": "Finish or leave these classes first.",
+      "failed": "Something went wrong. Try again."
+    },
+    "blockers": {
+      "title": "Finish or leave these classes first.",
+      "body": "These classes are for your current grade and are still running. Your grade can change once you've finished or left them.",
+      "leave": "Leave class"
+    },
+    "decided": {
+      "MOVED": "{year} school year: you moved up to the next grade on {date}.",
+      "STAYED": "{year} school year: you chose to stay in your grade on {date}.",
+      "CHANGED": "{year} school year: you set your grade yourself on {date}."
+    }
   }
 }

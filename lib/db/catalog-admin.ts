@@ -8,6 +8,7 @@ import {
   type CatalogEntryKind,
 } from "../catalog.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
+import { isValidYearEnd } from "../school-year.ts";
 import { writeAuditRow } from "./audit-row.ts";
 
 /**
@@ -61,6 +62,8 @@ export type CatalogWriteError =
   | "gradeNotFound"
   | "linkInUse"
   | "invalidShare"
+  // Y18 — a year end that is half set or not a real day of the year.
+  | "invalidYearEnd"
   | "alreadyInState"
   | "inUse"
   // Y7 — a reorder that does not name exactly the system's grades, or a move past either end.
@@ -93,6 +96,9 @@ export type CatalogEntrySnapshot = {
   gradeIds: string[] | null;
   /** Piastres — education systems only; null elsewhere. */
   defaultFixedCenterShare: number | null;
+  /** Y18 — an education system's school-year end (both null = none); null elsewhere. */
+  yearEndMonth: number | null;
+  yearEndDay: number | null;
   active: boolean;
 };
 
@@ -105,6 +111,9 @@ export type CatalogEntryInput = {
   gradeIds?: string[];
   /** Piastres. Education systems only; ignored elsewhere. */
   defaultFixedCenterShare?: number;
+  /** Y18 — education systems only; both null (or absent) = no year end. Ignored elsewhere. */
+  yearEndMonth?: number | null;
+  yearEndDay?: number | null;
 };
 
 export type CatalogWriteResult =
@@ -148,6 +157,8 @@ async function loadEntry(
           parentId: null,
           gradeIds: null,
           defaultFixedCenterShare: row.defaultFixedCenterShare,
+          yearEndMonth: row.yearEndMonth,
+          yearEndDay: row.yearEndDay,
           active: row.active,
         }
       : null;
@@ -162,6 +173,8 @@ async function loadEntry(
           parentId: row.educationSystemId,
           gradeIds: null,
           defaultFixedCenterShare: null,
+          yearEndMonth: null,
+          yearEndDay: null,
           active: row.active,
         }
       : null;
@@ -178,6 +191,8 @@ async function loadEntry(
         parentId: null,
         gradeIds: row.gradeLinks.map((link) => link.gradeId).sort(),
         defaultFixedCenterShare: null,
+        yearEndMonth: null,
+        yearEndDay: null,
         active: row.active,
       }
     : null;
@@ -237,6 +252,9 @@ type CheckedInput = {
   /** Subjects only: the de-duplicated, existing grade ids. */
   gradeIds: string[];
   defaultFixedCenterShare: number | null;
+  /** Y18 — education systems only. */
+  yearEndMonth: number | null;
+  yearEndDay: number | null;
 };
 
 async function checkInput(
@@ -278,6 +296,15 @@ async function checkInput(
     }
   }
 
+  // Y18 (D-Y18): both parts or neither, and a real day of the year (the CHECK holds the same rule).
+  let yearEndMonth: number | null = null;
+  let yearEndDay: number | null = null;
+  if (kind === "EDUCATION_SYSTEM") {
+    yearEndMonth = input.yearEndMonth ?? null;
+    yearEndDay = input.yearEndDay ?? null;
+    if (!isValidYearEnd(yearEndMonth, yearEndDay)) return { ok: false, error: "invalidYearEnd" };
+  }
+
   // Duplicate refusal — among this parent's entries (for a subject, since U3,
   // among ALL subjects), deactivated ones too, compared through the one name
   // normalizer, English and Arabic each.
@@ -298,7 +325,7 @@ async function checkInput(
     return { ok: false, error: "duplicateNameAr" };
   }
 
-  return { ok: true, value: { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare: share } };
+  return { ok: true, value: { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare: share, yearEndMonth, yearEndDay } };
 }
 
 async function audit(
@@ -334,13 +361,13 @@ export async function createCatalogEntry(
   return db.$transaction(async (tx): Promise<CatalogWriteResult> => {
     const checked = await checkInput(tx, kind, input, null);
     if (!checked.ok) return checked;
-    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare } = checked.value;
+    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
 
     let id: string;
     if (kind === "EDUCATION_SYSTEM") {
       id = (
         await tx.catalogEducationSystem.create({
-          data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0 },
+          data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0, yearEndMonth, yearEndDay },
         })
       ).id;
     } else if (kind === "GRADE") {
@@ -377,7 +404,7 @@ export async function updateCatalogEntry(
 
     const checked = await checkInput(tx, kind, input, id);
     if (!checked.ok) return checked;
-    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare } = checked.value;
+    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
 
     if (kind === "SUBJECT") {
       // A link may go only while no ACTIVE class anywhere teaches the pair
@@ -390,7 +417,7 @@ export async function updateCatalogEntry(
     if (kind === "EDUCATION_SYSTEM") {
       await tx.catalogEducationSystem.update({
         where: { id },
-        data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0 },
+        data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0, yearEndMonth, yearEndDay },
       });
     } else if (kind === "GRADE") {
       // Y7: a grade moved to another system goes last there; otherwise it keeps its place.
@@ -628,6 +655,9 @@ export type CatalogAdminRow = {
   gradeIds: string[];
   /** Piastres; education systems only. */
   defaultFixedCenterShare: number | null;
+  /** Y18 — an education system's school-year end (both null = none); null for a grade or a subject. */
+  yearEndMonth: number | null;
+  yearEndDay: number | null;
   /** Y7 — a grade's 1-based place in its system (deactivated grades counted); null for a system or a subject. */
   position: number | null;
   /** Y7 — how many grades share this grade's system (its group); null for a system or a subject. */
@@ -662,6 +692,8 @@ export async function listCatalogAdminRows(
       parentNameEn: null,
       gradeIds: [],
       defaultFixedCenterShare: row.defaultFixedCenterShare,
+      yearEndMonth: row.yearEndMonth,
+      yearEndDay: row.yearEndDay,
       position: null,
       groupSize: null,
       usage: {
@@ -712,6 +744,8 @@ export async function listCatalogAdminRows(
       parentNameEn: row.educationSystem?.nameEn ?? null,
       gradeIds: [],
       defaultFixedCenterShare: null,
+      yearEndMonth: null,
+      yearEndDay: null,
       usage: {
         centres: row._count.selections,
         classes: row._count.classGroups,
@@ -739,6 +773,8 @@ export async function listCatalogAdminRows(
     parentNameEn: null,
     gradeIds: row.gradeLinks.map((link) => link.gradeId),
     defaultFixedCenterShare: null,
+    yearEndMonth: null,
+    yearEndDay: null,
     position: null,
     groupSize: null,
     usage: {

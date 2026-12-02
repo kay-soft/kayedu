@@ -6,6 +6,7 @@ import {
   CircleX,
   Clock,
   FileQuestion,
+  GraduationCap,
   KeyRound,
   UserPlus,
   type LucideIcon,
@@ -37,6 +38,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   WORKSPACE_INVITATION: { icon: UserPlus, tone: "bg-warning-bg text-warning-fg" },
   // Y2: a change to the reader's own access — information, blue.
   ACCESS_CHANGED: { icon: KeyRound, tone: "bg-info-bg text-info-fg" },
+  // Y18: the school year ended and a choice is waiting — pending, amber.
+  GRADE_YEAR_END: { icon: GraduationCap, tone: "bg-warning-bg text-warning-fg" },
 };
 
 /**

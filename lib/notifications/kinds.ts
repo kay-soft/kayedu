@@ -3,6 +3,7 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
 import { ROUTES } from "../routes.ts";
+import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
 /**
  * **The one declaration of every notice kind (W1, D-W12).** For each kind:
@@ -52,6 +53,8 @@ type KindSpec = {
   ids: readonly string[];
   /** Y2: keys whose value is one of a closed list instead of an id. */
   values?: Readonly<Record<string, readonly string[]>>;
+  /** Y18: keys whose value matches a fixed pattern instead of an id (a four-digit year — never a name or text). */
+  patterns?: Readonly<Record<string, RegExp>>;
   audience: NotificationAudience;
   /** Locale-less deep link (ROUTES). W1's links name a page; an assessment notice names its row. */
   href: (payload: Record<string, string>) => string;
@@ -127,6 +130,16 @@ export const NOTIFICATION_KINDS = {
     values: { access: ACCESS_CHANGE_VALUES },
     audience: "self",
     href: () => ROUTES.selectCenter,
+  },
+  // Y18 (D-Y18): computed on read (`syncYearEndNotice`), one per system and
+  // year; the reader's own, about their own account grade, so `self`. The
+  // read-time re-check (`hiddenYearEndNoticeIds`) hides it once the prompt is
+  // no longer owed — decided, a grade changed, the next year reached.
+  GRADE_YEAR_END: {
+    ids: ["systemId"],
+    patterns: { yearKey: YEAR_KEY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#study-details`,
   },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
@@ -210,12 +223,14 @@ export function isIdsOnlyPayload(kind: NotificationKind, payload: unknown): payl
   const spec: KindSpec = NOTIFICATION_KINDS[kind];
   const expected: readonly string[] = spec.ids;
   const values = spec.values ?? {};
+  const patterns = spec.patterns ?? {};
   const entries = Object.entries(payload);
   return (
-    entries.length === expected.length + Object.keys(values).length &&
+    entries.length === expected.length + Object.keys(values).length + Object.keys(patterns).length &&
     entries.every(([key, value]) => {
       if (typeof value !== "string") return false;
       if (expected.includes(key)) return ID.test(value);
+      if (patterns[key]) return patterns[key].test(value);
       return values[key]?.includes(value) ?? false;
     })
   );
@@ -246,6 +261,8 @@ export const dedupeKeys = {
   workspaceInvitation: (invitationId: string) => `workspace-invitation:${invitationId}`,
   // Y2: one notice per change — the branch, what access is now, and when.
   accessChanged: (centerId: string, access: string, at: Date) => `access-changed:${centerId}:${access}:${at.getTime()}`,
+  // Y18: one notice per education system per school year.
+  gradeYearEnd: (systemId: string, yearKey: number) => `grade-year-end:${systemId}:${yearKey}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

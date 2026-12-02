@@ -283,6 +283,20 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Written by `seedClashClass` (`prisma/seed.ts`, `DEV_Y_CLASH` in `prisma/seed-data/plan.ts`) through `createClassWithSessions`, from tomorrow to the full-year term's end; found again by subject, grade and teacher, so a re-run adds nothing. `seed:verify` has a Y17 section.
 
+## The school year's end (Y18)
+
+Egyptian National's school year ends on **30 June** — always already past at seed time (the latest 30 June is the current year end), so the 2025/26 prompt (or whichever year it is when you test) is open.
+
+| Where | What you see | Try |
+|---|---|---|
+| Sign in as `student.downtown@…` (account grade **Secondary 2**) | After any rating pop-up: **"The 2025/26 school year has ended. Move to Secondary 3?"** with **Move to Secondary 3 · Stay in Secondary 2 · Remind me later**; the bell has "The 2025/26 school year has ended for Egyptian National…" | **Move** → refused: "Finish or leave these classes first." listing Pure Mathematics · Secondary 2 (Downtown) and Physics · Secondary 2, each with **Leave class**. **Remind me later** → gone until the next sign-in (nothing is written). Don't press Stay unless you mean it — it records this year's answer |
+| `student.downtown@…` → Account → **Study details** | The same question in an amber block with Move · Stay above the grade picker | Pick Secondary 3 and Save → refused with the same list |
+| Sign in as `student.both@…` (Farida, account grade Secondary 2) | No dialog, no notice | Account → Study details: "2025/26 school year: you chose to stay in your grade on <seed day>." |
+| `admin@…` → `/admin/catalog` → Education systems | Egyptian National's row: "School year ends June 30" | Edit it: **School year ends — month** / **Day** (both "Not set" = never asked) |
+
+- Written by `seedYearEnd` (`prisma/seed.ts`, `DEV_Y_YEAR_END` in `prisma/seed-data/plan.ts`): the two account grades through `setAccountGrade` **before** the year end is set (so neither counts as "set their grade themselves"), then the year end through `updateCatalogEntry`, then Farida's Stay through `recordYearDecision`. Each step is skipped when already done. `seed:verify` has a Y18 section.
+- e2e answers the dialog **Remind me later** on every signed-in page (`e2e/support/year-end.ts`), which writes nothing — the seeded state survives a run.
+
 ## Running it
 
 ```text

@@ -512,6 +512,23 @@ export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: 
  * writer (`createClassWithSessions`) from tomorrow to the full-year term's
  * end; found again by its subject, grade and teacher, so a re-run adds nothing.
  */
+/**
+ * Y18 (D-Y18): the Egyptian National school year ends on 30 June — already past
+ * at any seed time (the latest 30 June on or before today is the current year
+ * end), so `student.downtown` (account grade Secondary 2, still in running
+ * Secondary 2 classes) is owed the year-end prompt and its Move is refused with
+ * those classes; `student.both` (Farida, Secondary 2) chose Stay this year.
+ * Both account grades are set through the student's own writer **before** the
+ * year end is set, so neither counts as "set their grade themselves" (CHANGED).
+ */
+export const DEV_Y_YEAR_END = {
+  system: "EG",
+  month: 6,
+  day: 30,
+  prompted: { email: "student.downtown", grade: "Secondary 2" },
+  stayed: { email: "student.both", grade: "Secondary 2" },
+} as const;
+
 export const DEV_Y_CLASH = {
   branch: "downtown" as BranchKey,
   system: "EG",

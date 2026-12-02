@@ -198,6 +198,23 @@ export function formatMonthYear(value: Date, locale: string): string {
  * in Egypt), Sunday in English. One rule for every month grid — the date
  * control's (`components/ui/calendar.tsx`) and the session calendar's (U7).
  */
+/**
+ * Y18: a month's name alone — "June" / "يونيو" — for the year-end month picker.
+ * A fixed UTC day in a leap year, formatted in UTC, so no zone moves it.
+ */
+export function formatMonthName(month: number, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { month: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(2024, month - 1, 1)),
+  );
+}
+
+/** Y18: a day of the year with no year — "June 30" / "٣٠ يونيو" — an education system's year end. */
+export function formatDayMonth(month: number, day: number, locale: string): string {
+  return new Intl.DateTimeFormat(NUMBER_LOCALE[locale] ?? "en-US", { month: "long", day: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(2024, month - 1, day)),
+  );
+}
+
 export function calendarWeekStart(locale: string): number {
   return locale === "ar" ? 6 : 0;
 }

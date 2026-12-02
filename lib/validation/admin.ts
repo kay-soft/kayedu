@@ -183,6 +183,14 @@ const catalogShareEgp = z
   .transform((value) => (value === "" ? 0 : parseEgpToPiastres(value, MAX_PRICE_PIASTRES)))
   .refine((value): value is number => value !== null, "invalidAmount");
 
+/** Y18 — a year-end part: "" (the "none" option) is null; whether the pair is a real day is the authority's call. */
+const catalogYearEndPart = z
+  .string()
+  .trim()
+  .default("")
+  .refine((value) => value === "" || /^[0-9]{1,2}$/.test(value), "invalidYearEnd")
+  .transform((value) => (value === "" ? null : Number(value)));
+
 const catalogEntryFields = {
   locale: localeSchema,
   kind: catalogKind,
@@ -196,6 +204,9 @@ const catalogEntryFields = {
     .optional()
     .transform((value) => (value && value.length > 0 ? value : null)),
   defaultFixedCenterShare: catalogShareEgp,
+  /** Y18 — an education system's school-year end (month 1–12, day 1–31; both empty = none). */
+  yearEndMonth: catalogYearEndPart,
+  yearEndDay: catalogYearEndPart,
   /** A subject's grades (U3), posted as repeated `gradeIds` fields — the action reads them with `getAll`. */
   gradeIds: z.array(z.string().trim().min(1, "gradeNotFound").max(64, "gradeNotFound")).max(500).default([]),
 };

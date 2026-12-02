@@ -1754,6 +1754,78 @@ async function main() {
   );
   const nextGradeDefs = grepCode(/export (async )?function nextGrade\b/);
   check("nextGrade is defined in exactly one place (lib/db/catalog.ts)", nextGradeDefs.join() === "lib/db/catalog.ts", nextGradeDefs.join(", "));
+
+  // ── 20. Y18 (D-Y18) — an education system's school-year end ──────────────
+  console.log("\n20. Y18 — the school year's end, set by the platform admin only");
+  {
+    const names = { nameEn: `${CATALOG_PREFIX} Year End System`, nameAr: `${CATALOG_PREFIX} نظام نهاية العام` };
+    const created = await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", { ...names, yearEndMonth: 6, yearEndDay: 30 });
+    const id = created.ok ? created.id : "";
+    const stored = async () => prisma.catalogEducationSystem.findUnique({ where: { id }, select: { yearEndMonth: true, yearEndDay: true } });
+    check("A system is created with a year end (30 June)", created.ok && (await stored())?.yearEndMonth === 6 && (await stored())?.yearEndDay === 30);
+    const createAudit = created.ok
+      ? await prisma.auditLog.findFirst({ where: { action: "platform.catalog.create", entityId: id } })
+      : null;
+    const after = (createAudit?.after ?? {}) as Record<string, unknown>;
+    check("The create audit row carries the year end", after.yearEndMonth === 6 && after.yearEndDay === 30);
+    check(
+      "A half-set year end, or a day the month doesn't have, is refused (invalidYearEnd), nothing written",
+      refused(await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 6, yearEndDay: null }), "invalidYearEnd") &&
+        refused(await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: null, yearEndDay: 30 }), "invalidYearEnd") &&
+        refused(await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 4, yearEndDay: 31 }), "invalidYearEnd") &&
+        refused(await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 13, yearEndDay: 1 }), "invalidYearEnd") &&
+        (await stored())?.yearEndMonth === 6,
+    );
+    const leap = await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 2, yearEndDay: 29 });
+    check("29 February is accepted (read as the 28th in a year without one)", leap.ok && (await stored())?.yearEndDay === 29);
+    const cleared = await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: null, yearEndDay: null });
+    const clearAudit = await prisma.auditLog.findFirst({ where: { action: "platform.catalog.update", entityId: id }, orderBy: { createdAt: "desc" } });
+    check(
+      "Clearing both means no year end, audited before/after",
+      cleared.ok && (await stored())?.yearEndMonth === null && (await stored())?.yearEndDay === null &&
+        ((clearAudit?.before ?? {}) as Record<string, unknown>).yearEndMonth === 2 && ((clearAudit?.after ?? {}) as Record<string, unknown>).yearEndMonth === null,
+    );
+    const grade = await createCatalogEntry(prisma, admin.id, "GRADE", {
+      nameEn: `${CATALOG_PREFIX} Year End Grade`,
+      nameAr: `${CATALOG_PREFIX} صف نهاية العام`,
+      parentId: id,
+      yearEndMonth: 6,
+      yearEndDay: 30,
+    });
+    check(
+      "A grade or a subject never carries a year end (ignored for them)",
+      grade.ok && grade.after.yearEndMonth === null && grade.after.yearEndDay === null,
+    );
+    await updateCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 6, yearEndDay: 30 });
+    const row = (await listCatalogAdminRows(prisma, "EDUCATION_SYSTEM")).find((entry) => entry.id === id);
+    check("The admin list carries the year end", row?.yearEndMonth === 6 && row.yearEndDay === 30);
+
+    const yearOutsider = await prisma.user.create({
+      data: { firstName: "Year", lastName: "Outsider", email: "catalog-check-y18-outsider@kayedu.test" },
+    });
+    check(
+      "Only a platform admin sets a year end, by direct call too (forbidden), nothing written",
+      refused(await updateCatalogEntry(prisma, yearOutsider.id, "EDUCATION_SYSTEM", id, { ...names, yearEndMonth: 1, yearEndDay: 1 }), "forbidden") &&
+        refused(await createCatalogEntry(prisma, yearOutsider.id, "EDUCATION_SYSTEM", { nameEn: `${CATALOG_PREFIX} Year End Other`, nameAr: `${CATALOG_PREFIX} آخر`, yearEndMonth: 1, yearEndDay: 1 }), "forbidden") &&
+        (await stored())?.yearEndMonth === 6,
+    );
+    let halfRefused = false;
+    try {
+      await prisma.catalogEducationSystem.update({ where: { id }, data: { yearEndDay: null } });
+    } catch {
+      halfRefused = true;
+    }
+    check("The database CHECK refuses a half-set year end", halfRefused);
+    const manager = readSource(join(root, "app", "[locale]", "(admin)", "admin", "catalog", "catalog-manager.tsx"));
+    const adminActionsY18 = readSource(join(root, "app", "[locale]", "(admin)", "admin", "catalog", "actions.ts"));
+    check(
+      "The system form posts the month and the day; a refusal lands on the day field",
+      /name="yearEndMonth"/.test(manager) && /name="yearEndDay"/.test(manager) && /case "invalidYearEnd":\s*return \{ fieldErrors: \{ yearEndDay: error \} \}/.test(adminActionsY18),
+    );
+    const yearEndWriters = grepCode(/yearEnd(Month|Day)\s*[:,]/, scannable.filter((file) => /^(app|lib|components)\//.test(rel(file)) && !/\.(json|sql)$/.test(file)))
+      .filter((file) => /catalogEducationSystem\.(create|update)/.test(readSource(join(root, file))));
+    check("Only lib/db/catalog-admin.ts writes a year end", yearEndWriters.join() === "lib/db/catalog-admin.ts", yearEndWriters.join(", "));
+  }
 }
 
 main()

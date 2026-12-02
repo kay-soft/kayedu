@@ -6,9 +6,12 @@ import { pendingInvitationCenterIds, studentWorkspaceProfiles } from "@/lib/db/w
 import {
   countUnread,
   hiddenAssessmentNoticeIds,
+  hiddenYearEndNoticeIds,
   syncAssessmentSoonNotices,
+  syncYearEndNotice,
   type NotificationReach,
 } from "@/lib/db/notifications";
+import { pendingYearPrompt } from "@/lib/db/school-year";
 
 /**
  * What a person reaches right now, for the access re-check every notification
@@ -42,20 +45,30 @@ export async function notificationReach(
     ...relations.filter((relation) => relation.studentProfile).map((relation) => relation.center.id),
     ...workspaceCenterIds,
   ];
+  const now = new Date();
+  // Y18 (D-Y18): a year-end notice shows only while it is the prompt still owed.
+  const [hiddenAssessments, hiddenYearEnd] = await Promise.all([
+    hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, now, options),
+    pendingYearPrompt(prisma, userId, now).then((prompt) => hiddenYearEndNoticeIds(prisma, userId, prompt, options)),
+  ]);
   return {
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
-    hiddenNoticeIds: await hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, new Date(), options),
+    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd],
     workspaceCenterIds,
     invitationCenterIds,
   };
 }
 
 /**
- * The computed "soon" notices (W3b, D-W32), once per request: called before a
- * read of the bell or the inbox, only for a person with a student profile. Never
- * a job, a timer or a poll (rule 12). W9 (D-W42 item 6): a linked workspace
- * profile counts, through the opt-in resolver's input.
+ * The computed notices, once per request: called before a read of the bell or
+ * the inbox. Never a job, a timer or a poll (rule 12).
+ * - the "soon" notices (W3b, D-W32), only for a person with a student profile;
+ *   W9 (D-W42 item 6): a linked workspace profile counts, through the opt-in
+ *   resolver's input;
+ * - Y18 (D-Y18): the year-end notice, for anyone whose account grade is owed a
+ *   prompt — a student with no branch yet included (the account grade is theirs
+ *   from sign-up). One indexed read of their own `User` when nothing is owed.
  */
 export const ensureSoonNotices = cache(async (userId: string): Promise<void> => {
   const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfiles(prisma, userId)]);
@@ -63,7 +76,11 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
     ...relations.filter((relation) => relation.studentProfile).map((relation) => relation.center.id),
     ...workspaceProfiles.map((profile) => profile.centerId),
   ];
-  if (studentCenterIds.length > 0) await syncAssessmentSoonNotices(prisma, userId, studentCenterIds, new Date());
+  const now = new Date();
+  await Promise.all([
+    studentCenterIds.length > 0 ? syncAssessmentSoonNotices(prisma, userId, studentCenterIds, now) : null,
+    syncYearEndNotice(prisma, userId, now),
+  ]);
 });
 
 /**

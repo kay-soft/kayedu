@@ -70,6 +70,8 @@ import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
 import { parseMapUrl } from "../lib/map-url.ts";
 import { findStudentClashes } from "../lib/student-clashes.ts";
+import { currentYearKey } from "../lib/school-year.ts";
+import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
@@ -79,6 +81,7 @@ import {
   DEV_Y_HOLIDAY,
   DEV_Y_OVER_CAPACITY,
   DEV_Y_OWNER_INVITE,
+  DEV_Y_YEAR_END,
   EXPIRED_WORKSPACE,
   MULTI_DEFAULT_EXPERIENCE,
   PREMIUM_WORKSPACE,
@@ -951,6 +954,41 @@ async function main() {
           )
         : [];
     check("…so enrolling in it warns (findStudentClashes: one class clash on the Saturday slot)", clashes.length === 1 && clashes[0].kind === "class");
+  }
+
+  // ── Y18 (D-Y18): the school year's end ─────────────────────────────────
+  // Hand-written from prisma/seed.ts `seedYearEnd` / plan.ts `DEV_Y_YEAR_END`.
+  {
+    const system = await prisma.catalogEducationSystem.findFirst({
+      where: { nameEn: SYSTEMS[DEV_Y_YEAR_END.system].en },
+      select: { id: true, yearEndMonth: true, yearEndDay: true },
+    });
+    check(
+      `Y18: ${SYSTEMS[DEV_Y_YEAR_END.system].en}'s school year ends on ${DEV_Y_YEAR_END.day}/${DEV_Y_YEAR_END.month}`,
+      system?.yearEndMonth === DEV_Y_YEAR_END.month && system.yearEndDay === DEV_Y_YEAR_END.day,
+      JSON.stringify(system),
+    );
+    const now = new Date();
+    const yearKey = currentYearKey({ month: DEV_Y_YEAR_END.month, day: DEV_Y_YEAR_END.day }, now);
+    const accountOf = (email: string) =>
+      prisma.user.findUnique({ where: { email: mail(email) }, select: { id: true, grade: { select: { nameEn: true } } } });
+    const prompted = await accountOf(DEV_Y_YEAR_END.prompted.email);
+    const promptedOwed = prompted ? await pendingYearPrompt(prisma, prompted.id, now) : null;
+    check(
+      `…${DEV_Y_YEAR_END.prompted.email} (account grade ${DEV_Y_YEAR_END.prompted.grade}) is owed the ${yearKey} prompt, with no decision`,
+      prompted?.grade?.nameEn === DEV_Y_YEAR_END.prompted.grade && promptedOwed?.yearKey === yearKey && promptedOwed.systemId === system?.id &&
+        (await prisma.studentYearDecision.count({ where: { userId: prompted.id } })) === 0,
+    );
+    const blockers = prompted ? await gradeChangeBlockers(prisma, prompted.id, promptedOwed?.fromGrade.id ?? null, now) : [];
+    check("…and their Move is refused while their running Secondary 2 classes block it (at least one)", blockers.length > 0, String(blockers.length));
+    const stayed = await accountOf(DEV_Y_YEAR_END.stayed.email);
+    const stay = stayed
+      ? await prisma.studentYearDecision.findFirst({ where: { userId: stayed.id, systemId: system?.id, yearKey: yearKey ?? 0 } })
+      : null;
+    check(
+      `…${DEV_Y_YEAR_END.stayed.email} chose Stay this year: STAYED, still ${DEV_Y_YEAR_END.stayed.grade}, nothing owed`,
+      stay?.decision === "STAYED" && stayed?.grade?.nameEn === DEV_Y_YEAR_END.stayed.grade && (stayed ? await pendingYearPrompt(prisma, stayed.id, now) : 1) === null,
+    );
   }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────

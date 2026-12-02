@@ -1,8 +1,12 @@
+import { PrismaClient } from "@prisma/client";
+
 import { e2eEmail } from "../scripts/lib/e2e-users";
-import { SEED } from "./support/accounts";
+import { ACCOUNTS, SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
+import { rateThroughPopup } from "./support/ratings";
 import { choose, field } from "./support/ui";
+import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
 
 /**
  * Journey 7 — the student (SYS Part A): the rating pop-up (mandatory since Y1: it
@@ -14,6 +18,9 @@ import { choose, field } from "./support/ui";
  * whole-card links and the class page's next 3 sessions. Y17: My classes,
  * a class page's three columns, the parent's read-only mirror, and the clash
  * warning on the seeded English · Secondary 2 class (cancelled, not joined).
+ * Y18: the year-end dialog at sign-in (every other test answers it "Remind me
+ * later" through the `as()` fixture's handler, which writes nothing), Move
+ * refused while classes of the grade run, and Study details' refusal.
  */
 
 test("a seeded student: the rating pop-up is mandatory - no skip, no close, Escape ignored - and rating clears it; every page renders", async ({ as, appLocale, msg }) => {
@@ -237,4 +244,63 @@ test("Clash warning (Y17): enrolling in the seeded Saturday 16:00 English class 
   await expect(dialog.getByRole("button", { name: msg("StudentActions.join.continueAnyway"), exact: true })).toBeEnabled();
   await dialog.getByRole("button", { name: msg("StudentActions.join.cancel"), exact: true }).click();
   await expect(dialog).toBeHidden();
+});
+
+test("Year end (Y18): student.downtown is asked at sign-in; Move is refused while their Secondary 2 classes run, with Leave class; Remind me later writes nothing; Study details shows the prompt", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  try {
+    const user = await db.user.findUniqueOrThrow({
+      where: { email: ACCOUNTS.studentDowntown.email },
+      select: { id: true, gradeId: true, grade: { select: { educationSystemId: true, sortOrder: true } } },
+    });
+    const next = await db.catalogGrade.findFirstOrThrow({
+      where: { educationSystemId: user.grade!.educationSystemId, sortOrder: user.grade!.sortOrder + 1 },
+      select: { nameAr: true, nameEn: true },
+    });
+    const nextName = appLocale === "ar" ? next.nameAr : next.nameEn;
+    const decisions = () => db.studentYearDecision.count({ where: { userId: user.id } });
+    const before = await decisions();
+
+    const page = await as("studentDowntown");
+    // This test is about the dialog: the fixture's automatic "Remind me later" is switched off.
+    await stopHandlingYearEndDialog(page);
+    await page.goto(`/${appLocale}/student/schedule`);
+    await rateThroughPopup(page, msg("RatingPopup.title"), msg("RatingPopup.submit"));
+    const dialog = yearEndDialog(page, appLocale);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText(msg("YearEnd.question", { grade: nextName }))).toBeVisible();
+    // Answered, not dismissed: no close button, Escape ignored.
+    await expect(dialog.getByRole("button", { name: msg("Shared.close"), exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeVisible();
+
+    // Move is refused while the Secondary 2 classes run: the list, each with Leave class.
+    await dialog.getByRole("button", { name: msg("YearEnd.move", { grade: nextName }), exact: true }).click();
+    await expect(dialog.getByText(msg("YearEnd.blockers.title"), { exact: true })).toBeVisible();
+    expect(await dialog.getByRole("button", { name: msg("YearEnd.blockers.leave"), exact: true }).count()).toBeGreaterThan(0);
+    expect(await decisions()).toBe(before);
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { gradeId: true } })).gradeId).toBe(user.gradeId);
+
+    // Remind me later: closes, writes nothing, and holds for this sign-in.
+    await dialog.getByRole("button", { name: msg("YearEnd.later"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    expect(await decisions()).toBe(before);
+    await page.reload();
+    await expectHealthy(page, appLocale);
+    await expect(dialog).toBeHidden();
+
+    // Account → Study details: the same question inline, and a grade change refused with the list.
+    await page.goto(`/${appLocale}/account#study-details`);
+    await expectHealthy(page, appLocale);
+    const study = page.locator("#study-details");
+    await expect(study.getByRole("button", { name: msg("YearEnd.move", { grade: nextName }), exact: true })).toBeVisible();
+    await choose(study, msg("Account.study.picker.grade"), nextName);
+    await study.getByRole("button", { name: msg("Account.study.save"), exact: true }).click();
+    await expect(study.getByText(msg("YearEnd.blockers.title"), { exact: true })).toBeVisible();
+    await expect(study.getByRole("link", { name: msg("YearEnd.blockers.leave"), exact: true }).first()).toHaveAttribute("href", /\/student\/classes\//);
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id }, select: { gradeId: true } })).gradeId).toBe(user.gradeId);
+    expect(await decisions()).toBe(before);
+  } finally {
+    await db.$disconnect();
+  }
 });

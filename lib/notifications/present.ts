@@ -6,6 +6,8 @@ import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/not
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
 import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { catalogLabel } from "@/lib/catalog";
+import { schoolYearLabel } from "@/lib/school-year";
 import { sessionDisplayName } from "@/lib/session-label";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
@@ -127,6 +129,17 @@ export async function presentNotifications(
           access: role ? "role" : "removed",
           branch,
           role: role ? tRoles(role) : fallback,
+        });
+        break;
+      }
+      // Y18 (D-Y18): "The 2025/26 school year (Egyptian National) has ended…" —
+      // the system's current name; the grades are named by the dialog and Study details.
+      case "GRADE_YEAR_END": {
+        const system = payload.systemId ? subjects.educationSystems.get(payload.systemId) : undefined;
+        const yearKey = Number(payload.yearKey);
+        text = t("kinds.GRADE_YEAR_END", {
+          year: Number.isInteger(yearKey) && yearKey > 0 ? schoolYearLabel(yearKey) : fallback,
+          system: system ? catalogLabel(locale, system) : fallback,
         });
         break;
       }

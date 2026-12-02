@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Library, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatDayMonth, formatMoney, formatMonthName, formatNumber } from "@/lib/format";
 
 import {
   createCatalogEntryAction,
@@ -42,6 +42,10 @@ import { cn } from "@/lib/utils";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 type Kind = CatalogAdminRow["kind"];
+
+/** Y18 — the year-end pickers' options; the server decides whether the pair is a real day. */
+const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
+const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 
 const KINDS: Kind[] = ["EDUCATION_SYSTEM", "GRADE", "SUBJECT"];
 
@@ -311,6 +315,10 @@ function CatalogRow({
     parentLabel,
     row.defaultFixedCenterShare !== null
       ? t("defaultShareValue", { amount: formatMoney(row.defaultFixedCenterShare, locale) })
+      : null,
+    // Y18: the school year's end, when set.
+    row.kind === "EDUCATION_SYSTEM" && row.yearEndMonth !== null && row.yearEndDay !== null
+      ? t("yearEndValue", { date: formatDayMonth(row.yearEndMonth, row.yearEndDay, locale) })
       : null,
     t("usage.summary", { centres: row.usage.centres, classes: row.usage.classes }),
   ].filter(Boolean);
@@ -680,6 +688,53 @@ function EntryDialog({
               aria-invalid={fieldErrors.defaultFixedCenterShare ? true : undefined}
             />
           </Field>
+        ) : null}
+
+        {/* Y18 (D-Y18): the day this system's school year ends — both empty = students are never asked. */}
+        {kind === "EDUCATION_SYSTEM" ? (
+          <FieldGrid>
+            <Field
+              id={`${idPrefix}-year-end-month`}
+              label={t("fields.yearEndMonth")}
+              hint={t("fields.yearEndHint")}
+              error={fieldError("yearEndMonth")}
+              optional
+            >
+              <Select
+                id={`${idPrefix}-year-end-month`}
+                name="yearEndMonth"
+                defaultValue={row?.yearEndMonth != null ? String(row.yearEndMonth) : ""}
+                aria-invalid={fieldErrors.yearEndMonth ? true : undefined}
+              >
+                <option value="">{t("noYearEnd")}</option>
+                {MONTHS.map((month) => (
+                  <option key={month} value={String(month)}>
+                    {formatMonthName(month, locale)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field
+              id={`${idPrefix}-year-end-day`}
+              label={t("fields.yearEndDay")}
+              error={fieldError("yearEndDay")}
+              optional
+            >
+              <Select
+                id={`${idPrefix}-year-end-day`}
+                name="yearEndDay"
+                defaultValue={row?.yearEndDay != null ? String(row.yearEndDay) : ""}
+                aria-invalid={fieldErrors.yearEndDay ? true : undefined}
+              >
+                <option value="">{t("noYearEnd")}</option>
+                {DAYS.map((day) => (
+                  <option key={day} value={String(day)}>
+                    {formatNumber(day, locale)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </FieldGrid>
         ) : null}
       </div>
     </DialogShell>
