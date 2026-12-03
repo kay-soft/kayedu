@@ -224,7 +224,8 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
     const user =
       (await ctx.prisma.user.findUnique({ where: { email } })) ??
       (await createPerson(
-        { firstName: person.firstName, lastName: person.lastName, email, phone: phone.raw, altPhone: null, locale: person.arabicScript ? "ar" : "en" },
+        { firstName: person.firstName, lastName: person.lastName, email, phone: phone.raw, altPhone: null, locale: "en" }, // Y1 (D-Y01): every seeded account is English
+
         ctx.prisma,
       ));
     const profileId = await ensureDowntownProfile(ctx, {

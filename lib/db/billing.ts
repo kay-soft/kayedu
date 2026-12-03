@@ -88,8 +88,12 @@ export type BillingWriteResult<T = { id: string }> = ({ ok: true } & T) | { ok: 
 
 /** Thrown inside a transaction to roll it back with a typed refusal. */
 class BillingAbort extends Error {
-  constructor(readonly code: BillingWriteError) {
+  // A declared field, not a constructor parameter property: Node's type
+  // stripping (the seed and the gates run .ts directly) refuses those.
+  readonly code: BillingWriteError;
+  constructor(code: BillingWriteError) {
     super(code);
+    this.code = code;
     this.name = "BillingAbort";
   }
 }
