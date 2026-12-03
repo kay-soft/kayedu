@@ -587,6 +587,38 @@ export const DEV_Y_BILLING = {
   notes: "Pays by bank transfer in the first week of each quarter. Contact: the Owner.",
 } as const;
 
+/**
+ * Y22 (D-Y22): two KayEdu announcements, published by the admin through the
+ * real writer near the end of the seed (after every seeded account exists, so
+ * each one reaches its audience — an announcement reaches only people who
+ * signed up before it): one to **all owners** and one to **all students**,
+ * each in both languages. And one internal note on **Al Nokhba Academy**
+ * (KayEdu's own; the centre never sees it). Resumable: an announcement is
+ * published only while none has its English title; the note only while the
+ * organization has none with its text.
+ */
+export const DEV_Y_ANNOUNCEMENTS = [
+  {
+    audience: "OWNERS",
+    titleEn: "New: your admin dashboard shows branch health",
+    bodyEn: "KayEdu now watches each branch for quiet weeks and unfinished setup. If a branch needs help, we'll call you — no action needed.",
+    titleAr: "جديد: متابعة حالة فروعك",
+    bodyAr: "تتابع KayEdu الآن كل فرع لترى الأسابيع الهادئة والإعداد غير المكتمل. إن احتاج فرع إلى مساعدة سنتواصل معك — لا تحتاج إلى فعل شيء.",
+  },
+  {
+    audience: "STUDENTS",
+    titleEn: "Exam season: check your schedule",
+    bodyEn: "Revision sessions are open for booking on Discover. Book early — seats are limited.",
+    titleAr: "موسم الامتحانات: راجع جدولك",
+    bodyAr: "حصص المراجعة متاحة للحجز في استكشف. احجز مبكرًا — الأماكن محدودة.",
+  },
+] as const;
+
+export const DEV_Y_NOTE = {
+  organization: "Al Nokhba Academy",
+  body: "Asked about a second branch in March. Call the Owner before the next renewal.",
+} as const;
+
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
 export const MULTI_DEFAULT_EXPERIENCE = "teacher";
 

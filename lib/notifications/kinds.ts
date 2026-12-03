@@ -200,6 +200,16 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => `${ROUTES.account}#premium`,
   },
+  // Y22 (D-Y22): a KayEdu announcement that reaches the reader — computed on
+  // read (`lib/db/announcements.ts`), one per announcement. No centerId;
+  // `self` — the re-check (`hiddenAnnouncementNoticeIds`) hides an unread one
+  // once unpublished or no longer for the reader. Opens the inbox, where the
+  // whole text is shown.
+  PLATFORM_ANNOUNCEMENT: {
+    ids: ["announcementId"],
+    audience: "self",
+    href: () => ROUTES.notifications,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -343,6 +353,8 @@ export const dedupeKeys = {
   subscriptionOverdue: (organizationId: string, day: string) => `subscription-overdue:${organizationId}:${day}`,
   premiumEndingSoon: (day: string) => `premium-ending-soon:${day}`,
   premiumEnded: (day: string) => `premium-ended:${day}`,
+  // Y22: one notice per announcement per reader.
+  platformAnnouncement: (announcementId: string) => `platform-announcement:${announcementId}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

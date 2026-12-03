@@ -9,6 +9,7 @@ import { billingToday } from "@/lib/billing";
 import { fullName } from "@/lib/identity";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
 import { sessionDisplayName } from "@/lib/session-label";
@@ -18,6 +19,12 @@ export type PresentedNotification = {
   id: string;
   kind: NotificationKind;
   text: string;
+  /**
+   * Y22: a second paragraph under the sentence — an announcement's body, in
+   * the language its title was picked in (`lang`), shown whole in the inbox
+   * and clamped in the bell's panel.
+   */
+  detail?: { text: string; lang: "ar" | "en" };
   /** "5 minutes ago" / a date from a week on. */
   time: string;
   /** ISO, for `<time dateTime>`. */
@@ -69,6 +76,7 @@ export async function presentNotifications(
     const branchRow = row.centerId ? subjects.branches.get(row.centerId) : undefined;
     const branch = branchRow ? branchName(locale, branchRow) : fallback;
     let text: string;
+    let detail: PresentedNotification["detail"];
     switch (row.kind) {
       case "ENROLLMENT_APPROVED":
       case "ENROLLMENT_DECLINED": {
@@ -177,11 +185,25 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
+      // language when the announcement has it, else the other one (isolated).
+      case "PLATFORM_ANNOUNCEMENT": {
+        const announcement = payload.announcementId ? subjects.announcements.get(payload.announcementId) : undefined;
+        if (!announcement) {
+          text = t("kinds.PLATFORM_ANNOUNCEMENT", { title: fallback });
+          break;
+        }
+        const picked = announcementTextFor(locale, announcement);
+        text = t("kinds.PLATFORM_ANNOUNCEMENT", { title: picked.lang === locale ? picked.title : isolate(picked.title) });
+        detail = { text: picked.body, lang: picked.lang };
+        break;
+      }
     }
     return {
       id: row.id,
       kind: row.kind,
       text,
+      ...(detail ? { detail } : {}),
       time: formatRelativeTime(row.createdAt, now, locale),
       createdAt: row.createdAt.toISOString(),
       unread: row.readAt === null,

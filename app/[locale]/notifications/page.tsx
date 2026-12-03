@@ -86,7 +86,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/[l
                 <ul className="flex flex-col divide-y divide-border">
                   {items.map((item) => (
                     <li key={item.id} className="py-0.5">
-                      <NotificationRow item={item} locale={locale} unreadLabel={t("unread")} />
+                      <NotificationRow item={item} locale={locale} unreadLabel={t("unread")} fullDetail />
                     </li>
                   ))}
                 </ul>

@@ -71,5 +71,6 @@ export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar"];
  * W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): + "users", "owners", "watch".
  * Y20 (D-Y20): + "audit" (every platform.* row and every support-mode row).
  * Y21 (D-Y21): + "billing" (KayEdu's plans, payments and who is due).
+ * Y22 (D-Y22): + "announcements" (KayEdu's in-app announcements).
  */
-export const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium", "users", "owners", "watch", "audit", "billing"];
+export const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium", "users", "owners", "watch", "audit", "billing", "announcements"];

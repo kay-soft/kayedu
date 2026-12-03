@@ -195,7 +195,8 @@
     "earnings": "Earnings",
     "workbooks": "Workbooks",
     "myClasses": "My classes",
-    "billing": "Billing"
+    "billing": "Billing",
+    "announcements": "Announcements"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -3858,7 +3859,38 @@
       "invalidLimit": "Enter a whole number of branches, from 1 to 500.",
       "sourceNotFound": "Choose a branch of this center to copy from."
     },
-    "organizationsLink": "Centers & branch limits"
+    "organizationsLink": "Centers & branch limits",
+    "health": {
+      "description": "A branch is flagged when nothing has happened for {days} days or its setup isn't finished.",
+      "filterLabel": "Show branches",
+      "all": "All ({count})",
+      "attention": "Needs attention ({count})",
+      "noneNeedAttention": "No branch needs attention.",
+      "needsAttention": "Needs attention",
+      "never": "Never",
+      "unknown": "Unknown",
+      "flags": {
+        "noRecentSessions": "No session held in {days} days",
+        "noRecentStaffSignIn": "No staff sign-in in {days} days",
+        "setupIncomplete": "Setup isn't finished"
+      },
+      "figures": {
+        "lastSession": "Last session held",
+        "lastSignIn": "Last staff sign-in",
+        "activeStudents": "Active students",
+        "sessionsThisWeek": "Sessions this week"
+      },
+      "checklist": {
+        "title": "Setup: {done} of {total}",
+        "rooms": "Rooms",
+        "classes": "Classes",
+        "teachers": "Teachers",
+        "paymentMethods": "Payment methods",
+        "firstSession": "First session held",
+        "done": "done",
+        "open": "not yet"
+      }
+    }
   },
   "AdminCatalog": {
     "title": "Academic catalog",
@@ -3991,17 +4023,161 @@
     "noYearEnd": "Not set"
   },
   "AdminPlatform": {
-    "title": "Platform",
-    "subtitle": "Adoption and usage across every branch on KayEdu.",
-    "activeCenters": "Active branches",
-    "suspendedHint": "{count} suspended or archived",
-    "totalTeachers": "Total teachers",
-    "totalStudents": "Total students",
-    "totalSessions": "Total sessions",
+    "title": "Platform dashboard",
+    "subtitle": "How KayEdu is doing: money, people and activity across every branch.",
+    "money": {
+      "title": "KayEdu's money",
+      "description": "Plans and premium payments recorded on Billing.",
+      "collected": "Collected in {month}",
+      "collectedHint": "Payments recorded: {count}",
+      "expected": "Expected per month",
+      "expectedHint": "Active plans: {plans} · premium accounts: {premium}",
+      "expectedHintNoPrice": "Active plans: {plans} · premium accounts: {premium} (no premium price set)",
+      "overdue": "Overdue",
+      "overdueHint": "Centers overdue: {count}",
+      "byMonth": "Collected by month",
+      "openBilling": "Open billing"
+    },
+    "people": {
+      "title": "Who is on KayEdu",
+      "description": "Branches only — teachers' personal workspaces are not counted.",
+      "branches": "Branches in use",
+      "branchesHint": "{count} suspended or archived",
+      "teachers": "Teachers",
+      "teachersHint": "{count} premium",
+      "students": "Students",
+      "studentsHint": "Active student records at branches",
+      "parents": "Parents",
+      "organizations": "Centers by state ({count})",
+      "signups": "New sign-ups per week",
+      "weekOf": "Week of {date}"
+    },
+    "organizationStates": {
+      "ACTIVE": "Active",
+      "GRACE": "Grace",
+      "ONBOARDING": "Onboarding",
+      "SUSPENDED": "Suspended",
+      "ARCHIVED": "Archived",
+      "NO_BRANCHES": "No branches"
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "Sessions held and payments recorded at branches, per month.",
+      "columns": {
+        "month": "Month",
+        "sessions": "Sessions held",
+        "payments": "Payments",
+        "total": "Payments total"
+      }
+    },
+    "mostActive": {
+      "title": "Most active branches",
+      "description": "The branches that held the most sessions in the last 30 days.",
+      "empty": "No sessions held in the last 30 days.",
+      "figures": "Sessions held: {sessions} · payments: {payments}"
+    },
     "adoption": {
       "title": "Adoption trend",
       "description": "Branches created per month, most recent six months.",
       "newCenters": "{count} new"
+    }
+  },
+  "AdminAnnouncements": {
+    "title": "Announcements",
+    "subtitle": "Tell people things inside KayEdu. An announcement appears in the bell of everyone it is for.",
+    "empty": {
+      "title": "No announcements yet",
+      "description": "Publish one for owners, staff, teachers, students, parents, everyone or one center."
+    },
+    "status": {
+      "published": "Published",
+      "unpublished": "Unpublished"
+    },
+    "audienceOrganization": "Everyone at {name}",
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "publishedBy": "Published {date} by {name}",
+    "unpublishedBy": "Unpublished {date} by {name}",
+    "unknown": "Unknown",
+    "audiences": {
+      "EVERYONE": "Everyone",
+      "OWNERS": "All owners",
+      "STAFF": "All staff",
+      "TEACHERS": "All teachers",
+      "STUDENTS": "All students",
+      "PARENTS": "All parents",
+      "ORGANIZATION": "One center"
+    },
+    "form": {
+      "open": "New announcement",
+      "dialogTitle": "New announcement",
+      "description": "It appears in the bell of everyone it is for. People who sign up later don't get it.",
+      "audience": "Who is it for",
+      "audienceHint": {
+        "EVERYONE": "Every account on KayEdu.",
+        "OWNERS": "The owners of every branch.",
+        "STAFF": "Owners, managers, receptionists and accountants at every branch.",
+        "TEACHERS": "Every teacher, personal workspaces included.",
+        "STUDENTS": "Every student.",
+        "PARENTS": "Every parent with a linked child.",
+        "ORGANIZATION": "Staff, teachers and students at one center's branches."
+      },
+      "organization": "Center",
+      "organizationPlaceholder": "Choose a center",
+      "languagesHint": "Write it in Arabic, English or both. Each person sees their own language when it's there, otherwise the other one.",
+      "languageAr": "Arabic",
+      "languageEn": "English",
+      "title": "Title",
+      "body": "Message",
+      "bodyHint": "Up to {max} characters.",
+      "publish": "Publish",
+      "published": "Announcement published."
+    },
+    "unpublish": {
+      "open": "Unpublish",
+      "title": "Unpublish “{title}”?",
+      "description": "People who haven't opened it yet won't see it anymore. Anyone who already read it keeps it.",
+      "confirm": "Unpublish",
+      "done": "Announcement unpublished."
+    },
+    "errors": {
+      "required": "Required.",
+      "tooLong": "Too long.",
+      "notFound": "Not found.",
+      "organizationRequired": "Choose a center.",
+      "organizationNotFound": "That center no longer exists.",
+      "titleRequired": "Add a title in this language.",
+      "bodyRequired": "Add a message in this language.",
+      "missingLanguage": "Write the announcement in at least one language.",
+      "incompleteLanguage": "Each language needs a title and a message.",
+      "announcementNotFound": "That announcement no longer exists.",
+      "alreadyUnpublished": "It was already unpublished.",
+      "forbidden": "Only KayEdu admins can do this.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "AdminNotes": {
+    "title": "Internal notes",
+    "description": {
+      "organization": "KayEdu's own notes. This center never sees them.",
+      "user": "KayEdu's own notes. This person never sees them."
+    },
+    "label": "New note",
+    "hint": "Up to {max} characters. A note can't be edited or deleted.",
+    "add": "Add note",
+    "added": "Note added.",
+    "empty": "No notes yet.",
+    "byline": "{author} · {when}",
+    "errors": {
+      "required": "Write the note first.",
+      "tooLong": "Too long.",
+      "invalidNote": "Write a note of up to 2,000 characters.",
+      "notFound": "Not found.",
+      "subjectNotFound": "Not found.",
+      "forbidden": "Only KayEdu admins can do this.",
+      "failed": "Something went wrong. Try again."
     }
   },
   "SessionPrint": {
@@ -5013,7 +5189,8 @@
       "SUBSCRIPTION_DUE_SOON": "Your KayEdu subscription for {organization} {when, select, past {was due on {date}} other {is due on {date}}}. Contact KayEdu to pay.",
       "SUBSCRIPTION_OVERDUE": "Your KayEdu subscription for {organization} is overdue — it was due on {date}. Contact KayEdu to pay.",
       "PREMIUM_ENDING_SOON": "Premium ends on {date}. Contact KayEdu to renew.",
-      "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew."
+      "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew.",
+      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}"
     }
   },
   "StudentAssessments": {

@@ -315,6 +315,10 @@ enum NotificationKind {
   // The premium teacher themselves: {day} (the last premium day).
   PREMIUM_ENDING_SOON
   PREMIUM_ENDED
+  // Y22 (D-Y22): a KayEdu announcement that targets this person — computed on
+  // read (rule 12; no fan-out at publish), one per announcement. Payload
+  // {announcementId}; the text is rendered from the announcement row.
+  PLATFORM_ANNOUNCEMENT
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -478,6 +482,12 @@ model User {
   platformPayments          PlatformPayment[] @relation("PlatformPaymentTeacher")
   platformPaymentsRecorded  PlatformPayment[] @relation("PlatformPaymentRecordedBy")
   platformPaymentsVoided    PlatformPayment[] @relation("PlatformPaymentVoidedBy")
+  // Y22 (D-Y22) — announcements this admin published or unpublished, KayEdu's
+  // internal notes about this person, and the notes this admin wrote.
+  announcementsPublished    PlatformAnnouncement[] @relation("PlatformAnnouncementPublishedBy")
+  announcementsUnpublished  PlatformAnnouncement[] @relation("PlatformAnnouncementUnpublishedBy")
+  adminNotesAbout           AdminNote[] @relation("AdminNoteUser")
+  adminNotesWritten         AdminNote[] @relation("AdminNoteAuthor")
 
   // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
   // premium (backlog entry 44's "an index if the list grows").
@@ -565,6 +575,10 @@ model Organization {
   // reminders only — it switches nothing on or off) and what it has paid.
   billing          OrganizationBilling?
   platformPayments PlatformPayment[]
+  // Y22 (D-Y22): announcements addressed to this one organization, and
+  // KayEdu's internal notes about it (never shown to it).
+  announcements    PlatformAnnouncement[]
+  adminNotes       AdminNote[]
 }
 
 model Center {
@@ -2953,4 +2967,71 @@ model PlatformSetting {
   premiumMonthlyPrice Int?
   updatedById         String?
   updatedAt           DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// Y22 (D-Y22) — KayEdu announcements and internal notes (global — no centerId)
+// ─────────────────────────────────────────────────────────────
+
+// Who a platform announcement is for. ORGANIZATION names one organization
+// (`PlatformAnnouncement.organizationId`): everyone with a relation at one of
+// its branches. The rest are platform-wide; each matches the Y19 account kinds
+// (lib/announcements.ts holds the one rule).
+enum PlatformAnnouncementAudience {
+  OWNERS
+  STAFF
+  TEACHERS
+  STUDENTS
+  PARENTS
+  EVERYONE
+  ORGANIZATION
+}
+
+// Y22 (D-Y22): a KayEdu announcement, written only by a platform admin
+// (lib/db/announcements.ts, audited `platform.announcement.publish` /
+// `.unpublish`, ids only). Published when created. Delivered as in-app notices
+// (PLATFORM_ANNOUNCEMENT) computed on each person's read, for announcements
+// published since they signed up that target them — never fanned out at
+// publish. Unpublishing hides the unread notices; a read one stays. Never
+// edited or deleted: a trigger allows only the unpublish, once. CHECKs: one
+// language at least, each language a title and a body together (title <= 120,
+// body <= 2000); ORGANIZATION <=> organizationId; the unpublish all-or-none.
+model PlatformAnnouncement {
+  id              String                       @id @default(uuid())
+  titleAr         String?
+  titleEn         String?
+  bodyAr          String?
+  bodyEn          String?
+  audience        PlatformAnnouncementAudience
+  organizationId  String?
+  organization    Organization?                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publishedAt     DateTime                     @default(now())
+  publishedById   String
+  publishedBy     User                         @relation("PlatformAnnouncementPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  unpublishedAt   DateTime?
+  unpublishedById String?
+  unpublishedBy   User?                        @relation("PlatformAnnouncementUnpublishedBy", fields: [unpublishedById], references: [id], onDelete: Restrict)
+
+  @@index([publishedAt])
+  @@index([organizationId])
+}
+
+// Y22 (D-Y22): KayEdu's internal note about an organization or a person —
+// exactly one subject (CHECK), text <= 2000. Read and written by platform
+// admins only (lib/db/admin-notes.ts); never shown to the organization's
+// branches or to the person, and never in an audit row (the row carries ids
+// only). Add-only: no edit, no delete in the app.
+model AdminNote {
+  id             String        @id @default(uuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation("AdminNoteUser", fields: [userId], references: [id], onDelete: Cascade)
+  body           String
+  authorId       String
+  author         User          @relation("AdminNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
 }

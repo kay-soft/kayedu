@@ -23,8 +23,8 @@ import {
 import { dateKey, dayMarker } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
-import { moneyNumber } from "./money-sums.ts";
-import { isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION } from "./platform.ts";
+import { moneyNumber, sumMoney } from "./money-sums.ts";
+import { ACCESSIBLE_CENTER, isValidLifecycleTransition, PLATFORM_CENTER, PLATFORM_ORGANIZATION } from "./platform.ts";
 import { extendPremium, grantPremium, type PremiumWriteError } from "./premium.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 
@@ -491,6 +491,20 @@ export async function organizationStandings(
       return [row.organizationId, { organizationId: row.organizationId, plan, due, standing: billingStatus(due.nextDue, today, plan.graceDays) }];
     }),
   );
+}
+
+/**
+ * Y22 (D-Y22): the active plans' monthly total for the admin dashboard — every
+ * centre organization's plan whose organization still has a live branch
+ * (`ACCESSIBLE_CENTER`), at its monthly price (a plan's price is already per
+ * month). Read here so this module stays the only reader of a plan.
+ */
+export async function activePlansMonthly(db: Db): Promise<{ total: number; plans: number }> {
+  const plans = await db.organizationBilling.findMany({
+    where: { organization: { ...PLATFORM_ORGANIZATION, centers: { some: ACCESSIBLE_CENTER } } },
+    select: { monthlyPrice: true },
+  });
+  return { total: sumMoney(plans.map((plan) => plan.monthlyPrice)), plans: plans.length };
 }
 
 // ── /admin/billing ─────────────────────────────────────────────────────────

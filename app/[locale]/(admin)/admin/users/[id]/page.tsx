@@ -19,6 +19,8 @@ import { PremiumStatusBadge } from "@/components/shared/premium-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { AdminNotesSection } from "@/components/admin/admin-notes-section";
+import { listAdminNotes } from "@/lib/db/admin-notes";
 import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
 import { listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -75,7 +77,11 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const account = found.ok ? found.account : null;
   if (!account) notFound();
 
-  const [signedIn, grades] = await Promise.all([lastSignInAt(account.authId), listCatalogGrades(prisma, undefined, false)]);
+  const [signedIn, grades, notes] = await Promise.all([
+    lastSignInAt(account.authId),
+    listCatalogGrades(prisma, undefined, false),
+    listAdminNotes(prisma, { actorUserId: admin.id, subject: { userId: account.id } }),
+  ]);
   const picker = gradePickerData(locale, grades, account.gradeId, { noSystem: t("noSystem"), inactive: t("inactive") });
   const systemLabels = new Map(picker.systems.map((system) => [system.value, system.label]));
   const gradeOptions = picker.grades.map((grade) => ({
@@ -279,6 +285,9 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
               </ul>
             )}
           </PageSection>
+
+          {/* Y22 (D-Y22): KayEdu's internal notes — never shown to the person. */}
+          <AdminNotesSection subject="user" subjectId={account.id} rows={notes.ok ? notes.rows : []} />
         </div>
 
         <div className="flex flex-col gap-6">

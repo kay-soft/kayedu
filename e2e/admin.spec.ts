@@ -26,13 +26,23 @@ import { dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from
  * platform KPIs and manage the global catalog.
  */
 
-test("platform KPIs and the centre list render", async ({ as, appLocale, msg }) => {
+// Y22 (D-Y22): /admin/platform is the admin dashboard (OLD -> NEW: the KPI
+// page's layout), and /admin/centers shows each branch's health.
+test("the platform dashboard and branch health render", async ({ as, appLocale, msg }) => {
   const page = await as("admin");
   await page.goto(`/${appLocale}/admin/platform`);
   await expectHealthy(page, appLocale);
+  await expect(page.getByRole("heading", { name: msg("AdminPlatform.title"), level: 1 })).toBeVisible();
+  for (const key of ["money.title", "people.title", "activity.title", "mostActive.title", "adoption.title"]) {
+    await expect(page.getByText(msg(`AdminPlatform.${key}`), { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(msg("AdminPlatform.money.expected"), { exact: true })).toBeVisible();
+  await expect(page.getByText(msg("AdminPlatform.organizationStates.NO_BRANCHES"), { exact: true })).toBeVisible();
   await page.goto(`/${appLocale}/admin/centers`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(msg("AdminCenters.create.title"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: tPattern(appLocale, "AdminCenters.health.attention") })).toBeVisible();
+  await expect(page.getByText(msg("AdminCenters.health.figures.lastSession"), { exact: true }).first()).toBeVisible();
 });
 
 test("@write provision a branch, move it ONBOARDING → ACTIVE → ARCHIVED, override its windows", async ({ as, appLocale, msg }) => {
@@ -625,4 +635,93 @@ test("billing: the seeded statuses, the Suspend shortcut on the overdue row, and
   await owner.goto(`/${appLocale}/notifications`);
   await expectHealthy(owner, appLocale);
   await expect(owner.getByText(tPattern(appLocale, "Notifications.kinds.SUBSCRIPTION_OVERDUE")).first()).toBeVisible();
+});
+
+// Y22 (D-Y22): an announcement to all students reaches a student's bell and
+// not an Owner's (worked out when the bell is read — nothing is sent at
+// publish); unpublished before the student opens it, it is gone. The
+// announcement and its notices are removed at the end.
+test("@write announcements: publish to students, a student sees it, an Owner does not; unpublish hides it unread", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: announcement fixture");
+  const db = new PrismaClient();
+  const title = `E2E notice ${uniqueTag("Ann")}`;
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/announcements`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminAnnouncements.form.open"), exact: true }).click();
+    const dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminAnnouncements.form.audience"))).selectOption("STUDENTS");
+    await dialog.locator('input[name="titleEn"]').fill(title);
+    await dialog.locator('textarea[name="bodyEn"]').fill("The platform will be down for 10 minutes on Friday at 06:00.");
+    await dialog.getByRole("button", { name: msg("AdminAnnouncements.form.publish"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.status.published"));
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.audiences.STUDENTS"));
+
+    const student = await as("studentDowntown");
+    await student.goto(`/${appLocale}/notifications`);
+    await expectHealthy(student, appLocale);
+    await expect(student.getByText(title).first()).toBeVisible();
+
+    const owner = await as("owner");
+    await owner.goto(`/${appLocale}/notifications`);
+    await expectHealthy(owner, appLocale);
+    await expect(owner.getByText(title)).toHaveCount(0);
+
+    await admin.goto(`/${appLocale}/admin/announcements`);
+    await rowWith(admin, title).getByRole("button", { name: msg("AdminAnnouncements.unpublish.open"), exact: true }).click();
+    const confirm = openDialog(admin);
+    await confirm.getByRole("button", { name: msg("AdminAnnouncements.unpublish.confirm"), exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.status.unpublished"));
+
+    await student.goto(`/${appLocale}/notifications`);
+    await expectHealthy(student, appLocale);
+    await expect(student.getByText(title)).toHaveCount(0);
+  } finally {
+    const rows = await db.platformAnnouncement.findMany({ where: { OR: [{ titleEn: title }, { titleAr: title }] }, select: { id: true } });
+    const ids = rows.map((row) => row.id);
+    await db.notification.deleteMany({ where: { kind: "PLATFORM_ANNOUNCEMENT", dedupeKey: { in: ids.map((id) => `platform-announcement:${id}`) } } });
+    await deleteAuditRows(db, { entityType: "PlatformAnnouncement", entityId: { in: ids } });
+    await db.platformAnnouncement.deleteMany({ where: { id: { in: ids } } });
+    await db.$disconnect();
+  }
+});
+
+// Y22 (D-Y22): KayEdu's internal note on an organization page — added, listed
+// with its author; a throwaway organization, removed at the end.
+test("@write internal notes: add a note on a center's admin page", async ({ as, appLocale, msg, e2eTag }) => {
+  assertSafeToWrite("e2e: note fixture");
+  const db = new PrismaClient();
+  const tag = uniqueTag("Note");
+  const orgName = `E2E Notes ${tag}`;
+  const founded = await createCenterWithSettings(db, {
+    name: orgName,
+    slug: `e2e-notes-${tag.toLowerCase()}`,
+    themeColor: "#0f766e",
+    invite: { email: e2eEmail(e2eTag, "notes-owner"), token: `e2e-notes-${tag}`, invitedBy: "e2e", expiresAt: new Date(Date.now() + 86_400_000) },
+    organization: { name: orgName },
+  });
+  if (!founded.ok) throw new Error(`e2e notes: fixture branch failed: ${founded.error}`);
+  const organizationId = founded.center.organizationId;
+  const note = `Prefers calls after 4pm — ${tag}`;
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/organizations/${organizationId}`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText(msg("AdminNotes.title"), { exact: true })).toBeVisible();
+    await expect(admin.getByText(msg("AdminNotes.empty"), { exact: true })).toBeVisible();
+    await admin.getByLabel(field(msg("AdminNotes.label"))).fill(note);
+    await admin.getByRole("button", { name: msg("AdminNotes.add"), exact: true }).click();
+    await expect(admin.getByText(note, { exact: true })).toBeVisible();
+    await expect(admin.getByLabel(field(msg("AdminNotes.label")))).toHaveValue("");
+  } finally {
+    const notes = await db.adminNote.findMany({ where: { organizationId }, select: { id: true } });
+    await deleteAuditRows(db, { entityType: "AdminNote", entityId: { in: notes.map((row) => row.id) } });
+    await db.adminNote.deleteMany({ where: { organizationId } });
+    await db.center.deleteMany({ where: { id: founded.center.id } });
+    await db.organization.deleteMany({ where: { id: organizationId } });
+    await db.$disconnect();
+  }
 });

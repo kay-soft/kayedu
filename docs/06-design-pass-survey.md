@@ -460,6 +460,7 @@ One of the selected child's classes: the student's class page without Leave and 
 ### `app/[locale]/(admin)/admin/centers/page.tsx`
 Initial drawn with `charAt(0)` and a hard-coded `text-white` on an inline colour; "Open" a bare link; empty state was an info banner. **R10a:** `BrandAvatar`, outline `LinkButton`, `EmptyState`.
 **F1:** the header gains an outline **Centers & branch limits** button (to `/admin/organizations`); the Create form opens with a **New center / Add to an existing center** segmented control — New adds the center name, English name and branch limit above the branch fields, Existing swaps them for a searchable center pick (usage on each row) and drops the owner email (docs/04 §11.21).
+**Y22:** branch health — **All / Needs attention** pill links above the cards; each card gains the warning **Needs attention** block with its reasons, a two-column figures `dl` and **Setup: n of 5** with icon-and-word items. §11.53.
 
 ### `app/[locale]/(admin)/admin/centers/[id]/page.tsx`
 `pt-6` double padding on three cards. **R10a:** removed. **Y5:** a **Settings** section before Delete — one card with the "Allow teacher assistants" `ToggleRow` and its own Save settings button (`branch-settings-form.tsx`), stacked at 375px, the button beside its message from `sm`.
@@ -468,10 +469,10 @@ Initial drawn with `charAt(0)` and a hard-coded `text-white` on an inline colour
 New, reached from the **Centers & branch limits** button in `/admin/centers`' header (no sidebar item). `PageHeader` with a back link; one card per organization (avatar, name, a "2 of 3 branches" badge — warning only when full — and an archived note); one column on a phone, two from `md`, three from `xl`.
 
 ### `app/[locale]/(admin)/admin/organizations/[id]/page.tsx` — **F1**
-New. `PageHeader` (back to the list, the usage badge as meta), the **Branch limit** editor (a number field with the "lowering only stops new branches" hint, Save beside it from `sm`), and a card per branch — lifecycle badge, slug, staff/teacher/student counts, **Open** to its `/admin/centers/[id]` support view.
+New. `PageHeader` (back to the list, the usage badge as meta), the **Branch limit** editor (a number field with the "lowering only stops new branches" hint, Save beside it from `sm`), and a card per branch — lifecycle badge, slug, staff/teacher/student counts, **Open** to its `/admin/centers/[id]` support view. **Y22:** **Internal notes** at the end (the add box, then the notes with author and time). §11.53.
 
 ### `app/[locale]/(admin)/admin/platform/page.tsx`
-`pt-6`; a "brand" KPI border. **R10a:** both removed.
+`pt-6`; a "brand" KPI border. **R10a:** both removed. **Y22:** the **Platform dashboard** — KayEdu's money (three cards and the monthly bars), Who is on KayEdu (four cards, the centers-by-state tiles, weekly sign-up bars), Activity (a table from `md`, stacked cards below), Most active branches and the adoption bars. §11.53.
 
 ### `app/[locale]/(admin)/admin/catalog/page.tsx`
 Consistent. No change.
@@ -483,7 +484,7 @@ Teachers (premium, D-W35): `PageHeader`, a **Find an account** card (one email f
 Every account: the list pattern — one card with the type-ahead search (name, email or phone), the `ListFilters` row (Kind, Banned, Premium, Created from / to; a sheet below `md`), a count line, rows as stacked cards below `md` and a table row from `md`, `Pagination` at 50. `04-design-system.md` §11.50.
 
 ### `app/[locale]/(admin)/admin/users/[id]/page.tsx` — **Y19 (new)**
-`PageHeader` (the name, Back to Users, kind / Banned / Must change password badges); a red block with the ban's reason while banned; then two thirds / one third from `lg`, stacked below: Account facts, What they belong to and Recent platform activity on the left, Account support and Ban on the right (full-width buttons below `sm`). §11.50.
+`PageHeader` (the name, Back to Users, kind / Banned / Must change password badges); a red block with the ban's reason while banned; then two thirds / one third from `lg`, stacked below: Account facts, What they belong to and Recent platform activity on the left, Account support and Ban on the right (full-width buttons below `sm`). §11.50. **Y22:** **Internal notes** in the left column after Recent platform activity. §11.53.
 
 ### `app/[locale]/(admin)/admin/owners/page.tsx` — **Y19 (new)**
 `PageHeader`, then one card per Owner (one column, two from `md`, three from `xl`): the name links to the account, the email, each organization with its branches and lifecycle badges. §11.50.
@@ -502,6 +503,9 @@ The same list for one branch (no Branch filter or column), with a back link to t
 
 ### `app/[locale]/(admin)/admin/billing/organizations/[id]/page.tsx` — **Y21 (new)**
 `PageHeader` (Back to billing; Record payment, Set/Edit plan, Suspend when overdue — full width below `sm`); Standing and Plan cards side by side from `lg`; the branches with lifecycle badges; Payments — rows stacked below `md`, a voided one struck through with its badge, who and reason, Void on live ones. §11.52.
+
+### `app/[locale]/(admin)/admin/announcements/page.tsx` — **Y22 (new)**
+`PageHeader` with **New announcement**; one card per announcement (title in its own language, Published/Unpublished and audience badges, languages, Unpublish on a live one, the message, who published and unpublished); an info `EmptyState`. The New announcement dialog is wide (a sheet below `md`) with the Arabic and English fieldsets side by side from `md`. §11.53.
 
 ### `app/[locale]/(admin)/admin/billing/teachers/[id]/page.tsx` — **Y21 (new)**
 `PageHeader` (Back to billing, the email; Record premium payment, Open in Users); a Standing card (premium badge, last day, paid through; a three-column `dl` from `sm`); Payments as on the organization page. §11.52.

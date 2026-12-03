@@ -89,6 +89,8 @@ import {
   DEV_Y_YEAR_END,
   DEV_Y_BAN,
   DEV_Y_BILLING,
+  DEV_Y_ANNOUNCEMENTS,
+  DEV_Y_NOTE,
   EXPIRED_WORKSPACE,
   MULTI_DEFAULT_EXPERIENCE,
   PREMIUM_WORKSPACE,
@@ -1070,6 +1072,35 @@ async function main() {
       "…every billing audit row is centre-less and carries no reason, note or reference (D-20)",
       recordRows.length > 0 && recordRows.every((row) => row.centerId === null && !JSON.stringify(row).includes(DEV_Y_BILLING.voidReason) && !JSON.stringify(row).includes(DEV_Y_BILLING.notes)),
     );
+  }
+
+  // ── Y22 (D-Y22): KayEdu announcements and an internal note ─────────────
+  // Hand-written from prisma/seed.ts `seedAnnouncementsAndNotes` and plan.ts
+  // `DEV_Y_ANNOUNCEMENTS` / `DEV_Y_NOTE`.
+  {
+    const admin = await prisma.user.findFirst({ where: { isPlatformAdmin: true, email: mail("admin") }, select: { id: true } });
+    const announcements = await prisma.platformAnnouncement.findMany({
+      where: { titleEn: { in: DEV_Y_ANNOUNCEMENTS.map((def) => def.titleEn) } },
+      select: { id: true, audience: true, titleAr: true, bodyAr: true, bodyEn: true, organizationId: true, publishedById: true, unpublishedAt: true },
+    });
+    check(
+      "Y22: two live announcements — one to all owners, one to all students — both languages, published by the admin",
+      announcements.length === 2 &&
+        JSON.stringify(announcements.map((row) => row.audience).sort()) === JSON.stringify(["OWNERS", "STUDENTS"]) &&
+        announcements.every((row) => row.unpublishedAt === null && row.organizationId === null && row.publishedById === admin?.id && row.titleAr !== null && row.bodyAr !== null && row.bodyEn !== null),
+      JSON.stringify(announcements.map((row) => row.audience)),
+    );
+    const publishRows = await prisma.auditLog.findMany({ where: { action: "platform.announcement.publish", entityId: { in: announcements.map((row) => row.id) } } });
+    check(
+      "…one platform.announcement.publish row each, centre-less, never the text (D-20)",
+      publishRows.length === 2 && publishRows.every((row) => row.centerId === null && !DEV_Y_ANNOUNCEMENTS.some((def) => JSON.stringify(row).includes(def.titleEn) || JSON.stringify(row).includes(def.bodyEn))),
+    );
+    const nokhba = await prisma.organization.findFirst({ where: { name: DEV_Y_NOTE.organization, ownerUserId: null }, select: { id: true } });
+    const notes = nokhba ? await prisma.adminNote.findMany({ where: { organizationId: nokhba.id } }) : [];
+    check(`…${DEV_Y_NOTE.organization} has KayEdu's internal note, by the admin`, notes.length === 1 && notes[0].body === DEV_Y_NOTE.body && notes[0].authorId === admin?.id);
+    const noteRows = await prisma.auditLog.findMany({ where: { action: "platform.note.create", entityId: { in: notes.map((row) => row.id) } } });
+    check("…its platform.note.create row is centre-less and carries no text", noteRows.length === 1 && noteRows[0].centerId === null && !JSON.stringify(noteRows[0]).includes(DEV_Y_NOTE.body));
+    check("…no other internal note was seeded", (await prisma.adminNote.count()) === notes.length);
   }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────

@@ -331,6 +331,20 @@ Every date is relative to the seed run's Cairo today, so the statuses hold for a
 - Written by `seedBilling` (`prisma/seed.ts`, `DEV_Y_BILLING` in `prisma/seed-data/plan.ts`) through the admin's own writers (`setPremiumMonthlyPrice`, `setOrganizationBillingPlan`, `recordOrganizationPayment`, `voidPlatformPayment`) before the X1 phase, which records teacher.premium's premium payment (`recordPremiumPayment`). The price is set only while unset, a plan only while the organization has none, payments only while it has none. `seed:verify` has a Y21 section.
 - A plan switches nothing on or off: Al Amal stays **ONBOARDING** however overdue it is.
 
+## Admin dashboard, branch health, announcements and notes (Y22)
+
+| Where | What you see | Try |
+|---|---|---|
+| `admin@…` → **Platform** | The **Platform dashboard**: KayEdu's money (collected this month, expected per month — the three plans of centers with a live branch plus premium accounts × EGP 500 — and the overdue total from Al Amal), centers by state, branches, teachers (and how many premium), students, parents, sign-ups per week, sessions held and payments recorded per month, the most active branches | Open a most-active branch → its admin page. **Open billing** → Billing |
+| `admin@…` → **Branches** | Each card's health: last session held, last staff sign-in, active students, sessions this week, **Setup: n of 5**. A branch with no recent sessions or unfinished setup (e.g. Al Amal Learning Hub — ONBOARDING, no session ever held) shows **Needs attention** with its reasons | **Needs attention (n)** filters the cards |
+| `admin@…` → **Announcements** | Two published: "New: your admin dashboard shows branch health" (**All owners**) and "Exam season: check your schedule" (**All students**), both in Arabic and English | **New announcement** → All parents, English only → publish; **Unpublish** one |
+| `owner.center60@…` (any Owner) → the bell | "KayEdu: New: your admin dashboard shows branch health" with its message under it; **not** the students' one | Open it → the inbox, the whole message |
+| `student.downtown@…` (any student) → the bell | "KayEdu: Exam season: check your schedule"; **not** the owners' one. In Arabic: "KayEdu: موسم الامتحانات: راجع جدولك" | Unpublish it as the admin before opening it → gone from the bell; open it first → it stays |
+| `admin@…` → Branches → **Centers & branch limits** → Al Nokhba Academy | **Internal notes**: "Asked about a second branch in March. Call the Owner before the next renewal." — by the platform admin | **Add note**; the same section is on every user's page (`/admin/users/[id]`) |
+
+- Written by `seedAnnouncementsAndNotes` (`prisma/seed.ts`, `DEV_Y_ANNOUNCEMENTS` / `DEV_Y_NOTE` in `prisma/seed-data/plan.ts`) through `publishAnnouncement` and `addAdminNote`, near the end of the seed so every seeded account signed up before them (an announcement reaches only people who signed up before it was published). An announcement is published only while none has its English title; the note only while Al Nokhba has none with its text. `seed:verify` has a Y22 section.
+- No notice is written at publish: each person's bell works out their announcements the first time it is read.
+
 ## Running it
 
 ```text

@@ -13,6 +13,8 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { AdminNotesSection } from "@/components/admin/admin-notes-section";
+import { listAdminNotes } from "@/lib/db/admin-notes";
 import { platformDeletedBranches } from "@/lib/db/branch-admin";
 import { prisma } from "@/lib/db/client";
 import { platformCenterList, platformOrganizationById } from "@/lib/db/platform";
@@ -30,7 +32,7 @@ export default async function AdminOrganizationDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePlatformAdmin();
+  const admin = await requirePlatformAdmin();
   const { id } = await params;
 
   const organization = await platformOrganizationById(prisma, id);
@@ -44,9 +46,10 @@ export default async function AdminOrganizationDetailPage({
   const now = new Date();
   // U5: deleted branches are not listed with the others (and do not count);
   // they have their own section below, with Restore while their window lasts.
-  const [branches, deletedBranches] = await Promise.all([
+  const [branches, deletedBranches, notes] = await Promise.all([
     platformCenterList(prisma, organization.id),
     platformDeletedBranches(prisma, organization.id),
+    listAdminNotes(prisma, { actorUserId: admin.id, subject: { organizationId: organization.id } }),
   ]);
   const used = branches.filter((branch) => branch.lifecycleState !== "ARCHIVED").length;
   const name = locale === "en" && organization.nameEn ? organization.nameEn : organization.name;
@@ -120,6 +123,9 @@ export default async function AdminOrganizationDetailPage({
           restorable: branch.restorableUntil !== null && branch.restorableUntil.getTime() >= now.getTime(),
         }))}
       />
+
+      {/* Y22 (D-Y22): KayEdu's internal notes — never shown to the organization. */}
+      <AdminNotesSection subject="organization" subjectId={organization.id} rows={notes.ok ? notes.rows : []} />
     </div>
   );
 }

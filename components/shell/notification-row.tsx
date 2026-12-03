@@ -9,6 +9,7 @@ import {
   FileQuestion,
   GraduationCap,
   KeyRound,
+  Megaphone,
   ReceiptText,
   Sparkles,
   UserPlus,
@@ -53,6 +54,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   SUBSCRIPTION_OVERDUE: { icon: BadgeAlert, tone: "bg-danger-bg text-danger-fg" },
   PREMIUM_ENDING_SOON: { icon: Sparkles, tone: "bg-warning-bg text-warning-fg" },
   PREMIUM_ENDED: { icon: Sparkles, tone: "bg-danger-bg text-danger-fg" },
+  // Y22: a KayEdu announcement — information, blue.
+  PLATFORM_ANNOUNCEMENT: { icon: Megaphone, tone: "bg-info-bg text-info-fg" },
 };
 
 /**
@@ -66,10 +69,13 @@ export function NotificationRow({
   item,
   locale,
   unreadLabel,
+  fullDetail = false,
 }: {
   item: PresentedNotification;
   locale: string;
   unreadLabel: string;
+  /** Y22: the inbox shows an announcement's whole body; the bell's panel clamps it to three lines. */
+  fullDetail?: boolean;
 }) {
   const { icon: Icon, tone } = KIND_ICON[item.kind];
   return (
@@ -97,6 +103,18 @@ export function NotificationRow({
             {item.unread ? <span className="sr-only">{`${unreadLabel}: `}</span> : null}
             {item.text}
           </span>
+          {item.detail ? (
+            <span
+              lang={item.detail.lang}
+              dir={item.detail.lang === "ar" ? "rtl" : "ltr"}
+              className={cn(
+                "mt-1 block break-words text-start text-text-secondary",
+                fullDetail ? "whitespace-pre-line" : "line-clamp-3",
+              )}
+            >
+              {item.detail.text}
+            </span>
+          ) : null}
           <time dateTime={item.createdAt} className="mt-0.5 block text-xs text-text-muted">
             {item.time}
           </time>

@@ -17,6 +17,7 @@ import {
   HandCoins,
   LayoutDashboard,
   Library,
+  Megaphone,
   NotebookText,
   ReceiptText,
   ScrollText,
@@ -62,6 +63,7 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   owners: Crown,
   watch: Eye,
   billing: ReceiptText,
+  announcements: Megaphone,
 };
 
 export function ShellIcon({

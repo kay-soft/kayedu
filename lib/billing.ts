@@ -233,3 +233,17 @@ export function billingMonthRange(month: string): { from: string; to: string } {
 export function isBillingMonth(month: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
 }
+
+/**
+ * Y22 (D-Y22): what an organization owes today — every billing period that
+ * has started since its next due day and is still unpaid, at the plan's price
+ * (the dashboard's overdue total). One period started → its amount; a plan
+ * three months behind on a monthly cycle → three months. Zero when the next
+ * due day is still ahead. Capped at 120 periods.
+ */
+export function owedThrough(plan: BillingPlan, due: OrganizationDue, today: string): { periods: number; amount: number } {
+  const months = cycleMonths(plan.cycle, plan.customMonths);
+  let periods = 0;
+  while (periods < 120 && addMonthsToDay(due.nextDue, months * periods) <= today) periods += 1;
+  return { periods, amount: periods * months * plan.monthlyPrice };
+}

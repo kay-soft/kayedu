@@ -195,7 +195,8 @@
     "earnings": "الأرباح",
     "workbooks": "المذكرات",
     "myClasses": "فصولي",
-    "billing": "الفوترة"
+    "billing": "الفوترة",
+    "announcements": "الإعلانات"
   },
   "Roles": {
     "OWNER": "المالك",
@@ -3858,7 +3859,38 @@
       "invalidLimit": "أدخل عددًا صحيحًا من الفروع، من ١ إلى ٥٠٠.",
       "sourceNotFound": "اختر فرعًا من هذا المركز للنسخ منه."
     },
-    "organizationsLink": "المراكز وحدود الفروع"
+    "organizationsLink": "المراكز وحدود الفروع",
+    "health": {
+      "description": "يُعلَّم الفرع حين لا يحدث فيه شيء لمدة {days} يومًا أو حين لا يكتمل إعداده.",
+      "filterLabel": "عرض الفروع",
+      "all": "الكل ({count})",
+      "attention": "يحتاج متابعة ({count})",
+      "noneNeedAttention": "لا يوجد فرع يحتاج متابعة.",
+      "needsAttention": "يحتاج متابعة",
+      "never": "أبدًا",
+      "unknown": "غير معروف",
+      "flags": {
+        "noRecentSessions": "لم تُعقد حصة منذ {days} يومًا",
+        "noRecentStaffSignIn": "لم يسجّل أي موظف دخوله منذ {days} يومًا",
+        "setupIncomplete": "الإعداد غير مكتمل"
+      },
+      "figures": {
+        "lastSession": "آخر حصة منعقدة",
+        "lastSignIn": "آخر دخول لموظف",
+        "activeStudents": "طلاب نشطون",
+        "sessionsThisWeek": "حصص هذا الأسبوع"
+      },
+      "checklist": {
+        "title": "الإعداد: {done} من {total}",
+        "rooms": "القاعات",
+        "classes": "المجموعات",
+        "teachers": "المدرّسون",
+        "paymentMethods": "طرق الدفع",
+        "firstSession": "أول حصة منعقدة",
+        "done": "تم",
+        "open": "لم يتم بعد"
+      }
+    }
   },
   "AdminCatalog": {
     "title": "الكتالوج الأكاديمي",
@@ -3991,17 +4023,161 @@
     "noYearEnd": "غير محدّد"
   },
   "AdminPlatform": {
-    "title": "المنصة",
-    "subtitle": "الانتشار والاستخدام عبر كل فروع KayEdu.",
-    "activeCenters": "الفروع المفعّلة",
-    "suspendedHint": "{count} موقوف أو مؤرشَف",
-    "totalTeachers": "إجمالي المدرّسين",
-    "totalStudents": "إجمالي الطلاب",
-    "totalSessions": "إجمالي الحصص",
+    "title": "لوحة المنصة",
+    "subtitle": "أداء KayEdu: المال والناس والنشاط عبر كل الفروع.",
+    "money": {
+      "title": "أموال KayEdu",
+      "description": "الخطط ومدفوعات بريميوم المسجّلة في الفوترة.",
+      "collected": "المحصَّل في {month}",
+      "collectedHint": "المدفوعات المسجّلة: {count}",
+      "expected": "المتوقَّع شهريًا",
+      "expectedHint": "خطط نشطة: {plans} · حسابات بريميوم: {premium}",
+      "expectedHintNoPrice": "خطط نشطة: {plans} · حسابات بريميوم: {premium} (لم يُحدَّد سعر بريميوم)",
+      "overdue": "المتأخر",
+      "overdueHint": "سناتر متأخرة: {count}",
+      "byMonth": "المحصَّل شهريًا",
+      "openBilling": "فتح الفوترة"
+    },
+    "people": {
+      "title": "من على KayEdu",
+      "description": "الفروع فقط — لا تُحسب مساحات المدرّسين الخاصة.",
+      "branches": "فروع قيد الاستخدام",
+      "branchesHint": "{count} موقوف أو مؤرشَف",
+      "teachers": "المدرّسون",
+      "teachersHint": "{count} بريميوم",
+      "students": "الطلاب",
+      "studentsHint": "سجلات طلاب نشطة في الفروع",
+      "parents": "أولياء الأمور",
+      "organizations": "السناتر حسب الحالة ({count})",
+      "signups": "حسابات جديدة أسبوعيًا",
+      "weekOf": "أسبوع {date}"
+    },
+    "organizationStates": {
+      "ACTIVE": "نشط",
+      "GRACE": "فترة سماح",
+      "ONBOARDING": "قيد الإعداد",
+      "SUSPENDED": "موقوف",
+      "ARCHIVED": "مؤرشَف",
+      "NO_BRANCHES": "بلا فروع"
+    },
+    "activity": {
+      "title": "النشاط",
+      "description": "الحصص المنعقدة والمدفوعات المسجّلة في الفروع، شهريًا.",
+      "columns": {
+        "month": "الشهر",
+        "sessions": "حصص منعقدة",
+        "payments": "المدفوعات",
+        "total": "إجمالي المدفوعات"
+      }
+    },
+    "mostActive": {
+      "title": "الفروع الأكثر نشاطًا",
+      "description": "الفروع التي عقدت أكثر الحصص في آخر 30 يومًا.",
+      "empty": "لم تُعقد حصص في آخر 30 يومًا.",
+      "figures": "حصص منعقدة: {sessions} · مدفوعات: {payments}"
+    },
     "adoption": {
       "title": "اتجاه الانتشار",
       "description": "الفروع المُنشأة شهريًا، آخر ستة أشهر.",
       "newCenters": "{count} جديد"
+    }
+  },
+  "AdminAnnouncements": {
+    "title": "الإعلانات",
+    "subtitle": "أخبر الناس بما تريد داخل KayEdu. يظهر الإعلان في الإشعارات لكل من يخصّه.",
+    "empty": {
+      "title": "لا توجد إعلانات بعد",
+      "description": "انشر إعلانًا للمالكين أو الموظفين أو المدرّسين أو الطلاب أو أولياء الأمور أو الجميع أو سنتر واحد."
+    },
+    "status": {
+      "published": "منشور",
+      "unpublished": "أُلغي نشره"
+    },
+    "audienceOrganization": "كل من في {name}",
+    "languages": {
+      "ar": "العربية",
+      "en": "الإنجليزية"
+    },
+    "publishedBy": "نُشر {date} بواسطة {name}",
+    "unpublishedBy": "أُلغي نشره {date} بواسطة {name}",
+    "unknown": "غير معروف",
+    "audiences": {
+      "EVERYONE": "الجميع",
+      "OWNERS": "كل المالكين",
+      "STAFF": "كل الموظفين",
+      "TEACHERS": "كل المدرّسين",
+      "STUDENTS": "كل الطلاب",
+      "PARENTS": "كل أولياء الأمور",
+      "ORGANIZATION": "سنتر واحد"
+    },
+    "form": {
+      "open": "إعلان جديد",
+      "dialogTitle": "إعلان جديد",
+      "description": "يظهر في الإشعارات لكل من يخصّه. من ينشئ حسابه لاحقًا لا يصله.",
+      "audience": "لمن هذا الإعلان",
+      "audienceHint": {
+        "EVERYONE": "كل حساب على KayEdu.",
+        "OWNERS": "مالكو كل الفروع.",
+        "STAFF": "المالكون والمديرون وموظفو الاستقبال والمحاسبون في كل الفروع.",
+        "TEACHERS": "كل المدرّسين، ومنهم أصحاب المساحات الخاصة.",
+        "STUDENTS": "كل الطلاب.",
+        "PARENTS": "كل وليّ أمر مرتبط بابن.",
+        "ORGANIZATION": "الموظفون والمدرّسون والطلاب في فروع سنتر واحد."
+      },
+      "organization": "السنتر",
+      "organizationPlaceholder": "اختر سنترًا",
+      "languagesHint": "اكتبه بالعربية أو الإنجليزية أو بهما معًا. يرى كل شخص لغته إن وُجدت، وإلا اللغة الأخرى.",
+      "languageAr": "العربية",
+      "languageEn": "الإنجليزية",
+      "title": "العنوان",
+      "body": "الرسالة",
+      "bodyHint": "حتى {max} حرف.",
+      "publish": "نشر",
+      "published": "نُشر الإعلان."
+    },
+    "unpublish": {
+      "open": "إلغاء النشر",
+      "title": "إلغاء نشر «{title}»؟",
+      "description": "من لم يفتحه بعد لن يراه. ومن قرأه يبقى عنده.",
+      "confirm": "إلغاء النشر",
+      "done": "أُلغي نشر الإعلان."
+    },
+    "errors": {
+      "required": "مطلوب.",
+      "tooLong": "أطول من اللازم.",
+      "notFound": "غير موجود.",
+      "organizationRequired": "اختر سنترًا.",
+      "organizationNotFound": "هذا السنتر لم يعد موجودًا.",
+      "titleRequired": "أضف عنوانًا بهذه اللغة.",
+      "bodyRequired": "أضف رسالة بهذه اللغة.",
+      "missingLanguage": "اكتب الإعلان بلغة واحدة على الأقل.",
+      "incompleteLanguage": "كل لغة تحتاج عنوانًا ورسالة.",
+      "announcementNotFound": "هذا الإعلان لم يعد موجودًا.",
+      "alreadyUnpublished": "أُلغي نشره من قبل.",
+      "forbidden": "هذا متاح لمشرفي KayEdu فقط.",
+      "failed": "حدث خطأ. حاول مرة أخرى."
+    }
+  },
+  "AdminNotes": {
+    "title": "ملاحظات داخلية",
+    "description": {
+      "organization": "ملاحظات KayEdu الخاصة. لا يراها هذا السنتر أبدًا.",
+      "user": "ملاحظات KayEdu الخاصة. لا يراها هذا الشخص أبدًا."
+    },
+    "label": "ملاحظة جديدة",
+    "hint": "حتى {max} حرف. لا يمكن تعديل الملاحظة أو حذفها.",
+    "add": "إضافة ملاحظة",
+    "added": "أُضيفت الملاحظة.",
+    "empty": "لا توجد ملاحظات بعد.",
+    "byline": "{author} · {when}",
+    "errors": {
+      "required": "اكتب الملاحظة أولًا.",
+      "tooLong": "أطول من اللازم.",
+      "invalidNote": "اكتب ملاحظة حتى 2000 حرف.",
+      "notFound": "غير موجود.",
+      "subjectNotFound": "غير موجود.",
+      "forbidden": "هذا متاح لمشرفي KayEdu فقط.",
+      "failed": "حدث خطأ. حاول مرة أخرى."
     }
   },
   "SessionPrint": {
@@ -5013,7 +5189,8 @@
       "SUBSCRIPTION_DUE_SOON": "اشتراككم في KayEdu لـ{organization} {when, select, past {كان مستحقًا في {date}} other {يستحق في {date}}}. تواصلوا مع KayEdu للدفع.",
       "SUBSCRIPTION_OVERDUE": "اشتراككم في KayEdu لـ{organization} متأخر — كان مستحقًا في {date}. تواصلوا مع KayEdu للدفع.",
       "PREMIUM_ENDING_SOON": "ينتهي بريميوم في {date}. تواصل مع KayEdu للتجديد.",
-      "PREMIUM_ENDED": "انتهى بريميوم في {date}. تواصل مع KayEdu للتجديد."
+      "PREMIUM_ENDED": "انتهى بريميوم في {date}. تواصل مع KayEdu للتجديد.",
+      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}"
     }
   },
   "StudentAssessments": {

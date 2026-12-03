@@ -219,6 +219,8 @@ export const ROUTES = {
   adminBilling: "/admin/billing",
   adminBillingOrganization: (id: string) => `/admin/billing/organizations/${encodeURIComponent(id)}`,
   adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
+  // Y22 (D-Y22): KayEdu's announcements to the platform's people.
+  adminAnnouncements: "/admin/announcements",
 } as const;
 
 /**

@@ -39,7 +39,8 @@ export type ShellIconName =
   | "users"
   | "owners"
   | "watch"
-  | "billing";
+  | "billing"
+  | "announcements";
 
 export type ShellNavItem = {
   href: string;
@@ -180,6 +181,8 @@ const ADMIN_NAV: NavDef[] = [
   { href: ROUTES.adminAudit, labelKey: "audit", icon: "audit" },
   // Y21 (D-Y21): KayEdu's billing — plans, payments, who is due or overdue.
   { href: ROUTES.adminBilling, labelKey: "billing", icon: "billing" },
+  // Y22 (D-Y22): KayEdu's announcements, delivered in each person's bell.
+  { href: ROUTES.adminAnnouncements, labelKey: "announcements", icon: "announcements" },
 ];
 
 /**

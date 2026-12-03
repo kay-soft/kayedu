@@ -40,6 +40,15 @@
  *     period, overdue past the grace, hidden once paid / renewed / no longer an
  *     Owner or admin, nothing for a premium ended long ago; the `day` CHECK;
  *     every kind's text in both languages.
+ *  26–30. Y22 (D-Y22), through the real `publishAnnouncement`,
+ *     `unpublishAnnouncement`, `syncAnnouncementNotices` and
+ *     `hiddenAnnouncementNoticeIds`: admin-only publishing, the text rules,
+ *     ids-only audit, no fan-out at publish; each audience reached exactly
+ *     (Owners, staff, teachers — a workspace too —, students, parents,
+ *     everyone, one organization), once, only for announcements since sign-up;
+ *     a student's bell has the students' one and an Owner's does not;
+ *     unpublish hides unread notices and keeps read ones; the edit trigger;
+ *     the text in both languages; RLS on the new tables.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -53,6 +62,16 @@ import { premiumUntilForDay } from "../lib/auth/premium.ts";
 import { billingToday, shiftDay } from "../lib/billing.ts";
 import { recordOrganizationPayment, recordPremiumPayment, setOrganizationBillingPlan, voidPlatformPayment } from "../lib/db/billing.ts";
 import { hiddenBillingNoticeIds, syncBillingNotices, wantedBillingNotices, type BillingReader } from "../lib/db/billing-notices.ts";
+import {
+  announcementReader,
+  hiddenAnnouncementNoticeIds,
+  listAnnouncements,
+  publishAnnouncement,
+  syncAnnouncementNotices,
+  unpublishAnnouncement,
+} from "../lib/db/announcements.ts";
+import { announcementTextFor } from "../lib/announcements.ts";
+import { createPersonalWorkspace } from "../lib/db/platform.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { assessmentDefaults, type AssessmentDraft } from "../lib/assessments.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
@@ -122,6 +141,8 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y22 first: its announcements hold their publisher; its workspace holds its owner.
+  await cleanupAnnouncements();
   // Y21 first: its plan and payments hold their organization and accounts.
   await cleanupBilling();
   // Y18 first: its users point at its grades, which go before their system.
@@ -1189,6 +1210,217 @@ async function cleanupBilling() {
   await prisma.user.deleteMany({ where: { email: { startsWith: Y21_PREFIX } } });
 }
 
+// ── 26–30. Y22 (D-Y22): KayEdu announcements ────────────────────────────────
+
+const SLUG_Y22 = `${STEM}-y22`;
+const SLUG_Y22_OTHER = `${STEM}-y22-other`;
+const Y22_PREFIX = `${STEM}-y22-`;
+
+async function checkAnnouncements() {
+  console.log("\n26. Y22 — publishing: admin only, the text rules, ids-only audit, no fan-out");
+  const now = new Date();
+  const published = new Date(now.getTime() - 60 * MINUTE_MS);
+  const before = new Date(now.getTime() - 2 * HOUR_MS);
+  const user = (tag: string, data: Partial<Prisma.UserUncheckedCreateInput> = {}) =>
+    prisma.user.create({ data: { firstName: "N", lastName: tag, email: `${Y22_PREFIX}${tag}@kayedu.test`, locale: "en", createdAt: before, ...data } });
+  const branch = await makeCenter(SLUG_Y22);
+  const other = await makeCenter(SLUG_Y22_OTHER);
+  await prisma.center.updateMany({ where: { id: { in: [branch.id, other.id] } }, data: { lifecycleState: "ACTIVE" } });
+  const admin = await user("admin", { isPlatformAdmin: true });
+  const owner = await user("owner");
+  const manager = await user("manager");
+  const teacher = await user("teacher");
+  const student = await user("student");
+  const parent = await user("parent");
+  const stranger = await user("stranger");
+  const otherOwner = await user("other-owner");
+  const wsTeacher = await user("ws-teacher");
+  await prisma.membership.createMany({
+    data: [
+      { userId: owner.id, centerId: branch.id, role: "OWNER" },
+      { userId: manager.id, centerId: branch.id, role: "MANAGER" },
+      { userId: teacher.id, centerId: branch.id, role: "TEACHER" },
+      { userId: otherOwner.id, centerId: other.id, role: "OWNER" },
+    ],
+  });
+  await prisma.studentProfile.create({ data: { userId: student.id, centerId: branch.id, studentCode: "Y22-N-1", firstName: "N", lastName: "student", active: true } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: wsTeacher.id, firstName: "N", lastName: "ws-teacher", email: wsTeacher.email, phone: null }, name: `${STEM} y22 workspace` }),
+  );
+
+  const text = { titleAr: null, bodyAr: null, titleEn: "Y22 secret title", bodyEn: "Y22 body" };
+  const refusedForOwner = await publishAnnouncement(prisma, { actorUserId: owner.id, announcement: { ...text, audience: "EVERYONE", organizationId: null } });
+  const listForOwner = await listAnnouncements(prisma, { actorUserId: owner.id });
+  check("An Owner (not a platform admin) is refused publishing and the list (forbidden)",
+    !refusedForOwner.ok && refusedForOwner.error === "forbidden" && !listForOwner.ok);
+  const noLanguage = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { titleAr: " ", bodyAr: null, titleEn: null, bodyEn: null, audience: "EVERYONE", organizationId: null } });
+  const halfLanguage = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { titleAr: "عنوان", bodyAr: null, titleEn: null, bodyEn: null, audience: "EVERYONE", organizationId: null } });
+  const noOrganization = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { ...text, audience: "ORGANIZATION", organizationId: null } });
+  check("No language → missingLanguage; a title without its body → incompleteLanguage; ORGANIZATION without one → organizationNotFound",
+    !noLanguage.ok && noLanguage.error === "missingLanguage" && !halfLanguage.ok && halfLanguage.error === "incompleteLanguage" &&
+      !noOrganization.ok && noOrganization.error === "organizationNotFound");
+  let databaseRefused = false;
+  try {
+    await prisma.platformAnnouncement.create({ data: { titleAr: "عنوان", audience: "EVERYONE", publishedById: admin.id } });
+  } catch {
+    databaseRefused = true;
+  }
+  check("The database CHECK refuses a title without its body", databaseRefused);
+
+  const publish = async (audience: Parameters<typeof publishAnnouncement>[1]["announcement"]["audience"], organizationId: string | null = null, both = false) => {
+    const result = await publishAnnouncement(prisma, {
+      actorUserId: admin.id,
+      now: published,
+      announcement: { ...text, ...(both ? { titleAr: "عنوان سري", bodyAr: "نص" } : {}), audience, organizationId },
+    });
+    if (!result.ok) throw new Error(`fixture announcement ${audience}: ${result.error}`);
+    return result.id;
+  };
+  const ids = {
+    OWNERS: await publish("OWNERS"),
+    STAFF: await publish("STAFF"),
+    TEACHERS: await publish("TEACHERS"),
+    STUDENTS: await publish("STUDENTS", null, true),
+    PARENTS: await publish("PARENTS"),
+    EVERYONE: await publish("EVERYONE"),
+    ORGANIZATION: await publish("ORGANIZATION", branch.organizationId),
+  };
+  const fixtureIds = Object.values(ids);
+  const audit = await prisma.auditLog.findMany({ where: { action: "platform.announcement.publish", entityType: "PlatformAnnouncement", entityId: { in: fixtureIds } } });
+  check("Each publish writes one platform.announcement.publish row: centre-less, the audience and languages — never the title or body",
+    audit.length === fixtureIds.length &&
+      audit.every((row) => row.centerId === null && row.actorUserId === admin.id && !JSON.stringify(row.after).includes("Y22") && !JSON.stringify(row.after).includes("سري")),
+    JSON.stringify(audit.map((row) => row.after)));
+  const fanOut = await prisma.notification.count({ where: { kind: "PLATFORM_ANNOUNCEMENT", user: { email: { startsWith: Y22_PREFIX } } } });
+  check("Publishing writes no notice to anyone — no fan-out (rule 12)", fanOut === 0);
+  const publishSource = readSource(`${ROOT}/lib/db/announcements.ts`);
+  const publishBody = publishSource.slice(publishSource.indexOf("export function publishAnnouncement("), publishSource.indexOf("export function unpublishAnnouncement("));
+  check("publishAnnouncement calls no notify() (statics)", publishBody.length > 0 && !/\bnotify\(/.test(publishBody));
+
+  console.log("\n27. Y22 — computed on read: each announcement reaches exactly its audience, once");
+  const late = await user("late", { createdAt: now });
+  const ours = async (userId: string) =>
+    (await rowsFor(userId, "PLATFORM_ANNOUNCEMENT"))
+      .map((row) => (row.payload as Record<string, string>).announcementId)
+      .filter((id) => fixtureIds.includes(id))
+      .sort();
+  const want = (...audiences: (keyof typeof ids)[]) => audiences.map((audience) => ids[audience]).sort();
+  const expected: [string, { id: string; createdAt: Date }, string[]][] = [
+    ["An Owner", owner, want("OWNERS", "STAFF", "EVERYONE", "ORGANIZATION")],
+    ["A manager", manager, want("STAFF", "EVERYONE", "ORGANIZATION")],
+    ["A branch teacher", teacher, want("TEACHERS", "EVERYONE", "ORGANIZATION")],
+    ["A student", student, want("STUDENTS", "EVERYONE", "ORGANIZATION")],
+    ["A parent", parent, want("PARENTS", "EVERYONE")],
+    ["An account with no relation", stranger, want("EVERYONE")],
+    ["Another organization's Owner", otherOwner, want("OWNERS", "STAFF", "EVERYONE")],
+    ["A teacher with only a PERSONAL workspace", wsTeacher, want("TEACHERS", "EVERYONE")],
+    ["The platform admin", admin, want("EVERYONE")],
+    ["An account created after they were published", late, []],
+  ];
+  for (const [label, account, wanted] of expected) {
+    await syncAnnouncementNotices(prisma, { userId: account.id, createdAt: account.createdAt }, now);
+    const got = await ours(account.id);
+    check(`${label} gets exactly ${wanted.length} announcement notice(s)`, JSON.stringify(got) === JSON.stringify(wanted), JSON.stringify({ got, wanted }));
+  }
+  const again = await syncAnnouncementNotices(prisma, { userId: owner.id, createdAt: owner.createdAt }, now);
+  check("A second read writes nothing (deduplicated per announcement)", again === 0 && (await ours(owner.id)).length === 4);
+  const studentRows = (await rowsFor(student.id, "PLATFORM_ANNOUNCEMENT")).filter((row) => fixtureIds.includes((row.payload as Record<string, string>).announcementId));
+  check("A notice is {announcementId} only, centre-less, keyed by the announcement",
+    studentRows.every((row) => row.centerId === null && isIdsOnlyPayload(row.kind, row.payload) &&
+      row.dedupeKey === dedupeKeys.platformAnnouncement((row.payload as Record<string, string>).announcementId)));
+  const pureReader = await announcementReader(prisma, wsTeacher.id);
+  check("The audience rule: a workspace teacher is a teacher, not an Owner or staff, and belongs to no organization",
+    pureReader !== null && pureReader.teacher && !pureReader.owner && !pureReader.staff && pureReader.organizationIds.length === 0);
+
+  console.log("\n28. Y22 — a student's bell has the students' announcement; an Owner's does not");
+  const fullAnnouncementReach = async (userId: string): Promise<NotificationReach> => ({
+    ...(await reach(userId)),
+    hiddenNoticeIds: await hiddenAnnouncementNoticeIds(prisma, userId),
+  });
+  const visibleIds = async (userId: string) =>
+    (await listNotifications(prisma, userId, await fullAnnouncementReach(userId), { skip: 0, take: 100 })).rows
+      .filter((row) => row.kind === "PLATFORM_ANNOUNCEMENT")
+      .map((row) => (row.payload as Record<string, string>).announcementId);
+  const studentSees = await visibleIds(student.id);
+  const ownerSees = await visibleIds(owner.id);
+  check("The students' announcement is in the student's bell (unread) and not in the Owner's",
+    studentSees.includes(ids.STUDENTS) && !ownerSees.includes(ids.STUDENTS) &&
+      (await countUnread(prisma, student.id, await fullAnnouncementReach(student.id))) >= 3);
+
+  console.log("\n29. Y22 — unpublish hides unread notices; a read one stays");
+  const ownerEveryone = (await rowsFor(owner.id, "PLATFORM_ANNOUNCEMENT")).find((row) => (row.payload as Record<string, string>).announcementId === ids.EVERYONE)!;
+  await markNotificationRead(prisma, owner.id, await fullAnnouncementReach(owner.id), ownerEveryone.id);
+  const refusedUnpublish = await unpublishAnnouncement(prisma, { actorUserId: owner.id, announcementId: ids.EVERYONE });
+  check("An Owner may not unpublish (forbidden)", !refusedUnpublish.ok && refusedUnpublish.error === "forbidden");
+  const unpublished = await unpublishAnnouncement(prisma, { actorUserId: admin.id, announcementId: ids.EVERYONE });
+  const twice = await unpublishAnnouncement(prisma, { actorUserId: admin.id, announcementId: ids.EVERYONE });
+  check("The admin unpublishes once; a second time is refused (alreadyUnpublished)", unpublished.ok && !twice.ok && twice.error === "alreadyUnpublished");
+  check("The Owner already read it: it stays in their bell", (await visibleIds(owner.id)).includes(ids.EVERYONE));
+  check("The student had not: it is gone from their bell — hidden, not deleted",
+    !(await visibleIds(student.id)).includes(ids.EVERYONE) && (await ours(student.id)).includes(ids.EVERYONE));
+  const lateParent = await user("late-parent", { createdAt: before });
+  await prisma.familyLink.create({ data: { parentUserId: lateParent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await syncAnnouncementNotices(prisma, { userId: lateParent.id, createdAt: lateParent.createdAt }, now);
+  check("A first read after the unpublish is never given it", JSON.stringify(await ours(lateParent.id)) === JSON.stringify(want("PARENTS")));
+  const unpublishRow = await prisma.auditLog.findFirst({ where: { action: "platform.announcement.unpublish", entityId: ids.EVERYONE } });
+  check("Unpublishing writes one platform.announcement.unpublish row, ids only", unpublishRow !== null && unpublishRow.centerId === null && !JSON.stringify(unpublishRow.after).includes("Y22"));
+  await prisma.membership.updateMany({ where: { userId: teacher.id, centerId: branch.id }, data: { active: false } });
+  check("Someone who leaves the audience loses an unread notice of it (the teachers' one, membership deactivated)",
+    !(await visibleIds(teacher.id)).includes(ids.TEACHERS));
+  let editRefused = false;
+  try {
+    await prisma.platformAnnouncement.update({ where: { id: ids.STUDENTS }, data: { titleEn: "Changed" } });
+  } catch {
+    editRefused = true;
+  }
+  check("The database refuses an edit to an announcement (only the unpublish may change it)", editRefused);
+
+  console.log("\n30. Y22 — the text: rendered from the row, in the reader's language");
+  const subjects = await loadNotificationSubjects(prisma, studentRows);
+  const both = subjects.announcements.get(ids.STUDENTS);
+  check("The notice names its announcement (both languages loaded at read time)", both?.titleEn === text.titleEn && both?.titleAr === "عنوان سري");
+  check("A reader sees their language when it is there, else the other one",
+    both !== undefined && announcementTextFor("ar", both).title === "عنوان سري" && announcementTextFor("en", both).title === text.titleEn &&
+      announcementTextFor("ar", { ...text }).title === text.titleEn);
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    let rendered = "";
+    try {
+      rendered = String(new IntlMessageFormat(kinds.PLATFORM_ANNOUNCEMENT, locale).format({ title: "TITLE" }));
+    } catch (error) {
+      rendered = `ERROR ${String(error)}`;
+    }
+    check(`${locale} PLATFORM_ANNOUNCEMENT names its title`, rendered.includes("TITLE"), rendered);
+  }
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check("Announcements are synced on read and re-checked on every read (no cron, no fan-out)",
+    /syncAnnouncementNotices\(prisma, \{ userId, createdAt: account\.createdAt \}, now\)/.test(reachSource) && /hiddenAnnouncementNoticeIds\(prisma, userId\)/.test(reachSource));
+  const actions = readSource(`${ROOT}/app/[locale]/(admin)/admin/announcements/actions.ts`);
+  const exports = [...actions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Both announcement actions start with requirePlatformAdmin()",
+    exports.length === 2 && exports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)));
+  const rls = await prisma.$queryRaw<{ relname: string; on: boolean }[]>`
+    SELECT c.relname, c.relrowsecurity AS on FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('PlatformAnnouncement', 'AdminNote')`;
+  check("RLS is on for PlatformAnnouncement and AdminNote", rls.length === 2 && rls.every((row) => row.on));
+}
+
+async function cleanupAnnouncements() {
+  const users = await prisma.user.findMany({ where: { email: { startsWith: Y22_PREFIX } }, select: { id: true } });
+  const userIds = users.map((row) => row.id);
+  const announcements = await prisma.platformAnnouncement.findMany({ where: { publishedById: { in: userIds } }, select: { id: true } });
+  await deleteAuditRows(prisma, { entityType: "PlatformAnnouncement", entityId: { in: announcements.map((row) => row.id) } });
+  await prisma.platformAnnouncement.deleteMany({ where: { id: { in: announcements.map((row) => row.id) } } });
+  const orgs = await prisma.organization.findMany({
+    where: { OR: [{ name: { in: [SLUG_Y22, SLUG_Y22_OTHER] } }, { ownerUserId: { in: userIds } }] },
+    select: { id: true },
+  });
+  await prisma.center.deleteMany({ where: { organizationId: { in: orgs.map((row) => row.id) } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgs.map((row) => row.id) } } });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+}
+
 async function cleanupYearEnd() {
   await prisma.center.deleteMany({ where: { slug: SLUG_Y18 } });
   // Decisions cascade with their user and their system; users go first (they point at the grades).
@@ -1528,6 +1760,7 @@ async function main() {
   await checkAssessmentNotices();
   await checkYearEnd();
   await checkBillingReminders();
+  await checkAnnouncements();
 }
 
 main()

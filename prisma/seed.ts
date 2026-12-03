@@ -99,6 +99,8 @@ import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import { banUser } from "../lib/db/admin-users.ts";
+import { publishAnnouncement } from "../lib/db/announcements.ts";
+import { addAdminNote } from "../lib/db/admin-notes.ts";
 import {
   premiumMonthlyPrice,
   recordOrganizationPayment,
@@ -145,6 +147,8 @@ import {
   DEV_FAMILY_CODES,
   DEV_Y_BAN,
   DEV_Y_BILLING,
+  DEV_Y_ANNOUNCEMENTS,
+  DEV_Y_NOTE,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
   DEV_Y_YEAR_END,
@@ -2370,6 +2374,40 @@ async function seedBannedAccount(adminId: string) {
 }
 
 /**
+ * Y22 (D-Y22) — two KayEdu announcements (`DEV_Y_ANNOUNCEMENTS`: all owners,
+ * all students) through the real `publishAnnouncement`, and an internal note
+ * on Al Nokhba Academy (`DEV_Y_NOTE`) through `addAdminNote` — each audited
+ * by its writer, ids only. No notice is written here: each person's bell
+ * works out its own on read. RESUMABLE: an announcement only while none has
+ * its English title; the note only while the organization has none with its
+ * text.
+ */
+async function seedAnnouncementsAndNotes(adminId: string) {
+  line("\n■ KayEdu announcements and notes (Y22)");
+  for (const def of DEV_Y_ANNOUNCEMENTS) {
+    if (await prisma.platformAnnouncement.findFirst({ where: { titleEn: def.titleEn }, select: { id: true } })) {
+      line(`  "${def.titleEn}": already published — left as it is`);
+      continue;
+    }
+    const result = await publishAnnouncement(prisma, {
+      actorUserId: adminId,
+      announcement: { titleAr: def.titleAr, bodyAr: def.bodyAr, titleEn: def.titleEn, bodyEn: def.bodyEn, audience: def.audience, organizationId: null },
+    });
+    if (!result.ok) throw new Error(`seed: announcement "${def.titleEn}" failed: ${result.error}`);
+    line(`  published to ${def.audience}: "${def.titleEn}"`);
+  }
+  const organization = await prisma.organization.findFirst({ where: { name: DEV_Y_NOTE.organization, ownerUserId: null }, select: { id: true } });
+  if (!organization) throw new Error(`seed: the note needs ${DEV_Y_NOTE.organization}`);
+  if (await prisma.adminNote.findFirst({ where: { organizationId: organization.id, body: DEV_Y_NOTE.body }, select: { id: true } })) {
+    line(`  ${DEV_Y_NOTE.organization}: note already added — left as it is`);
+  } else {
+    const note = await addAdminNote(prisma, { actorUserId: adminId, subject: { organizationId: organization.id }, body: DEV_Y_NOTE.body });
+    if (!note.ok) throw new Error(`seed: note failed: ${note.error}`);
+    line(`  ${DEV_Y_NOTE.organization}: internal note added`);
+  }
+}
+
+/**
  * Y21 (D-Y21) — KayEdu billing (`DEV_Y_BILLING`), through the admin's own
  * writers (`lib/db/billing.ts`, each audited): the premium price, then each
  * organization's plan, then its payments. RESUMABLE: the price is set only
@@ -2780,6 +2818,10 @@ async function main() {
   // Y6: the holiday comes after everything that writes future sessions, so it
   // cancels (and tags) only plain class sessions and no other fixture's.
   for (const ctx of centres) await seedHoliday(ctx, today);
+
+  // Y22: announcements last — an announcement reaches only accounts that exist
+  // when it is published — and KayEdu's note on Al Nokhba.
+  await seedAnnouncementsAndNotes(admin.id);
 
   // ── Summary ────────────────────────────────────────────────────────────
   line("\n──────────────────────────────────────────────────────────────");

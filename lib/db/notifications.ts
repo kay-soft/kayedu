@@ -722,6 +722,8 @@ export type NotificationSubjects = {
   organizations: Map<string, { name: string; nameEn: string | null }>;
   /** Y21: a premium teacher's platform name, for the admin's billing reminder. */
   accounts: Map<string, { firstName: string; lastName: string }>;
+  /** Y22: an announcement's text, both languages — the reader's is picked at render. */
+  announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
 };
 
 /**
@@ -793,7 +795,7 @@ export async function loadNotificationSubjects(
     ),
   ];
   // Y21: billing reminders name an organization or (the admin's) a premium teacher.
-  const payloadIds = (key: "organizationId" | "userId") => [
+  const payloadIds = (key: "organizationId" | "userId" | "announcementId") => [
     ...new Set(
       rows
         .filter((row) => isIdsOnlyPayload(row.kind, row.payload))
@@ -803,7 +805,9 @@ export async function loadNotificationSubjects(
   ];
   const organizationIds = payloadIds("organizationId");
   const accountIds = payloadIds("userId");
-  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts] = await Promise.all([
+  // Y22: an announcement notice names its announcement (KayEdu's own text).
+  const announcementIds = payloadIds("announcementId");
+  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts, announcements] = await Promise.all([
     centerIds.length
       ? db.center.findMany({
           where: { id: { in: centerIds } },
@@ -856,6 +860,12 @@ export async function loadNotificationSubjects(
     accountIds.length
       ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true } })
       : Promise.resolve([]),
+    announcementIds.length
+      ? db.platformAnnouncement.findMany({
+          where: { id: { in: announcementIds } },
+          select: { id: true, titleAr: true, titleEn: true, bodyAr: true, bodyEn: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -872,5 +882,6 @@ export async function loadNotificationSubjects(
     educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
     organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
     accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName }])),
+    announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
   };
 }

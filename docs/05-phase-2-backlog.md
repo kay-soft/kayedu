@@ -38,7 +38,7 @@
 
 **Why deferred.** Phase 1's rule is the simple one: enrollment is hard-capped by room capacity, a student may still *request* a full class, and staff cannot approve past the cap (`00-master-product-spec.md` §5 "Capacity"). A waitlist adds ordering, fairness, promotion timing, and a notification the moment a seat opens — and notifications are themselves deferred, so a waitlist would silently promote people who never find out.
 
-**Depends on.** The notification layer (entry 9's announcements, or an SMS/WhatsApp channel). Expiry additionally depends on a scheduled job — and since R4 removed the session-generation cron, the product has none at all; expiry would introduce the first.
+**Depends on.** The notification layer (entry 9's announcements — delivered at Y22 as one-way in-app notices, D-Y22 — or an SMS/WhatsApp channel). Expiry additionally depends on a scheduled job — and since R4 removed the session-generation cron, the product has none at all; expiry would introduce the first.
 
 ---
 
@@ -94,15 +94,17 @@
 
 ---
 
-## 9. Platform operations: support tickets, system announcements, module entitlements *(billing plans delivered at Y21)*
+## 9. Platform operations: support tickets, module entitlements *(billing plans delivered at Y21; announcements delivered at Y22)*
 
-**What it is.** In-app support ticketing between a center and KayEdu; platform-wide or per-center announcements; and gating features per plan (module entitlements). *(Billing plans for invoicing and reminders were delivered at Y21, D-Y21 — see the Y21 note below.)*
+**What it is.** In-app support ticketing between a center and KayEdu; and gating features per plan (module entitlements). *(Billing plans for invoicing and reminders were delivered at Y21, D-Y21, and platform-wide or per-center announcements at Y22, D-Y22 — see the notes below.)*
 
 **Why deferred.** `Center.plan` was a free-text field with an editor and no behavior behind it; it **was removed entirely at M19** rather than left to imply a billing system that does not exist (`00-master-product-spec.md` §5 "Center lifecycle"). Module entitlements are explicitly rejected for Phase 1 — one product, configured, never forked per center (§8) — and a plan flag that switches features on and off is the first step toward that fork. Support tickets and announcements both need the messaging entity this app has nowhere: the Approvals screen's "contact" action was punted for exactly this reason (`03-build-order.md`, Approvals).
 
 **Depends on.** A real billing relationship with more than one paying customer (the `Organization` model at M11 is the entity that would carry it); and one messaging/notification substrate serving tickets, announcements and Approvals-contact together, rather than three one-off inboxes.
 
 **Y21 note (3 Dec 2026, D-Y21) — narrowed.** **Billing plans for invoicing and reminders are delivered**: an organization may carry a billing plan (`OrganizationBilling`), KayEdu records what it is paid (`PlatformPayment`), statuses are worked out on read, and owners and premium teachers are reminded in the bell (`00-master-product-spec.md` §5.1 D-Y21, `03-build-order.md` Y21). What stays here: **module entitlements** (still rejected — a plan switches nothing on or off), **gating features per plan**, **support tickets** and **announcements**. Self-serve payment stays backlog entry 7.
+
+**Y22 note (3 Dec 2026, D-Y22) — narrowed again.** **Announcements are delivered**: a platform admin publishes one to everyone, all owners, all staff, all teachers, all students, all parents or one center, in Arabic, English or both, and each person sees it in their bell — computed on read, never fanned out — until it is unpublished (`00-master-product-spec.md` §5.1 D-Y22, `03-build-order.md` Y22). What stays here: **support tickets** (a two-way conversation between a centre and KayEdu, which announcements are not), **module entitlements** and **gating features per plan** (still rejected). Announcements stay one-way and in-app only: no email, SMS or WhatsApp delivery (backlog entries for those channels), no scheduling, no read receipts per person.
 
 **W-batch note (3 Nov 2026, W-C2 / W-C5).** Two things nearby are now in the build and are **not** this entry. (1) **Premium teachers** (`03-build-order.md` W6, D-W14): a platform admin sets an end date on a *teacher's* account, with no payment flow. It is not a centre plan and switches nothing on or off for a centre, so "module entitlements" for centres stay rejected. (2) **The in-app inbox** (W1, D-W12) is the notification substrate this entry depends on, and it carries system notices only. Support tickets, announcements and Approvals-contact stay here and would build on it.
 
