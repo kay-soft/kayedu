@@ -48,6 +48,7 @@ import { createClassWithSessions } from "../../lib/db/class-sessions.ts";
 import { createPerson } from "../../lib/db/identity.ts";
 import { recordPayment, voidPayment } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
+import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { claimStudentCode } from "../../lib/db/students.ts";
@@ -78,7 +79,7 @@ import {
   DISCOVER_STUDENT,
   EXPIRED_WORKSPACE,
   PREMIUM_DOWNTOWN_CLASS,
-  PREMIUM_SEED_DAYS,
+  DEV_Y_BILLING,
   PREMIUM_WORKSPACE,
   W_PEOPLE,
   MULTI_DEFAULT_EXPERIENCE,
@@ -132,19 +133,33 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
 // ── Premium ─────────────────────────────────────────────────────────────────
 
 /**
- * teacher.premium: granted once, through the W6 writer acting as the seeded
- * platform admin, about a year ahead of this run. Any stored end (a re-run,
- * or an admin's change while testing) is left alone — never re-granted.
+ * teacher.premium: premium comes from one recorded premium payment (Y21,
+ * D-Y21) — `recordPremiumPayment` for `DEV_Y_BILLING.premiumMonths` months at
+ * the seeded price, as the seeded platform admin, which grants premium to the
+ * period's last day **through the W6 writer** (`grantPremium`) and audits both.
+ * Any stored end (a re-run, or an admin's change while testing) is left alone
+ * — never re-granted, and no payment is invented for it.
  */
 async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
   const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumUntil: true } });
   if (user.premiumUntil !== null) {
     return `premium already set (until ${user.premiumUntil.toISOString().slice(0, 10)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
-  const endDay = dateKey(addDays(todayInTimezone(TZ, ctx.now), PREMIUM_SEED_DAYS));
-  const granted = await grantPremium(ctx.prisma, { actorUserId: ctx.adminId, userId, endDay });
-  if (!granted.ok) failed("grant premium to teacher.premium", granted);
-  return `premium granted through ${endDay}`;
+  const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
+  const paid = await recordPremiumPayment(ctx.prisma, {
+    actorUserId: ctx.adminId,
+    userId,
+    payment: {
+      months: DEV_Y_BILLING.premiumMonths,
+      amount: price * DEV_Y_BILLING.premiumMonths,
+      method: "BANK_TRANSFER",
+      reference: null,
+      paidAt: dateKey(todayInTimezone(TZ, ctx.now)),
+    },
+    now: ctx.now,
+  });
+  if (!paid.ok) failed("record teacher.premium's premium payment", paid);
+  return `premium paid for ${DEV_Y_BILLING.premiumMonths} months, through ${paid.periodTo}`;
 }
 
 // ── People and Downtown records ─────────────────────────────────────────────

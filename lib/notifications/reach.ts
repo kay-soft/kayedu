@@ -12,6 +12,8 @@ import {
   type NotificationReach,
 } from "@/lib/db/notifications";
 import { pendingYearPrompt } from "@/lib/db/school-year";
+import { hiddenBillingNoticeIds, syncBillingNotices, type BillingReader } from "@/lib/db/billing-notices";
+import type { CenterRelation } from "@/lib/auth/relations";
 
 /**
  * What a person reaches right now, for the access re-check every notification
@@ -31,6 +33,35 @@ import { pendingYearPrompt } from "@/lib/db/school-year";
  * runs there as at a branch. A deactivated profile, or a workspace that is no
  * longer live, drops out of `studentWorkspaceProfiles` and its notices hide.
  */
+/**
+ * Y21 (D-Y21): who the reader is for billing — one indexed read of their own
+ * `User` (admin flag and premium end) per request, and the organizations
+ * where they hold a real OWNER relation (a support-mode relation is KayEdu's,
+ * never an Owner's — it hears nothing about the branch's subscription).
+ */
+const billingReader = cache(async (userId: string): Promise<BillingReader> => {
+  const [user, relations] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true, premiumUntil: true } }),
+    getUserCenterRelations(userId),
+  ]);
+  return {
+    userId,
+    isPlatformAdmin: user?.isPlatformAdmin === true,
+    premiumUntil: user?.premiumUntil ?? null,
+    ownerOrganizationIds: ownerOrganizationIds(relations),
+  };
+});
+
+function ownerOrganizationIds(relations: readonly CenterRelation[]): string[] {
+  return [
+    ...new Set(
+      relations
+        .filter((relation) => !relation.support && relation.roles.includes("OWNER") && relation.center.kind === "BRANCH")
+        .map((relation) => relation.center.organizationId),
+    ),
+  ];
+}
+
 export async function notificationReach(
   userId: string,
   options: { unreadOnly?: boolean } = {},
@@ -47,14 +78,16 @@ export async function notificationReach(
   ];
   const now = new Date();
   // Y18 (D-Y18): a year-end notice shows only while it is the prompt still owed.
-  const [hiddenAssessments, hiddenYearEnd] = await Promise.all([
+  // Y21 (D-Y21): a billing reminder shows only while it still holds.
+  const [hiddenAssessments, hiddenYearEnd, hiddenBilling] = await Promise.all([
     hiddenAssessmentNoticeIds(prisma, userId, studentCenterIds, now, options),
     pendingYearPrompt(prisma, userId, now).then((prompt) => hiddenYearEndNoticeIds(prisma, userId, prompt, options)),
+    billingReader(userId).then((reader) => hiddenBillingNoticeIds(prisma, reader, now, options)),
   ]);
   return {
     relationCenterIds: relations.map((relation) => relation.center.id),
     studentCenterIds,
-    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd],
+    hiddenNoticeIds: [...hiddenAssessments, ...hiddenYearEnd, ...hiddenBilling],
     workspaceCenterIds,
     invitationCenterIds,
   };
@@ -69,6 +102,10 @@ export async function notificationReach(
  * - Y18 (D-Y18): the year-end notice, for anyone whose account grade is owed a
  *   prompt — a student with no branch yet included (the account grade is theirs
  *   from sign-up). One indexed read of their own `User` when nothing is owed.
+ * - Y21 (D-Y21): the billing reminders — the admin's (organizations and
+ *   premium teachers due soon or overdue), an Owner's (their organization's
+ *   subscription) and a premium teacher's own (ending, ended). Nothing more
+ *   is read for someone who is none of the three.
  */
 export const ensureSoonNotices = cache(async (userId: string): Promise<void> => {
   const [relations, workspaceProfiles] = await Promise.all([getUserCenterRelations(userId), studentWorkspaceProfiles(prisma, userId)]);
@@ -80,6 +117,7 @@ export const ensureSoonNotices = cache(async (userId: string): Promise<void> => 
   await Promise.all([
     studentCenterIds.length > 0 ? syncAssessmentSoonNotices(prisma, userId, studentCenterIds, now) : null,
     syncYearEndNotice(prisma, userId, now),
+    billingReader(userId).then((reader) => syncBillingNotices(prisma, reader, now)),
   ]);
 });
 

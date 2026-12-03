@@ -99,6 +99,15 @@ import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { addHoliday } from "../lib/db/holidays.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import { banUser } from "../lib/db/admin-users.ts";
+import {
+  premiumMonthlyPrice,
+  recordOrganizationPayment,
+  setOrganizationBillingPlan,
+  setPremiumMonthlyPrice,
+  voidPlatformPayment,
+  type PaymentInput,
+} from "../lib/db/billing.ts";
+import { addMonthsToDay, billingToday, firstDueDay, shiftDay } from "../lib/billing.ts";
 import { updateCatalogEntry } from "../lib/db/catalog-admin.ts";
 import { pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
 import {
@@ -135,6 +144,7 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_Y_BAN,
+  DEV_Y_BILLING,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
   DEV_Y_YEAR_END,
@@ -2360,6 +2370,101 @@ async function seedBannedAccount(adminId: string) {
 }
 
 /**
+ * Y21 (D-Y21) — KayEdu billing (`DEV_Y_BILLING`), through the admin's own
+ * writers (`lib/db/billing.ts`, each audited): the premium price, then each
+ * organization's plan, then its payments. RESUMABLE: the price is set only
+ * while unset, a plan only while the organization has none, and payments only
+ * while the organization has none at all (a re-run, or a payment an admin
+ * recorded while testing, is left alone). Before the W world, whose
+ * teacher.premium is granted by a premium payment at this price.
+ */
+async function seedBilling(centres: Centre[], adminId: string) {
+  line("\n■ KayEdu billing (Y21)");
+  if ((await premiumMonthlyPrice(prisma)) === null) {
+    const set = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: DEV_Y_BILLING.premiumMonthlyPrice });
+    if (!set.ok) throw new Error(`seed: premium price failed: ${set.error}`);
+    line("  premium price set");
+  } else {
+    line("  premium price already set — left as it is");
+  }
+
+  const today = billingToday();
+  const organizationOf = (branchKey: string) => {
+    const ctx = centres.find((centre) => centre.branch.key === branchKey);
+    if (!ctx) throw new Error(`seed: billing needs the ${branchKey} branch`);
+    return ctx.center.organizationId;
+  };
+  const pay = async (organizationId: string, from: string, to: string, amount: number): Promise<string> => {
+    const payment: PaymentInput = {
+      amount,
+      periodFrom: from,
+      periodTo: to,
+      method: "BANK_TRANSFER",
+      reference: null,
+      paidAt: from < today ? from : today,
+    };
+    const result = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment });
+    if (!result.ok) throw new Error(`seed: billing payment ${from}..${to} failed: ${result.error}`);
+    return result.id;
+  };
+
+  for (const [label, def] of [
+    ["Center 60", DEV_Y_BILLING.center60],
+    ["Al Nokhba Academy", DEV_Y_BILLING.nokhba],
+    ["Al Amal Learning Hub", DEV_Y_BILLING.alAmal],
+  ] as const) {
+    const organizationId = organizationOf(def.branch);
+    const startDate = addMonthsToDay(today, -def.startMonthsAgo);
+    const plan = {
+      monthlyPrice: def.monthlyPrice,
+      cycle: def.cycle,
+      customMonths: null,
+      billingDay: Math.min(Number(startDate.slice(8, 10)), 28),
+      startDate,
+      upfrontMonths: null,
+      graceDays: def.graceDays,
+      notes: def === DEV_Y_BILLING.center60 ? DEV_Y_BILLING.notes : null,
+    };
+    const existing = await prisma.organizationBilling.findUnique({ where: { organizationId }, select: { id: true } });
+    if (existing) {
+      line(`  ${label}: plan already set — left as it is`);
+    } else {
+      const set = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan });
+      if (!set.ok) throw new Error(`seed: ${label} plan failed: ${set.error}`);
+      line(`  ${label}: plan set (${def.cycle}, from ${startDate})`);
+    }
+    if ((await prisma.platformPayment.count({ where: { organizationId } })) > 0) {
+      line(`  ${label}: payments already recorded — left as they are`);
+      continue;
+    }
+    const first = firstDueDay(plan);
+    const period = (fromMonths: number, months: number) => {
+      const from = addMonthsToDay(first, fromMonths);
+      return [from, shiftDay(addMonthsToDay(first, fromMonths + months), -1)] as const;
+    };
+    if (def === DEV_Y_BILLING.center60) {
+      const [q1From, q1To] = period(0, 3);
+      const [q2From, q2To] = period(3, 3);
+      const [q3From, q3To] = period(6, 3);
+      await pay(organizationId, q1From, q1To, def.monthlyPrice * 3);
+      await pay(organizationId, q2From, q2To, def.monthlyPrice * 3);
+      const mistaken = await pay(organizationId, q3From, q3To, def.monthlyPrice * 3);
+      const voided = await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: mistaken, reason: DEV_Y_BILLING.voidReason });
+      if (!voided.ok) throw new Error(`seed: Center 60's void failed: ${voided.error}`);
+      line(`  ${label}: two quarters paid through ${q2To}; a third recorded and voided`);
+    } else if (def === DEV_Y_BILLING.nokhba) {
+      const [m1From, m1To] = period(0, 1);
+      const through = shiftDay(today, DEV_Y_BILLING.nokhba.paidThroughDaysAhead);
+      await pay(organizationId, m1From, m1To, def.monthlyPrice);
+      await pay(organizationId, shiftDay(m1To, 1), through, def.monthlyPrice);
+      line(`  ${label}: paid through ${through} — due in ${DEV_Y_BILLING.nokhba.paidThroughDaysAhead + 1} days`);
+    } else {
+      line(`  ${label}: nothing paid — first due ${first}, overdue`);
+    }
+  }
+}
+
+/**
  * Y18 (D-Y18) — the school year's end (`DEV_Y_YEAR_END`). Through the real
  * writers, in this order, each step skipped when already done (RESUMABLE):
  * 1. the two students' account grades (`setAccountGrade`), while Egyptian
@@ -2638,6 +2743,10 @@ async function main() {
 
   // Y3: the waiting Owner invitation at the onboarding branch.
   await seedOwnerInvite(centres, admin.id);
+
+  // Y21 — KayEdu billing: the premium price and three organizations' plans and
+  // payments, before the W world grants teacher.premium by a premium payment.
+  await seedBilling(centres, admin.id);
 
   // X1 — premium, assistants and workspaces (W6–W10), once the branches, their
   // history and the families exist (prisma/seed-data/w-world.ts).

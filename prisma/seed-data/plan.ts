@@ -561,11 +561,35 @@ export const DEV_Y_BAN = {
   reason: "Dozens of fake session bookings across branches in one week. Contact KayEdu to discuss reinstating the account.",
 } as const;
 
+/**
+ * Y21 (D-Y21): KayEdu billing. Every date is relative to the seed run's Cairo
+ * today, so the statuses hold for a few days after a reseed:
+ *  - **Center 60** — quarterly, started 3 months ago, two quarters paid (paid
+ *    through about 3 months ahead → Paid up), plus a third recorded twice by
+ *    mistake and voided (the history shows a void);
+ *  - **Al Nokhba Academy** — monthly, started 2 months ago, paid through
+ *    today + 3 → due in 4 days (Due soon; its Owner's bell says so);
+ *  - **Al Amal Learning Hub** — monthly, started 2 months ago, nothing paid →
+ *    Overdue (owner.onboarding's bell says so, and the admin's). Still
+ *    ONBOARDING: billing never changes a lifecycle state.
+ * The premium price is EGP 500 a month; teacher.premium's premium is one
+ * 12-month premium payment (`recordPremiumPayment`, which grants premium
+ * through the W6 writer). teacher.expired keeps its lapsed grant, no payment.
+ * Amounts in piastres.
+ */
+export const DEV_Y_BILLING = {
+  premiumMonthlyPrice: 50_000,
+  premiumMonths: 12,
+  center60: { branch: "downtown", monthlyPrice: 400_000, cycle: "QUARTERLY", startMonthsAgo: 3, graceDays: 7 },
+  nokhba: { branch: "nokhba", monthlyPrice: 150_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7, paidThroughDaysAhead: 3 },
+  alAmal: { branch: "onboarding", monthlyPrice: 100_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7 },
+  voidReason: "Recorded twice by mistake — the same transfer as the quarter before.",
+  notes: "Pays by bank transfer in the first week of each quarter. Contact: the Owner.",
+} as const;
+
 /** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
 export const MULTI_DEFAULT_EXPERIENCE = "teacher";
 
-/** How long a seeded premium lasts from the seed run (D-W14 allows at most 400 days). */
-export const PREMIUM_SEED_DAYS = 365;
 
 /**
  * teacher.premium's Downtown class — the FIXED-cut contrast (a branch class

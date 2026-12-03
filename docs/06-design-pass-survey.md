@@ -497,6 +497,15 @@ KayEdu's audit: the list pattern — `ListFilters` (Who, Branch, Action, From / 
 ### `app/[locale]/(admin)/admin/centers/[id]/audit/page.tsx` — **Y20 (new)**
 The same list for one branch (no Branch filter or column), with a back link to the branch's admin page. §11.51.
 
+### `app/[locale]/(admin)/admin/billing/page.tsx` — **Y21 (new)**
+`PageHeader`; **Collected in <month>** (soft previous / this month / next) over a three-card `StatGrid`; the premium price card with Set/Edit price; `ListFilters` (Status; a sheet below `md`); then **Centers** and **Premium teachers**, each one card of rows (stacked cards below `md`, rows with a `ListHeader` from `md`): status badges in the fixed semantics, Record payment / Set plan / Suspend (overdue only) and Record premium payment, full width below `md`. §11.52.
+
+### `app/[locale]/(admin)/admin/billing/organizations/[id]/page.tsx` — **Y21 (new)**
+`PageHeader` (Back to billing; Record payment, Set/Edit plan, Suspend when overdue — full width below `sm`); Standing and Plan cards side by side from `lg`; the branches with lifecycle badges; Payments — rows stacked below `md`, a voided one struck through with its badge, who and reason, Void on live ones. §11.52.
+
+### `app/[locale]/(admin)/admin/billing/teachers/[id]/page.tsx` — **Y21 (new)**
+`PageHeader` (Back to billing, the email; Record premium payment, Open in Users); a Standing card (premium badge, last day, paid through; a three-column `dl` from `sm`); Payments as on the organization page. §11.52.
+
 ---
 
 ## Other

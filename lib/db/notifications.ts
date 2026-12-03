@@ -718,6 +718,10 @@ export type NotificationSubjects = {
   workspaceTeachers: Map<string, string>;
   /** Y18: an education system's current names, for a year-end notice (global catalog rows). */
   educationSystems: Map<string, { nameAr: string; nameEn: string }>;
+  /** Y21: an organization's current names, for a billing reminder (the admin's or its Owner's own). */
+  organizations: Map<string, { name: string; nameEn: string | null }>;
+  /** Y21: a premium teacher's platform name, for the admin's billing reminder. */
+  accounts: Map<string, { firstName: string; lastName: string }>;
 };
 
 /**
@@ -788,7 +792,18 @@ export async function loadNotificationSubjects(
         .map((row) => (row.payload as Record<string, string>).systemId),
     ),
   ];
-  const [branches, perCenter, workspaceTeachers, educationSystems] = await Promise.all([
+  // Y21: billing reminders name an organization or (the admin's) a premium teacher.
+  const payloadIds = (key: "organizationId" | "userId") => [
+    ...new Set(
+      rows
+        .filter((row) => isIdsOnlyPayload(row.kind, row.payload))
+        .map((row) => (row.payload as Record<string, string>)[key])
+        .filter((value): value is string => typeof value === "string"),
+    ),
+  ];
+  const organizationIds = payloadIds("organizationId");
+  const accountIds = payloadIds("userId");
+  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts] = await Promise.all([
     centerIds.length
       ? db.center.findMany({
           where: { id: { in: centerIds } },
@@ -835,6 +850,12 @@ export async function loadNotificationSubjects(
     systemIds.length
       ? db.catalogEducationSystem.findMany({ where: { id: { in: systemIds } }, select: { id: true, nameAr: true, nameEn: true } })
       : Promise.resolve([]),
+    organizationIds.length
+      ? db.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true, nameEn: true } })
+      : Promise.resolve([]),
+    accountIds.length
+      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true } })
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -849,5 +870,7 @@ export async function loadNotificationSubjects(
     assessments: new Map(perCenter.flatMap((entry) => entry.assessments.map((row) => [row.id, row] as const))),
     workspaceTeachers,
     educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
+    organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
+    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName }])),
   };
 }

@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Library,
   NotebookText,
+  ReceiptText,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -60,6 +61,7 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   users: UsersRound,
   owners: Crown,
   watch: Eye,
+  billing: ReceiptText,
 };
 
 export function ShellIcon({

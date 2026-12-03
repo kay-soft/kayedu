@@ -110,7 +110,7 @@ The seed's X1 phase (`prisma/seed-data/w-world.ts`) builds this through the W wr
 
 | Account | What it shows | Try |
 |---|---|---|
-| `teacher.premium@…` (Amira Soliman) | Premium for about a year from the seed run (granted by the seeded platform admin through W6). A TEACHER at **Downtown**, teaching **Physics · Secondary 2** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
+| `teacher.premium@…` (Amira Soliman) | Premium for 12 months from the seed run — one recorded **premium payment** (Y21: `recordPremiumPayment`, which grants premium through the W6 writer). A TEACHER at **Downtown**, teaching **Physics · Secondary 2** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
 | `teacher.downtown@…` (Mona El-Sayed) | The **free** teacher: never premium, no workspace, no assistant. Assistants and Workspaces show the premium card ("Contact KayEdu") and no action. | Compare with teacher.premium. |
 | `teacher.expired@…` (Khaled Fawzy) | Premium that **has lapsed** (granted on a clock 50 days back, ending 40 days later). No branch: the workspace-only shell. Its workspace **"Chemistry Circle"** has one class, one student and one closed past session, all **read-only** with the "renew premium" banner; Earnings reads it; Assistants shows its one assistant with **Remove** only (revoking and removing need no premium, D-W37). | Try to add a student or a session: refused. |
 | `assistant.premium@…` (Laila Hamdy) | teacher.premium's assistant on the **Full** preset — every key but `students.phones`. Works at Downtown (Exams & homework, Classes, Requests, Overview) and in the workspace (check-in, payments, Earnings). It is also teacher.expired's assistant, but that link is **not effective** while the premium has lapsed, so that teacher's name is never shown. | Account → Assistant roles lists one teacher. Check a student in on today's workspace session. |
@@ -313,6 +313,23 @@ Egyptian National's school year ends on **30 June** — always already past at s
 
 - Written by `seedBannedAccount` (`prisma/seed.ts`, `BANNED_USER` and `DEV_Y_BAN` in `prisma/seed-data/plan.ts`) through the real writer `banUser`; an account already banned is left as it is. `seed:verify` has a Y19 section.
 - Setting a temporary password on a seeded account replaces its seed password: on the **Choose a new password** screen, type the seed password again to put it back.
+
+## KayEdu billing (Y21)
+
+Every date is relative to the seed run's Cairo today, so the statuses hold for a few days after a reseed (Al Nokhba turns from Due soon to **Due** four days later).
+
+| Where | What you see | Try |
+|---|---|---|
+| `admin@…` → **Billing** | Collected this month; **Premium price per month: EGP 500**; **Centers**: Al Amal Learning Hub **Overdue** (with **Suspend**), Al Nokhba Academy **Due soon** ("in 4 days"), Center 60 **Paid up** (quarterly, paid about 3 months ahead), Future Skills Academy **No plan**; **Premium teachers**: teacher.expired **Overdue** (premium ended), teacher.premium **Paid up** | **Record payment** on Al Nokhba (the next month pre-filled) → Paid up, paid through moves. **Set plan** on Future Skills Academy. **Suspend** on Al Amal → the dialog lists its branch ("Will be suspended") — don't confirm unless you mean it (reinstate on the branch's page) |
+| `admin@…` → Billing → Center 60 | Plan (quarterly, EGP 4,000/month, internal notes), Standing, branches, and **three payments — one voided** ("Recorded twice by mistake…") | **Void** a payment with a reason → paid through moves back at once |
+| `admin@…` → Billing → teacher.premium | Premium until about a year ahead; one 12-month premium payment (EGP 6,000) | **Record premium payment** → refused "at most 400 days ahead" for 12 months; 1 month works only if the end stays within 400 days |
+| `admin@…` → the bell | "Al Nokhba Academy's KayEdu subscription is due on <date>", "Al Amal Learning Hub's … is overdue …", "Khaled Fawzy's premium ended on <date> …" | Open one → that payer's billing page |
+| `owner.nokhba@…` → the bell | "Your KayEdu subscription for Al Nokhba Academy is due on <date>. Contact KayEdu to pay." | Opens the dashboard |
+| `owner.onboarding@…` → the bell | "Your KayEdu subscription for Al Amal Learning Hub is overdue — it was due on <date>…" | — |
+| `teacher.expired@…` → the bell | "Premium ended on <date>. Contact KayEdu to renew." | Opens Account → Premium |
+
+- Written by `seedBilling` (`prisma/seed.ts`, `DEV_Y_BILLING` in `prisma/seed-data/plan.ts`) through the admin's own writers (`setPremiumMonthlyPrice`, `setOrganizationBillingPlan`, `recordOrganizationPayment`, `voidPlatformPayment`) before the X1 phase, which records teacher.premium's premium payment (`recordPremiumPayment`). The price is set only while unset, a plan only while the organization has none, payments only while it has none. `seed:verify` has a Y21 section.
+- A plan switches nothing on or off: Al Amal stays **ONBOARDING** however overdue it is.
 
 ## Running it
 

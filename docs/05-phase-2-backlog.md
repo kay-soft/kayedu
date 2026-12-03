@@ -94,13 +94,15 @@
 
 ---
 
-## 9. Platform operations: support tickets, system announcements, subscription plans, module entitlements
+## 9. Platform operations: support tickets, system announcements, module entitlements *(billing plans delivered at Y21)*
 
-**What it is.** In-app support ticketing between a center and KayEdu; platform-wide or per-center announcements; billing plans; and gating features per plan.
+**What it is.** In-app support ticketing between a center and KayEdu; platform-wide or per-center announcements; and gating features per plan (module entitlements). *(Billing plans for invoicing and reminders were delivered at Y21, D-Y21 — see the Y21 note below.)*
 
 **Why deferred.** `Center.plan` was a free-text field with an editor and no behavior behind it; it **was removed entirely at M19** rather than left to imply a billing system that does not exist (`00-master-product-spec.md` §5 "Center lifecycle"). Module entitlements are explicitly rejected for Phase 1 — one product, configured, never forked per center (§8) — and a plan flag that switches features on and off is the first step toward that fork. Support tickets and announcements both need the messaging entity this app has nowhere: the Approvals screen's "contact" action was punted for exactly this reason (`03-build-order.md`, Approvals).
 
 **Depends on.** A real billing relationship with more than one paying customer (the `Organization` model at M11 is the entity that would carry it); and one messaging/notification substrate serving tickets, announcements and Approvals-contact together, rather than three one-off inboxes.
+
+**Y21 note (3 Dec 2026, D-Y21) — narrowed.** **Billing plans for invoicing and reminders are delivered**: an organization may carry a billing plan (`OrganizationBilling`), KayEdu records what it is paid (`PlatformPayment`), statuses are worked out on read, and owners and premium teachers are reminded in the bell (`00-master-product-spec.md` §5.1 D-Y21, `03-build-order.md` Y21). What stays here: **module entitlements** (still rejected — a plan switches nothing on or off), **gating features per plan**, **support tickets** and **announcements**. Self-serve payment stays backlog entry 7.
 
 **W-batch note (3 Nov 2026, W-C2 / W-C5).** Two things nearby are now in the build and are **not** this entry. (1) **Premium teachers** (`03-build-order.md` W6, D-W14): a platform admin sets an end date on a *teacher's* account, with no payment flow. It is not a centre plan and switches nothing on or off for a centre, so "module entitlements" for centres stay rejected. (2) **The in-app inbox** (W1, D-W12) is the notification substrate this entry depends on, and it carries system notices only. Support tickets, announcements and Approvals-contact stay here and would build on it.
 
@@ -446,17 +448,17 @@
 
 ## 44. ~~An admin premium overview and an expiring-soon list~~ — delivered at Y19 (D-Y19)
 
-**Delivered, not dropped.** Y19 re-decided D-W35's lookup-only rule: the platform admin's **Users** list (`/admin/users`, platform admins only) filters by premium — **Premium now**, **Ending within 15 days** (the card's 14-day "ending soon" window, inclusive), **Expired** and **Never premium** — with each account's status and end date, 50 a page, over a new `User(premiumUntil)` index (`03-build-order.md` Y19, `00-master-product-spec.md` §5.1 D-Y19). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 45's notices.
+**Delivered, not dropped.** Y19 re-decided D-W35's lookup-only rule: the platform admin's **Users** list (`/admin/users`, platform admins only) filters by premium — **Premium now**, **Ending within 15 days** (the card's 14-day "ending soon" window, inclusive), **Expired** and **Never premium** — with each account's status and end date, 50 a page, over a new `User(premiumUntil)` index (`03-build-order.md` Y19, `00-master-product-spec.md` §5.1 D-Y19). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 45's grant and renewal notices (its expiry half was delivered at Y21).
 
 ---
 
-## 45. Notices for a premium grant, expiry or renewal
+## 45. Notices for a premium grant or renewal *(the expiry half delivered at Y21)*
 
-**What it is.** An inbox notice (and, once `EMAIL_ENABLED` has a sender, an email) when an account is granted premium, when it is about to end, when it has ended, and when it is renewed.
+**What it is.** An inbox notice (and, once `EMAIL_ENABLED` has a sender, an email) when an account is granted premium and when it is renewed. **Narrowed at Y21 (D-Y21):** the expiry half — "Premium ends on <date>" 7 days before and "Premium ended" the day after, computed on read (`PREMIUM_ENDING_SOON`, `PREMIUM_ENDED`) — is delivered; so is the admin's own reminder of premium teachers due soon or overdue.
 
-**Why deferred.** Out of scope at W6 (D-W35, item 7). An "about to end" or "has ended" notice has no event to write it, and rule 12 allows no cron, so it would have to be computed on read (the D-W32 "soon" pattern) — a design of its own. The grant and renewal notices are simple, but shipping only those would be half a feature.
+**Why deferred.** Out of scope at W6 (D-W35, item 7), and Y21 shipped only what billing needed. A grant or a renewal is an event (the W6 writer, or a premium payment), so its notice would be written by the event — simple, but not asked for yet.
 
-**Depends on.** A new notification kind or kinds (an additive enum migration), the compute-on-read producer for expiry, the audience (the account holder only), and the M20 email sender for anything beyond the inbox.
+**Depends on.** A new notification kind or two (an additive enum migration), written by the W6 writer in its own transaction; the audience (the account holder only); and the M20 email sender for anything beyond the inbox.
 
 ---
 

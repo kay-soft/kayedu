@@ -5,6 +5,9 @@ import { branchName } from "@/lib/branch-name";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
+import { billingToday } from "@/lib/billing";
+import { fullName } from "@/lib/identity";
+import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
@@ -49,6 +52,8 @@ export async function presentNotifications(
     loadNotificationSubjects(prisma, rows),
   ]);
   const fallback = t("fallback");
+  const today = billingToday(now);
+  const billingDate = (day: string | undefined) => (day ? formatDay(dayMarker(day), locale) : fallback);
 
   const sessionParts = (session: NotificationSession | undefined) =>
     session
@@ -141,6 +146,35 @@ export async function presentNotifications(
           year: Number.isInteger(yearKey) && yearKey > 0 ? schoolYearLabel(yearKey) : fallback,
           system: system ? catalogLabel(locale, system) : fallback,
         });
+        break;
+      }
+      // Y21 (D-Y21): billing reminders — the organization's current name (or
+      // the teacher's), and the period's day; "is due" / "was due" by today.
+      case "BILLING_ORG_DUE_SOON":
+      case "BILLING_ORG_OVERDUE":
+      case "SUBSCRIPTION_DUE_SOON":
+      case "SUBSCRIPTION_OVERDUE": {
+        const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
+        text = t(`kinds.${row.kind}`, {
+          organization: organization ? isolate(branchName(locale, organization)) : fallback,
+          date: billingDate(payload.day),
+          when: payload.day && payload.day < today ? "past" : "future",
+        });
+        break;
+      }
+      case "BILLING_PREMIUM_DUE_SOON":
+      case "BILLING_PREMIUM_OVERDUE": {
+        const account = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
+        text = t(`kinds.${row.kind}`, {
+          teacher: account ? isolate(fullName(account)) : fallback,
+          date: billingDate(payload.day),
+          when: payload.day && payload.day < today ? "past" : "future",
+        });
+        break;
+      }
+      case "PREMIUM_ENDING_SOON":
+      case "PREMIUM_ENDED": {
+        text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
     }

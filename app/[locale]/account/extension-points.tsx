@@ -292,8 +292,9 @@ export async function PremiumSection({ user }: AccountSectionProps) {
   const status = premiumStatus(user.premiumUntil, new Date());
   const features = ["assistants", "workspaces", "assessments"] as const;
 
+  // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (
-    <PageSection title={t("title")} description={t("description")}>
+    <PageSection id="premium" title={t("title")} description={t("description")}>
       <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
       <Card>
         <CardHeader>

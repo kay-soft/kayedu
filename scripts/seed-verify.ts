@@ -74,6 +74,9 @@ import { findStudentClashes } from "../lib/student-clashes.ts";
 import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
 import { accountRestriction } from "../lib/auth/account-status.ts";
+import { billingToday, premiumBilling } from "../lib/billing.ts";
+import { organizationStandings } from "../lib/db/billing.ts";
+import { premiumEndDay } from "../lib/auth/premium.ts";
 import {
   BRANCHES,
   DEV_FAMILY_CODES,
@@ -85,6 +88,7 @@ import {
   DEV_Y_OWNER_INVITE,
   DEV_Y_YEAR_END,
   DEV_Y_BAN,
+  DEV_Y_BILLING,
   EXPIRED_WORKSPACE,
   MULTI_DEFAULT_EXPERIENCE,
   PREMIUM_WORKSPACE,
@@ -1013,6 +1017,59 @@ async function main() {
       banRows.length === 1 && banRows[0].centerId === null && banRows[0].actorUserId === admin?.id && !JSON.stringify(banRows[0]).includes(DEV_Y_BAN.reason),
     );
     check("No other seeded account is banned or must change its password", (await prisma.user.count({ where: { OR: [{ bannedAt: { not: null } }, { mustChangePassword: true }], NOT: { id: banned?.id ?? "" } } })) === 0);
+  }
+
+  // ── Y21 (D-Y21): KayEdu billing ────────────────────────────────────────
+  // Hand-written from prisma/seed.ts `seedBilling`, w-world.ts `ensureSeedPremium`
+  // and plan.ts `DEV_Y_BILLING`. The statuses are relative to the seed run's
+  // Cairo today: run this soon after the seed (Al Nokhba's "due soon" turns
+  // "due" four days later).
+  {
+    const now = new Date();
+    const today = billingToday(now);
+    const price = await prisma.platformSetting.findUnique({ where: { id: 1 } });
+    check(`Y21: the premium price is EGP ${DEV_Y_BILLING.premiumMonthlyPrice / 100} a month`, price?.premiumMonthlyPrice === DEV_Y_BILLING.premiumMonthlyPrice);
+    const orgByName = async (name: string) => prisma.organization.findFirst({ where: { name, ownerUserId: null }, select: { id: true } });
+    const [center60, nokhba, alAmal] = await Promise.all([orgByName("Center 60"), orgByName("Al Nokhba Academy"), orgByName("Al Amal Learning Hub")]);
+    const standings = await organizationStandings(prisma, [center60?.id, nokhba?.id, alAmal?.id].filter((id): id is string => Boolean(id)), now);
+    const c60 = center60 ? standings.get(center60.id) : undefined;
+    check("…Center 60 has a quarterly plan and is Paid up", c60?.plan.cycle === "QUARTERLY" && c60.standing.status === "PAID_UP", JSON.stringify(c60?.standing));
+    const nok = nokhba ? standings.get(nokhba.id) : undefined;
+    check(
+      `…Al Nokhba Academy is Due soon, paid through today + ${DEV_Y_BILLING.nokhba.paidThroughDaysAhead}`,
+      nok?.standing.status === "DUE_SOON" && nok.standing.daysUntilDue === DEV_Y_BILLING.nokhba.paidThroughDaysAhead + 1,
+      JSON.stringify(nok?.standing),
+    );
+    const amal = alAmal ? standings.get(alAmal.id) : undefined;
+    check("…Al Amal Learning Hub is Overdue, with nothing paid", amal?.standing.status === "OVERDUE" && amal.due.paidThrough === null, JSON.stringify(amal?.standing));
+    const amalBranch = alAmal ? await prisma.center.findFirst({ where: { organizationId: alAmal.id }, select: { lifecycleState: true } }) : null;
+    check("…and still ONBOARDING: billing never changes a lifecycle state", amalBranch?.lifecycleState === "ONBOARDING");
+    const c60Payments = center60 ? await prisma.platformPayment.findMany({ where: { organizationId: center60.id }, select: { id: true, voidedAt: true, voidReason: true } }) : [];
+    check(
+      "…Center 60 has three payments, one voided with the seeded reason",
+      c60Payments.length === 3 && c60Payments.filter((row) => row.voidedAt !== null).length === 1 &&
+        c60Payments.some((row) => row.voidReason === DEV_Y_BILLING.voidReason),
+    );
+    const premiumTeacher = await prisma.user.findUnique({ where: { email: mail("teacher.premium") }, select: { id: true, premiumUntil: true } });
+    const premiumPayments = premiumTeacher ? await prisma.platformPayment.findMany({ where: { teacherUserId: premiumTeacher.id, voidedAt: null } }) : [];
+    check(
+      `…teacher.premium has one live ${DEV_Y_BILLING.premiumMonths}-month premium payment, and premium ends on its last day`,
+      premiumPayments.length === 1 && premiumTeacher?.premiumUntil != null &&
+        premiumPayments[0].amount === DEV_Y_BILLING.premiumMonthlyPrice * DEV_Y_BILLING.premiumMonths &&
+        dateKey(premiumPayments[0].periodTo) === premiumEndDay(premiumTeacher.premiumUntil),
+    );
+    const premiumGrants = premiumTeacher
+      ? await prisma.auditLog.count({ where: { action: { in: ["platform.premium.grant", "platform.premium.extend"] }, entityId: premiumTeacher.id } })
+      : 0;
+    check("…its premium came through the W6 writer (one platform.premium.grant/extend row)", premiumGrants === 1, String(premiumGrants));
+    const expired = await prisma.user.findUnique({ where: { email: mail("teacher.expired") }, select: { premiumUntil: true } });
+    const expiredBilling = premiumBilling(expired?.premiumUntil ?? null, today);
+    check("…teacher.expired's premium has ended (Due or Overdue), with no premium payment", (expiredBilling?.status === "DUE" || expiredBilling?.status === "OVERDUE"));
+    const recordRows = await prisma.auditLog.findMany({ where: { action: { in: ["platform.payment.record", "platform.payment.void", "platform.billing.plan.set"] } } });
+    check(
+      "…every billing audit row is centre-less and carries no reason, note or reference (D-20)",
+      recordRows.length > 0 && recordRows.every((row) => row.centerId === null && !JSON.stringify(row).includes(DEV_Y_BILLING.voidReason) && !JSON.stringify(row).includes(DEV_Y_BILLING.notes)),
+    );
   }
 
   // ── SEC-2b invariants: money integrity, concurrency, anti-fraud ────────

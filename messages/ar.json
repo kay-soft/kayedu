@@ -90,7 +90,8 @@
     "errorSummary": {
       "title": "{count, plural, zero {لا حقول تحتاج} one {حقل واحد يحتاج} two {حقلان يحتاجان} few {{count, number, arab} حقول تحتاج} many {{count, number, arab} حقلًا يحتاج} other {{count, number, arab} حقل يحتاج}} إلى مراجعة.",
       "first": "انتقل إلى أولها"
-    }
+    },
+    "cancel": "إلغاء"
   },
   "Shell": {
     "productName": "كايإدو",
@@ -193,7 +194,8 @@
     "workspaces": "مساحات العمل",
     "earnings": "الأرباح",
     "workbooks": "المذكرات",
-    "myClasses": "فصولي"
+    "myClasses": "فصولي",
+    "billing": "الفوترة"
   },
   "Roles": {
     "OWNER": "المالك",
@@ -5003,7 +5005,15 @@
       "ASSESSMENT_DUE_SOON": "يحين قريبًا موعد تسليم واجب «{title}» لـ{className} في {branch}: {end}.",
       "WORKSPACE_INVITATION": "دعاك {teacher} إلى فصوله الخاصة في «{workspace}». افتح صفحتك الرئيسية للتأكيد أو الإلغاء.",
       "ACCESS_CHANGED": "{access, select, role {أصبح دورك في {branch} الآن {role}.} other {لم يعد لديك وصول إلى {branch}.}}",
-      "GRADE_YEAR_END": "انتهى العام الدراسي {year} في {system}. اختر من إعدادات الحساب ← بيانات الدراسة هل تنتقل إلى الصف التالي."
+      "GRADE_YEAR_END": "انتهى العام الدراسي {year} في {system}. اختر من إعدادات الحساب ← بيانات الدراسة هل تنتقل إلى الصف التالي.",
+      "BILLING_ORG_DUE_SOON": "اشتراك {organization} في KayEdu {when, select, past {كان مستحقًا في {date}} other {يستحق في {date}}}.",
+      "BILLING_ORG_OVERDUE": "اشتراك {organization} في KayEdu متأخر — كان مستحقًا في {date}.",
+      "BILLING_PREMIUM_DUE_SOON": "بريميوم {teacher} {when, select, past {انتهى في {date}} other {ينتهي في {date}}}.",
+      "BILLING_PREMIUM_OVERDUE": "انتهى بريميوم {teacher} في {date} ولم يُجدَّد.",
+      "SUBSCRIPTION_DUE_SOON": "اشتراككم في KayEdu لـ{organization} {when, select, past {كان مستحقًا في {date}} other {يستحق في {date}}}. تواصلوا مع KayEdu للدفع.",
+      "SUBSCRIPTION_OVERDUE": "اشتراككم في KayEdu لـ{organization} متأخر — كان مستحقًا في {date}. تواصلوا مع KayEdu للدفع.",
+      "PREMIUM_ENDING_SOON": "ينتهي بريميوم في {date}. تواصل مع KayEdu للتجديد.",
+      "PREMIUM_ENDED": "انتهى بريميوم في {date}. تواصل مع KayEdu للتجديد."
     }
   },
   "StudentAssessments": {
@@ -6703,6 +6713,224 @@
       "actionPlaceholder": "مثال: platform.support",
       "from": "من",
       "to": "إلى"
+    }
+  },
+  "AdminBilling": {
+    "title": "الفوترة",
+    "subtitle": "ما يدفعه كل مركز وكل مدرس بريميوم لـ KayEdu، ومن عليه دفعة مستحقة. يصل التذكير إلى المالكين والمدرسين داخل التطبيق، ولا يُوقف شيء تلقائيًا.",
+    "back": "العودة إلى الفوترة",
+    "planLine": "{price}/شهريًا · {cycle}",
+    "noPlan": "بلا خطة",
+    "branches": "{count, plural, zero {لا فروع} one {فرع واحد} two {فرعان} few {# فروع} many {# فرعًا} other {# فرع}}",
+    "dueToday": "مستحق اليوم",
+    "dueIn": "{count, plural, one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}",
+    "dueAgo": "{count, plural, one {منذ يوم واحد} two {منذ يومين} few {منذ # أيام} many {منذ # يومًا} other {منذ # يوم}}",
+    "noMatches": "لا شيء بهذه الحالة.",
+    "nothingPaid": "لم يُدفع شيء بعد",
+    "monthsCount": "{count, plural, one {شهر واحد} two {شهران} few {# أشهر} many {# شهرًا} other {# شهر}}",
+    "daysCount": "{count, plural, zero {لا أيام} one {يوم واحد} two {يومان} few {# أيام} many {# يومًا} other {# يوم}}",
+    "collected": {
+      "title": "المُحصَّل في {month}",
+      "description": "المدفوعات التي وصلت في ذلك الشهر، دون الملغاة.",
+      "previous": "الشهر السابق",
+      "next": "الشهر التالي",
+      "thisMonth": "هذا الشهر",
+      "total": "المُحصَّل",
+      "count": "{count, plural, zero {لا مدفوعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}}",
+      "none": "لم يُسجَّل شيء هذا الشهر",
+      "organizations": "من المراكز",
+      "premium": "من بريميوم"
+    },
+    "premiumPrice": {
+      "label": "سعر بريميوم الشهري",
+      "notSet": "لم يُحدَّد سعر بريميوم — سيطلب «تسجيل دفعة بريميوم» كتابة المبلغ.",
+      "value": "{price} شهريًا",
+      "set": "تحديد السعر",
+      "edit": "تعديل السعر",
+      "title": "سعر بريميوم الشهري",
+      "description": "يملأ «تسجيل دفعة بريميوم» مسبقًا (عدد الأشهر × هذا السعر)، ويبقى المبلغ قابلًا للتعديل. تغييره لا يغيّر أي دفعة مسجَّلة.",
+      "hint": "بالجنيه المصري. اتركه فارغًا لمسحه.",
+      "save": "حفظ السعر",
+      "saved": "تم حفظ سعر بريميوم."
+    },
+    "filters": {
+      "open": "التصفية",
+      "title": "تصفية الفوترة",
+      "done": "تم",
+      "reset": "إعادة ضبط التصفية",
+      "status": "الحالة",
+      "anyStatus": "أي حالة"
+    },
+    "status": {
+      "PAID_UP": "مدفوع",
+      "DUE_SOON": "يستحق قريبًا",
+      "DUE": "مستحق",
+      "OVERDUE": "متأخر",
+      "NO_PLAN": "بلا خطة"
+    },
+    "cycles": {
+      "MONTHLY": "شهريًا",
+      "QUARTERLY": "كل ثلاثة أشهر",
+      "YEARLY": "سنويًا",
+      "CUSTOM": "مخصص"
+    },
+    "methods": {
+      "CASH": "نقدًا",
+      "BANK_TRANSFER": "تحويل بنكي",
+      "INSTAPAY": "إنستاباي",
+      "MOBILE_WALLET": "محفظة إلكترونية",
+      "CHEQUE": "شيك",
+      "OTHER": "أخرى"
+    },
+    "organizations": {
+      "title": "المراكز",
+      "description": "خطة كل مركز، وما دفعه، وموعد الدفعة التالية. المركز الذي بلا خطة لا يصله تذكير.",
+      "empty": "لا مراكز بعد."
+    },
+    "teachers": {
+      "title": "مدرسو بريميوم",
+      "description": "كل من لديه بريميوم أو دفعة بريميوم مسجَّلة.",
+      "empty": "لا مدرسي بريميوم بعد.",
+      "notPremium": "ليس بريميوم",
+      "noPayment": "لا دفعات بعد",
+      "addHint": "يظهر هنا كل من مُنح بريميوم من صفحة المدرسين أو لديه دفعة بريميوم. افتح الشخص من «المستخدمون» لرؤية حسابه."
+    },
+    "columns": {
+      "organization": "المركز",
+      "teacher": "المدرس",
+      "paidThrough": "مدفوع حتى",
+      "nextDue": "الاستحقاق التالي",
+      "status": "الحالة",
+      "actions": "الإجراءات",
+      "premiumUntil": "بريميوم حتى"
+    },
+    "plan": {
+      "set": "تحديد خطة",
+      "edit": "تعديل الخطة",
+      "setTitle": "تحديد خطة لـ{name}",
+      "editTitle": "تعديل خطة {name}",
+      "description": "للفوترة والتذكير فقط — الخطة لا تفعّل ولا تعطّل أي ميزة للمركز.",
+      "monthlyPrice": "السعر الشهري (جنيه)",
+      "cycle": "الفوترة",
+      "customMonths": "عدد أشهر الفترة",
+      "monthsHint": "من ١ إلى {max}.",
+      "billingDay": "يوم الفوترة",
+      "billingDayHint": "يوم الشهر الذي تستحق فيه الدفعة (١–٢٨).",
+      "startDate": "تاريخ البدء",
+      "upfrontMonths": "أشهر مدفوعة مقدمًا",
+      "upfrontHint": "مغطاة من البداية دون دفعة مسجَّلة.",
+      "graceDays": "أيام السماح",
+      "graceHint": "عدد الأيام بعد تاريخ الاستحقاق قبل أن تُعَدّ الدفعة متأخرة.",
+      "notes": "ملاحظات داخلية",
+      "notesHint": "لـ KayEdu فقط — لا تظهر للمركز أبدًا.",
+      "save": "حفظ الخطة",
+      "saved": "تم حفظ خطة {name}."
+    },
+    "payment": {
+      "record": "تسجيل دفعة",
+      "organizationTitle": "تسجيل دفعة من {name}",
+      "organizationDescription": "الفترة التالية في الخطة: {months, plural, one {شهر واحد} two {شهران} few {# أشهر} many {# شهرًا} other {# شهر}}، من {from} إلى {to}، بمبلغ {amount}. عدّل ما يختلف.",
+      "periodFrom": "تغطي من",
+      "periodTo": "تغطي حتى",
+      "amount": "المبلغ (جنيه)",
+      "paidAt": "تاريخ الدفع",
+      "method": "طريقة الدفع",
+      "reference": "المرجع",
+      "referenceHint": "رقم التحويل أو الإيصال — لـ KayEdu فقط.",
+      "submit": "تسجيل الدفعة",
+      "recorded": "تم تسجيل دفعة {name}."
+    },
+    "premiumPayment": {
+      "record": "تسجيل دفعة بريميوم",
+      "title": "تسجيل دفعة بريميوم من {name}",
+      "description": "{price} شهريًا. يتبع المبلغ عدد الأشهر حتى تعدّله.",
+      "descriptionNoPrice": "لم يُحدَّد سعر بريميوم — اكتب المبلغ.",
+      "months": "عدد الأشهر",
+      "monthsOption": "{count, plural, one {شهر واحد} two {شهران} few {# أشهر} many {# شهرًا} other {# شهر}}",
+      "previewGrant": "تغطي من {from} إلى {to}. يبدأ بريميوم الآن ويستمر حتى نهاية {to}.",
+      "previewExtend": "تغطي من {from} إلى {to}. يُمدَّد بريميوم حتى نهاية {to}.",
+      "submit": "تسجيل الدفعة",
+      "recorded": "تم تسجيل دفعة بريميوم لـ{name} وتمديد بريميوم."
+    },
+    "void": {
+      "open": "إلغاء",
+      "title": "إلغاء هذه الدفعة بمبلغ {amount}؟",
+      "description": "تتوقف عن الاحتساب في «مدفوع حتى» فورًا، وتبقى في السجل معلَّمة كملغاة مع سببك.",
+      "descriptionPremium": "تبقى في السجل معلَّمة كملغاة. بريميوم نفسه لا يتغيّر — أنهِه أو قصّره من صفحة المدرسين إن لزم.",
+      "reason": "السبب",
+      "reasonHint": "يُحفظ مع الدفعة، لـ KayEdu فقط. حتى {max} حرف.",
+      "confirm": "إلغاء الدفعة",
+      "done": "تم إلغاء الدفعة."
+    },
+    "suspend": {
+      "open": "إيقاف",
+      "title": "إيقاف {name}؟",
+      "description": "يُوقف الآن كل فرع أدناه يمكن إيقافه: لا يستطيع أفراده تسجيل الدخول فيه حتى تعيده إلى «مفعّل» من صفحة الفرع. لا يُحذف شيء.",
+      "willSuspend": "سيُوقف",
+      "staysAsIs": "يبقى كما هو",
+      "confirm": "إيقاف",
+      "done": "{count, plural, zero {لم يحتج أي فرع إلى الإيقاف.} one {تم إيقاف فرع واحد.} two {تم إيقاف فرعين.} few {تم إيقاف # فروع.} many {تم إيقاف # فرعًا.} other {تم إيقاف # فرع.}}",
+      "noneSuspendable": "كل الفروع موقوفة أو مؤرشَفة بالفعل."
+    },
+    "history": {
+      "title": "المدفوعات",
+      "description": "كل دفعة مسجَّلة، الأحدث فترةً أولًا. الملغاة تبقى معلَّمة.",
+      "descriptionPremium": "كل دفعة بريميوم، الأحدث فترةً أولًا. الملغاة تبقى معلَّمة.",
+      "empty": "لم تُسجَّل أي دفعة بعد.",
+      "period": "الفترة",
+      "amount": "المبلغ",
+      "method": "طريقة الدفع",
+      "recorded": "الدفع",
+      "periodValue": "{from} – {to}",
+      "voided": "ملغاة",
+      "voidedBy": "ألغاها {name} · {date}",
+      "paidOn": "دُفعت في {date}",
+      "recordedBy": "سجّلها {name}"
+    },
+    "organizationPage": {
+      "description": "الخطة والوضع وكل الدفعات.",
+      "standing": "الوضع",
+      "plan": "الخطة",
+      "noPlan": "لا خطة بعد — حدّد خطة لمتابعة المدفوعات وإرسال التذكيرات.",
+      "noAutoSuspend": "لا شيء هنا يوقف فرعًا من تلقاء نفسه.",
+      "planOnly": "الخطة للفوترة والتذكير فقط، ولا تفعّل ولا تعطّل أي ميزة.",
+      "branches": "الفروع",
+      "openOrganization": "الفروع والحد الأقصى"
+    },
+    "teacherPage": {
+      "description": "وضع بريميوم وكل دفعات بريميوم.",
+      "standing": "الوضع",
+      "premium": "بريميوم",
+      "openUser": "فتح في «المستخدمون»",
+      "changeOnTeachers": "لتغيير بريميوم دون دفعة، استخدم صفحة المدرسين."
+    },
+    "errors": {
+      "failed": "حدث خطأ. حاول مرة أخرى.",
+      "forbidden": "هذا متاح لمسؤول منصة KayEdu فقط.",
+      "required": "املأ هذا الحقل.",
+      "invalidAmount": "أدخل مبلغًا أكبر من صفر، مثل 1500 أو 1500.50.",
+      "invalidNumber": "أدخل عددًا صحيحًا في النطاق المسموح.",
+      "invalidDate": "اختر تاريخًا صحيحًا.",
+      "endBeforeStart": "يجب أن تكون النهاية في يوم البداية أو بعده.",
+      "tooLong": "النص طويل جدًا.",
+      "notFound": "غير موجود. أعد تحميل الصفحة.",
+      "organizationNotFound": "هذا المركز لم يعد موجودًا. أعد تحميل الصفحة.",
+      "accountNotFound": "هذا الحساب لم يعد موجودًا. أعد تحميل الصفحة.",
+      "paymentNotFound": "هذه الدفعة لم تعد موجودة. أعد تحميل الصفحة.",
+      "noPlan": "حدّد خطة قبل تسجيل دفعة.",
+      "invalidPlan": "راجع قيم الخطة.",
+      "paidInFuture": "لا يمكن أن يكون تاريخ الدفع في المستقبل.",
+      "periodBeforeStart": "لا يمكن أن تبدأ الفترة قبل تاريخ بدء الخطة.",
+      "periodTooLong": "الدفعة الواحدة تغطي ٣٦ شهرًا على الأكثر.",
+      "periodOverlap": "هذه الفترة تتداخل مع دفعة مسجَّلة. ألغِ تلك الدفعة أولًا أو غيّر التواريخ.",
+      "alreadyVoided": "هذه الدفعة ملغاة بالفعل.",
+      "invalidReason": "اكتب سببًا (حتى ٥٠٠ حرف).",
+      "stale": "تغيّر شيء في الأثناء. أعد التحميل وحاول مرة أخرى.",
+      "alreadyPremium": "أصبح هذا الحساب بريميوم للتو. أعد التحميل وحاول مرة أخرى.",
+      "notPremium": "انتهى بريميوم هذا الحساب للتو. أعد التحميل وحاول مرة أخرى.",
+      "notLater": "بريميوم يمتد بالفعل بعد هذه الفترة. أعد التحميل وحاول مرة أخرى.",
+      "dateInPast": "اختر اليوم أو تاريخًا لاحقًا.",
+      "dateTooFar": "يمكن دفع بريميوم لمدة ٤٠٠ يوم مقدمًا على الأكثر — اختر أشهرًا أقل."
     }
   }
 }

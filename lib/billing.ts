@@ -1,0 +1,235 @@
+// Relative imports on purpose: `check:admin`, `check:notifications` and the
+// seed run this module directly, outside the Next.js runtime.
+import { premiumEndDay } from "./auth/premium.ts";
+import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
+
+/**
+ * **KayEdu's own billing (Y21, D-Y21)** — pure rules, no database.
+ *
+ * An organization may have a billing plan (`OrganizationBilling`) — for
+ * invoicing and reminders **only**: nothing here, or anywhere, switches a
+ * feature on or off for it (module entitlements stay rejected, docs/00 §8).
+ * KayEdu records what it was paid (`PlatformPayment`), and every status is
+ * worked out on read from the plan, the payments and Cairo's today — no
+ * stored status, no job (rule 12). A status never changes a centre's
+ * lifecycle state: suspending stays the admin's own action.
+ *
+ * Days are "YYYY-MM-DD" keys, Cairo calendar days (the platform's zone, as
+ * premium's).
+ *
+ * - **Paid through** = the latest `periodTo` of the payer's non-voided
+ *   payments; with none, the end of the months paid upfront at the start
+ *   (the day before the first due day), or nothing.
+ * - **Next due** = the day after "paid through"; with nothing paid at all,
+ *   the first billing day on or after the start (+ the upfront months).
+ * - **Status** (`billingStatus`): Paid up (more than 7 days to the due day) ·
+ *   Due soon (1–7 days) · Due (the due day, and through the grace days) ·
+ *   Overdue (past due plus grace).
+ *
+ * A premium teacher reads the same four statuses from `premiumUntil`: the
+ * "due day" is the first day without premium (the day after its last day),
+ * with a fixed 7-day grace for the label only — the entitlement itself still
+ * ends at `premiumUntil` (D-W15, unchanged).
+ */
+
+export const BILLING_TIMEZONE = DEFAULT_TIMEZONE;
+
+export const BILLING_CYCLES = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"] as const;
+export type BillingCycleValue = (typeof BILLING_CYCLES)[number];
+
+export const PLATFORM_PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "INSTAPAY", "MOBILE_WALLET", "CHEQUE", "OTHER"] as const;
+export type PlatformPaymentMethodValue = (typeof PLATFORM_PAYMENT_METHODS)[number];
+
+export const BILLING_STATUSES = ["PAID_UP", "DUE_SOON", "DUE", "OVERDUE"] as const;
+export type BillingStatus = (typeof BILLING_STATUSES)[number];
+
+/** "Due soon" = the due day is this many days away or fewer (and not yet reached). */
+export const BILLING_DUE_SOON_DAYS = 7;
+/** An organization's grace days when the plan does not say otherwise. */
+export const BILLING_DEFAULT_GRACE_DAYS = 7;
+/** A premium teacher's grace, for the status label only (premium itself ends at `premiumUntil`). */
+export const PREMIUM_BILLING_GRACE_DAYS = 7;
+/**
+ * A premium that ended longer ago than this rings no bell any more — neither
+ * the teacher's "Premium ended" nor the admin's "overdue". It stays on the
+ * billing page with its status; the bell is for what is current.
+ */
+export const PREMIUM_REMINDER_LOOKBACK_DAYS = 30;
+
+/** The bounds the migration's CHECKs hold. */
+export const BILLING_LIMITS = {
+  billingDayMax: 28,
+  graceDaysMax: 90,
+  monthsMax: 36,
+  notesMax: 2000,
+  referenceMax: 200,
+  voidReasonMax: 500,
+  /** Months one premium payment may cover (the W6 writer's 400-day cap still applies). */
+  premiumMonthsMax: 12,
+} as const;
+
+export type BillingPlan = {
+  monthlyPrice: number;
+  cycle: BillingCycleValue;
+  customMonths: number | null;
+  billingDay: number;
+  /** "YYYY-MM-DD". */
+  startDate: string;
+  upfrontMonths: number | null;
+  graceDays: number;
+};
+
+/** Months one billing period covers. */
+export function cycleMonths(cycle: BillingCycleValue, customMonths: number | null): number {
+  switch (cycle) {
+    case "MONTHLY":
+      return 1;
+    case "QUARTERLY":
+      return 3;
+    case "YEARLY":
+      return 12;
+    case "CUSTOM":
+      return customMonths ?? 1;
+  }
+}
+
+/** A real calendar day "YYYY-MM-DD" (rejects 2026-02-30). */
+export function isBillingDay(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  return dateKey(dayMarker(day)) === day;
+}
+
+/** `day` moved by whole days. */
+export function shiftDay(day: string, days: number): string {
+  return dateKey(addDays(dayMarker(day), days));
+}
+
+/**
+ * `day` moved by whole months, the day of the month kept where it exists and
+ * clamped to the month's last day where it does not (31 Jan + 1 month = 28/29 Feb).
+ */
+export function addMonthsToDay(day: string, months: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const target = new Date(Date.UTC(year, month - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(date, lastDay));
+  return dateKey(target);
+}
+
+/** Whole days from `from` to `to` (negative when `to` is earlier). */
+export function daysFromTo(from: string, to: string): number {
+  return daysBetween(dayMarker(from), dayMarker(to));
+}
+
+/** Cairo's today, "YYYY-MM-DD". */
+export function billingToday(now: Date = new Date()): string {
+  return dateKey(todayInTimezone(BILLING_TIMEZONE, now));
+}
+
+/** The first day on or after `day` whose day of the month is `billingDay` (1–28, so every month has it). */
+export function nextBillingDayOnOrAfter(day: string, billingDay: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  if (date <= billingDay) return dateKey(new Date(Date.UTC(year, month - 1, billingDay)));
+  return dateKey(new Date(Date.UTC(year, month, billingDay)));
+}
+
+/** The first due day of a plan with nothing paid: the first billing day on or after the start plus its upfront months. */
+export function firstDueDay(plan: Pick<BillingPlan, "startDate" | "upfrontMonths" | "billingDay">): string {
+  const coveredFrom = plan.upfrontMonths ? addMonthsToDay(plan.startDate, plan.upfrontMonths) : plan.startDate;
+  return nextBillingDayOnOrAfter(coveredFrom, plan.billingDay);
+}
+
+export type OrganizationDue = {
+  /** The last covered day, or null when nothing is paid or prepaid. */
+  paidThrough: string | null;
+  /** The first unpaid day — the day the next payment is due. */
+  nextDue: string;
+};
+
+/**
+ * Paid through and next due for an organization: `latestPeriodTo` is the
+ * latest `periodTo` of its non-voided payments (null when it has none).
+ */
+export function organizationDue(plan: BillingPlan, latestPeriodTo: string | null): OrganizationDue {
+  const first = firstDueDay(plan);
+  const prepaidThrough = plan.upfrontMonths ? shiftDay(first, -1) : null;
+  const candidates = [latestPeriodTo, prepaidThrough].filter((day): day is string => day !== null);
+  if (candidates.length === 0) return { paidThrough: null, nextDue: first };
+  const paidThrough = candidates.sort().at(-1)!;
+  // A payment that ended before the first due day leaves the first due day standing.
+  const afterPaid = shiftDay(paidThrough, 1);
+  return { paidThrough, nextDue: afterPaid > first ? afterPaid : first };
+}
+
+export type BillingStanding = {
+  status: BillingStatus;
+  /** Days from today to the due day: positive ahead, 0 on it, negative past it. */
+  daysUntilDue: number;
+};
+
+/**
+ * The one status rule (D-Y21 item 2), at its boundaries: more than 7 days
+ * ahead → Paid up; 1–7 days ahead → Due soon; from the due day through
+ * `graceDays` days after it → Due; later → Overdue.
+ */
+export function billingStatus(nextDue: string, today: string, graceDays: number): BillingStanding {
+  const daysUntilDue = daysFromTo(today, nextDue);
+  if (daysUntilDue > BILLING_DUE_SOON_DAYS) return { status: "PAID_UP", daysUntilDue };
+  if (daysUntilDue >= 1) return { status: "DUE_SOON", daysUntilDue };
+  if (-daysUntilDue <= graceDays) return { status: "DUE", daysUntilDue };
+  return { status: "OVERDUE", daysUntilDue };
+}
+
+export type PremiumBilling = {
+  /** The last premium day (Cairo). */
+  endDay: string;
+  /** The first day without premium — its "due day". */
+  nextDue: string;
+} & BillingStanding;
+
+/** A premium account's standing, or null for an account that has never had premium (or had it revoked). */
+export function premiumBilling(premiumUntil: Date | null, today: string): PremiumBilling | null {
+  if (!premiumUntil) return null;
+  const endDay = premiumEndDay(premiumUntil);
+  const nextDue = shiftDay(endDay, 1);
+  return { endDay, nextDue, ...billingStatus(nextDue, today, PREMIUM_BILLING_GRACE_DAYS) };
+}
+
+/**
+ * What a new organization payment covers by default: from the next due day,
+ * one billing period (the cycle's months), at the plan's price × months.
+ * The admin may change every part of it.
+ */
+export function defaultOrganizationPeriod(plan: BillingPlan, due: OrganizationDue): { from: string; to: string; months: number; amount: number } {
+  const months = cycleMonths(plan.cycle, plan.customMonths);
+  const from = due.nextDue;
+  return { from, to: shiftDay(addMonthsToDay(from, months), -1), months, amount: plan.monthlyPrice * months };
+}
+
+/**
+ * What a premium payment of `months` covers: from the day after the current
+ * premium's last day when it is still premium, otherwise from today; to the
+ * day before the same date `months` later. Its `to` is the new last premium
+ * day the W6 writer is asked for (`grantPremium` / `extendPremium`).
+ */
+export function premiumPaymentPeriod(
+  premiumUntil: Date | null,
+  months: number,
+  now: Date = new Date(),
+): { from: string; to: string; extend: boolean } {
+  const today = billingToday(now);
+  const active = premiumUntil !== null && premiumUntil.getTime() > now.getTime();
+  const from = active ? shiftDay(premiumEndDay(premiumUntil!), 1) : today;
+  return { from, to: shiftDay(addMonthsToDay(from, months), -1), extend: active };
+}
+
+/** The Cairo month "YYYY-MM" containing `day`, and its first and last days. */
+export function billingMonthRange(month: string): { from: string; to: string } {
+  const from = `${month}-01`;
+  return { from, to: shiftDay(addMonthsToDay(from, 1), -1) };
+}
+
+/** A month key "YYYY-MM" that is a real month. */
+export function isBillingMonth(month: string): boolean {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+}

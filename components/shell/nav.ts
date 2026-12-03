@@ -38,7 +38,8 @@ export type ShellIconName =
   | "workbooks"
   | "users"
   | "owners"
-  | "watch";
+  | "watch"
+  | "billing";
 
 export type ShellNavItem = {
   href: string;
@@ -177,6 +178,8 @@ const ADMIN_NAV: NavDef[] = [
   { href: ROUTES.adminWatch, labelKey: "watch", icon: "watch" },
   // Y20 (D-Y20): every platform.* row and every support-mode row.
   { href: ROUTES.adminAudit, labelKey: "audit", icon: "audit" },
+  // Y21 (D-Y21): KayEdu's billing — plans, payments, who is due or overdue.
+  { href: ROUTES.adminBilling, labelKey: "billing", icon: "billing" },
 ];
 
 /**

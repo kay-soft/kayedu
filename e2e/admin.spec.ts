@@ -4,7 +4,11 @@ import { createClient } from "@supabase/supabase-js";
 import { formatDay } from "@/lib/format";
 import { loadAuditFeed } from "@/lib/db/audit-feed";
 
-import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
+import { deleteAuditRows, deletePlatformPayments } from "../scripts/lib/audit-maintenance";
+import { premiumUntilForDay } from "@/lib/auth/premium";
+import { addMonthsToDay, billingToday, firstDueDay, shiftDay } from "@/lib/billing";
+import { createCenterWithSettings } from "@/lib/db/platform";
+import { dayMarker } from "@/lib/scheduling";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eEmail } from "../scripts/lib/e2e-users";
 
@@ -508,4 +512,117 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
     }
     await db.$disconnect();
   }
+});
+
+// Y21 (D-Y21): KayEdu billing. A throwaway organization (its own branch) gets a
+// plan and a payment from the page — paid through moves, the status reads Paid
+// up — then the payment is voided from its history; a throwaway premium
+// account's premium payment extends premium. Everything it made is removed at
+// the end (payments through the maintenance path: they are append-only).
+test("@write billing: set a plan, record a payment (paid through moves), void it; a premium payment extends premium", async ({ as, appLocale, msg, e2eTag }) => {
+  assertSafeToWrite("e2e: billing fixture");
+  const db = new PrismaClient();
+  const tag = uniqueTag("Bill");
+  const orgName = `E2E Billing ${tag}`;
+  const today = billingToday();
+  const founded = await createCenterWithSettings(db, {
+    name: orgName,
+    slug: `e2e-billing-${tag.toLowerCase()}`,
+    themeColor: "#0f766e",
+    invite: { email: e2eEmail(e2eTag, "billing-owner"), token: `e2e-billing-${tag}`, invitedBy: "e2e", expiresAt: new Date(Date.now() + 86_400_000) },
+    organization: { name: orgName },
+  });
+  if (!founded.ok) throw new Error(`e2e billing: fixture branch failed: ${founded.error}`);
+  const organizationId = founded.center.organizationId;
+  const teacherLast = `Payer ${tag}`;
+  const premiumEnd = shiftDay(today, 5);
+  const teacher = await db.user.create({
+    data: { firstName: "Prem", lastName: teacherLast, email: e2eEmail(e2eTag, "billing-teacher"), locale: appLocale, premiumUntil: premiumUntilForDay(premiumEnd) },
+  });
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/billing`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByRole("heading", { name: msg("AdminBilling.title"), level: 1 })).toBeVisible();
+
+    // No plan yet → Set plan in its row; the defaults: monthly, billing day 1, starting today.
+    let row = rowWith(admin, orgName);
+    await expect(row).toContainText(msg("AdminBilling.status.NO_PLAN"));
+    await row.getByRole("button", { name: msg("AdminBilling.plan.set"), exact: true }).click();
+    let dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.plan.monthlyPrice"))).fill("1500");
+    await dialog.getByRole("button", { name: msg("AdminBilling.plan.save"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // Record the plan's next period as offered: paid through moves to its last day, Paid up.
+    const from = firstDueDay({ startDate: today, upfrontMonths: null, billingDay: 1 });
+    const to = shiftDay(addMonthsToDay(from, 1), -1);
+    row = rowWith(admin, orgName);
+    await row.getByRole("button", { name: msg("AdminBilling.payment.record"), exact: true }).click();
+    dialog = openDialog(admin);
+    await expect(dialog.getByLabel(field(msg("AdminBilling.payment.amount")))).toHaveValue("1500.00");
+    await dialog.getByRole("button", { name: msg("AdminBilling.payment.submit"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    row = rowWith(admin, orgName);
+    await expect(row).toContainText(formatDay(dayMarker(to), appLocale));
+    await expect(row).toContainText(msg("AdminBilling.status.PAID_UP"));
+
+    // Its history: void it with a reason — it stays, marked, and nothing is paid any more.
+    await row.getByRole("link", { name: orgName }).click();
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminBilling.void.open"), exact: true }).click();
+    dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.void.reason"))).fill("Recorded against the wrong center");
+    await dialog.getByRole("button", { name: msg("AdminBilling.void.confirm"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(admin.getByText(msg("AdminBilling.history.voided"), { exact: true })).toBeVisible();
+    await expect(admin.getByText(msg("AdminBilling.nothingPaid"), { exact: true })).toBeVisible();
+
+    // A premium payment for one month extends premium from the day after its last day.
+    await admin.goto(`/${appLocale}/admin/billing`);
+    const teacherRow = rowWith(admin, teacherLast);
+    await expect(teacherRow).toContainText(msg("AdminBilling.status.DUE_SOON"));
+    await teacherRow.getByRole("button", { name: msg("AdminBilling.premiumPayment.record"), exact: true }).click();
+    dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.payment.amount"))).fill("500");
+    await dialog.getByRole("button", { name: msg("AdminBilling.premiumPayment.submit"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const newEnd = shiftDay(addMonthsToDay(shiftDay(premiumEnd, 1), 1), -1);
+    await expect(rowWith(admin, teacherLast)).toContainText(formatDay(dayMarker(newEnd), appLocale));
+    await expect(rowWith(admin, teacherLast)).toContainText(msg("AdminBilling.status.PAID_UP"));
+  } finally {
+    const payments = await db.platformPayment.findMany({ where: { OR: [{ organizationId }, { teacherUserId: teacher.id }] }, select: { id: true } });
+    await deleteAuditRows(db, {
+      OR: [
+        { entityType: "PlatformPayment", entityId: { in: payments.map((row) => row.id) } },
+        { entityType: "Organization", entityId: organizationId },
+        { entityType: "User", entityId: teacher.id },
+      ],
+    });
+    await deletePlatformPayments(db, { id: { in: payments.map((row) => row.id) } });
+    await db.organizationBilling.deleteMany({ where: { organizationId } });
+    await db.center.deleteMany({ where: { id: founded.center.id } });
+    await db.organization.deleteMany({ where: { id: organizationId } });
+    await db.user.deleteMany({ where: { id: teacher.id } });
+    await db.$disconnect();
+  }
+});
+
+// Y21 (D-Y21): the seeded billing world (prisma/seed.ts `seedBilling`) — read
+// only. Seed-dependent: it passes once the end-of-batch reseed has run.
+test("billing: the seeded statuses, the Suspend shortcut on the overdue row, and the Owner's reminder", async ({ as, appLocale, msg }) => {
+  const admin = await as("admin");
+  await admin.goto(`/${appLocale}/admin/billing`);
+  await expectHealthy(admin, appLocale);
+  await expect(rowWith(admin, "Center 60")).toContainText(msg("AdminBilling.status.PAID_UP"));
+  await expect(rowWith(admin, "Al Nokhba Academy")).toContainText(msg("AdminBilling.status.DUE_SOON"));
+  const overdue = rowWith(admin, "Al Amal Learning Hub");
+  await expect(overdue).toContainText(msg("AdminBilling.status.OVERDUE"));
+  await expect(overdue.getByRole("button", { name: msg("AdminBilling.suspend.open"), exact: true })).toBeVisible();
+
+  // Its Owner hears about it in the app — no job, worked out when the bell is read.
+  const owner = await as("ownerOnboarding");
+  await owner.goto(`/${appLocale}/notifications`);
+  await expectHealthy(owner, appLocale);
+  await expect(owner.getByText(tPattern(appLocale, "Notifications.kinds.SUBSCRIPTION_OVERDUE")).first()).toBeVisible();
 });

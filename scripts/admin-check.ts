@@ -31,6 +31,14 @@
  * and being writable — the same shape `updateCenterVisibilityWindowAction`
  * writes in, under the caps its schema enforces.
  *
+ * Y21 (D-Y21) adds §12: KayEdu billing — the four statuses at their
+ * boundaries (pure and on real rows), paid through moved by a payment and
+ * back by its void, the refusals (no plan, overlap, future, before the start,
+ * zero), the void-only trigger and the one-payer CHECK, admin-only reads and
+ * writes, no lifecycle change but the Suspend shortcut, premium payments
+ * extending premium through the W6 writer (grant, extend, 400 days, a void
+ * leaving premium alone), the month's collected total, and the statics.
+ *
  * W6 (D-W35) adds §9: premium — `isPremium` at the boundary instant, the
  * end-date rule in Cairo (past and 401 days refused, exactly 400 allowed),
  * every non-admin role refused on lookup, grant, extend and revoke by direct
@@ -125,7 +133,33 @@ import { EXPECTED_ADMIN_NAV } from "./lib/expected-nav.ts";
 import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
-import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import {
+  BILLING_AUDIT_ACTIONS,
+  billingOverview,
+  organizationStandings,
+  premiumMonthlyPrice,
+  recordOrganizationPayment,
+  recordPremiumPayment,
+  setOrganizationBillingPlan,
+  setPremiumMonthlyPrice,
+  suspendOrganizationBranches,
+  teacherBillingDetail,
+  voidPlatformPayment,
+  type BillingPlanInput,
+  type PaymentInput,
+} from "../lib/db/billing.ts";
+import {
+  addMonthsToDay,
+  billingStatus,
+  billingToday,
+  firstDueDay,
+  organizationDue,
+  premiumBilling,
+  premiumPaymentPeriod,
+  shiftDay,
+  type BillingPlan,
+} from "../lib/billing.ts";
 import { readSource } from "./lib/source.ts";
 import {
   SUPPORT_AUDIT_ACTIONS,
@@ -154,6 +188,12 @@ const SLUG_F1_SECOND = "admin-check-f1-second";
 const SLUG_F1_THIRD = "admin-check-f1-third";
 const SLUG_F1_FOURTH = "admin-check-f1-fourth";
 const F1_ORG_NAME = "Admin Check F1 Org";
+// Y21: billing fixtures — their own organizations, branches and accounts.
+const SLUG_Y21 = "admin-check-y21";
+const SLUG_Y21_BARE = "admin-check-y21-bare";
+const Y21_ORG_NAME = "Admin Check Y21 Org";
+const Y21_BARE_ORG_NAME = "Admin Check Y21 Bare Org";
+const Y21_EMAIL_PREFIX = "admin-check-y21-";
 
 let failures = 0;
 
@@ -167,6 +207,28 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y21: payments (append-only — the maintenance path), plans and their audit rows go before their payers.
+  const y21Orgs = await prisma.organization.findMany({ where: { name: { in: [Y21_ORG_NAME, Y21_BARE_ORG_NAME] } }, select: { id: true } });
+  const y21Users = await prisma.user.findMany({ where: { email: { startsWith: Y21_EMAIL_PREFIX } }, select: { id: true } });
+  const y21OrgIds = y21Orgs.map((org) => org.id);
+  const y21UserIds = y21Users.map((user) => user.id);
+  const y21Payments = await prisma.platformPayment.findMany({
+    where: { OR: [{ organizationId: { in: y21OrgIds } }, { teacherUserId: { in: y21UserIds } }] },
+    select: { id: true },
+  });
+  await deleteAuditRows(prisma, {
+    OR: [
+      { entityType: "PlatformPayment", entityId: { in: y21Payments.map((row) => row.id) } },
+      { entityType: "Organization", entityId: { in: y21OrgIds } },
+      { entityType: "User", entityId: { in: y21UserIds } },
+      { center: { slug: { in: [SLUG_Y21, SLUG_Y21_BARE] } } },
+      { entityType: "PlatformSetting", actor: { email: { startsWith: "admin-check-" } } },
+    ],
+  });
+  await deletePlatformPayments(prisma, { id: { in: y21Payments.map((row) => row.id) } });
+  await prisma.organizationBilling.deleteMany({ where: { organizationId: { in: y21OrgIds } } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_Y21, SLUG_Y21_BARE] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: y21OrgIds } } });
   // Y20: support sessions restrict their branch and admin from going — they and their rows go first.
   const y20Sessions = await prisma.supportSession.findMany({
     where: { OR: [{ admin: { email: { startsWith: "admin-check-" } } }, { center: { slug: { in: [SLUG_A, SLUG_B] } } }] },
@@ -623,6 +685,7 @@ async function main() {
   await checkPremium(admin.id, centerA.id);
   await checkAdminUsers(admin.id, centerA.id);
   await checkSupportMode(admin.id, centerA.id, centerB.id);
+  await checkBilling(admin.id);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -1307,7 +1370,7 @@ async function checkAdminUsers(adminId: string, centerId: string) {
 
   // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
-  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
+  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit; Y21: + billing)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
   const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
     (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
   );
@@ -1526,6 +1589,239 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   const centerPage = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/[id]/page.tsx")));
   check("The branch's admin page keeps the Settings card's \"Allow teacher assistants\" (Y5) and offers Open as support",
     /<BranchSettingsForm[\s\S]*?allowTeacherAssistants=/.test(centerPage) && /<SupportOpenButton /.test(centerPage));
+}
+
+// ── 12. Y21 (D-Y21): KayEdu billing ─────────────────────────────────────────
+
+async function checkBilling(adminId: string) {
+  console.log("\nY21 — billing: plans, payments, the four statuses, premium payments, admin only (D-Y21)");
+  const now = new Date();
+  const today = billingToday(now);
+
+  // ── 12a. The rules, pure — the four statuses at their boundaries ──────────
+  const status = (daysAhead: number, grace = 7) => billingStatus(shiftDay(today, daysAhead), today, grace).status;
+  check("8 days before the due day → Paid up; 7 → Due soon", status(8) === "PAID_UP" && status(7) === "DUE_SOON");
+  check("1 day before → Due soon; the due day itself → Due", status(1) === "DUE_SOON" && status(0) === "DUE");
+  check("Grace 7: 7 days past → still Due; 8 days past → Overdue", status(-7) === "DUE" && status(-8) === "OVERDUE");
+  check("Grace 0: the due day → Due; the day after → Overdue", status(0, 0) === "DUE" && status(-1, 0) === "OVERDUE");
+  const plan = (over: Partial<BillingPlan> = {}): BillingPlan => ({
+    monthlyPrice: 100_000, cycle: "MONTHLY", customMonths: null, billingDay: 15, startDate: "2026-01-10", upfrontMonths: null, graceDays: 7, ...over,
+  });
+  check("Nothing paid: next due = the first billing day on or after the start", JSON.stringify(organizationDue(plan(), null)) === JSON.stringify({ paidThrough: null, nextDue: "2026-01-15" }));
+  check("…a billing day earlier in the month than the start → the next month's", firstDueDay(plan({ billingDay: 5 })) === "2026-02-05");
+  check("Months paid upfront: paid through the day before the first due day after them",
+    JSON.stringify(organizationDue(plan({ billingDay: 10, upfrontMonths: 3 }), null)) === JSON.stringify({ paidThrough: "2026-04-09", nextDue: "2026-04-10" }));
+  check("Paid through = the latest period end; next due = the day after", JSON.stringify(organizationDue(plan(), "2026-03-31")) === JSON.stringify({ paidThrough: "2026-03-31", nextDue: "2026-04-01" }));
+  check("A month is added with the day clamped (31 Jan + 1 month = 28 Feb)", addMonthsToDay("2026-01-31", 1) === "2026-02-28");
+  const until = premiumUntilForDay("2026-06-30");
+  const pb = premiumBilling(until, "2026-06-23");
+  check("Premium: its last day, due the day after, Due soon 7 days before the end", pb?.endDay === "2026-06-30" && pb.nextDue === "2026-07-01" && pb.status === "DUE_SOON");
+  check("…and Paid up 8 days before", premiumBilling(until, "2026-06-22")?.status === "PAID_UP");
+  const active = premiumPaymentPeriod(premiumUntilForDay(shiftDay(today, 10)), 2, now);
+  const lapsed = premiumPaymentPeriod(null, 1, now);
+  check("A premium payment covers from the day after the current end (premium now), else from today",
+    active.extend && active.from === shiftDay(today, 11) && active.to === shiftDay(addMonthsToDay(shiftDay(today, 11), 2), -1) &&
+      !lapsed.extend && lapsed.from === today && lapsed.to === shiftDay(addMonthsToDay(today, 1), -1));
+
+  // ── Fixtures ──────────────────────────────────────────────────────────────
+  const founded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y21", slug: SLUG_Y21, themeColor: "#0f766e",
+    invite: invite(`${Y21_EMAIL_PREFIX}owner@kayedu.test`, adminId), organization: { name: Y21_ORG_NAME },
+  });
+  const bareFounded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y21 Bare", slug: SLUG_Y21_BARE, themeColor: "#0f766e",
+    invite: invite(`${Y21_EMAIL_PREFIX}owner2@kayedu.test`, adminId), organization: { name: Y21_BARE_ORG_NAME },
+  });
+  if (!founded.ok || !bareFounded.ok) {
+    check("Y21 fixtures created", false);
+    return;
+  }
+  const organizationId = founded.center.organizationId;
+  const bareOrganizationId = bareFounded.center.organizationId;
+  const owner = await prisma.user.create({ data: { firstName: "Billing", lastName: "Owner", email: `${Y21_EMAIL_PREFIX}owner@kayedu.test`, locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId: founded.center.id, role: "OWNER" } });
+  const teacher = await prisma.user.create({ data: { firstName: "Premium", lastName: "Payer", email: `${Y21_EMAIL_PREFIX}teacher@kayedu.test`, locale: "en" } });
+  const nonAdmins = [null, owner.id, teacher.id];
+  const start = shiftDay(today, -60);
+  const planInput: BillingPlanInput = { ...plan({ startDate: start, billingDay: 1 }), notes: "Pays late; call first" };
+  const payment = (from: string, to: string, over: Partial<PaymentInput> = {}): PaymentInput => ({
+    amount: 100_000, periodFrom: from, periodTo: to, method: "BANK_TRANSFER", reference: "TRX-Y21-SECRET", paidAt: today, ...over,
+  });
+
+  // ── 12b. Admin only — every reader and writer refuses everyone else ───────
+  for (const actorUserId of nonAdmins) {
+    const results = [
+      await setOrganizationBillingPlan(prisma, { actorUserId, organizationId, plan: planInput }),
+      await recordOrganizationPayment(prisma, { actorUserId, organizationId, payment: payment(start, shiftDay(start, 30)) }),
+      await recordPremiumPayment(prisma, { actorUserId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today } }),
+      await setPremiumMonthlyPrice(prisma, { actorUserId, price: 1 }),
+      await suspendOrganizationBranches(prisma, { actorUserId, organizationId }),
+      await billingOverview(prisma, { actorUserId, status: null, month: today.slice(0, 7) }),
+      await teacherBillingDetail(prisma, { actorUserId, userId: teacher.id }),
+    ];
+    check(`${actorUserId === null ? "No actor" : actorUserId === owner.id ? "A centre OWNER" : "A plain account"} is refused every billing read and write (forbidden)`,
+      results.every((result) => !result.ok && result.error === "forbidden"));
+  }
+  check("…and nothing was written for them", (await prisma.organizationBilling.count({ where: { organizationId } })) === 0 &&
+    (await prisma.platformPayment.count({ where: { OR: [{ organizationId }, { teacherUserId: teacher.id }] } })) === 0);
+
+  // ── 12c. The plan ─────────────────────────────────────────────────────────
+  const noPlan = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(start, shiftDay(start, 30)) });
+  check("A payment for an organization with no plan is refused (noPlan)", !noPlan.ok && noPlan.error === "noPlan");
+  const badDay = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: { ...planInput, billingDay: 29 } });
+  const badCustom = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: { ...planInput, cycle: "CUSTOM", customMonths: null } });
+  check("A billing day of 29, or CUSTOM without months, is refused (invalidPlan)", !badDay.ok && badDay.error === "invalidPlan" && !badCustom.ok && badCustom.error === "invalidPlan");
+  const planSet = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: planInput });
+  check("The admin sets the plan", planSet.ok);
+  const planRows = await prisma.auditLog.findMany({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "Organization", entityId: organizationId } });
+  check("…audited platform.billing.plan.set: centre-less, the numbers and dates, never the notes",
+    planRows.length === 1 && planRows[0].centerId === null && planRows[0].actorUserId === adminId &&
+      (planRows[0].after as Record<string, unknown>)?.monthlyPrice === 100_000 && !JSON.stringify(planRows[0]).includes("Pays late"));
+  await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: planInput });
+  check("…an unchanged plan writes nothing", (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityId: organizationId } })) === 1);
+  let dbRefused = false;
+  try {
+    await prisma.organizationBilling.update({ where: { organizationId }, data: { billingDay: 31 } });
+  } catch {
+    dbRefused = true;
+  }
+  check("The database refuses a billing day past 28 (OrganizationBilling_plan_check)", dbRefused);
+
+  // ── 12d. Payments move "paid through"; the four statuses on real rows ─────
+  const standing = async () => (await organizationStandings(prisma, [organizationId], now)).get(organizationId);
+  const recordThrough = async (to: string) => recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(start, to) });
+  const expectations: [number, string][] = [[7, "PAID_UP"], [6, "DUE_SOON"], [-1, "DUE"], [-9, "OVERDUE"]];
+  let lastId: string | null = null;
+  for (const [throughAhead, expected] of expectations) {
+    if (lastId) await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: lastId, reason: "Boundary fixture" });
+    const recorded = await recordThrough(shiftDay(today, throughAhead));
+    lastId = recorded.ok ? recorded.id : null;
+    const found = await standing();
+    check(`Paid through today ${throughAhead >= 0 ? "+" : "−"} ${Math.abs(throughAhead)} → next due the day after → ${expected}`,
+      recorded.ok && found?.due.paidThrough === shiftDay(today, throughAhead) && found.due.nextDue === shiftDay(today, throughAhead + 1) && found.standing.status === expected,
+      JSON.stringify(found?.standing));
+  }
+  const overlap = await recordThrough(shiftDay(today, -20));
+  check("A period overlapping a live payment is refused (periodOverlap)", !overlap.ok && overlap.error === "periodOverlap");
+  const future = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 20), { paidAt: shiftDay(today, 1) }) });
+  check("A payment paid in the future is refused (paidInFuture)", !future.ok && future.error === "paidInFuture");
+  const early = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(start, -1), shiftDay(start, -1)) });
+  check("A period before the plan's start is refused (periodBeforeStart)", !early.ok && early.error === "periodBeforeStart");
+  const zero = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 20), { amount: 0 }) });
+  check("A zero amount is refused (invalidAmount)", !zero.ok && zero.error === "invalidAmount");
+  const moved = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 40)) });
+  const afterMove = await standing();
+  check("Recording the next period moves paid through and turns Overdue into Paid up",
+    moved.ok && afterMove?.due.paidThrough === shiftDay(today, 40) && afterMove.standing.status === "PAID_UP");
+  const recordRow = moved.ok ? await prisma.auditLog.findFirst({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: moved.id } }) : null;
+  check("…audited platform.payment.record: centre-less, the amount and period, never the reference",
+    recordRow?.centerId === null && (recordRow?.after as Record<string, unknown>)?.amount === 100_000 && !JSON.stringify(recordRow).includes("TRX-Y21-SECRET") &&
+      forbiddenAuditKey(recordRow?.after) === null);
+
+  // ── 12e. Void — never a delete, never an edit ─────────────────────────────
+  const blank = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "  " }) : null;
+  check("A void needs a reason (invalidReason)", blank !== null && !blank.ok && blank.error === "invalidReason");
+  const voided = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "Bounced cheque from the bank" }) : null;
+  const afterVoid = await standing();
+  check("Voiding it stops it counting at once (back to Overdue)", voided?.ok === true && afterVoid?.standing.status === "OVERDUE");
+  const again = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "Again" }) : null;
+  check("…a second void is refused (alreadyVoided)", again !== null && !again.ok && again.error === "alreadyVoided");
+  const voidRow = moved.ok ? await prisma.auditLog.findFirst({ where: { action: BILLING_AUDIT_ACTIONS.paymentVoid, entityId: moved.id } }) : null;
+  check("…audited platform.payment.void with the amount, never the reason",
+    voidRow?.centerId === null && (voidRow?.after as Record<string, unknown>)?.amount === 100_000 && !JSON.stringify(voidRow).includes("Bounced"));
+  const refusedBy = async (fn: () => Promise<unknown>) => { try { await fn(); return false; } catch { return true; } };
+  check("The database refuses editing a payment's amount (PlatformPayment_void_only)",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.update({ where: { id: moved.id }, data: { amount: 1 } }))));
+  check("…refuses un-voiding it",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.update({ where: { id: moved.id }, data: { voidedAt: null, voidReason: null, voidedById: null } }))));
+  check("…refuses deleting it outside the maintenance transaction",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.delete({ where: { id: moved.id } }))));
+  check("…refuses a payment with two payers, or none (PlatformPayment_one_payer_check)",
+    (await refusedBy(() => prisma.platformPayment.create({ data: { organizationId, teacherUserId: teacher.id, amount: 1, periodFrom: dayMarker(today), periodTo: dayMarker(today), method: "CASH", paidAt: dayMarker(today), recordedById: adminId } }))) &&
+      (await refusedBy(() => prisma.platformPayment.create({ data: { amount: 1, periodFrom: dayMarker(today), periodTo: dayMarker(today), method: "CASH", paidAt: dayMarker(today), recordedById: adminId } }))));
+
+  // ── 12f. Never a lifecycle change by itself; the Suspend shortcut ─────────
+  const stateBefore = (await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } })).lifecycleState;
+  await billingOverview(prisma, { actorUserId: adminId, status: "OVERDUE", month: today.slice(0, 7), now });
+  check("Reading an Overdue organization changes no lifecycle state",
+    (await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } })).lifecycleState === stateBefore);
+  const overview = await billingOverview(prisma, { actorUserId: adminId, status: "OVERDUE", month: today.slice(0, 7), now });
+  check("The overview's Overdue filter lists it; No plan lists the bare organization",
+    overview.ok && overview.overview.organizations.some((row) => row.organizationId === organizationId) &&
+      overview.overview.organizations.every((row) => row.standing?.status === "OVERDUE") &&
+      (await billingOverview(prisma, { actorUserId: adminId, status: "NO_PLAN", month: today.slice(0, 7), now })).ok);
+  const suspended = await suspendOrganizationBranches(prisma, { actorUserId: adminId, organizationId });
+  const afterSuspend = await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } });
+  const lifecycleRow = await prisma.auditLog.findFirst({ where: { action: "platform.center.lifecycle.transition", centerId: founded.center.id } });
+  check("Suspend (the admin's own shortcut) suspends its branches, each audited as the branch page's control does",
+    suspended.ok && suspended.suspended === 1 && afterSuspend.lifecycleState === "SUSPENDED" &&
+      (lifecycleRow?.after as Record<string, unknown>)?.lifecycleState === "SUSPENDED");
+  const twice = await suspendOrganizationBranches(prisma, { actorUserId: adminId, organizationId });
+  check("…a suspended branch is left alone the second time", twice.ok && twice.suspended === 0);
+  check("The bare organization has no plan and no standing", !(await organizationStandings(prisma, [bareOrganizationId], now)).has(bareOrganizationId));
+
+  // ── 12g. Premium payments extend premium through the W6 writer ────────────
+  const priceBefore = await premiumMonthlyPrice(prisma);
+  const priceSet = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: 50_000 });
+  check("The premium price is a platform setting the admin sets (audited platform.billing.plan.set on PlatformSetting)",
+    priceSet.ok && (await premiumMonthlyPrice(prisma)) === 50_000 &&
+      (priceBefore === 50_000 || (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "PlatformSetting", actorUserId: adminId } })) >= 1));
+  const granted = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "INSTAPAY", reference: null, paidAt: today }, now });
+  const afterGrant = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  const expectedTo = shiftDay(addMonthsToDay(today, 1), -1);
+  check("A premium payment for a non-premium account grants premium to the period's last day",
+    granted.ok && granted.periodTo === expectedTo && afterGrant.premiumUntil !== null && premiumEndDay(afterGrant.premiumUntil) === expectedTo);
+  check("…through the W6 writer: one platform.premium.grant row beside platform.payment.record",
+    (await prisma.auditLog.count({ where: { action: "platform.premium.grant", entityId: teacher.id } })) === 1 &&
+      granted.ok && (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: granted.id } })) === 1);
+  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 2, amount: 100_000, method: "CASH", reference: null, paidAt: today }, now });
+  const afterExtend = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  const extendFrom = shiftDay(expectedTo, 1);
+  check("A second payment extends from the day after the current end (platform.premium.extend)",
+    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 2), -1) &&
+      (await prisma.auditLog.count({ where: { action: "platform.premium.extend", entityId: teacher.id } })) === 1);
+  const paymentsBefore = await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } });
+  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: today }, now });
+  const afterTooFar = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  check("Past the W6 writer's 400 days the payment is refused (dateTooFar) and nothing is written",
+    !tooFar.ok && tooFar.error === "dateTooFar" && (await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } })) === paymentsBefore &&
+      afterTooFar.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
+  const voidPremium = extended.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: extended.id, reason: "Wrong teacher" }) : null;
+  const afterPremiumVoid = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  check("Voiding a premium payment leaves premiumUntil as it is (premium changes only through the W6 writer)",
+    voidPremium?.ok === true && afterPremiumVoid.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
+  const detail = await teacherBillingDetail(prisma, { actorUserId: adminId, userId: teacher.id, now });
+  check("The teacher's history lists both payments (one voided) and paid through = the live one's end",
+    detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
+  if (priceBefore !== 50_000) await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: priceBefore });
+
+  // ── 12h. The collected total: live payments in the month, voided ones out ─
+  const month = today.slice(0, 7);
+  const totals = await billingOverview(prisma, { actorUserId: adminId, status: null, month, now });
+  const live = await prisma.platformPayment.aggregate({
+    where: { voidedAt: null, paidAt: { gte: dayMarker(`${month}-01`), lte: dayMarker(shiftDay(addMonthsToDay(`${month}-01`, 1), -1)) } },
+    _sum: { amount: true },
+  });
+  check("The month's collected total is the sum of its non-voided payments (organizations + premium)",
+    totals.ok && totals.overview.collected.total === (live._sum.amount ?? 0) &&
+      totals.overview.collected.total === totals.overview.collected.organizations + totals.overview.collected.premium);
+
+  // ── 12i. Statics ──────────────────────────────────────────────────────────
+  const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
+  const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Every billing action starts with requirePlatformAdmin()",
+    billingExports.length === 6 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.map(([, name]) => name).join(", "));
+  for (const page of ["billing/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const premiumWriters = files.filter((file) => /data:\s*\{[^}]*\bpremiumUntil\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("lib/db/premium.ts is still the only writer of premiumUntil", premiumWriters.length === 1 && premiumWriters[0] === "lib/db/premium.ts", premiumWriters.join(", "));
+  const planReaders = files.filter((file) => /organizationBilling\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/billing.ts reads a plan — no feature is gated on it (module entitlements stay rejected)",
+    planReaders.length === 1 && planReaders[0] === "lib/db/billing.ts", planReaders.join(", "));
 }
 
 main()

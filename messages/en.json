@@ -90,7 +90,8 @@
     "errorSummary": {
       "title": "{count, plural, one {# field needs} other {# fields need}} attention.",
       "first": "Go to the first"
-    }
+    },
+    "cancel": "Cancel"
   },
   "Shell": {
     "productName": "KayEdu",
@@ -193,7 +194,8 @@
     "workspaces": "Workspaces",
     "earnings": "Earnings",
     "workbooks": "Workbooks",
-    "myClasses": "My classes"
+    "myClasses": "My classes",
+    "billing": "Billing"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -5003,7 +5005,15 @@
       "ASSESSMENT_DUE_SOON": "The homework “{title}” for {className} at {branch} is due soon: {end}.",
       "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel.",
       "ACCESS_CHANGED": "{access, select, role {Your role at {branch} is now {role}.} other {You no longer have access to {branch}.}}",
-      "GRADE_YEAR_END": "The {year} school year has ended for {system}. Choose whether to move to the next grade in Account → Study details."
+      "GRADE_YEAR_END": "The {year} school year has ended for {system}. Choose whether to move to the next grade in Account → Study details.",
+      "BILLING_ORG_DUE_SOON": "{organization}'s KayEdu subscription {when, select, past {was due on {date}} other {is due on {date}}}.",
+      "BILLING_ORG_OVERDUE": "{organization}'s KayEdu subscription is overdue — it was due on {date}.",
+      "BILLING_PREMIUM_DUE_SOON": "{teacher}'s premium {when, select, past {ended on {date}} other {ends on {date}}}.",
+      "BILLING_PREMIUM_OVERDUE": "{teacher}'s premium ended on {date} and hasn't been renewed.",
+      "SUBSCRIPTION_DUE_SOON": "Your KayEdu subscription for {organization} {when, select, past {was due on {date}} other {is due on {date}}}. Contact KayEdu to pay.",
+      "SUBSCRIPTION_OVERDUE": "Your KayEdu subscription for {organization} is overdue — it was due on {date}. Contact KayEdu to pay.",
+      "PREMIUM_ENDING_SOON": "Premium ends on {date}. Contact KayEdu to renew.",
+      "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew."
     }
   },
   "StudentAssessments": {
@@ -6703,6 +6713,224 @@
       "actionPlaceholder": "e.g. platform.support",
       "from": "From",
       "to": "To"
+    }
+  },
+  "AdminBilling": {
+    "title": "Billing",
+    "subtitle": "What each center and each premium teacher pays KayEdu, and who is due. Owners and teachers are reminded in the app; nothing is suspended automatically.",
+    "back": "Back to billing",
+    "planLine": "{price}/month · {cycle}",
+    "noPlan": "No plan",
+    "branches": "{count, plural, one {# branch} other {# branches}}",
+    "dueToday": "Due today",
+    "dueIn": "{count, plural, one {in # day} other {in # days}}",
+    "dueAgo": "{count, plural, one {# day ago} other {# days ago}}",
+    "noMatches": "Nothing with this status.",
+    "nothingPaid": "Nothing paid yet",
+    "monthsCount": "{count, plural, one {# month} other {# months}}",
+    "daysCount": "{count, plural, one {# day} other {# days}}",
+    "collected": {
+      "title": "Collected in {month}",
+      "description": "Payments received that month, voided ones left out.",
+      "previous": "Previous month",
+      "next": "Next month",
+      "thisMonth": "This month",
+      "total": "Collected",
+      "count": "{count, plural, =0 {No payments} one {# payment} other {# payments}}",
+      "none": "Nothing recorded this month",
+      "organizations": "From centers",
+      "premium": "From premium"
+    },
+    "premiumPrice": {
+      "label": "Premium price per month",
+      "notSet": "No premium price set — Record premium payment asks for the amount.",
+      "value": "{price} a month",
+      "set": "Set price",
+      "edit": "Edit price",
+      "title": "Premium price per month",
+      "description": "Pre-fills Record premium payment (months × this price); the amount stays editable. Changing it changes no recorded payment.",
+      "hint": "In EGP. Leave blank to clear it.",
+      "save": "Save price",
+      "saved": "Premium price saved."
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter billing",
+      "done": "Done",
+      "reset": "Reset filters",
+      "status": "Status",
+      "anyStatus": "Any status"
+    },
+    "status": {
+      "PAID_UP": "Paid up",
+      "DUE_SOON": "Due soon",
+      "DUE": "Due",
+      "OVERDUE": "Overdue",
+      "NO_PLAN": "No plan"
+    },
+    "cycles": {
+      "MONTHLY": "Monthly",
+      "QUARTERLY": "Quarterly",
+      "YEARLY": "Yearly",
+      "CUSTOM": "Custom"
+    },
+    "methods": {
+      "CASH": "Cash",
+      "BANK_TRANSFER": "Bank transfer",
+      "INSTAPAY": "InstaPay",
+      "MOBILE_WALLET": "Mobile wallet",
+      "CHEQUE": "Cheque",
+      "OTHER": "Other"
+    },
+    "organizations": {
+      "title": "Centers",
+      "description": "Each center's plan, what it has paid and when the next payment is due. A center without a plan gets no reminders.",
+      "empty": "No centers yet."
+    },
+    "teachers": {
+      "title": "Premium teachers",
+      "description": "Everyone with premium or a premium payment on record.",
+      "empty": "No premium teachers yet.",
+      "notPremium": "Not premium",
+      "noPayment": "No payment yet",
+      "addHint": "Anyone given premium on Teachers, or with a premium payment, appears here. Open someone in Users to see their account."
+    },
+    "columns": {
+      "organization": "Center",
+      "teacher": "Teacher",
+      "paidThrough": "Paid through",
+      "nextDue": "Next due",
+      "status": "Status",
+      "actions": "Actions",
+      "premiumUntil": "Premium until"
+    },
+    "plan": {
+      "set": "Set plan",
+      "edit": "Edit plan",
+      "setTitle": "Set a plan for {name}",
+      "editTitle": "Edit {name}'s plan",
+      "description": "For invoicing and reminders only — a plan switches nothing on or off for the center.",
+      "monthlyPrice": "Price per month (EGP)",
+      "cycle": "Billed",
+      "customMonths": "Months per period",
+      "monthsHint": "1 to {max}.",
+      "billingDay": "Billing day",
+      "billingDayHint": "The day of the month a payment falls due (1–28).",
+      "startDate": "Start date",
+      "upfrontMonths": "Months paid upfront",
+      "upfrontHint": "Covered from the start without a payment on record.",
+      "graceDays": "Grace days",
+      "graceHint": "Days after the due date before it counts as overdue.",
+      "notes": "Internal notes",
+      "notesHint": "KayEdu only — never shown to the center.",
+      "save": "Save plan",
+      "saved": "Plan saved for {name}."
+    },
+    "payment": {
+      "record": "Record payment",
+      "organizationTitle": "Record a payment from {name}",
+      "organizationDescription": "The plan's next period: {months, plural, one {# month} other {# months}}, {from} – {to}, {amount}. Change anything that differs.",
+      "periodFrom": "Covers from",
+      "periodTo": "Covers to",
+      "amount": "Amount (EGP)",
+      "paidAt": "Paid on",
+      "method": "Method",
+      "reference": "Reference",
+      "referenceHint": "A transfer number or receipt — KayEdu only.",
+      "submit": "Record payment",
+      "recorded": "Payment recorded for {name}."
+    },
+    "premiumPayment": {
+      "record": "Record premium payment",
+      "title": "Record a premium payment from {name}",
+      "description": "{price} a month. The amount follows the months until you change it.",
+      "descriptionNoPrice": "No premium price is set — type the amount.",
+      "months": "Months",
+      "monthsOption": "{count, plural, one {# month} other {# months}}",
+      "previewGrant": "Covers {from} – {to}. Premium starts now and runs to the end of {to}.",
+      "previewExtend": "Covers {from} – {to}. Premium is extended to the end of {to}.",
+      "submit": "Record payment",
+      "recorded": "Premium payment recorded for {name}; premium extended."
+    },
+    "void": {
+      "open": "Void",
+      "title": "Void this {amount} payment?",
+      "description": "It stops counting toward paid through at once. It stays in the history, marked void, with your reason.",
+      "descriptionPremium": "It stays in the history, marked void. Premium itself is not changed — end or shorten it on Teachers if needed.",
+      "reason": "Reason",
+      "reasonHint": "Kept with the payment, KayEdu only. Up to {max} characters.",
+      "confirm": "Void payment",
+      "done": "Payment voided."
+    },
+    "suspend": {
+      "open": "Suspend",
+      "title": "Suspend {name}?",
+      "description": "Every branch below that can be suspended is suspended now: its people can't sign in there until you move it back to Active on the branch's page. Nothing is deleted.",
+      "willSuspend": "Will be suspended",
+      "staysAsIs": "Stays as it is",
+      "confirm": "Suspend",
+      "done": "{count, plural, =0 {No branch needed suspending.} one {# branch suspended.} other {# branches suspended.}}",
+      "noneSuspendable": "Every branch is already suspended or archived."
+    },
+    "history": {
+      "title": "Payments",
+      "description": "Every payment recorded, newest period first. Voided ones stay, marked.",
+      "descriptionPremium": "Every premium payment, newest period first. Voided ones stay, marked.",
+      "empty": "No payments recorded yet.",
+      "period": "Period",
+      "amount": "Amount",
+      "method": "Method",
+      "recorded": "Paid",
+      "periodValue": "{from} – {to}",
+      "voided": "Void",
+      "voidedBy": "Voided by {name} · {date}",
+      "paidOn": "Paid {date}",
+      "recordedBy": "Recorded by {name}"
+    },
+    "organizationPage": {
+      "description": "Plan, standing and every payment.",
+      "standing": "Standing",
+      "plan": "Plan",
+      "noPlan": "No plan yet — set one to track payments and send reminders.",
+      "noAutoSuspend": "Nothing here suspends a branch by itself.",
+      "planOnly": "A plan is for invoicing and reminders only; it switches no feature on or off.",
+      "branches": "Branches",
+      "openOrganization": "Branches and limit"
+    },
+    "teacherPage": {
+      "description": "Premium standing and every premium payment.",
+      "standing": "Standing",
+      "premium": "Premium",
+      "openUser": "Open in Users",
+      "changeOnTeachers": "To change premium without a payment, use Teachers."
+    },
+    "errors": {
+      "failed": "Something went wrong. Try again.",
+      "forbidden": "Only a KayEdu platform admin can do this.",
+      "required": "Fill this in.",
+      "invalidAmount": "Enter an amount above zero, like 1500 or 1500.50.",
+      "invalidNumber": "Enter a whole number in the allowed range.",
+      "invalidDate": "Choose a valid date.",
+      "endBeforeStart": "The end must be on or after the start.",
+      "tooLong": "This is too long.",
+      "notFound": "Not found. Reload the page.",
+      "organizationNotFound": "This center no longer exists. Reload the page.",
+      "accountNotFound": "This account no longer exists. Reload the page.",
+      "paymentNotFound": "This payment no longer exists. Reload the page.",
+      "noPlan": "Set a plan before recording a payment.",
+      "invalidPlan": "Check the plan's values.",
+      "paidInFuture": "The day paid can't be in the future.",
+      "periodBeforeStart": "The period can't start before the plan's start date.",
+      "periodTooLong": "One payment covers at most 36 months.",
+      "periodOverlap": "This period overlaps a payment already recorded. Void that one first, or change the dates.",
+      "alreadyVoided": "This payment is already void.",
+      "invalidReason": "Give a reason (up to 500 characters).",
+      "stale": "Something changed meanwhile. Reload and try again.",
+      "alreadyPremium": "This account just became premium. Reload and try again.",
+      "notPremium": "This account's premium just ended. Reload and try again.",
+      "notLater": "Premium already runs past this period. Reload and try again.",
+      "dateInPast": "Choose today or a later date.",
+      "dateTooFar": "Premium can be paid at most 400 days ahead — choose fewer months."
     }
   }
 }

@@ -34,6 +34,12 @@
  *     and `setAccountGrade`: the year-end notice computed on read, one per system
  *     and year, hidden after a decision; Move (account grade only), Stay, CHANGED;
  *     the grade change refused while classes of the grade run; the payload CHECK.
+ *  21–25. Y21 (D-Y21), through the real `syncBillingNotices`,
+ *     `hiddenBillingNoticeIds` and the billing writers: who hears which reminder
+ *     (admin, the organization's OWNERs only, the premium teacher), once per
+ *     period, overdue past the grace, hidden once paid / renewed / no longer an
+ *     Owner or admin, nothing for a premium ended long ago; the `day` CHECK;
+ *     every kind's text in both languages.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -42,7 +48,11 @@
 import type { NotificationKind, Prisma } from "@prisma/client";
 import { IntlMessageFormat } from "intl-messageformat";
 
-import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import { premiumUntilForDay } from "../lib/auth/premium.ts";
+import { billingToday, shiftDay } from "../lib/billing.ts";
+import { recordOrganizationPayment, recordPremiumPayment, setOrganizationBillingPlan, voidPlatformPayment } from "../lib/db/billing.ts";
+import { hiddenBillingNoticeIds, syncBillingNotices, wantedBillingNotices, type BillingReader } from "../lib/db/billing-notices.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { assessmentDefaults, type AssessmentDraft } from "../lib/assessments.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
@@ -112,6 +122,8 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y21 first: its plan and payments hold their organization and accounts.
+  await cleanupBilling();
   // Y18 first: its users point at its grades, which go before their system.
   await cleanupYearEnd();
   // Notices cascade with their branch and with their recipient. The W3b branch's
@@ -966,6 +978,217 @@ async function checkYearEnd() {
   );
 }
 
+// ── 21–25. Y21 (D-Y21): billing reminders, computed on read ─────────────────
+
+const SLUG_Y21 = `${STEM}-y21`;
+const Y21_PREFIX = `${STEM}-y21-`;
+
+/**
+ * The billing reminders against real rows: computed on read (no cron), one per
+ * subject per period; the right audiences only — the admin (organizations and
+ * premium teachers), the organization's OWNERs (never a manager, never anyone
+ * else), the premium teacher themselves; hidden (never deleted) once the
+ * period is paid, premium renewed, or the reader no longer an Owner or admin;
+ * a premium that ended long ago rings no more; the payload's one non-id key.
+ */
+async function checkBillingReminders() {
+  console.log("\n21. Y21 — billing reminders: who hears what (pure)");
+  const now = new Date();
+  const today = billingToday(now);
+  const center = await makeCenter(SLUG_Y21);
+  const organizationId = center.organizationId;
+  const user = (tag: string, data: Partial<Prisma.UserUncheckedCreateInput> = {}) =>
+    prisma.user.create({ data: { firstName: "N", lastName: tag, email: `${Y21_PREFIX}${tag}@kayedu.test`, locale: "en", ...data } });
+  const admin = await user("admin", { isPlatformAdmin: true });
+  const owner = await user("owner");
+  const manager = await user("manager");
+  const stranger = await user("stranger");
+  const ending = await user("ending", { premiumUntil: premiumUntilForDay(shiftDay(today, 3)) });
+  const ended = await user("ended", { premiumUntil: premiumUntilForDay(shiftDay(today, -2)) });
+  const longAgo = await user("longago", { premiumUntil: premiumUntilForDay(shiftDay(today, -60)) });
+  const ownerMembership = await prisma.membership.create({ data: { userId: owner.id, centerId: center.id, role: "OWNER" } });
+  await prisma.membership.create({ data: { userId: manager.id, centerId: center.id, role: "MANAGER" } });
+
+  // The Owner relation the way reach.ts reads it: a real OWNER relation at an accessible branch.
+  await prisma.center.update({ where: { id: center.id }, data: { lifecycleState: "ACTIVE" } });
+  const ownerOrgs = async (userId: string) =>
+    [...new Set((await resolveCenterRelations(prisma, userId)).filter((relation) => !relation.support && relation.roles.includes("OWNER")).map((relation) => relation.center.organizationId))];
+  const readerOf = async (account: { id: string; isPlatformAdmin: boolean; premiumUntil: Date | null }): Promise<BillingReader> => ({
+    userId: account.id,
+    isPlatformAdmin: account.isPlatformAdmin,
+    premiumUntil: account.premiumUntil,
+    ownerOrganizationIds: await ownerOrgs(account.id),
+  });
+  check("The Owner reads their organization; a manager and a stranger read none",
+    (await ownerOrgs(owner.id)).includes(organizationId) && (await ownerOrgs(manager.id)).length === 0 && (await ownerOrgs(stranger.id)).length === 0);
+  check("A plain reader is owed nothing (no read beyond their own account)",
+    wantedBillingNotices(await readerOf(stranger), new Map(), [], today).length === 0 && (await syncBillingNotices(prisma, await readerOf(stranger), now)) === 0);
+
+  // A plan due in 4 days: paid through today + 3.
+  const start = shiftDay(today, -60);
+  const planSet = await setOrganizationBillingPlan(prisma, {
+    actorUserId: admin.id,
+    organizationId,
+    plan: { monthlyPrice: 100_000, cycle: "MONTHLY", customMonths: null, billingDay: 1, startDate: start, upfrontMonths: null, graceDays: 7, notes: null },
+  });
+  const pay = (to: string) =>
+    recordOrganizationPayment(prisma, {
+      actorUserId: admin.id,
+      organizationId,
+      payment: { amount: 100_000, periodFrom: start, periodTo: to, method: "CASH", reference: null, paidAt: today },
+    });
+  const first = await pay(shiftDay(today, 3));
+  check("Fixture: the plan and a payment through today + 3", planSet.ok && first.ok);
+  const dueDay = shiftDay(today, 4);
+
+  console.log("\n22. Y21 — computed on read, once per period");
+  const ownerReader = await readerOf(owner);
+  const wrote = await syncBillingNotices(prisma, ownerReader, now);
+  const ownerRows = await rowsFor(owner.id);
+  check("The Owner gets one SUBSCRIPTION_DUE_SOON {organizationId, day: the due day}",
+    wrote === 1 && ownerRows.length === 1 && ownerRows[0].kind === "SUBSCRIPTION_DUE_SOON" && ownerRows[0].centerId === null &&
+      samePayload(ownerRows[0].payload, { organizationId, day: dueDay }) && ownerRows[0].dedupeKey === dedupeKeys.subscriptionDueSoon(organizationId, dueDay));
+  check("…a second read writes nothing (deduplicated per period)", (await syncBillingNotices(prisma, ownerReader, now)) === 0 && (await rowsFor(owner.id)).length === 1);
+  await syncBillingNotices(prisma, await readerOf(manager), now);
+  check("A manager of the same branch gets nothing", (await rowsFor(manager.id)).length === 0);
+  const adminReader = await readerOf(admin);
+  await syncBillingNotices(prisma, adminReader, now);
+  const adminRows = await rowsFor(admin.id);
+  const adminHas = (kind: NotificationKind, payload: Record<string, string>) => adminRows.some((row) => row.kind === kind && samePayload(row.payload, payload));
+  check("The admin gets BILLING_ORG_DUE_SOON for the organization", adminHas("BILLING_ORG_DUE_SOON", { organizationId, day: dueDay }));
+  check("…BILLING_PREMIUM_DUE_SOON for a premium ending in 3 days (its last day) and for one that ended 2 days ago (inside the grace)",
+    adminHas("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: shiftDay(today, 3) }) && adminHas("BILLING_PREMIUM_DUE_SOON", { userId: ended.id, day: shiftDay(today, -2) }));
+  check("…and nothing for a premium that ended 60 days ago", adminRows.every((row) => (row.payload as Record<string, string>).userId !== longAgo.id));
+  check("The admin hears nothing as an Owner, the Owner nothing as an admin",
+    adminRows.every((row) => !row.kind.startsWith("SUBSCRIPTION_")) && ownerRows.every((row) => !row.kind.startsWith("BILLING_")));
+  await syncBillingNotices(prisma, await readerOf(ending), now);
+  await syncBillingNotices(prisma, await readerOf(ended), now);
+  await syncBillingNotices(prisma, await readerOf(longAgo), now);
+  const endingRows = await rowsFor(ending.id);
+  const endedRows = await rowsFor(ended.id);
+  check("The premium teacher gets PREMIUM_ENDING_SOON {day: the last premium day}",
+    endingRows.length === 1 && endingRows[0].kind === "PREMIUM_ENDING_SOON" && samePayload(endingRows[0].payload, { day: shiftDay(today, 3) }));
+  check("…one whose premium ended gets PREMIUM_ENDED; one that ended 60 days ago gets nothing",
+    endedRows.length === 1 && endedRows[0].kind === "PREMIUM_ENDED" && samePayload(endedRows[0].payload, { day: shiftDay(today, -2) }) &&
+      (await rowsFor(longAgo.id)).length === 0);
+
+  console.log("\n23. Y21 — overdue");
+  if (first.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: first.id, reason: "fixture" });
+  const late = await pay(shiftDay(today, -9));
+  const overdueDay = shiftDay(today, -8);
+  await syncBillingNotices(prisma, ownerReader, now);
+  await syncBillingNotices(prisma, adminReader, now);
+  const ownerOverdue = (await rowsFor(owner.id, "SUBSCRIPTION_OVERDUE"))[0];
+  check("Past the grace the Owner gets SUBSCRIPTION_OVERDUE for the new due day", late.ok && ownerOverdue !== undefined && samePayload(ownerOverdue.payload, { organizationId, day: overdueDay }));
+  check("…and the admin BILLING_ORG_OVERDUE", (await rowsFor(admin.id, "BILLING_ORG_OVERDUE")).some((row) => samePayload(row.payload, { organizationId, day: overdueDay })));
+  const ownerHidden = await hiddenBillingNoticeIds(prisma, ownerReader, now);
+  const dueSoonRow = (await rowsFor(owner.id, "SUBSCRIPTION_DUE_SOON"))[0];
+  check("The earlier due-soon notice (another period) is hidden; the overdue one shows",
+    ownerHidden.includes(dueSoonRow.id) && !ownerHidden.includes(ownerOverdue?.id ?? ""));
+  const visible = await countUnread(prisma, owner.id, { relationCenterIds: [center.id], hiddenNoticeIds: ownerHidden });
+  check("…so the Owner's bell counts one", visible === 1, String(visible));
+
+  console.log("\n24. Y21 — hidden once it no longer holds (never deleted)");
+  const paid = await recordOrganizationPayment(prisma, {
+    actorUserId: admin.id,
+    organizationId,
+    payment: { amount: 300_000, periodFrom: shiftDay(today, -8), periodTo: shiftDay(today, 60), method: "CASH", reference: null, paidAt: today },
+  });
+  const afterPay = await hiddenBillingNoticeIds(prisma, ownerReader, now);
+  check("Paying the period hides every one of the Owner's reminders", paid.ok && (await rowsFor(owner.id)).every((row) => afterPay.includes(row.id)));
+  check("…and syncing again writes nothing new (paid up)", (await syncBillingNotices(prisma, ownerReader, now)) === 0);
+  check("…the rows are still there (hidden, not deleted)", (await rowsFor(owner.id)).length === 2);
+  if (late.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: late.id, reason: "fixture" });
+  if (paid.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: paid.id, reason: "fixture" });
+  await prisma.membership.update({ where: { id: ownerMembership.id }, data: { active: false } });
+  const exOwner = await readerOf(owner);
+  check("An Owner no longer: their organization's reminders hide even when owed again",
+    exOwner.ownerOrganizationIds.length === 0 && (await hiddenBillingNoticeIds(prisma, exOwner, now)).length === (await rowsFor(owner.id)).length);
+  const notAdmin = { ...adminReader, isPlatformAdmin: false };
+  const adminBilling = (await rowsFor(admin.id)).filter((row) => row.kind.startsWith("BILLING_"));
+  const hiddenForNonAdmin = await hiddenBillingNoticeIds(prisma, notAdmin, now);
+  check("An admin no longer: every admin billing reminder hides", adminBilling.every((row) => hiddenForNonAdmin.includes(row.id)));
+  const renewed = await recordPremiumPayment(prisma, {
+    actorUserId: admin.id,
+    userId: ending.id,
+    payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today },
+    now,
+  });
+  const endingAfter = await prisma.user.findUniqueOrThrow({ where: { id: ending.id } });
+  check("Renewing premium hides \"Premium ends on…\" (its day is no longer the last day)",
+    renewed.ok && (await hiddenBillingNoticeIds(prisma, await readerOf(endingAfter), now)).includes(endingRows[0].id));
+
+  console.log("\n25. Y21 — the payload and the text");
+  check("A billing payload is an id and a calendar day — nothing else",
+    isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId, day: today }) &&
+      isIdsOnlyPayload("PREMIUM_ENDED", { day: today }) &&
+      !isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId, day: "next Tuesday" }) &&
+      !isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId }) &&
+      !isIdsOnlyPayload("SESSION_CANCELLED", { sessionId: organizationId, day: today }));
+  const refused = async (data: Prisma.NotificationUncheckedCreateInput) => {
+    try {
+      await prisma.notification.create({ data });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  check("The database CHECK refuses a day on another kind, and text in place of the day",
+    (await refused({ userId: stranger.id, kind: "SESSION_CANCELLED", centerId: center.id, payload: { sessionId: organizationId, day: today }, dedupeKey: `${Y21_PREFIX}bad-1` })) &&
+      (await refused({ userId: stranger.id, kind: "PREMIUM_ENDED", centerId: null, payload: { day: "soon" }, dedupeKey: `${Y21_PREFIX}bad-2` })));
+  check("Each billing kind links where its reader acts (admin billing pages, the dashboard, Account → Premium)",
+    notificationHref("BILLING_ORG_OVERDUE", { organizationId, day: today }) === `/admin/billing/organizations/${organizationId}` &&
+      notificationHref("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: today }) === `/admin/billing/teachers/${ending.id}` &&
+      notificationHref("SUBSCRIPTION_OVERDUE", { organizationId, day: today }) === "/dashboard" &&
+      notificationHref("PREMIUM_ENDED", { day: today }) === "/account#premium");
+  const values: Record<string, Record<string, string>> = {
+    BILLING_ORG_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
+    BILLING_ORG_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },
+    BILLING_PREMIUM_DUE_SOON: { teacher: "TCH", date: "DATE", when: "past" },
+    BILLING_PREMIUM_OVERDUE: { teacher: "TCH", date: "DATE", when: "past" },
+    SUBSCRIPTION_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
+    SUBSCRIPTION_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },
+    PREMIUM_ENDING_SOON: { date: "DATE" },
+    PREMIUM_ENDED: { date: "DATE" },
+  };
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    for (const [kind, args] of Object.entries(values)) {
+      let text = "";
+      try {
+        text = String(new IntlMessageFormat(kinds[kind], locale).format(args));
+      } catch (error) {
+        text = `ERROR ${String(error)}`;
+      }
+      check(`${locale} ${kind} names its subject and the day`, text.includes("DATE") && (!args.organization || text.includes("ORG")) && (!args.teacher || text.includes("TCH")), text);
+    }
+  }
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check("Billing reminders are synced on read and re-checked on every read (no cron); an Owner is a real OWNER relation, never support mode",
+    /syncBillingNotices\(prisma, reader, now\)/.test(reachSource) && /hiddenBillingNoticeIds\(prisma, reader, now, options\)/.test(reachSource) &&
+      /!relation\.support && relation\.roles\.includes\("OWNER"\)/.test(reachSource));
+}
+
+async function cleanupBilling() {
+  const orgs = await prisma.organization.findMany({ where: { name: SLUG_Y21 }, select: { id: true } });
+  const users = await prisma.user.findMany({ where: { email: { startsWith: Y21_PREFIX } }, select: { id: true } });
+  const orgIds = orgs.map((row) => row.id);
+  const userIds = users.map((row) => row.id);
+  const payments = await prisma.platformPayment.findMany({ where: { OR: [{ organizationId: { in: orgIds } }, { teacherUserId: { in: userIds } }] }, select: { id: true } });
+  await deleteAuditRows(prisma, {
+    OR: [
+      { entityType: "PlatformPayment", entityId: { in: payments.map((row) => row.id) } },
+      { entityType: "Organization", entityId: { in: orgIds } },
+      { entityType: "User", entityId: { in: userIds } },
+    ],
+  });
+  await deletePlatformPayments(prisma, { id: { in: payments.map((row) => row.id) } });
+  await prisma.organizationBilling.deleteMany({ where: { organizationId: { in: orgIds } } });
+  await prisma.center.deleteMany({ where: { slug: SLUG_Y21 } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+  await prisma.user.deleteMany({ where: { email: { startsWith: Y21_PREFIX } } });
+}
+
 async function cleanupYearEnd() {
   await prisma.center.deleteMany({ where: { slug: SLUG_Y18 } });
   // Decisions cascade with their user and their system; users go first (they point at the grades).
@@ -1304,6 +1527,7 @@ async function main() {
 
   await checkAssessmentNotices();
   await checkYearEnd();
+  await checkBillingReminders();
 }
 
 main()

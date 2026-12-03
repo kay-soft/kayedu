@@ -1,5 +1,6 @@
 import type { NotificationKind } from "@prisma/client";
 import {
+  BadgeAlert,
   CalendarClock,
   CalendarX2,
   CircleCheck,
@@ -8,6 +9,8 @@ import {
   FileQuestion,
   GraduationCap,
   KeyRound,
+  ReceiptText,
+  Sparkles,
   UserPlus,
   type LucideIcon,
 } from "lucide-react";
@@ -40,6 +43,16 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   ACCESS_CHANGED: { icon: KeyRound, tone: "bg-info-bg text-info-fg" },
   // Y18: the school year ended and a choice is waiting — pending, amber.
   GRADE_YEAR_END: { icon: GraduationCap, tone: "bg-warning-bg text-warning-fg" },
+  // Y21: billing — a payment coming due is pending (amber); one overdue, or a
+  // premium that has ended, is red.
+  BILLING_ORG_DUE_SOON: { icon: ReceiptText, tone: "bg-warning-bg text-warning-fg" },
+  BILLING_ORG_OVERDUE: { icon: BadgeAlert, tone: "bg-danger-bg text-danger-fg" },
+  BILLING_PREMIUM_DUE_SOON: { icon: Sparkles, tone: "bg-warning-bg text-warning-fg" },
+  BILLING_PREMIUM_OVERDUE: { icon: BadgeAlert, tone: "bg-danger-bg text-danger-fg" },
+  SUBSCRIPTION_DUE_SOON: { icon: ReceiptText, tone: "bg-warning-bg text-warning-fg" },
+  SUBSCRIPTION_OVERDUE: { icon: BadgeAlert, tone: "bg-danger-bg text-danger-fg" },
+  PREMIUM_ENDING_SOON: { icon: Sparkles, tone: "bg-warning-bg text-warning-fg" },
+  PREMIUM_ENDED: { icon: Sparkles, tone: "bg-danger-bg text-danger-fg" },
 };
 
 /**

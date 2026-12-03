@@ -214,6 +214,11 @@ export const ROUTES = {
   adminWatch: "/admin/watch",
   // Y20 (D-Y20): every platform.* row and every support-mode row.
   adminAudit: "/admin/audit",
+  // Y21 (D-Y21): KayEdu's billing — every organization and premium teacher,
+  // and one payer's plan and payment history.
+  adminBilling: "/admin/billing",
+  adminBillingOrganization: (id: string) => `/admin/billing/organizations/${encodeURIComponent(id)}`,
+  adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
 } as const;
 
 /**

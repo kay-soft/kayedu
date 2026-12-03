@@ -70,5 +70,6 @@ export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar"];
  * (Y19: the first two each kept a copy until then).
  * W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): + "users", "owners", "watch".
  * Y20 (D-Y20): + "audit" (every platform.* row and every support-mode row).
+ * Y21 (D-Y21): + "billing" (KayEdu's plans, payments and who is due).
  */
-export const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium", "users", "owners", "watch", "audit"];
+export const EXPECTED_ADMIN_NAV = ["centers", "platform", "catalog", "premium", "users", "owners", "watch", "audit", "billing"];

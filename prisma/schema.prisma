@@ -300,6 +300,21 @@ enum NotificationKind {
   // computed on read, one per (system, year). Payload {systemId, yearKey}:
   // yearKey is the four-digit year the school year ended in. No centerId.
   GRADE_YEAR_END
+  // Y21 (D-Y21): KayEdu billing reminders, every one computed on read (rule
+  // 12) and deduplicated per period by its `day`. Payload keys: an id and
+  // `day` ("YYYY-MM-DD" — an organization's due day, or a premium's last day).
+  // The platform admin's bell: an organization {organizationId, day} or a
+  // premium teacher {userId, day}, due soon or overdue.
+  BILLING_ORG_DUE_SOON
+  BILLING_ORG_OVERDUE
+  BILLING_PREMIUM_DUE_SOON
+  BILLING_PREMIUM_OVERDUE
+  // An organization's OWNERs: {organizationId, day}.
+  SUBSCRIPTION_DUE_SOON
+  SUBSCRIPTION_OVERDUE
+  // The premium teacher themselves: {day} (the last premium day).
+  PREMIUM_ENDING_SOON
+  PREMIUM_ENDED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -458,6 +473,11 @@ model User {
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
+  // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
+  // platform payments this admin recorded or voided.
+  platformPayments          PlatformPayment[] @relation("PlatformPaymentTeacher")
+  platformPaymentsRecorded  PlatformPayment[] @relation("PlatformPaymentRecordedBy")
+  platformPaymentsVoided    PlatformPayment[] @relation("PlatformPaymentVoidedBy")
 
   // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
   // premium (backlog entry 44's "an index if the list grows").
@@ -541,6 +561,10 @@ model Organization {
   updatedAt   DateTime @updatedAt
 
   centers Center[]
+  // Y21 (D-Y21): KayEdu's billing plan for this organization (invoicing and
+  // reminders only — it switches nothing on or off) and what it has paid.
+  billing          OrganizationBilling?
+  platformPayments PlatformPayment[]
 }
 
 model Center {
@@ -2836,4 +2860,97 @@ model WorkspaceShareCode {
 
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// PLATFORM BILLING (Y21, D-Y21) — KayEdu's own invoicing, global (no centerId)
+// ─────────────────────────────────────────────────────────────
+
+// Y21 (D-Y21): how often an organization is billed. CUSTOM carries its own
+// number of months (`OrganizationBilling.customMonths`).
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CUSTOM
+}
+
+// Y21 (D-Y21): how a payment reached KayEdu. A closed list; the transfer's
+// own reference is typed on the payment.
+enum PlatformPaymentMethod {
+  CASH
+  BANK_TRANSFER
+  INSTAPAY
+  MOBILE_WALLET
+  CHEQUE
+  OTHER
+}
+
+// Y21 (D-Y21) — re-decides docs/00 §2's "no plans": an organization's billing
+// plan, for invoicing and reminders ONLY. Nothing reads it to switch a feature
+// on or off (module entitlements stay rejected, §8). Written only by the
+// platform admin (lib/db/billing.ts, audited `platform.billing.plan.set`).
+// Money is integer piastres. CHECKs (hand-written): price 1..10,000,000;
+// billing day 1..28; grace 0..90; upfront 1..36; CUSTOM ⇔ customMonths 1..36;
+// notes ≤ 2000. `startDate` is a calendar day (Cairo).
+model OrganizationBilling {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  monthlyPrice   Int
+  cycle          BillingCycle
+  customMonths   Int?
+  billingDay     Int
+  startDate      DateTime     @db.Date
+  upfrontMonths  Int?
+  graceDays      Int          @default(7)
+  // KayEdu's internal notes — never shown to the organization, never audited (D-20).
+  notes          String?
+  // The admin who last saved the plan — a plain id.
+  updatedById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+// Y21 (D-Y21): one payment KayEdu received — from an organization (its plan)
+// or from a teacher (premium). Exactly one payer (CHECK). Append-only: the
+// only change ever made is the void (reason, who, when — set once, never
+// cleared; trigger `PlatformPayment_void_only`), and a DELETE is refused
+// outside the gates' opted-in maintenance transaction. "Paid through" is the
+// latest `periodTo` of the payer's non-voided payments, worked out on read.
+// `paidAt` is the calendar day the money arrived (Cairo).
+model PlatformPayment {
+  id             String                @id @default(uuid())
+  organizationId String?
+  organization   Organization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  teacherUserId  String?
+  teacher        User?                 @relation("PlatformPaymentTeacher", fields: [teacherUserId], references: [id], onDelete: Restrict)
+  amount         Int
+  periodFrom     DateTime              @db.Date
+  periodTo       DateTime              @db.Date
+  method         PlatformPaymentMethod
+  // The transfer or receipt reference KayEdu typed — never audited (D-20).
+  reference      String?
+  paidAt         DateTime              @db.Date
+  recordedById   String
+  recordedBy     User                  @relation("PlatformPaymentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime              @default(now())
+  voidedAt       DateTime?
+  voidReason     String?
+  voidedById     String?
+  voidedBy       User?                 @relation("PlatformPaymentVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, periodTo])
+  @@index([teacherUserId, periodTo])
+  @@index([paidAt])
+}
+
+// Y21 (D-Y21): platform-wide settings — one row (id = 1, CHECK). Today only
+// the premium price per month (piastres, null = not set), which pre-fills
+// "Record premium payment" (months × price, the amount editable).
+model PlatformSetting {
+  id                  Int      @id @default(1)
+  premiumMonthlyPrice Int?
+  updatedById         String?
+  updatedAt           DateTime @updatedAt
 }

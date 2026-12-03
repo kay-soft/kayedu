@@ -5,6 +5,9 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 import { ROUTES } from "../routes.ts";
 import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
+/** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
+const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * **The one declaration of every notice kind (W1, D-W12).** For each kind:
  * which ids its payload carries (ids only — never a name, contact or text,
@@ -141,7 +144,75 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => `${ROUTES.account}#study-details`,
   },
+  // Y21 (D-Y21 item 4): KayEdu billing reminders, every one computed on read
+  // (`lib/db/billing-notices.ts`) and keyed by its period's `day`. No
+  // centerId; `self` — the re-check (`hiddenBillingNoticeIds`) hides one once
+  // the period is paid, premium renewed, or the reader no longer an Owner or
+  // admin. The admin's: an organization or a premium teacher.
+  BILLING_ORG_DUE_SOON: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingOrganization(payload.organizationId),
+  },
+  BILLING_ORG_OVERDUE: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingOrganization(payload.organizationId),
+  },
+  BILLING_PREMIUM_DUE_SOON: {
+    ids: ["userId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingTeacher(payload.userId),
+  },
+  BILLING_PREMIUM_OVERDUE: {
+    ids: ["userId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingTeacher(payload.userId),
+  },
+  // An organization's Owners: the subscription is KayEdu's to collect, so the
+  // notice says to contact KayEdu; it opens the Owner's dashboard.
+  SUBSCRIPTION_DUE_SOON: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => ROUTES.centerDashboard,
+  },
+  SUBSCRIPTION_OVERDUE: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => ROUTES.centerDashboard,
+  },
+  // The premium teacher: the last premium day; opens Account → Premium.
+  PREMIUM_ENDING_SOON: {
+    ids: [],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#premium`,
+  },
+  PREMIUM_ENDED: {
+    ids: [],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#premium`,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
+
+/** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
+export const BILLING_NOTICE_KINDS = [
+  "BILLING_ORG_DUE_SOON",
+  "BILLING_ORG_OVERDUE",
+  "BILLING_PREMIUM_DUE_SOON",
+  "BILLING_PREMIUM_OVERDUE",
+  "SUBSCRIPTION_DUE_SOON",
+  "SUBSCRIPTION_OVERDUE",
+  "PREMIUM_ENDING_SOON",
+  "PREMIUM_ENDED",
+] as const satisfies readonly NotificationKind[];
 
 export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
 
@@ -263,6 +334,15 @@ export const dedupeKeys = {
   accessChanged: (centerId: string, access: string, at: Date) => `access-changed:${centerId}:${access}:${at.getTime()}`,
   // Y18: one notice per education system per school year.
   gradeYearEnd: (systemId: string, yearKey: number) => `grade-year-end:${systemId}:${yearKey}`,
+  // Y21: one reminder per subject per period (its `day`).
+  billingOrgDueSoon: (organizationId: string, day: string) => `billing-org-due-soon:${organizationId}:${day}`,
+  billingOrgOverdue: (organizationId: string, day: string) => `billing-org-overdue:${organizationId}:${day}`,
+  billingPremiumDueSoon: (userId: string, day: string) => `billing-premium-due-soon:${userId}:${day}`,
+  billingPremiumOverdue: (userId: string, day: string) => `billing-premium-overdue:${userId}:${day}`,
+  subscriptionDueSoon: (organizationId: string, day: string) => `subscription-due-soon:${organizationId}:${day}`,
+  subscriptionOverdue: (organizationId: string, day: string) => `subscription-overdue:${organizationId}:${day}`,
+  premiumEndingSoon: (day: string) => `premium-ending-soon:${day}`,
+  premiumEnded: (day: string) => `premium-ended:${day}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,
