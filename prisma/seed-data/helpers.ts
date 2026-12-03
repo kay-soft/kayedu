@@ -26,21 +26,32 @@ export function makeRng(seed: number) {
 
 export type Rng = ReturnType<typeof makeRng>;
 
-/** Runs `fn` over `items` with at most `limit` in flight; results keep input order. */
+/**
+ * Runs `fn` over `items` with at most `limit` in flight; results keep input
+ * order. On the first failure no new item starts, the ones already in flight
+ * finish, and then the first error is thrown — so nothing of this pool is
+ * still writing when the caller sees the failure (the seed's resume relies on it).
+ */
 export async function pool<T, R>(
   items: readonly T[],
   limit: number,
   fn: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
   const results: R[] = new Array(items.length);
+  const errors: unknown[] = [];
   let cursor = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
+    while (errors.length === 0 && cursor < items.length) {
       const index = cursor++;
-      results[index] = await fn(items[index], index);
+      try {
+        results[index] = await fn(items[index], index);
+      } catch (error) {
+        errors.push(error);
+      }
     }
   });
   await Promise.all(workers);
+  if (errors.length > 0) throw errors[0];
   return results;
 }
 

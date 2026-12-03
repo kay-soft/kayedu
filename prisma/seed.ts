@@ -2852,7 +2852,35 @@ async function main() {
   line("\nNext: npm run seed:verify");
 }
 
-main()
+/**
+ * A dropped or stalled connection to the database (Cairo → the Frankfurt
+ * pooler) is not a seed failure: every phase is resumable, and a failed
+ * transaction rolled back. So on one of these codes the seed waits and runs
+ * again from the top, picking up where it stopped, up to five attempts in
+ * all. Any other error (a writer's refusal, a bug) stops it at once.
+ *   P1001 can't reach the server · P1002 server timed out · P1017 server
+ *   closed the connection · P2024 no pool connection in time · P2028 a
+ *   transaction expired.
+ */
+const TRANSIENT_DB_ERRORS = new Set(["P1001", "P1002", "P1017", "P2024", "P2028"]);
+const SEED_ATTEMPTS = 5;
+
+async function runSeed() {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await main();
+      return;
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code !== "string" || !TRANSIENT_DB_ERRORS.has(code) || attempt === SEED_ATTEMPTS) throw error;
+      line(`\n!! The database connection dropped or stalled (${code}). Nothing is lost — waiting 30 s, then resuming where it stopped (attempt ${attempt + 1} of ${SEED_ATTEMPTS}).`);
+      await prisma.$disconnect().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 30_000));
+    }
+  }
+}
+
+runSeed()
   .catch((error) => {
     console.error(error);
     process.exitCode = 1;
