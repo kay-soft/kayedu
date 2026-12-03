@@ -654,9 +654,20 @@ async function addTeacher(centerId: string, def: PersonDef, actorUserId: string)
     locale: def.locale ?? "en",
   };
   const options = { actorUserId, linkUserId: null as string | null, via: "teacher.add" as const, refusePrivileged: false };
-  let result = await createTeacherMembership(prisma, centerId, input, options);
+  // The identity-lookup limit (D-08: 20 a minute per staff member) stays as it
+  // is — it guards who-owns-this-phone lookups in production. The seed just
+  // waits out the window instead of stopping (Y24 follow-up).
+  const add = async (linkUserId: string | null) => {
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome = await createTeacherMembership(prisma, centerId, input, { ...options, linkUserId });
+      if (outcome.ok || outcome.error !== "rateLimited" || attempt === 3) return outcome;
+      line(`  identity-lookup limit reached (D-08) — waiting a minute, then continuing with ${def.first} ${def.last}`);
+      await new Promise((resolve) => setTimeout(resolve, 61_000));
+    }
+  };
+  let result = await add(null);
   if (!result.ok && result.error === "matchFound" && result.match) {
-    result = await createTeacherMembership(prisma, centerId, input, { ...options, linkUserId: result.match.userId });
+    result = await add(result.match.userId);
   }
   let userId: string;
   if (result.ok) userId = result.userId;
