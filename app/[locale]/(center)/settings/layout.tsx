@@ -70,7 +70,9 @@ export default async function SettingsLayout({
 
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:items-start lg:gap-8">
         <SettingsNav items={items} />
-        <div className="min-w-0">{children}</div>
+        {/* `dense` (Y23, docs/04 §15): a settings page's controls may be 40px
+            from md — the same opt-in as Account and the teacher Profile. */}
+        <div className="dense min-w-0">{children}</div>
       </div>
     </div>
   );

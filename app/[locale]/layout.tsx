@@ -27,9 +27,15 @@ const geistMono = Geist_Mono({
  * `noindex, nofollow` (`noIndexDemo`, removed at M20).
  */
 export function generateMetadata(): Metadata {
+  const origin = process.env.NEXT_PUBLIC_APP_URL;
   return {
+    // Y23 (D-Y23): the brand files are Next's file conventions in `app/`
+    // (icon.png, apple-icon.png, favicon.ico, opengraph-image.png). The share
+    // image's URL is absolute, so it needs the real origin where one is set.
+    ...(origin ? { metadataBase: new URL(origin) } : {}),
     title: { default: "KayEdu", template: "%s · KayEdu" },
     description: "KayEdu — multi-tenant education center management",
+    openGraph: { siteName: "KayEdu", type: "website" },
     ...(noIndexDemo() ? { robots: { index: false, follow: false } } : {}),
   };
 }

@@ -195,6 +195,8 @@ export default async function AdminPlatformPage() {
         </Card>
       </PageSection>
 
+      {/* Y23 (D-Y23): the ranking and the adoption bars are two short cards — side by side from xl. */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
       <PageSection title={t("mostActive.title")} description={t("mostActive.description")}>
         {dashboard.mostActive.length === 0 ? (
           <EmptyState icon={<CalendarClock />} tone="info" title={t("mostActive.empty")} />
@@ -240,6 +242,7 @@ export default async function AdminPlatformPage() {
           </CardContent>
         </Card>
       </PageSection>
+      </div>
     </div>
   );
 }

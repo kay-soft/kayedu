@@ -29,18 +29,21 @@ import { cn } from "@/lib/utils";
  * sections must be reachable by the page's own scroll. Use `stickySide` only
  * for a side column that is short.
  *
- * **`split` (Y4, docs/04 §15).** Where the two columns start: `lg` (the
- * default) or `xl`. The class page uses `xl`: at 1024–1279px (a 1280px screen
- * at 125% zoom) a third of the content is ~230px, too narrow for a card, so
- * there the side cards sit **under** the main column in a two-up grid instead
- * of squeezing beside it.
+ * **`split` (Y4, docs/04 §15; the default moved to `xl` in Y23).** Where the
+ * two columns start: `xl` (the default) or `lg`. At 1024–1279px (a 1280px
+ * screen at 125% zoom) a third of the content is ~230px, too narrow for a
+ * card, so there the side cards sit **under** the main column in a two-up
+ * grid instead of squeezing beside it. Y4 did this for the class page alone;
+ * the session, student, teacher and workspace-session pages had the same
+ * clipped third, so Y23 made `xl` the rule. `lg` stays available for a page
+ * whose side column is only a line or two.
  */
 export function DetailLayout({
   main,
   side,
   below,
   stickySide,
-  split = "lg",
+  split = "xl",
   className,
 }: {
   main: ReactNode;

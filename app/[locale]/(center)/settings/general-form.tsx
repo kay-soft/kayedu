@@ -104,7 +104,7 @@ export function GeneralSettingsForm({
     if (!check(event.currentTarget, formData)) return;
         startTransition(() => formAction(formData));
       }}
-      className="flex flex-col gap-6"
+      className="@container flex flex-col gap-6"
       noValidate
     >
       <input type="hidden" name="locale" value={locale} />
@@ -113,13 +113,17 @@ export function GeneralSettingsForm({
 
       <ErrorSummary fieldErrors={fieldErrors} />
 
+      {/* Y23 (D-Y23): cards side by side where the form is wide enough (48rem —
+          a 1366px+ screen with the settings nav beside it), one column below;
+          the last card, a single switch, takes the row. */}
+      <div className="grid items-start gap-4 @3xl:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle>{t("cutTitle")}</CardTitle>
           <CardDescription>{t("cutDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <CardContent className="@container flex flex-col gap-4">
+          <div className="grid gap-4 @md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="defaultShareType">{t("shareType")}</Label>
               <Select
@@ -193,7 +197,7 @@ export function GeneralSettingsForm({
           <CardTitle>{t("operationsTitle")}</CardTitle>
           <CardDescription>{t("operationsDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className="@container flex flex-col gap-4">
           <ToggleRow
             name="teacherTimeoutEnabled"
             label={t("timeoutLabel")}
@@ -201,7 +205,7 @@ export function GeneralSettingsForm({
             checked={timeoutEnabled}
             onCheckedChange={setTimeoutEnabled}
             note={
-              <div className="flex min-w-0 flex-col gap-1.5 sm:max-w-56">
+              <div className="flex min-w-0 flex-col gap-1.5 @md:max-w-56">
                 <Label htmlFor="teacherTimeoutDays">{t("timeoutDays")}</Label>
                 <Input
                   id="teacherTimeoutDays"
@@ -227,7 +231,7 @@ export function GeneralSettingsForm({
             }
           />
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="defaultLateThreshold">
                 {t("lateThreshold")}
@@ -279,7 +283,7 @@ export function GeneralSettingsForm({
             checked={editDeadlineEnabled}
             onCheckedChange={setEditDeadlineEnabled}
             note={
-              <div className="flex min-w-0 flex-col gap-1.5 sm:max-w-56">
+              <div className="flex min-w-0 flex-col gap-1.5 @md:max-w-56">
                 <Label htmlFor="teacherEditDeadlineHours">
                   {t("editDeadlineHours")}
                 </Label>
@@ -314,9 +318,9 @@ export function GeneralSettingsForm({
           <CardTitle>{t("visibilityTitle")}</CardTitle>
           <CardDescription>{t("visibilityDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           {/* U6: two windows, each with its cap and one line on what it covers. */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             {(
               [
                 ["centerDataVisibilityDays", MAX_CENTER_VISIBILITY_DAYS, "visibilityCenter"],
@@ -336,7 +340,7 @@ export function GeneralSettingsForm({
                   step={1}
                   defaultValue={values[name]}
                   aria-invalid={fieldErrors?.[name] ? true : undefined}
-                  className="sm:max-w-56"
+                  className="@md:max-w-56"
                 />
                 <p className="text-xs text-text-muted">{t(`${key}.hint`, { max })}</p>
                 {fieldErrors?.[name] ? <FieldError>{tErrors(fieldErrors[name])}</FieldError> : null}
@@ -352,11 +356,11 @@ export function GeneralSettingsForm({
           <CardTitle>{t("schedulingTitle")}</CardTitle>
           <CardDescription>{t("schedulingDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           {/* Y5 (D-Y05): Warn / Block — the stored values stay WARN and DENY. */}
           <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 text-sm font-medium text-text-primary">{t("conflictPolicyLabel")}</legend>
-            <div className="flex h-11 w-full items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 sm:w-72">
+            <div className="flex h-11 w-full items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 @md:w-72">
               {(
                 [
                   ["WARN", t("policyWarn")],
@@ -395,41 +399,43 @@ export function GeneralSettingsForm({
           <CardTitle>{t("locationTitle")}</CardTitle>
           <CardDescription>{t("locationDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="address">{t("addressLabel")}</Label>
-            <Input
-              id="address"
-              name="address"
-              maxLength={ADDRESS_MAX}
-              autoComplete="street-address"
-              defaultValue={values.address}
-              aria-invalid={fieldErrors?.address ? true : undefined}
-              aria-describedby="address-hint"
-            />
-            <p id="address-hint" className="text-xs text-text-muted">
-              {t("addressHint", { max: ADDRESS_MAX })}
-            </p>
-            {fieldErrors?.address ? <FieldError>{tErrors(fieldErrors.address)}</FieldError> : null}
-          </div>
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <Label htmlFor="mapUrl">{t("mapUrlLabel")}</Label>
-            <Input
-              id="mapUrl"
-              name="mapUrl"
-              type="url"
-              dir="ltr"
-              inputMode="url"
-              maxLength={MAP_URL_MAX}
-              placeholder="https://maps.app.goo.gl/…"
-              defaultValue={values.mapUrl}
-              aria-invalid={fieldErrors?.mapUrl ? true : undefined}
-              aria-describedby="mapUrl-hint"
-            />
-            <p id="mapUrl-hint" className="text-xs text-text-muted">
-              {t("mapUrlHint")}
-            </p>
-            {fieldErrors?.mapUrl ? <FieldError>{tErrors(fieldErrors.mapUrl)}</FieldError> : null}
+        <CardContent className="@container">
+          <div className="grid gap-4 @md:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="address">{t("addressLabel")}</Label>
+              <Input
+                id="address"
+                name="address"
+                maxLength={ADDRESS_MAX}
+                autoComplete="street-address"
+                defaultValue={values.address}
+                aria-invalid={fieldErrors?.address ? true : undefined}
+                aria-describedby="address-hint"
+              />
+              <p id="address-hint" className="text-xs text-text-muted">
+                {t("addressHint", { max: ADDRESS_MAX })}
+              </p>
+              {fieldErrors?.address ? <FieldError>{tErrors(fieldErrors.address)}</FieldError> : null}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="mapUrl">{t("mapUrlLabel")}</Label>
+              <Input
+                id="mapUrl"
+                name="mapUrl"
+                type="url"
+                dir="ltr"
+                inputMode="url"
+                maxLength={MAP_URL_MAX}
+                placeholder="https://maps.app.goo.gl/…"
+                defaultValue={values.mapUrl}
+                aria-invalid={fieldErrors?.mapUrl ? true : undefined}
+                aria-describedby="mapUrl-hint"
+              />
+              <p id="mapUrl-hint" className="text-xs text-text-muted">
+                {t("mapUrlHint")}
+              </p>
+              {fieldErrors?.mapUrl ? <FieldError>{tErrors(fieldErrors.mapUrl)}</FieldError> : null}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -439,7 +445,7 @@ export function GeneralSettingsForm({
           <CardTitle>{t("publicListingTitle")}</CardTitle>
           <CardDescription>{t("publicListingDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           <ToggleRow
             name="publicListing"
             label={t("publicListingLabel")}
@@ -449,12 +455,12 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="@3xl:col-span-2">
         <CardHeader>
           <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
           <CardDescription>{t("teacherRequestsDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           <ToggleRow
             name="openToTeacherRequests"
             label={t("teacherRequestsLabel")}
@@ -463,6 +469,8 @@ export function GeneralSettingsForm({
           />
         </CardContent>
       </Card>
+
+      </div>
 
       {/* Y5 (D-Y05): "Allow teacher assistants" is a platform-admin setting now —
           /admin/centers/[id] → Settings. This form never posts it. */}

@@ -294,7 +294,7 @@ const untitled = pages.filter((page) => !/export async function generateMetadata
 check("every public page sets its own metadata title", untitled.length === 0, untitled.join(", "));
 
 const shell = code("components/explore/public-shell.tsx");
-check("the public shell has the mark, Explore, the language toggle and the auth links", ["<ProductMark", "<LocaleToggle", "ROUTES.explore", "ROUTES.login", "ROUTES.register"].every((token) => shell.includes(token)));
+check("the public shell has the KayEdu logo, Explore, the language toggle and the auth links", ["<KayEduLogo", "<LocaleToggle", "ROUTES.explore", "ROUTES.login", "ROUTES.register"].every((token) => shell.includes(token)));
 check("a signed-out visitor to / lands on Explore", /if \(!identity\) redirect\(\{ href: ROUTES\.explore, locale \}\)/.test(code("app/[locale]/page.tsx")));
 
 const discover = code("app/[locale]/(student)/student/discover/page.tsx");

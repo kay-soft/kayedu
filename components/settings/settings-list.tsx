@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
  *
  * Buttons go in a fixed order — Edit, Deactivate / Activate, Delete where the
  * list has it — and every one is `SETTINGS_ACTION_BUTTON` wide-on-phone,
- * natural-width from `md`.
+ * natural-width from `md` (40px from `md` — the settings pages are `dense`, Y23).
  */
 
 /** Reserve the Actions column for the number of buttons the list shows. */
@@ -34,7 +34,7 @@ const ACTIONS_WIDTH: Record<SettingsActionsSize, string> = {
 const STATUS_WIDTH = "md:w-24 md:shrink-0";
 
 /** The class every row action button wears: 44px tall, a phone's grid cell. */
-export const SETTINGS_ACTION_BUTTON = "h-11 w-full px-4 md:w-auto";
+export const SETTINGS_ACTION_BUTTON = "h-11 w-full px-4 md:h-10 md:w-auto";
 
 export type SettingsColumn = {
   key: string;

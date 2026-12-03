@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
 
-import { ProductMark } from "@/components/shared/product-mark";
+import { KayEduLogo } from "@/components/shared/kayedu-logo";
 
 /**
  * The signed-out shell — shared by `(auth)` and, since Y19, `(restricted)` (docs/04-design-system.md §5 "Auth layout").
@@ -29,7 +29,7 @@ export async function AuthFrame({
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary lg:grid lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
       {/* Brand panel — the product saying what it is, once. */}
       <aside className="relative hidden flex-col justify-between overflow-hidden bg-sidebar p-10 lg:flex">
-        <ProductMark size="lg" inverse />
+        <KayEduLogo tone="dark" size="lg" />
 
         <div className="flex max-w-xs flex-col gap-3">
           <p className="text-2xl leading-snug font-semibold text-balance text-white">
@@ -51,8 +51,10 @@ export async function AuthFrame({
 
       <div className="flex flex-1 flex-col">
         <header className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6">
-          {/* The mark is on the panel from lg; keep its space so the toggle stays put. */}
-          <ProductMark className="lg:invisible" />
+          {/* The logo is on the panel from lg; keep its space so the toggle stays put.
+              Y23: this is the auth card's header on a phone — every sign-in, join and
+              restricted screen shows the logo here. */}
+          <KayEduLogo size="md" className="lg:invisible" />
           <div className="flex items-center gap-2">
             {headerEnd}
           </div>

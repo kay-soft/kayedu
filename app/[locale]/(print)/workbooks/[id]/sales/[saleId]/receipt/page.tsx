@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { DetailRow } from "@/components/shared/field";
+import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { Badge } from "@/components/ui/badge";
@@ -97,6 +98,11 @@ export default async function WorkbookReceiptPage({
         <p className="mt-4 text-center text-xs text-text-secondary" dir="ltr">
           {sale.id.slice(0, 8).toUpperCase()}
         </p>
+
+        {/* Y23 (D-Y23): the small credit in the footer of every printed receipt. */}
+        <footer className="mt-3 flex justify-center">
+          <PoweredByKayEdu />
+        </footer>
       </div>
     </>
   );

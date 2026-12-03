@@ -162,68 +162,72 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
         />
       </StatGrid>
 
-      <PageSection title={t("details.title")}>
-        <Card>
-          <CardContent>
-            <DetailRow label={t("details.teacher")} value={teacherName} />
-            <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />
-            <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
-            {showProfit ? (
-              <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:justify-between sm:gap-4">
-                <span className="text-sm text-text-secondary">{t("details.cut")}</span>
-                <span className="text-sm font-medium text-text-primary">
-                  <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
-                </span>
-              </div>
-            ) : null}
-            <DetailRow label={t("details.status")} value={book.active ? t("active") : t("inactive")} />
-            <DetailRow label={t("details.created")} value={formatDate(book.createdAt, locale)} />
-          </CardContent>
-        </Card>
-      </PageSection>
+      {/* Y23 (D-Y23): the five fact rows are a narrow card beside the stock
+          movements from xl, instead of a full-width card of short rows. */}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <PageSection title={t("details.title")}>
+          <Card>
+            <CardContent>
+              <DetailRow label={t("details.teacher")} value={teacherName} />
+              <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />
+              <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
+              {showProfit ? (
+                <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:justify-between sm:gap-4">
+                  <span className="text-sm text-text-secondary">{t("details.cut")}</span>
+                  <span className="text-sm font-medium text-text-primary">
+                    <WorkbookCutLabel type={book.centerShareType} value={book.centerShareValue} />
+                  </span>
+                </div>
+              ) : null}
+              <DetailRow label={t("details.status")} value={book.active ? t("active") : t("inactive")} />
+              <DetailRow label={t("details.created")} value={formatDate(book.createdAt, locale)} />
+            </CardContent>
+          </Card>
+        </PageSection>
 
-      <PageSection
-        title={t("stock.title")}
-        description={t("stock.description")}
-        action={
-          canManage ? (
-            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-              <StockButton workbookId={book.id} kind="RECEIVED" onHand={figures.onHand} disabled={!book.active} />
-              <StockButton workbookId={book.id} kind="RETURNED" onHand={figures.onHand} disabled={figures.onHand < 1} />
-              <StockButton workbookId={book.id} kind="ADJUSTMENT" onHand={figures.onHand} disabled={figures.onHand < 1} />
-            </div>
-          ) : undefined
-        }
-      >
-        <Card>
-          <CardContent>
-            {movements.length === 0 ? (
-              <EmptyState icon={<NotebookText />} title={t("stock.empty")} description={t("stock.emptyHint")} />
-            ) : (
-              <ul className="flex flex-col divide-y divide-border-subtle">
-                {movements.map((row) => (
-                  <li key={row.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-4">
-                    <span className="text-xs tabular-nums text-text-secondary sm:w-40 sm:shrink-0">
-                      {formatDateTime(row.recordedAt, locale, timeZone)}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                      <Badge variant={row.kind === "RECEIVED" ? "success" : row.kind === "RETURNED" ? "info" : "danger"}>
-                        {t(`stock.kind.${row.kind}`)}
-                      </Badge>
-                      <span className="text-sm font-medium tabular-nums text-text-primary">
-                        {row.kind === "RECEIVED" ? "+" : "−"}
-                        {formatNumber(row.quantity, locale)}
+        <PageSection
+          title={t("stock.title")}
+          description={t("stock.description")}
+          action={
+            canManage ? (
+              <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                <StockButton workbookId={book.id} kind="RECEIVED" onHand={figures.onHand} disabled={!book.active} />
+                <StockButton workbookId={book.id} kind="RETURNED" onHand={figures.onHand} disabled={figures.onHand < 1} />
+                <StockButton workbookId={book.id} kind="ADJUSTMENT" onHand={figures.onHand} disabled={figures.onHand < 1} />
+              </div>
+            ) : undefined
+          }
+        >
+          <Card>
+            <CardContent>
+              {movements.length === 0 ? (
+                <EmptyState icon={<NotebookText />} title={t("stock.empty")} description={t("stock.emptyHint")} />
+              ) : (
+                <ul className="flex flex-col divide-y divide-border-subtle">
+                  {movements.map((row) => (
+                    <li key={row.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-4">
+                      <span className="text-xs tabular-nums text-text-secondary sm:w-40 sm:shrink-0">
+                        {formatDateTime(row.recordedAt, locale, timeZone)}
                       </span>
-                      {row.note ? <span className="min-w-0 break-words text-sm text-text-secondary">{row.note}</span> : null}
-                    </span>
-                    <span className="text-xs text-text-secondary">{t("by", { name: nameOf(row.recordedBy) })}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </PageSection>
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <Badge variant={row.kind === "RECEIVED" ? "success" : row.kind === "RETURNED" ? "info" : "danger"}>
+                          {t(`stock.kind.${row.kind}`)}
+                        </Badge>
+                        <span className="text-sm font-medium tabular-nums text-text-primary">
+                          {row.kind === "RECEIVED" ? "+" : "−"}
+                          {formatNumber(row.quantity, locale)}
+                        </span>
+                        {row.note ? <span className="min-w-0 break-words text-sm text-text-secondary">{row.note}</span> : null}
+                      </span>
+                      <span className="text-xs text-text-secondary">{t("by", { name: nameOf(row.recordedBy) })}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </PageSection>
+      </div>
 
       <PageSection title={t("sales.title")} description={t("sales.description")}>
         <Card>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 40" width="168" height="40" role="img" aria-label="KayEdu">
+  <!-- PLACEHOLDER — replace with the real full logo for the NAVY sidebar (#0f172a) (docs/04 "Brand assets"): 168x40 artboard, transparent background, light wordmark. -->
+  <g transform="scale(0.625)">
+    <rect width="64" height="64" rx="14" fill="#2563eb"/>
+    <path d="M27 32 L45.5 16.5 M30 31 L46.5 48 M24.5 15 V49" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/>
+  </g>
+  <text x="50" y="28.5" font-family="Cairo, 'Segoe UI', Arial, Helvetica, sans-serif" font-size="25" font-weight="700" fill="#ffffff">KayEdu</text>
+</svg>

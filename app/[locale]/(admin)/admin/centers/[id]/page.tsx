@@ -173,82 +173,93 @@ export default async function AdminCenterDetailPage({
 
       {deleted ? null : (
         <>
-          <SectionHeader title={tBranches("edit.title")} description={tBranches("edit.description")} />
-          <Card>
-            <CardContent>
-              <BranchEditForm
-                centerId={center.id}
-                name={center.name}
-                nameEn={center.nameEn}
-                themeColor={center.themeColor}
+          {/* Y23 (D-Y23): six short forms are a grid of cards, two across from xl,
+              not one stack of full-width rows with the right half blank. */}
+          <div className="dense grid items-start gap-6 xl:grid-cols-2">
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("edit.title")} description={tBranches("edit.description")} />
+              <Card>
+                <CardContent>
+                  <BranchEditForm
+                    centerId={center.id}
+                    name={center.name}
+                    nameEn={center.nameEn}
+                    themeColor={center.themeColor}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("pause.title")} description={tBranches("pause.description")} />
+              <Card>
+                <CardContent>
+                  <BranchPauseCard
+                    centerId={center.id}
+                    todayKey={todayKey}
+                    pause={
+                      livePause
+                        ? {
+                            id: livePause.id,
+                            startDate: livePause.startDate,
+                            endDate: livePause.endDate,
+                            current: livePause.startDate <= today,
+                          }
+                        : null
+                    }
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader
+                title={t("detail.lifecycleTitle")}
+                description={t("detail.lifecycleDescription")}
               />
-            </CardContent>
-          </Card>
-
-          <SectionHeader title={tBranches("pause.title")} description={tBranches("pause.description")} />
-          <Card>
-            <CardContent>
-              <BranchPauseCard
-                centerId={center.id}
-                todayKey={todayKey}
-                pause={
-                  livePause
-                    ? {
-                        id: livePause.id,
-                        startDate: livePause.startDate,
-                        endDate: livePause.endDate,
-                        current: livePause.startDate <= today,
-                      }
-                    : null
-                }
+              <Card>
+                <CardContent>
+                  <LifecycleTransitionForm
+                    centerId={center.id}
+                    validNext={validNextLifecycleStates(center.lifecycleState)}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader
+                title={t("detail.visibilityTitle")}
+                description={t("detail.visibilityDescription")}
               />
-            </CardContent>
-          </Card>
-
-          <SectionHeader
-            title={t("detail.lifecycleTitle")}
-            description={t("detail.lifecycleDescription")}
-          />
-          <Card>
-            <CardContent>
-              <LifecycleTransitionForm
-                centerId={center.id}
-                validNext={validNextLifecycleStates(center.lifecycleState)}
-              />
-            </CardContent>
-          </Card>
-
-          <SectionHeader
-            title={t("detail.visibilityTitle")}
-            description={t("detail.visibilityDescription")}
-          />
-          <Card>
-            <CardContent>
-              <VisibilityWindowForm
-                centerId={center.id}
-                centerDataVisibilityDays={settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS}
-                teacherDataVisibilityDays={settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS}
-              />
-            </CardContent>
-          </Card>
-
-          {/* Y5 (D-Y05): branch settings only a platform admin changes. */}
-          <SectionHeader title={t("detail.settingsTitle")} description={t("detail.settingsDescription")} />
-          <Card>
-            <CardContent>
-              <BranchSettingsForm
-                centerId={center.id}
-                allowTeacherAssistants={settings?.allowTeacherAssistants ?? true}
-              />
-            </CardContent>
-          </Card>
-
-          <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
-          <Card>
-            <CardContent>
-              <BranchDeleteDialog centerId={center.id} branchName={center.name} blocker={deleteBlocker} />
-            </CardContent>
-          </Card>
+              <Card>
+                <CardContent>
+                  <VisibilityWindowForm
+                    centerId={center.id}
+                    centerDataVisibilityDays={settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS}
+                    teacherDataVisibilityDays={settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              {/* Y5 (D-Y05): branch settings only a platform admin changes. */}
+              <SectionHeader title={t("detail.settingsTitle")} description={t("detail.settingsDescription")} />
+              <Card>
+                <CardContent>
+                  <BranchSettingsForm
+                    centerId={center.id}
+                    allowTeacherAssistants={settings?.allowTeacherAssistants ?? true}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
+              <Card>
+                <CardContent>
+                  <BranchDeleteDialog centerId={center.id} branchName={center.name} blocker={deleteBlocker} />
+                </CardContent>
+              </Card>
+            </section>
+          </div>
         </>
       )}
 

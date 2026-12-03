@@ -68,13 +68,14 @@ export default async function AdminAnnouncementsPage() {
       {rows.length === 0 ? (
         <EmptyState icon={<Megaphone />} tone="info" title={t("empty.title")} description={t("empty.description")} />
       ) : (
-        <ul className="flex flex-col gap-4">
+        // Y23 (D-Y23): two across from xl — an announcement is a title and a paragraph.
+        <ul className="grid items-start gap-4 xl:grid-cols-2">
           {rows.map((row) => {
             const text = announcementTextFor(locale, row);
             const live = row.unpublishedAt === null;
             const languages = [row.titleAr ? t("languages.ar") : null, row.titleEn ? t("languages.en") : null].filter(Boolean).join(" · ");
             return (
-              <li key={row.id}>
+              <li key={row.id} className="min-w-0">
                 <Card>
                   <CardContent className="flex flex-col gap-3">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">

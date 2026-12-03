@@ -95,6 +95,8 @@
   },
   "Shell": {
     "productName": "KayEdu",
+    "logoAlt": "KayEdu logo",
+    "poweredBy": "Powered by KayEdu",
     "primaryNav": "Primary navigation",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",

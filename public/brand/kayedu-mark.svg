@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="KayEdu">
+  <!-- PLACEHOLDER — replace with the real mark (docs/04 "Brand assets"): square, 64x64 artboard, keep the glyph inside the central 48x48. -->
+  <rect width="64" height="64" rx="14" fill="#2563eb"/>
+  <path d="M27 32 L45.5 16.5 M30 31 L46.5 48 M24.5 15 V49" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="butt" stroke-linejoin="miter"/>
+</svg>

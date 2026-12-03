@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { DetailRow } from "@/components/shared/field";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
@@ -134,6 +135,11 @@ export default async function SettlementSlipPage({
             </div>
           ))}
         </section>
+
+        {/* Y23 (D-Y23): the small credit in the footer of every printed slip. */}
+        <footer className="mt-10 flex justify-center border-t border-border-subtle pt-3">
+          <PoweredByKayEdu />
+        </footer>
       </div>
     </>
   );

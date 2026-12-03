@@ -95,6 +95,8 @@
   },
   "Shell": {
     "productName": "كايإدو",
+    "logoAlt": "شعار كايإدو",
+    "poweredBy": "بدعم من كايإدو",
     "primaryNav": "التنقل الرئيسي",
     "openMenu": "فتح القائمة",
     "closeMenu": "إغلاق القائمة",

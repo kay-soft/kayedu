@@ -38,7 +38,9 @@ export default async function WorkspaceSettingsPage({ params }: { params: Promis
   const full = active >= WORKSPACE_ACTIVE_CAP;
 
   return (
-    <div className="flex flex-col gap-6">
+    // Y23 (D-Y23): a settings-style page — `dense` controls from md, and the two
+    // cards side by side from xl (docs/04 §15).
+    <div className="dense grid items-start gap-6 xl:grid-cols-2">
       <PageSection title={t("nameTitle")} description={t("nameDescription")}>
         <Card>
           <CardContent>

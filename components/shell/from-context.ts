@@ -31,6 +31,8 @@ export const PLATFORM_BRAND: ShellBrand = {
   name: "KayEdu",
   logoUrl: null,
   themeColor: "#2563EB",
+  // Y23: drawn as KayEdu's logo, not as an avatar and a name.
+  platform: true,
 };
 
 function initials(user: User): string {

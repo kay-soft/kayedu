@@ -5,6 +5,7 @@ import { Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { usePathname } from "@/lib/i18n/navigation";
 import { BrandAvatar } from "@/components/shared/brand-avatar";
+import { KayEduLogo, PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import {
   BranchSwitcher,
@@ -28,6 +29,13 @@ export type ShellBrand = {
   name: string;
   logoUrl: string | null;
   themeColor: string;
+  /**
+   * Y23 (D-Y23): the shell has no branch of its own, so its brand row is
+   * KayEdu's logo (`KayEduLogo`). Set by `PLATFORM_BRAND` only; a branch's
+   * brand leaves it off and keeps the branch's own logo, with "Powered by
+   * KayEdu" at the foot of the sidebar.
+   */
+  platform?: boolean;
 };
 
 export type ShellUser = {
@@ -135,28 +143,38 @@ function SidebarContent({
     <>
       <div
         className={cn(
-          "flex items-center gap-3 border-b border-sidebar-border px-4 py-4",
+          "flex min-h-17 items-center gap-3 border-b border-sidebar-border px-4 py-4",
           collapsed && "justify-center px-2",
         )}
       >
-        {/* Logo when the centre has one, otherwise its real initial —
-            `lib/initials.ts` explains why `name.charAt(0)` was wrong. */}
-        <BrandAvatar
-          name={brand.name}
-          logoUrl={brand.logoUrl}
-          themeColor={brand.themeColor}
-          size="md"
-          className="rounded-lg"
-        />
-        {collapsed ? null : (
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold text-white">
-              {brand.name}
+        {brand.platform ? (
+          // Y23: no branch here — KayEdu's own logo (the mark alone on the rail).
+          collapsed ? (
+            <KayEduLogo variant="mark" size="md" />
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center">
+              <KayEduLogo tone="dark" size="md" />
             </span>
-            <span className="block truncate text-xs text-text-on-dark-muted">
-              {tShell("productName")}
-            </span>
-          </span>
+          )
+        ) : (
+          <>
+            {/* Logo when the centre has one, otherwise its real initial —
+                `lib/initials.ts` explains why `name.charAt(0)` was wrong. */}
+            <BrandAvatar
+              name={brand.name}
+              logoUrl={brand.logoUrl}
+              themeColor={brand.themeColor}
+              size="md"
+              className="rounded-lg"
+            />
+            {collapsed ? null : (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-white">
+                  {brand.name}
+                </span>
+              </span>
+            )}
+          </>
         )}
         {onClose ? (
           <button
@@ -247,6 +265,20 @@ function SidebarContent({
         </div>
 
         <SignOutButton collapsed={collapsed} />
+
+        {/* Y23 (D-Y23): a branch's own sidebar keeps its logo; KayEdu is the
+            small credit at the foot (the mark alone on the icon rail). */}
+        {brand.platform ? null : (
+          <div className={cn("mt-2 flex px-1", collapsed && "justify-center px-0")}>
+            {collapsed ? (
+              <span title={tShell("poweredBy")}>
+                <KayEduLogo variant="mark" size="sm" className="size-5" />
+              </span>
+            ) : (
+              <PoweredByKayEdu tone="dark" />
+            )}
+          </div>
+        )}
       </div>
     </>
   );
@@ -437,16 +469,17 @@ export function AppShell({
             ) : null}
 
             {/* Below lg the sidebar's own branding is behind the drawer, so
-                the bar carries the name — unless the switcher already does. */}
+                the bar carries the name (KayEdu's logo where there is no
+                branch) — unless the switcher already does. */}
             <span
               className={cn(
-                "min-w-0 flex-1 truncate text-sm font-semibold",
+                "flex min-w-0 flex-1 items-center truncate text-sm font-semibold",
                 scope && (scope.branches.length > 1 || scope.rollups.length > 0)
                   ? "hidden"
                   : "lg:hidden",
               )}
             >
-              {brand.name}
+              {brand.platform ? <KayEduLogo size="sm" /> : brand.name}
             </span>
 
             <div className="content-edge-end ms-auto flex items-center gap-2">

@@ -572,3 +572,22 @@ A workbook sale's receipt: the shared `PrintToolbar`, then one A6 page — branc
 
 ### `app/[locale]/not-found.tsx` (not a `page.tsx`)
 Carried its own copy of the locale switch. **R10a:** `LocaleToggle`.
+
+---
+
+## Y23 — the density sweep and the logo (D-Y23)
+
+Every page was read against the Y4 density rules (docs/04 §15) and the brand placements (§16). The pages **touched**, and what changed; every other `page.tsx` in this file was swept and left as it is — the per-page disposition is in `docs/batch-Y-log.md`, Y23.
+
+- **Every page inside an experience shell** — the sidebar brand row is KayEdu's logo where there is no branch (teacher with All branches, student, parent, assistant, admin) and the branch's own logo with "Powered by KayEdu" at the foot where there is one; the hub's app bar carries the logo (`components/shell/app-shell.tsx`, `hub-shell.tsx`).
+- **Every `(auth)` and `(restricted)` page** — `AuthFrame` draws the logo (panel from `lg`, header below it); the page bodies are unchanged.
+- **`app/[locale]/not-found.tsx`, `error.tsx`, `(print)/not-found.tsx`, `(print)/error.tsx`** — the logo on top (`PublicHeader`).
+- **Every `(public)` page** — `PublicShell` draws the logo.
+- **`(center)/settings/page.tsx`** (General) and the **Settings layout** — `dense` controls; the seven cards two across from 48rem of form width; fields paired by the card's width.
+- **`(center)/sessions/[id]`, `students/[id]`, `teachers/[id]`**, and the two **workspace session** pages (teacher, assistant) — `DetailLayout` now splits at `xl`; below it the side cards sit under the main column, two up.
+- **`(center)/workbooks/[id]`** — the details card is a third beside the stock movements from `xl`.
+- **`(admin)/admin/centers/[id]`** — the six form sections are a `dense` two-across grid from `xl`.
+- **`(admin)/admin/platform`** — Most active branches beside the Adoption trend from `xl`.
+- **`(admin)/admin/announcements`** — two across from `xl`.
+- **`(teacher)/teacher/workspaces/[id]/settings`** — a `dense` page, the two cards side by side from `xl`.
+- **`(print)/settlements/[sessionId]/slip`, `(print)/workbooks/[id]/sales/[saleId]/receipt`, `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print`** — "Powered by KayEdu" in the footer. **`(print)/students/[id]/card`** carries none (the ID card is the branch's).
