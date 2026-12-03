@@ -10,6 +10,7 @@ import {
 import { MAX_PRICE_PIASTRES } from "../money.ts";
 import { isValidYearEnd } from "../school-year.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
 /**
  * The platform admin's write path to the global academic catalog (R8,
@@ -386,7 +387,7 @@ export async function createCatalogEntry(
     const after = (await loadEntry(tx, kind, id))!;
     await audit(tx, actorUserId, "create", kind, id, null, after);
     return { ok: true, id, before: null, after };
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 export async function updateCatalogEntry(
@@ -438,7 +439,7 @@ export async function updateCatalogEntry(
     const after = (await loadEntry(tx, kind, id))!;
     await audit(tx, actorUserId, "update", kind, id, before, after);
     return { ok: true, id, before, after };
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -487,7 +488,7 @@ export async function setCatalogEntryActive(
     const after = (await loadEntry(tx, kind, id))!;
     await audit(tx, actorUserId, active ? "reactivate" : "deactivate", kind, id, before, after);
     return { ok: true, id, before, after };
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -518,7 +519,7 @@ export async function deleteCatalogEntry(
 
     await audit(tx, actorUserId, "delete", kind, id, before, null);
     return { ok: true, before };
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 // ── Y7: the order of grades inside a system ─────────────────────────────────
@@ -610,7 +611,7 @@ export async function reorderCatalogGrades(
       return { ok: false, error: "orderMismatch" };
     }
     return writeOrder(tx, actorUserId, educationSystemId, current, orderedIds);
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -636,7 +637,7 @@ export async function moveCatalogGrade(
     const orderedIds = current.map((row) => row.id);
     [orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]];
     return writeOrder(tx, actorUserId, grade.educationSystemId, current, orderedIds);
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 // ── The management list (/admin/catalog) ───────────────────────────────────

@@ -1363,6 +1363,7 @@ The Y-batch is the 29 Nov 2026 testing round: 39 items, fixed by prompts Y1–Y2
   6. A teacher's own schedule request writes **no** audit row (D-W37) — section 10 asserts the absence and that both were filed with no assistant.
   7. Y9's two requests stay as Y9 wrote them (`prisma.changeRequest.create` with the shared payload builders): the teacher actions write that row inline and there is no `lib/db` writer to call.
   8. The X1 checklist was printed in chat and is not in the repository, so its lines were rebuilt from dev-accounts.md's X1 and sidebar tables; the checklist keeps all of them and adds the Y features.
+- **Follow-up (3 Dec, your first remote run):** `db:seed` stopped in the global catalog with P2028 "Transaction not found" — `createCatalogEntry`'s interactive transaction used Prisma's default 5 s timeout, too short from Cairo to the Frankfurt pooler (Y2 met the same thing). The six transactions in `lib/db/catalog-admin.ts` and `recordYearDecision` in `lib/db/school-year.ts` (the seed's year-end step) now pass `WRITE_TRANSACTION_OPTIONS` (maxWait 10 s, timeout 20 s), as every Y-era writer does. The local dry run could not show it (no network latency). Nothing was half-written: the failed transaction rolled back, and the seed resumes.
 - Migration: none.
 - Seed: `prisma/seed-data/w-world.ts` — the generated Downtown physics students are `locale = en` (was `ar` for the Arabic-script one). Nothing else.
 - Checks run:

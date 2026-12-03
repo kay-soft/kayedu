@@ -9,6 +9,7 @@ import { nextGrade } from "./catalog.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER, ACCESSIBLE_LIFECYCLE_STATES } from "./platform.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
 /**
  * **The year-end prompt and the account-grade rule (Y18, D-Y18).**
@@ -218,7 +219,7 @@ export async function recordYearDecision(
     // A concurrent decision got there first: undo this one's grade change with the transaction.
     if (written.count !== 1) throw new YearDecisionRace();
     return { ok: true, decision, gradeId };
-  }).catch((error: unknown) => {
+  }, WRITE_TRANSACTION_OPTIONS).catch((error: unknown) => {
     if (error instanceof YearDecisionRace) return { ok: false, error: "notPending" } as const;
     throw error;
   });
