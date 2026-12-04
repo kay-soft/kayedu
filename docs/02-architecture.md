@@ -909,7 +909,7 @@ Every variable the code reads, where, and who may see it. `.env.example` carries
 
 | Variable | Read in | Required | Exposure | What it is |
 |---|---|---|---|---|
-| `DATABASE_URL` | `prisma/schema.prisma` (datasource) → `lib/db/client.ts`; seed and scripts | **Yes** | server | The **pooled** URL: Supavisor transaction mode (port 6543) with `?pgbouncer=true&connection_limit=10&pool_timeout=20` (§14). On Vercel each function instance holds up to `connection_limit` connections — keep the sum under the pooler's limit. |
+| `DATABASE_URL` | `prisma/schema.prisma` (datasource) → `lib/db/client.ts`; seed and scripts; the Prisma CLI loads it through `prisma.config.ts` → `scripts/lib/env.ts` (Z1) | **Yes** | server | The **pooled** URL: Supavisor transaction mode (port 6543) with `?pgbouncer=true&connection_limit=10&pool_timeout=20` (§14). On Vercel each function instance holds up to `connection_limit` connections — keep the sum under the pooler's limit. |
 | `DIRECT_URL` | `prisma/schema.prisma` (`directUrl`) | **Yes** for migrations | server | The **session-mode** pooler (port 5432) — what `prisma migrate deploy` uses; never the transaction pooler. |
 | `NEXT_PUBLIC_SUPABASE_URL` | `lib/supabase/env.ts`, `lib/storage/supabase.ts`, `lib/auth/production-guard.ts`, `next.config.ts` (CSP origins), seed | **Yes** | public | The project's API origin. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `lib/supabase/env.ts`, `lib/auth/production-guard.ts` | **Yes** | public | The anon key — used only by the server-side auth client; the Data API is closed to it (SEC-10). |
