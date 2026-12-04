@@ -542,8 +542,9 @@ test("@write workspace share code: the teacher shares a code for an unlinked stu
     await expect(studentPage.getByText(msg("WorkspaceStudents.student.privateClass"), { exact: true }).first()).toBeVisible();
     await expect(studentPage.getByText(workspaceName, { exact: true }).first()).toBeVisible();
 
-    // The code works once.
+    // The code works once. (Wait for the fragment's prefill, as above: it lands after hydration.)
     await studentPage.goto(`/${locale}/workspace-join#${code!.replace(/-/g, "")}`);
+    await expect(studentPage.getByLabel(field(msg("WorkspaceJoin.codeLabel")))).toHaveValue(code!.replace(/-/g, ""));
     await studentPage.getByRole("button", { name: msg("WorkspaceJoin.continue"), exact: true }).click();
     await expect(studentPage.getByText(msg("WorkspaceJoin.errors.invalidCode"))).toBeVisible();
 

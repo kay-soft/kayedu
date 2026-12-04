@@ -9,7 +9,7 @@
  * zero-membership teacher's onboarding request goes through the same
  * `ChangeRequest`/approvals machinery as any other. Y8 adds the staff
  * enrolment (`lib/db/staff-add.ts`): seat, blocks, reactivation, the desk's
- * enrol-and-check-in as one transaction, and the grade change refusal.
+ * enrol and check in as one transaction, and the grade change refusal.
  *
  * Run with:  npm run check:enrollment
  *
@@ -21,6 +21,7 @@
  * `lib/db/approvals.ts` (`resolveChangeRequest`, `approveClassRequest`) — against a throwaway
  * center. Needs a reachable database and cleans up after itself.
  */
+import { sameJson } from "./lib/same-json.ts";
 import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { type BlockScope } from "@prisma/client";
@@ -968,7 +969,7 @@ async function checkOverCapacity(centerId: string, teacherId: string, managerId:
  * writers in `lib/db/staff-add.ts`: the one staff enrolment (`enrolStudent` —
  * the seat through `claimClassSeat`, both block scopes, a REMOVED row
  * reactivated with `leftByStudentAt` cleared, the `enrollment.create` audit
- * row with its source); the desk's enrol-and-check-in in ONE transaction (an
+ * row with its source); the desk's enrol and check in in ONE transaction (an
  * enrolled attendee, not a drop-in, and the payment; a payment refusal or a
  * full class rolls everything back); and the grade check — the pure rule, and
  * "Change their grade here" refused while a class of the current grade is
@@ -976,7 +977,7 @@ async function checkOverCapacity(centerId: string, teacherId: string, managerId:
  * `student.promote`.
  */
 async function checkDeskEnrol(centerId: string, teacherId: string, managerId: string): Promise<void> {
-  console.log("\nY8 — staff enrol, enrol-and-check-in in one transaction, the grade check");
+  console.log("\nY8 — staff enrol, enrol and check in in one transaction, the grade check");
 
   // Pure — the grade rule.
   check(
@@ -1017,8 +1018,7 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
     "…audited enrollment.create on the same transaction: ids, status and source only (D-20)",
     audit !== null &&
       audit.actorUserId === managerId &&
-      JSON.stringify(audit.after) ===
-        JSON.stringify({ status: "ACTIVE", classGroupId: seatClass.id, studentProfileId: first.profile.id, source: "class" }),
+      sameJson(audit.after, { status: "ACTIVE", classGroupId: seatClass.id, studentProfileId: first.profile.id, source: "class" }),
     JSON.stringify(audit?.after),
   );
   check("…a second enrolment of the same student is refused (alreadyEnrolled)", !(await enrol(seatClass.id, first.profile.id)).ok);

@@ -572,18 +572,9 @@ export async function addToFutureSessionAction(
   if (!parsed.success) return NOT_FOUND;
   const { locale, sessionId, studentProfileId, joinAs, gradeDecision } = parsed.data;
 
-  const session = await prisma.session.findFirst({
-    where: { id: sessionId, centerId },
-    select: {
-      id: true,
-      classGroupId: true,
-      kind: true,
-      teacherId: true,
-      gradeId: true,
-      classGroup: { select: { gradeId: true } },
-    },
-  });
-  if (!session || !(await db.sessions.findById(sessionId))) return NOT_FOUND;
+  // The scoped, windowed reader (rule 9) — never a direct prisma.session read on a centre page.
+  const session = await db.sessions.findDetailById(sessionId);
+  if (!session) return NOT_FOUND;
   // Y16 (D-Y16): a revision (a one-time one too) takes a staff booking, never an enrolment.
   const revision = session.kind === "REVISION";
   if (!session.classGroupId && !revision) return { error: "oneOffNotToday" };

@@ -42,6 +42,13 @@ import {
 import { describeUserLeak, recordUserBaseline, verifyUserBaseline } from "./lib/gate-users.ts";
 
 const TIMEOUT_MS = Number(process.env.GATE_TIMEOUT_MIN ?? 20) * 60_000;
+/**
+ * Gates that legitimately run past the default limit, by name, in minutes.
+ * check:workspaces (471 checks) took 32 minutes from Cairo at CP2 and was
+ * killed at 20 in the Y24 final run. A larger GATE_TIMEOUT_MIN still wins.
+ */
+const LONG_GATE_TIMEOUT_MIN: Record<string, number> = { "check:workspaces": 45 };
+const timeoutFor = (name: string) => Math.max(TIMEOUT_MS, (LONG_GATE_TIMEOUT_MIN[name] ?? 0) * 60_000);
 /** A gate's output is kept (for the fast-failure line) up to this many characters per stream. */
 const CAPTURE_CHARS = 64_000;
 /** One attempt of the readiness probe gives up after this long. */
@@ -87,11 +94,12 @@ function runGate(name: string, extraArgs: string[] = []): Promise<Pick<GateResul
       if (stderr.length < CAPTURE_CHARS) stderr += chunk.toString("utf8");
     });
     let timedOut = false;
+    const limitMs = timeoutFor(name);
     const timer = setTimeout(() => {
       timedOut = true;
-      console.error(`\n[check:all] ${name} exceeded ${TIMEOUT_MS / 60_000} minutes — killing it.`);
+      console.error(`\n[check:all] ${name} exceeded ${limitMs / 60_000} minutes — killing it.`);
       child.kill("SIGKILL");
-    }, TIMEOUT_MS);
+    }, limitMs);
     child.on("exit", (code) => {
       clearTimeout(timer);
       const ms = Date.now() - started;

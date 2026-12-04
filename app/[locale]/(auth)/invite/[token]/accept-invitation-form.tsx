@@ -53,6 +53,11 @@ export function AcceptInvitationForm({ token }: { token: string }) {
     );
   }
 
+  // Reopened after it was accepted: say so — there is nothing to retry.
+  if (state.error === "inviteAlreadyAccepted") {
+    return <FormMessage tone="warning">{tErrors(state.error)}</FormMessage>;
+  }
+
   return (
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="locale" value={locale} />

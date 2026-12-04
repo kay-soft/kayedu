@@ -26,6 +26,7 @@
  *
  * It needs a reachable database and cleans up after itself.
  */
+import { sameJson } from "./lib/same-json.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { readdirSync, statSync } from "node:fs";
@@ -1587,8 +1588,8 @@ async function main() {
       reorderRows.length === auditsBefore + 1 &&
         reorderRows[0].centerId === null &&
         reorderRows[0].actorUserId === admin.id &&
-        JSON.stringify(reorderRows[0].before) === JSON.stringify({ educationSystemId: systemId, gradeIds: [g9, g10, g11, g12] }) &&
-        JSON.stringify(reorderRows[0].after) === JSON.stringify({ educationSystemId: systemId, gradeIds: [g9, g11, g10, g12] }),
+        sameJson(reorderRows[0].before, { educationSystemId: systemId, gradeIds: [g9, g10, g11, g12] }) &&
+        sameJson(reorderRows[0].after, { educationSystemId: systemId, gradeIds: [g9, g11, g10, g12] }),
       JSON.stringify(reorderRows[0]?.after),
     );
 

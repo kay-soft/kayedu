@@ -8,9 +8,9 @@ import { logBestEffort } from "@/lib/log";
  * has already passed `requirePlatformAdmin()`, and `lib/db/admin-users.ts`
  * re-checks the admin before any write.
  *
- * Note: `check:security` SYS-STORAGE allowlists the service-role client's
- * importers; this file is not on that list yet (a decision for review — see
- * docs/batch-Y-log.md Y19).
+ * `check:security` SYS-STORAGE allowlists this wrapper as an importer of the
+ * service-role client, and only while every file importing it sits in the
+ * platform-admin console (app/[locale]/(admin)/) — decided at the Y24 run.
  */
 
 /**

@@ -143,7 +143,7 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
 async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
   const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumUntil: true } });
   if (user.premiumUntil !== null) {
-    return `premium already set (until ${user.premiumUntil.toISOString().slice(0, 10)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
+    return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
   const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
   const paid = await recordPremiumPayment(ctx.prisma, {
@@ -478,7 +478,7 @@ async function ensureFixedAssistantInvite(ctx: Ctx, teacherUserId: string): Prom
     }
     // Direct update of the expiry only (the renewal of a waiting dev code; no writer renews an invite).
     await ctx.prisma.assistantInvite.update({ where: { id: found.id }, data: { expiresAt } });
-    return `${label}: waiting, expiry renewed to ${expiresAt.toISOString().slice(0, 10)}`;
+    return `${label}: waiting, expiry renewed to ${dateKey(expiresAt)}`;
   }
   if ((await assistantSlotsInUse(ctx.prisma, teacherUserId, ctx.now)) >= ASSISTANT_LIMITS.slotsPerTeacher) {
     return `${label}: skipped — the teacher's five slots are in use`;
@@ -498,7 +498,7 @@ async function ensureFixedAssistantInvite(ctx: Ctx, teacherUserId: string): Prom
     entityId: invite.id,
     after: { preset: "CO_TEACHER", expiresAt: expiresAt.toISOString() },
   });
-  return `${label}: created (CO_TEACHER), waiting until ${expiresAt.toISOString().slice(0, 10)}`;
+  return `${label}: created (CO_TEACHER), waiting until ${dateKey(expiresAt)}`;
 }
 
 async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: string, studentProfileId: string): Promise<string> {
@@ -511,7 +511,7 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
     if (!waiting(found)) return `${label}: ${found.usedAt ? "used" : "revoked"} — left as it is`;
     // Direct update of the expiry only (the renewal of a waiting dev code).
     await ctx.prisma.workspaceShareCode.update({ where: { id: found.id }, data: { expiresAt } });
-    return `${label}: waiting, expiry renewed to ${expiresAt.toISOString().slice(0, 10)}`;
+    return `${label}: waiting, expiry renewed to ${dateKey(expiresAt)}`;
   }
   const profile = await ctx.prisma.studentProfile.findFirst({
     where: { centerId, id: studentProfileId },
@@ -536,7 +536,7 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
     entityId: row.id,
     after: { studentProfileId, expiresAt: expiresAt.toISOString() },
   });
-  return `${label}: created, waiting until ${expiresAt.toISOString().slice(0, 10)}`;
+  return `${label}: created, waiting until ${dateKey(expiresAt)}`;
 }
 
 // ── Workspaces ──────────────────────────────────────────────────────────────
@@ -1135,7 +1135,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
     line("  teacher.expired: premium was revoked by hand — nothing more is written");
     return;
   } else {
-    premiumState = `premium ${isPremium(user, ctx.now) ? "active (changed by hand)" : `lapsed (ended ${user.premiumUntil.toISOString().slice(0, 10)})`} — left as it is`;
+    premiumState = `premium ${isPremium(user, ctx.now) ? "active (changed by hand)" : `lapsed (ended ${dateKey(user.premiumUntil)})`} — left as it is`;
   }
 
   const wsId = await ensureWorkspace(ctx, expiredId, def.name, tick(1));

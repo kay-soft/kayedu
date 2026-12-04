@@ -285,7 +285,7 @@ async function cleanup() {
     await deleteAuditRows(prisma, { OR: [{ supportSessionId: { in: ids } }, { entityType: "SupportSession", entityId: { in: ids } }] });
     await prisma.supportSession.deleteMany({ where: { id: { in: ids } } });
   }
-  await deleteAuditRows(prisma, { action: { startsWith: "y20-check." } });
+  await deleteAuditRows(prisma, { action: { startsWith: "admin-check-y20." } });
   await deleteAuditRows(prisma, { actor: { email: { startsWith: "admin-check-y20-" } } });
   const f1Orgs = await prisma.organization.findMany({ where: { name: F1_ORG_NAME }, select: { id: true } });
   await deleteAuditRows(prisma, { entityType: "Organization", entityId: { in: f1Orgs.map((org) => org.id) } });
@@ -987,18 +987,25 @@ async function checkPremium(adminId: string, centerId: string) {
   const auditCount = () => prisma.auditLog.count({ where: { action: { startsWith: PREMIUM_AUDIT_PREFIX }, entityId: target.id } });
   const premiumOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { premiumUntil: true } })).premiumUntil;
 
+  // The writers (grantPremium, extendPremium) check against the real clock, so
+  // every date a write is given comes from today (realPlus); the pure rule
+  // checks above keep the pinned `now` (CP2 item 6: plus(n) from 7 Nov had
+  // drifted into the past).
+  const realNow = new Date();
+  const realPlus = (days: number) => dateKey(addDays(dayMarker(premiumToday(realNow)), days));
+
   // ── 9e. Every non-admin is refused on lookup, grant, extend and revoke ────
   // Give the target a live period first, so extend and revoke would have
   // something to change if the refusal were missing.
-  await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: premiumUntilForDay(plus(30)) } });
+  await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: premiumUntilForDay(realPlus(30)) } });
   const before = await premiumOf();
   const auditsBefore = await auditCount();
   for (const actor of actors) {
     const lookup = await findPremiumAccountByEmail(prisma, { actorUserId: actor.id, email: PREMIUM_TARGET_EMAIL });
     const unknown = await findPremiumAccountByEmail(prisma, { actorUserId: actor.id, email: "admin-check-nobody@kayedu.test" });
     const byId = await findPremiumAccountById(prisma, { actorUserId: actor.id, userId: target.id });
-    const grant = await grantPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: plus(60) });
-    const extend = await extendPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: plus(60) });
+    const grant = await grantPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: realPlus(60) });
+    const extend = await extendPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: realPlus(60) });
     const revoke = await revokePremium(prisma, { actorUserId: actor.id, userId: target.id });
     const refused = [lookup, unknown, byId, grant, extend, revoke].every((result) => !result.ok && result.error === "forbidden");
     check(`${actor.label}: lookup (known and unknown email), grant, extend and revoke are all forbidden`, refused);
@@ -1033,11 +1040,11 @@ async function checkPremium(adminId: string, centerId: string) {
   );
 
   // ── 9g. Grant, extend, revoke — the date rules and the state rules ────────
-  const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(-1) });
-  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(401) });
-  const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(10) });
+  const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(-1) });
+  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
   const revokeNone = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
-  const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: plus(10) });
+  const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: realPlus(10) });
   check(
     "Grant: a past date and a date 401 days ahead are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
     !pastGrant.ok && pastGrant.error === "dateInPast" &&
@@ -1054,8 +1061,6 @@ async function checkPremium(adminId: string, centerId: string) {
       premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday() }).success,
   );
 
-  const realNow = new Date();
-  const realPlus = (days: number) => dateKey(addDays(dayMarker(premiumToday(realNow)), days));
   const granted = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(30) });
   check(
     "Grant stores the end of that day in Cairo, and the account is premium on the next read",
@@ -1501,16 +1506,16 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
       isSupportSessionLive(session, lastMs) && !isSupportSessionLive(session, session.endsAt));
 
   // ── 11d. Every row the admin writes there is a support row ─────────────────
-  const adminRow = await writeAuditRow(prisma, { centerId, actorUserId: adminId, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  const adminRow = await writeAuditRow(prisma, { centerId, actorUserId: adminId, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
   check("A write by the admin at the branch is marked PLATFORM_SUPPORT with the session, by the database",
     adminRow.actorKind === "PLATFORM_SUPPORT" && adminRow.supportSessionId === session.id);
-  const ownerRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  const ownerRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
   check("The branch's own Owner's row stays USER", ownerRow.actorKind === "USER" && ownerRow.supportSessionId === null);
-  const elsewhere = await writeAuditRow(prisma, { centerId: otherCenterId, actorUserId: adminId, action: "y20-check.room.update", entityType: "Room", entityId: randomUUID() });
+  const elsewhere = await writeAuditRow(prisma, { centerId: otherCenterId, actorUserId: adminId, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
   check("A row at another branch is never marked with this session", elsewhere.actorKind === "USER" && elsewhere.supportSessionId === null);
   let forged = false;
   try {
-    await prisma.auditLog.create({ data: { centerId, actorUserId: owner.id, action: "y20-check.forged", entityType: "Room", entityId: randomUUID(), actorKind: "PLATFORM_SUPPORT" } });
+    await prisma.auditLog.create({ data: { centerId, actorUserId: owner.id, action: "admin-check-y20.forged", entityType: "Room", entityId: randomUUID(), actorKind: "PLATFORM_SUPPORT" } });
     forged = true;
   } catch {
     forged = false;

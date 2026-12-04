@@ -5,6 +5,7 @@ import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { insertOneOffSession } from "./support/session-fixtures";
+import { escapeRegExp } from "./support/ui";
 
 /**
  * Journey 6 — the teacher at one centre, at two centres and at none (SYS
@@ -34,7 +35,14 @@ test("one centre: every teacher page renders; a session opens with its note card
   // Y10 (D-Y10) old → new: Classes opens on My classes (the teacher's classes,
   // each opening its page); the class request form moved to the My requests tab.
   await page.goto(`/${appLocale}/teacher/classes`);
-  await expect(page.getByText(msg("TeacherClasses.tabs.classes"), { exact: true }).first()).toBeVisible();
+  // The tab link carries a count badge ("My classes 3"), so it is matched by its name's start.
+  // Below md the tabs are a "Show" select ("My classes (3)") instead of links.
+  await expect(
+    page
+      .getByRole("link", { name: new RegExp(`^${msg("TeacherClasses.tabs.classes")}`) })
+      .or(page.getByRole("combobox").filter({ hasText: msg("TeacherClasses.tabs.classes") }))
+      .first(),
+  ).toBeVisible();
   await expect(page.locator('main a[href*="/teacher/classes/"]').first()).toBeVisible();
   // The request forms are on their pages (trusted teacher, M10).
   await page.goto(`/${appLocale}/teacher/classes?tab=requests`);
@@ -141,20 +149,21 @@ test("@write a teacher with no branch requests a full class at another branch", 
   try {
     const page = await as("teacherNew");
     await page.goto(`/${appLocale}/teacher/centers`);
+    // Pinned by its heading: Playwright re-evaluates a filter on every use, and the
+    // "Request a class" button is replaced by the form once clicked.
     const card = page
       .locator("[data-slot='card']")
-      .filter({ hasText: SEED.nasrCity })
-      .filter({ has: page.getByRole("button", { name: msg("TeacherCenters.requestClass") }) })
+      .filter({ has: page.getByRole("heading", { name: SEED.nasrCity, exact: true }) })
       .first();
     await card.getByRole("button", { name: msg("TeacherCenters.requestClass") }).click();
-    const start = card.getByLabel(new RegExp(`^${msg("Classes.schedule.start")}`)).first();
+    const start = card.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.start"))}`)).first();
     await start.fill("16:00");
     await start.press("Tab");
-    const end = card.getByLabel(new RegExp(`^${msg("Classes.schedule.end")}`)).first();
+    const end = card.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
     await end.fill("18:00");
     await end.press("Tab");
-    await card.getByLabel(new RegExp(`^${msg("TeacherRequests.class.proposedPrice")}`)).fill("150");
-    await card.getByLabel(new RegExp(`^${msg("TeacherRequests.class.note")}`)).fill(note);
+    await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
     await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
     await expect(page.getByText(msg("TeacherRequests.class.submittedTeachHere"))).toBeVisible();
     const stored = await db.changeRequest.findFirst({ where: { payload: { path: ["note"], equals: note } } });

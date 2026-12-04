@@ -1,6 +1,6 @@
 // Relative imports on purpose: `check:admin`, `check:notifications` and the
 // seed run this module directly, outside the Next.js runtime.
-import { premiumEndDay } from "./auth/premium.ts";
+import { isPremium, premiumEndDay } from "./auth/premium.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
 
 /**
@@ -192,7 +192,13 @@ export function premiumBilling(premiumUntil: Date | null, today: string): Premiu
   if (!premiumUntil) return null;
   const endDay = premiumEndDay(premiumUntil);
   const nextDue = shiftDay(endDay, 1);
-  return { endDay, nextDue, ...billingStatus(nextDue, today, PREMIUM_BILLING_GRACE_DAYS) };
+  const standing = billingStatus(nextDue, today, PREMIUM_BILLING_GRACE_DAYS);
+  // D-Y21 (7): premium is "ending soon" from 7 days before its LAST day — one
+  // day earlier than the due-day count gives (the due day is the day after).
+  if (standing.status === "PAID_UP" && daysFromTo(today, endDay) <= BILLING_DUE_SOON_DAYS) {
+    return { endDay, nextDue, status: "DUE_SOON", daysUntilDue: standing.daysUntilDue };
+  }
+  return { endDay, nextDue, ...standing };
 }
 
 /**
@@ -218,7 +224,8 @@ export function premiumPaymentPeriod(
   now: Date = new Date(),
 ): { from: string; to: string; extend: boolean } {
   const today = billingToday(now);
-  const active = premiumUntil !== null && premiumUntil.getTime() > now.getTime();
+  // The one premium rule (lib/auth/premium.ts) — never a second comparison here.
+  const active = isPremium({ premiumUntil }, now);
   const from = active ? shiftDay(premiumEndDay(premiumUntil!), 1) : today;
   return { from, to: shiftDay(addMonthsToDay(from, months), -1), extend: active };
 }

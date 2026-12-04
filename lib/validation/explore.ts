@@ -4,6 +4,7 @@
  * Nothing here is trusted — an id is only ever a value in a scoped `where`
  * (lib/db/public-catalog.ts), and anything malformed is simply dropped.
  */
+import { dateKey } from "../scheduling.ts";
 
 export const EXPLORE_VIEWS = ["branches", "classes", "revisions"] as const;
 export type ExploreView = (typeof EXPLORE_VIEWS)[number];
@@ -53,7 +54,7 @@ export function parseRevisionFilters(raw: Record<string, string | undefined>) {
   return {
     subjectId: id(raw.subject),
     gradeId: id(raw.grade),
-    date: valid && new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) === date ? date : undefined,
+    date: valid && dateKey(new Date(`${date}T00:00:00.000Z`)) === date ? date : undefined,
     branchSlug:
       branch && branch.length <= 60 && SLUG_PATTERN.test(branch.toLowerCase()) ? branch.toLowerCase() : undefined,
     branchId: id(branch),

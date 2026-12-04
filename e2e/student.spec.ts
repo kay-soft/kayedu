@@ -188,7 +188,16 @@ test("@write a new sign-up who is not enrolled anywhere books the 60-seat revisi
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText(msg("StudentActions.join.bookInstantOutcome"))).toBeVisible();
   await dialog.getByRole("button", { name: msg("StudentActions.join.confirm"), exact: true }).click();
-  await expect(card.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
+  // A first booking at a branch opens the student's record there, and the app asks
+  // them to complete it (the branch's first-run form) before anything else.
+  const profileHeading = page.getByRole("heading", { name: msg("StudentProfile.title"), exact: true });
+  await expect(profileHeading).toBeVisible();
+  await page.getByRole("button", { name: msg("StudentProfile.submit"), exact: true }).click();
+  // The save finishes (and the form goes) before the next page is opened.
+  await expect(profileHeading).toBeHidden();
+  await page.goto(`/${appLocale}/student/discover?view=revisions`);
+  const booked = page.locator("article[data-revision-card]", { hasText: "Physics" }).first();
+  await expect(booked.getByText(msg("StudentDiscover.sessions.booked"), { exact: true })).toBeVisible();
 });
 
 test("My classes (Y17): the list with each class's next session, a class page's three columns, and the parent's read-only mirror", async ({ as, appLocale, msg }) => {
@@ -284,6 +293,11 @@ test("Year end (Y18): student.downtown is asked at sign-in; Move is refused whil
     // Remind me later: closes, writes nothing, and holds for this sign-in.
     await dialog.getByRole("button", { name: msg("YearEnd.later"), exact: true }).click();
     await expect(dialog).toBeHidden();
+    // The dialog hides at once; its action sets this sign-in's cookie a moment later. Reloading
+    // before that answer reloads without the cookie, and the prompt is (rightly) owed again.
+    await expect
+      .poll(async () => (await page.context().cookies()).some((cookie) => cookie.name === "kayedu_year_prompt_later"))
+      .toBe(true);
     expect(await decisions()).toBe(before);
     await page.reload();
     await expectHealthy(page, appLocale);

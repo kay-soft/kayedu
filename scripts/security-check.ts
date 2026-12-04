@@ -691,8 +691,8 @@ async function main() {
     await prisma.membership.create({ data: { userId: owner.id, centerId: orgCenter.id, role: "OWNER" } });
 
     // Only a platform admin bans — a centre Owner calling the writer directly gets nothing.
-    const byOwner = await banUser(prisma, { actorUserId: owner.id, userId: person.id, reason: "sec-check" });
-    const banned = await banUser(prisma, { actorUserId: platformAdmin.id, userId: person.id, reason: "sec-check" });
+    const byOwner = await banUser(prisma, { actorUserId: owner.id, userId: person.id, reason: "security-check ban" });
+    const banned = await banUser(prisma, { actorUserId: platformAdmin.id, userId: person.id, reason: "security-check ban" });
     const row = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
     const exempt = (path: string) => isRestrictionExempt(path, "suspended");
     const unbanned = await unbanUser(prisma, { actorUserId: platformAdmin.id, userId: person.id });
@@ -1423,12 +1423,25 @@ async function main() {
     // G2 (OD-14): the one extra importer. F2's ALLOW_UNVERIFIED_EMAIL_CHANGE path
     // sets an email through the admin API; remove it together with the flag in M20.
     const extraAdminImporter = "app/[locale]/account/actions.ts";
-    const unexpectedAdminImporters = importsAdmin.filter((file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter);
+    // Y19 old -> new (decided at the Y24 final run): the platform admin's Auth
+    // calls (ban, temporary password, sign-in times — D-Y19, D-Y22) go through
+    // ONE wrapper, lib/supabase/admin-auth.ts, allowed to import the client —
+    // only while every importer of that wrapper is in the platform-admin
+    // console, and it never touches Storage.
+    const adminAuthWrapper = "lib/supabase/admin-auth.ts";
+    const unexpectedAdminImporters = importsAdmin.filter(
+      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
+    );
+    const wrapperImporters = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin-auth["']/.test(read(file)));
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
-        `only the adapter and ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) import the service-role client (${importsAdmin.join(", ") || "none"})`,
+        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) and ${adminAuthWrapper} (the admin console's Auth calls) import the service-role client (${importsAdmin.join(", ") || "none"})`,
         importsAdmin.includes("lib/storage/supabase.ts") && unexpectedAdminImporters.length === 0,
+      ],
+      [
+        `${adminAuthWrapper} is imported only by the platform-admin console, app/[locale]/(admin)/ (${wrapperImporters.join(", ") || "none"})`,
+        wrapperImporters.every((file) => file.startsWith("app/[locale]/(admin)/")) && !/\.storage\s*\./.test(read(adminAuthWrapper)),
       ],
       ["only lib/storage/index.ts picks the adapter", importsAdapter.length === 1 && importsAdapter[0] === "lib/storage/index.ts"],
       ["the tenant-scoped API reaches the provider only through storage()", /from "@\/lib\/storage"/.test(facade) && !/supabase/i.test(facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""))],

@@ -17,7 +17,7 @@ import { expect, expectHealthy, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from "./support/ui";
 
 /**
  * Journey 1 — the platform admin (SYS Part A): provision a branch (and the
@@ -651,7 +651,8 @@ test("@write announcements: publish to students, a student sees it, an Owner doe
     await expectHealthy(admin, appLocale);
     await admin.getByRole("button", { name: msg("AdminAnnouncements.form.open"), exact: true }).click();
     const dialog = openDialog(admin);
-    await dialog.getByLabel(field(msg("AdminAnnouncements.form.audience"))).selectOption("STUDENTS");
+    // The audience is the app's Select (a Base UI combobox), not a native <select>.
+    await choose(dialog, msg("AdminAnnouncements.form.audience"), msg("AdminAnnouncements.audiences.STUDENTS"));
     await dialog.locator('input[name="titleEn"]').fill(title);
     await dialog.locator('textarea[name="bodyEn"]').fill("The platform will be down for 10 minutes on Friday at 06:00.");
     await dialog.getByRole("button", { name: msg("AdminAnnouncements.form.publish"), exact: true }).click();

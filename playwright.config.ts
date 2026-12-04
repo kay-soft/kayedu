@@ -66,6 +66,8 @@ export default defineConfig<TestOptions>({
     ? undefined
     : {
         command: "npm run dev",
+        // next.config.ts hides the dev-tools badge for this server (it covers a 375px sheet's row).
+        env: { KAYEDU_E2E: "1" },
         url: `${baseURL}/en/login`,
         reuseExistingServer: true,
         timeout: 300_000,

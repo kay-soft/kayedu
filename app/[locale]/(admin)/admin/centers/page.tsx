@@ -133,7 +133,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                   <span>{t("studentCount", { count: formatNumber(center.studentCount, locale) })}</span>
                 </div>
                 {health.get(center.id) ? (
-                  <HealthBlock health={health.get(center.id)!} locale={locale} t={tHealth} />
+                  <HealthBlock health={health.get(center.id)!} locale={locale} tHealth={tHealth} />
                 ) : null}
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <LinkButton
@@ -161,25 +161,25 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
 function HealthBlock({
   health,
   locale,
-  t,
+  tHealth,
 }: {
   health: BranchHealth;
   locale: string;
-  t: Awaited<ReturnType<typeof getTranslations<"AdminCenters.health">>>;
+  tHealth: Awaited<ReturnType<typeof getTranslations<"AdminCenters.health">>>;
 }) {
   const done = CHECKLIST_ITEMS.filter((item) => health.checklist[item]).length;
   const figures = [
     {
       key: "lastSession",
-      value: health.lastSessionHeld ? formatDay(dayMarker(health.lastSessionHeld), locale) : t("never"),
+      value: health.lastSessionHeld ? formatDay(dayMarker(health.lastSessionHeld), locale) : tHealth("never"),
     },
     {
       key: "lastSignIn",
       value: !health.signInKnown
-        ? t("unknown")
+        ? tHealth("unknown")
         : health.lastStaffSignIn
           ? formatDateTime(health.lastStaffSignIn, locale, DEFAULT_TIMEZONE)
-          : t("never"),
+          : tHealth("never"),
     },
     { key: "activeStudents", value: formatNumber(health.activeStudents, locale) },
     { key: "sessionsThisWeek", value: formatNumber(health.sessionsThisWeek, locale) },
@@ -190,12 +190,12 @@ function HealthBlock({
         <div className="flex flex-col gap-1 rounded-lg bg-warning-bg px-3 py-2 text-warning-fg">
           <span className="flex items-center gap-1.5 text-sm font-semibold">
             <AlertTriangle className="size-4 shrink-0" aria-hidden />
-            {t("needsAttention")}
+            {tHealth("needsAttention")}
           </span>
           <ul className="flex flex-col gap-0.5 ps-6 text-xs">
             {health.flags.map((flag) => (
               <li key={flag} className="list-disc">
-                {t(`flags.${flag}`, { days: 14 })}
+                {tHealth(`flags.${flag}`, { days: 14 })}
               </li>
             ))}
           </ul>
@@ -204,14 +204,14 @@ function HealthBlock({
       <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
         {figures.map((figure) => (
           <div key={figure.key} className="flex min-w-0 flex-col">
-            <dt className="text-xs text-text-muted">{t(`figures.${figure.key}`)}</dt>
+            <dt className="text-xs text-text-muted">{tHealth(`figures.${figure.key}`)}</dt>
             <dd className="truncate text-sm font-medium text-text-primary">{figure.value}</dd>
           </div>
         ))}
       </dl>
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-text-secondary">
-          {t("checklist.title", { done: formatNumber(done, locale), total: formatNumber(CHECKLIST_ITEMS.length, locale) })}
+          {tHealth("checklist.title", { done: formatNumber(done, locale), total: formatNumber(CHECKLIST_ITEMS.length, locale) })}
         </span>
         <ul className="flex flex-wrap gap-x-3 gap-y-1">
           {CHECKLIST_ITEMS.map((item) => (
@@ -221,8 +221,8 @@ function HealthBlock({
             >
               {health.checklist[item] ? <CheckCircle2 className="size-3.5" aria-hidden /> : <Circle className="size-3.5" aria-hidden />}
               <span>
-                {t(`checklist.${item}`)}
-                <span className="sr-only">{`: ${health.checklist[item] ? t("checklist.done") : t("checklist.open")}`}</span>
+                {tHealth(`checklist.${item}`)}
+                <span className="sr-only">{`: ${health.checklist[item] ? tHealth("checklist.done") : tHealth("checklist.open")}`}</span>
               </span>
             </li>
           ))}

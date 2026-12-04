@@ -1134,10 +1134,13 @@ async function main() {
         WHERE ${seedCenter("st")} AND st."status" <> 'CANCELLED' AND s."date" > (now() AT TIME ZONE 'Africa/Cairo')::date - 8`)) === 0,
     );
     check(
-      "Every closed Center 60 session 8+ days back with a teacher share is settled (per session or in the legacy period)",
+      // The boundary is the seed's own last payout (paid on its session's day), not "today − 8": the verifier may run a day or two
+      // after the seed, and a tester's later payout (paid on a later day) does not move it.
+      "Every closed Center 60 session up to the seed's last payout day, with a teacher share, is settled (per session or in the legacy period)",
       (await count(`SELECT COUNT(*)::int AS n FROM "Session" s JOIN "Center" c ON c."id" = s."centerId"
         WHERE c."slug" IN ('${Y_DOWNTOWN}', '${Y_NASR_CITY}') AND s."closedAt" IS NOT NULL
-          AND s."date" <= (now() AT TIME ZONE 'Africa/Cairo')::date - 8
+          AND s."date" <= (SELECT MAX(s2."date") FROM "Settlement" st2 JOIN "Session" s2 ON s2."id" = st2."sessionId"
+            WHERE st2."centerId" = s."centerId" AND st2."status" = 'PAID' AND (st2."paidAt" AT TIME ZONE 'Africa/Cairo')::date = s2."date")
           AND EXISTS (SELECT 1 FROM "Payment" p WHERE p."sessionId" = s."id" AND NOT p."voided" AND p."teacherShareSnapshot" > 0)
           AND NOT EXISTS (SELECT 1 FROM "Settlement" st WHERE st."sessionId" = s."id" AND st."status" <> 'CANCELLED')
           AND NOT EXISTS (SELECT 1 FROM "SettlementClaim" sc JOIN "Payment" p ON p."id" = sc."paymentId" WHERE p."sessionId" = s."id" AND sc."releasedAt" IS NULL)`)) === 0,
@@ -1633,8 +1636,8 @@ async function main() {
     check("…the notes are on the plan", (center60 ? (await prisma.organizationBilling.findUnique({ where: { organizationId: center60.id } }))?.notes : null) === notes);
     const nok = nokhba ? standings.get(nokhba.id) : undefined;
     check(
-      "Al Nokhba Academy: monthly at EGP 1,500, Due soon — due in 4 days (paid through today + 3)",
-      nok?.plan.cycle === "MONTHLY" && nok.plan.monthlyPrice === 150_000 && nok.standing.status === "DUE_SOON" && nok.standing.daysUntilDue === 4,
+      "Al Nokhba Academy: monthly at EGP 1,500, Due soon — paid through the seed day + 3 (due in 4 days on the seed day, counting down)",
+      nok?.plan.cycle === "MONTHLY" && nok.plan.monthlyPrice === 150_000 && nok.standing.status === "DUE_SOON" && nok.standing.daysUntilDue >= 1 && nok.standing.daysUntilDue <= 4,
       JSON.stringify(nok?.standing),
     );
     const amal = alAmal ? standings.get(alAmal.id) : undefined;

@@ -18,6 +18,7 @@
  * export remains and that every slot-writing data-layer function requires
  * `confirmConflicts`. Needs a reachable database; cleans up after itself.
  */
+import { sameJson } from "./lib/same-json.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -864,7 +865,7 @@ async function main() {
     : null;
   check(
     "…audited holiday.create on its transaction: the date and counts, never the typed note",
-    holidayAudit !== null && JSON.stringify(holidayAudit.after) === JSON.stringify({ date: holidayDate, cancelled: 1, kept: 0, bookings: 0 }),
+    holidayAudit !== null && sameJson(holidayAudit.after, { date: holidayDate, cancelled: 1, kept: 0, bookings: 0 }),
     JSON.stringify(holidayAudit?.after),
   );
 
@@ -1121,7 +1122,8 @@ async function main() {
   const newSession = await prisma.changeRequest.create({
     data: scopedData(A, { type: "NEW_SESSION", requestedBy: t9.id, payload: { classGroupId: D, date: "2026-11-10", startTime: "15:00", endTime: "16:00", note: null }, status: "PENDING" }),
   });
-  const approveNew = await resolveSessionRequest(prisma, A, newSession.id, "APPROVED", staff.id, "WARN", "en", { confirmConflicts: true });
+  // The gate's pinned clock (NOW, 12 Oct): the request's 10 Nov date must be ahead of it, else pastDate answers first.
+  const approveNew = await resolveSessionRequest(prisma, A, newSession.id, "APPROVED", staff.id, "WARN", "en", { confirmConflicts: true, now: NOW });
   check("A NEW_SESSION request for it is refused (classNotFound)", !approveNew.ok && approveNew.error === "classNotFound");
   // History stays readable.
   const revenue = await revenueTotals(prisma, A, { from: day("2026-10-05"), to: day("2026-10-05") }, t9.id);

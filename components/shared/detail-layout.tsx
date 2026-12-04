@@ -69,7 +69,10 @@ export function DetailLayout({
           className={cn(
             "flex min-w-0 flex-col gap-6",
             // Under the main column (before the split) the side cards share rows.
-            xl && "md:grid md:grid-cols-2 md:items-start xl:flex xl:flex-col",
+            // At xl the column stretches its cards again: `items-start` in a flex
+            // column shrinks a card to its content, and a card whose rows are
+            // container queries (DetailRow, @container) then collapses to a sliver.
+            xl && "md:grid md:grid-cols-2 md:items-start xl:flex xl:flex-col xl:items-stretch",
             // The padding/negative margin give the cards' ring room inside the
             // scroll box, which would otherwise clip it.
             stickySide &&

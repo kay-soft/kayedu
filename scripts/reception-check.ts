@@ -195,7 +195,8 @@ function staticChecks() {
   check(
     "The reception actions record money only through lib/db/payments.ts (no lib/money, no inline split)",
     actions.includes('from "@/lib/db/payments"') &&
-      actions.includes("recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id)") &&
+      // Y11 old -> new (D-Y11): the call carries the discount choice, which recordPayment splits through lib/money.ts.
+      actions.includes("recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id, { discount })") &&
       !/lib\/money|splitShare|centerShare\s*[=:+*\-/]|teacherShare\s*[=:+*\-/]/.test(
         actions.replace(/centerShareSnapshot|teacherShareSnapshot/g, ""),
       ),
@@ -328,7 +329,8 @@ function staticChecks() {
   );
   check(
     "Y8: the choice is offered only to a student who isn't enrolled, on a class session (joinChoiceFor), and disabled without class.manage",
-    /function joinChoiceFor\([\s\S]*?if \(enrolled \|\| !classGroupId\) return "hidden";[\s\S]*?ctxCan\(ctx, "class\.manage"\) \? "enabled" : "noPermission"/.test(actions),
+    // Y16 old -> new (D-Y16): the session is passed whole, and a revision hides the choice too.
+    /function joinChoiceFor\([\s\S]*?if \(enrolled \|\| !session\.classGroupId \|\| session\.kind === "REVISION"\) return "hidden";[\s\S]*?ctxCan\(ctx, "class\.manage"\) \? "enabled" : "noPermission"/.test(actions),
   );
   check(
     "Y8: checkInAction runs the grade step before any write, on both paths (enrol, drop-in)",
@@ -343,7 +345,8 @@ function staticChecks() {
   );
   check(
     "Y8: the desk enrolment records money only through lib/db/payments.ts (no lib/money, no inline split)",
-    staffAdd.includes("recordPayment(tx, centerId, attendee.id, paymentMethodId, actorUserId)") &&
+    // Y11 old -> new (D-Y11): the same, with the discount choice.
+    staffAdd.includes("recordPayment(tx, centerId, attendee.id, paymentMethodId, actorUserId, { discount })") &&
       staffAdd.includes("writePaymentRecordAudit(tx, centerId, actorUserId, recorded.payment)") &&
       !/lib\/money|splitShare|centerShare\s*[=:+*\-/]|teacherShare\s*[=:+*\-/]/.test(staffAdd),
   );

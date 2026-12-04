@@ -41,8 +41,17 @@ export default async function InvitePage({
   const invitation = await invitationByToken(prisma, token);
 
   const invalidReason = invitationProblem(invitation);
+  const user = await getCurrentUser();
+  const emailMatches =
+    invitation !== null && user?.email?.toLowerCase() === invitation.email.toLowerCase();
+  // Accepting sets the active-branch cookie, so Next re-renders this page right
+  // after the accept: for the person who accepted it, the page keeps the same
+  // card and the same form in place — the form then shows "You're now <role> at
+  // <branch>" and lands in the branch (Y3; fixed at the Y24 e2e run). Anyone
+  // else, or a revoked / expired link, gets the warning card.
+  const acceptedByThisUser = invitation?.status === "ACCEPTED" && emailMatches;
 
-  if (!invitation || invalidReason) {
+  if (!invitation || (invalidReason && !acceptedByThisUser)) {
     return (
       <AuthCard title={t("title")}>
         {/* Nothing is broken — the link simply no longer works — so the
@@ -67,9 +76,6 @@ export default async function InvitePage({
     );
   }
 
-  const user = await getCurrentUser();
-  const emailMatches =
-    user?.email?.toLowerCase() === invitation.email.toLowerCase();
   const invitePath = ROUTES.invite(token);
   const nextPath = encodeURIComponent(invitePath);
 

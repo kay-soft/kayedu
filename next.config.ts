@@ -51,6 +51,10 @@ const securityHeaders: { key: string; value: string }[] = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // The dev-tools badge sits over a phone-width bottom sheet's first row and takes the
+  // click; the e2e suite runs its dev server with KAYEDU_E2E=1 (playwright.config.ts,
+  // docs/staging.md §6). A normal `npm run dev` keeps it.
+  ...(process.env.KAYEDU_E2E === "1" ? { devIndicators: false as const } : {}),
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

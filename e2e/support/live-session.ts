@@ -28,7 +28,10 @@ export async function createLiveOneOff(page: Page, locale: AppLocale, title: str
   const dialog = openDialog(page);
   await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
-  await choose(dialog, tr("Classes.fields.teacher"), /.+/);
+  // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
+  // journey may have just made its own throwaway account a Downtown teacher, and the signed-in
+  // teacher accounts stay free of e2e sessions and money.
+  await choose(dialog, tr("Classes.fields.teacher"), /Yasser Abdelrahman/);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), dayFromToday(0));
   const start = dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true });
   await start.fill(cairoTime(-15));

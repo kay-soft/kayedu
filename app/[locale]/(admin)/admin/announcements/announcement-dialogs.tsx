@@ -110,7 +110,6 @@ function NewAnnouncementDialog({ open, onOpenChange, organizations }: Dialog & {
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      size="wide"
       title={t("dialogTitle")}
       description={t("description")}
       formProps={{ onSubmit: submitWith(formAction), noValidate: true }}

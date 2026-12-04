@@ -107,10 +107,13 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await manager.getByRole("link", { name: new RegExp(last) }).first().click();
   await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
   const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
-  await choose(manager, msg("Students.enrol.classLabel"), /.+/);
+  // A seeded class of another grade (Secondary 3), never "the first": a journey running at the same
+  // time may have just made a class with no grade, which warns about nothing.
+  await choose(manager, msg("Students.enrol.classLabel"), appLocale === "ar" ? /الثالث الثانوي/ : /Secondary 3/);
   await manager.getByRole("button", { name: msg("Students.enrol.submit"), exact: true }).click();
   const warning = manager.getByRole("alertdialog");
-  await expect(warning.getByText(msg("Reception.gradeWarning.title"))).toBeVisible();
+  // exact: the body ends with the title's sentence too (CP2 item 8).
+  await expect(warning.getByText(msg("Reception.gradeWarning.title"), { exact: true })).toBeVisible();
   await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
   // No class of Primary 4 holds them, so changing their grade here is offered.
   await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeVisible();
@@ -215,8 +218,10 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   await manager.goto(sessionPath);
   const row = manager.getByRole("listitem").filter({ hasText: last }).first();
   await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
-  await expect(row.getByRole("button", { name: msg("Workbooks.void.button") })).toBeVisible();
+  // exact: the payment's own "Void — recorded by mistake" sits on the same row.
+  await expect(row.getByRole("button", { name: msg("Workbooks.void.button"), exact: true })).toBeVisible();
   // The receipt: a Workbooks section apart from the attendance money, with its own total.
-  await expect(manager.getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
+  // In the page itself: the sidebar's Workbooks item has the same words (a closed drawer below lg).
+  await expect(manager.locator("main").getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
   await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
 });

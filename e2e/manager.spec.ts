@@ -62,7 +62,9 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   const dialog = openDialog(page);
   await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
-  await choose(dialog, tr("Classes.fields.teacher"), /.+/);
+  // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
+  // journey running at the same time may have just made its own throwaway account a Downtown teacher.
+  await choose(dialog, tr("Classes.fields.teacher"), /Yasser Abdelrahman/);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), day);
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).fill("06:00");
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).press("Tab");

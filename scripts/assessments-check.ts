@@ -50,6 +50,7 @@
  *
  * Needs a reachable database and cleans up after itself.
  */
+import { BRANCH_ONLY } from "../lib/db/center-kind.ts";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -775,6 +776,8 @@ async function checkRlsAndGrants() {
   const prefixes = gateSlugPrefixes();
   const missing = await prisma.center.findMany({
     where: {
+      // CP2 item 7: branches only — a PERSONAL workspace is authorised by ownership, never the matrix (rule 13, D-W20).
+      ...BRANCH_ONLY,
       permissionGrants: { none: { role: "TEACHER", action: "assessment.manage.own" } },
       NOT: prefixes.map((prefix) => ({ slug: { startsWith: prefix } })),
     },

@@ -52,6 +52,9 @@ export async function removeE2eUsers(db: PrismaClient, needle: string = E2E_USER
     }
   }
   await removePersonalWorkspaces(db, users.map((user) => user.id));
+  // Y16: a journey's sign-up books a revision (SessionBooking.studentId is the
+  // account, RESTRICT) — its bookings go first. A booking carries no money.
+  await db.sessionBooking.deleteMany({ where: { studentId: { in: users.map((user) => user.id) } } });
   const { count } = await db.user.deleteMany({ where: { id: { in: users.map((user) => user.id) } } });
   return count;
 }

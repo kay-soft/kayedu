@@ -69,6 +69,14 @@ npm run check:all                    # every gate, in CI's order; also checks th
 npm run e2e                          # run it ALONE: no gates, no edits at the same time
 ```
 
+**Running it from Cairo (Y24 final run).**
+- **Start the dev server yourself and let Playwright reuse it** (`reuseExistingServer`): `$env:KAYEDU_E2E = "1"; $env:NODE_OPTIONS = "--max-old-space-size=8192"; node scripts/with-env.ts --staging --exec npx next dev`, wait for `Ready` and a 200 on `/en/login`, then `npm run e2e` in another window. `next dev` stops on an upgrade notice about every other start ("Retry the same command"); start it again until it stays up. A stopped background shell does not always stop its `next dev` — check port 3000 before starting another.
+- **`KAYEDU_E2E=1`** hides Next's dev-tools badge (`next.config.ts`); at 375px it sat over a bottom sheet's first row and took the click. Playwright's own server sets it (`playwright.config.ts`); a normal `npm run dev` keeps the badge.
+- **Sign-ups are limited to 10 an hour per address.** Re-running the sign-up journeys several times in an hour fails them at "Too many attempts" — wait for the window, it is not a defect.
+- **The four projects take about 2.7 hours from Cairo** (344 passed on 4 Dec). Run them in one sitting, before 22:30 Cairo (the daily loop skips itself after).
+- **After e2e, `seed:verify` differs from the fresh seed on two checks**: the e2e journeys add discounted payments and sell the Exam-week booklet at check-in (append-only money, never removed). It is meant to run right after `db:seed` and inside `check:all`, both before e2e; the next reseed puts it back.
+- **`e2e:clean-users`** also removes an e2e account's session bookings (Y16's revision journey books one) before the account.
+
 **Running part of the suite (E1).** Everything after `--` goes to Playwright, so a spec, a line, a project and a title filter all work, through the same loader and the same write-guard (it still refuses without `KAYEDU_ENV=staging`):
 
 ```powershell
@@ -89,7 +97,7 @@ Projects are `en-1280`, `ar-1280`, `en-375`, `ar-375` (`setup` runs first on its
 - **A gate that fails in under 5 seconds** (it died on startup) has the first error line of its output printed under its summary row, with any connection-string password masked: `↳ failed in 0.7s: PrismaClientInitializationError: Can't reach database server …`.
 - The user-leak check is unchanged, and the runner still deletes nothing: leaks come from gates that exit before their own cleanup and disappear when the gates pass.
 
-A single gate is `npm run check:payments`, etc. `$env:GATE_TX_TRACE = "1"` makes a gate print each transaction that failed or took over a second, with its statement count and time (G1). The e2e notes of `e2e-run-conditions` still apply (alone, heap-raised dev server, a lone `/login` bounce is session expiry). Close the window, or `Remove-Item Env:KAYEDU_ENV`, when you are done — an unset `KAYEDU_ENV` means the dev `.env` again, and the guard will refuse a gate there.
+**`check:workspaces` gets 45 minutes** in `check:all` (`LONG_GATE_TIMEOUT_MIN` in `scripts/run-gates.ts`; ~27–32 minutes from Cairo, 471 checks); every other gate keeps the default 20 (`GATE_TIMEOUT_MIN`). A single gate is `npm run check:payments`, etc. `$env:GATE_TX_TRACE = "1"` makes a gate print each transaction that failed or took over a second, with its statement count and time (G1). The e2e notes of `e2e-run-conditions` still apply (alone, heap-raised dev server, a lone `/login` bounce is session expiry). Close the window, or `Remove-Item Env:KAYEDU_ENV`, when you are done — an unset `KAYEDU_ENV` means the dev `.env` again, and the guard will refuse a gate there.
 
 **What a refusal looks like** (a gate with dev's `.env`, `KAYEDU_ENV` unset):
 

@@ -132,7 +132,7 @@ async function TeacherBranchCard({
   rows: BoardRow[];
   locale: string;
 }) {
-  const t = await getTranslations("Settlements.teacher");
+  const tTeacher = await getTranslations("Settlements.teacher");
   const settled = sumMoney(rows.filter((row) => row.state === "settled").map((row) => row.figures.teacherShare));
   // Held: the share no PAID settlement covers — unpaid, or in a legacy draft/approved one.
   const held = sumMoney(
@@ -143,7 +143,7 @@ async function TeacherBranchCard({
     <Card>
       <CardHeader>
         <CardTitle>{branchName}</CardTitle>
-        <CardDescription>{t("branchTotals", { settled: formatMoney(settled, locale), held: formatMoney(held, locale) })}</CardDescription>
+        <CardDescription>{tTeacher("branchTotals", { settled: formatMoney(settled, locale), held: formatMoney(held, locale) })}</CardDescription>
       </CardHeader>
       <CardContent>
         <ul className="flex flex-col gap-3 md:gap-0">
@@ -166,11 +166,11 @@ async function TeacherBranchCard({
                 <div className="flex items-center justify-between gap-3 md:w-72 md:shrink-0 md:justify-end">
                   <div className="flex flex-col md:items-end">
                     <Badge variant={isSettled ? "success" : "warning"} className="w-fit">
-                      {isSettled ? t("settled") : t("held")}
+                      {isSettled ? tTeacher("settled") : tTeacher("held")}
                     </Badge>
                     {isSettled && row.settlement?.paidAt ? (
                       <span className="mt-0.5 text-xs text-text-secondary">
-                        {t("paidOn", { date: formatDate(row.settlement.paidAt, locale) })}
+                        {tTeacher("paidOn", { date: formatDate(row.settlement.paidAt, locale) })}
                       </span>
                     ) : null}
                   </div>
