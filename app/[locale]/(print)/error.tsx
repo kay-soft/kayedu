@@ -22,7 +22,7 @@ export default function PrintError({
   return (
     <>
       <PublicHeader />
-      <ErrorState error={error} reset={reset} homeHref={`/${locale}`} />
+      <ErrorState boundary="(print)" error={error} reset={reset} homeHref={`/${locale}`} />
     </>
   );
 }

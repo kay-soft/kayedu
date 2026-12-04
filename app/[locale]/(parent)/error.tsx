@@ -15,5 +15,5 @@ export default function ParentError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(parent)" error={error} reset={reset} />;
 }

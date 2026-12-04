@@ -77,7 +77,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.38.0",
-    "next": "^16.4.1",
+    "next": "^16.4.6",
     "next-intl": "^4.14.1",
     "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
@@ -93,14 +93,19 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^16.4.1",
+    "eslint-config-next": "^16.4.6",
     "prisma": "^6.19.3",
     "shadcn": "^4.21.4",
     "tailwindcss": "^4",
     "typescript": "^5"
   },
-  "prisma": {
-    "seed": "node scripts/with-env.ts prisma/seed.ts"
+  "engines": {
+    "node": "24.x"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true
   },
   "overrides": {
     "deepmerge-ts": "8.0.2"

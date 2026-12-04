@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { appOrigin } from "@/lib/app-origin";
 import { studentBranches } from "@/app/[locale]/(student)/student/assessments/scope";
 import { getCurrentUser } from "@/lib/auth/session";
 import { submitAttempt } from "@/lib/db/assessment-attempts";
@@ -24,7 +25,7 @@ import { attemptIdSchema } from "@/lib/validation/student-assessments";
 export async function POST(request: NextRequest, { params }: { params: Promise<{ attemptId: string }> }) {
   const done = new NextResponse(null, { status: 204 });
   const origin = request.headers.get("origin");
-  const allowed = allowedOrigins(request.headers, process.env.NEXT_PUBLIC_APP_URL, request.nextUrl.protocol);
+  const allowed = allowedOrigins(request.headers, appOrigin() ?? undefined, request.nextUrl.protocol);
   if (!isSameOriginRequest({ origin, secFetchSite: request.headers.get("sec-fetch-site") }, allowed)) return new NextResponse(null, { status: 403 });
 
   const parsed = attemptIdSchema.safeParse((await params).attemptId);

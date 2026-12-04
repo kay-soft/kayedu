@@ -9,7 +9,19 @@ import {
   unverifiedEmailChangeRequested,
 } from "./auth-config.ts";
 
+import { appOriginProblem } from "../app-origin.ts";
+
 type Env = Record<string, string | undefined>;
+
+/** Z1: one start-up line when NEXT_PUBLIC_APP_URL is not a clean origin (or unset in production). Never throws. */
+export function warnAboutAppOrigin(env: Env = process.env): void {
+  const problem = appOriginProblem(env);
+  if (problem) {
+    console.warn(`[kayedu] ${problem} (docs/deploy-vercel.md §1).`);
+  } else if (isProductionDeployment(env) && !env.NEXT_PUBLIC_APP_URL?.trim()) {
+    console.warn("[kayedu] NEXT_PUBLIC_APP_URL is not set — confirmation links fall back to Supabase's Site URL (docs/deploy-vercel.md §1).");
+  }
+}
 
 /** GoTrue's public settings (the anon key is enough; read-only). */
 export async function fetchSupabaseAuthSettings(
@@ -39,6 +51,10 @@ export async function fetchSupabaseAuthSettings(
  * (Confirm email stays off on dev until a domain exists).
  */
 export async function enforceProductionAuthSettings(env: Env = process.env): Promise<void> {
+  // Z1 (D-Z01): a malformed NEXT_PUBLIC_APP_URL once failed every page on
+  // Vercel. It no longer can (lib/app-origin.ts), but it still means wrong
+  // confirmation links and share-image URLs — say so at start, never refuse.
+  warnAboutAppOrigin(env);
   // F2: loud wherever it is on (not only production) — an email change on
   // this deployment proves nothing about the new address.
   if (allowUnverifiedEmailChange(env)) {

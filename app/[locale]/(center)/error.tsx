@@ -15,5 +15,5 @@ export default function CenterError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(center)" error={error} reset={reset} />;
 }

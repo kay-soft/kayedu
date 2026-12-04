@@ -2,9 +2,13 @@
 
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useEffect } from "react";
 
+import { reportBoundaryErrorAction } from "@/app/[locale]/error-report-actions";
 import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
+import type { ErrorBoundaryName } from "@/lib/error-boundaries";
+import { logBestEffort } from "@/lib/log";
 
 /**
  * What a route's `error.tsx` renders (docs/04-design-system.md §5 "Error
@@ -16,12 +20,19 @@ import { Button } from "@/components/ui/button";
  * Deliberately does not apologise or blame the user. It also never renders
  * the raw error in production: an ORM error string can name a table, a column
  * or an id from another tenant.
+ *
+ * Z1 (D-Z01): once per error it reports the boundary, the digest and the
+ * error's class name to the server log (`reportBoundaryErrorAction`) — never
+ * the message — so a production failure is findable in the Vercel log.
  */
 export function ErrorState({
+  boundary,
   error,
   reset,
   homeHref,
 }: {
+  /** Which `error.tsx` this is — logged with the digest. */
+  boundary: ErrorBoundaryName;
   error: Error & { digest?: string };
   reset: () => void;
   /**
@@ -31,6 +42,12 @@ export function ErrorState({
   homeHref?: string;
 }) {
   const t = useTranslations("Shared.error");
+
+  useEffect(() => {
+    reportBoundaryErrorAction({ boundary, digest: error.digest, name: error.name }).catch(
+      logBestEffort("error boundary report"),
+    );
+  }, [boundary, error]);
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-4 text-center">

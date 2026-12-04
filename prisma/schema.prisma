@@ -5,6 +5,10 @@
 
 generator client {
   provider = "prisma-client-js"
+  // Z1: "native" is the machine that runs `prisma generate`; Vercel's functions
+  // run on Amazon Linux 2023 (OpenSSL 3), named explicitly so the deployment
+  // always carries its engine whatever image generated the client.
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
 
 datasource db {

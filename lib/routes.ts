@@ -1,4 +1,6 @@
 import type { TenantRole } from "@/lib/auth/permissions";
+// Relative: the gate scripts import this file outside Next.
+import { appOrigin } from "./app-origin.ts";
 
 /**
  * Locale-less pathnames. Always navigate with the next-intl `Link`/`redirect`
@@ -271,9 +273,10 @@ export function surfaceFields(surface: AssessmentSurface): Record<string, string
  * NEXT_PUBLIC_APP_URL: Supabase then falls back to its Site URL.
  */
 export function authConfirmUrl(locale: "ar" | "en", next?: string): string | undefined {
-  const origin = process.env.NEXT_PUBLIC_APP_URL;
+  // Z1: the same parsed origin as everywhere else (lib/app-origin.ts).
+  const origin = appOrigin();
   if (!origin) return undefined;
-  const url = `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.authConfirm}`;
+  const url = `${origin}/${locale}${ROUTES.authConfirm}`;
   // Y3: a sign-up from an invitation link comes back to it once confirmed.
   return next ? `${url}?next=${encodeURIComponent(next)}` : url;
 }

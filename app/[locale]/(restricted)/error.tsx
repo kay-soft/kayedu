@@ -14,5 +14,5 @@ export default function RestrictedError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(restricted)" error={error} reset={reset} />;
 }

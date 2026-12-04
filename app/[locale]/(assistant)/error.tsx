@@ -13,5 +13,5 @@ export default function AssistantError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(assistant)" error={error} reset={reset} />;
 }

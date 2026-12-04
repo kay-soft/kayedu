@@ -6,6 +6,7 @@ import { getMessages } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
+import { appOrigin } from "@/lib/app-origin";
 import { noIndexDemo } from "@/lib/auth/auth-config";
 import { FORMATS } from "@/lib/i18n/formats";
 import { routing } from "@/lib/i18n/routing";
@@ -27,7 +28,9 @@ const geistMono = Geist_Mono({
  * `noindex, nofollow` (`noIndexDemo`, removed at M20).
  */
 export function generateMetadata(): Metadata {
-  const origin = process.env.NEXT_PUBLIC_APP_URL;
+  // Z1 (D-Z01): through `appOrigin`, which never throws — a raw `new URL()` of
+  // a scheme-less NEXT_PUBLIC_APP_URL failed every page's metadata on Vercel.
+  const origin = appOrigin();
   return {
     // Y23 (D-Y23): the brand files are Next's file conventions in `app/`
     // (icon.png, apple-icon.png, favicon.ico, opengraph-image.png). The share

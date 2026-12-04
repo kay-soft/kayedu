@@ -26,6 +26,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import { FEW_SEATS_LEFT, seatStatus } from "../lib/capacity.ts";
 import { noIndexDemo } from "../lib/auth/auth-config.ts";
+import { appOrigin, appOriginProblem } from "../lib/app-origin.ts";
 import { safeNextPath } from "../lib/routes.ts";
 import { EXPLORE_BRANCH_PAGE_SIZE, EXPLORE_CLASS_PAGE_SIZE, PUBLIC_LIFECYCLE_STATES } from "../lib/db/public-catalog.ts";
 import { readSource } from "./lib/source.ts";
@@ -288,6 +289,37 @@ check("logo route: still refuses a path outside the centre", /isPathInCenter\(/.
 check("noIndexDemo is on only when ALLOW_AUTO_CONFIRM_DEMO=yes", noIndexDemo({ ALLOW_AUTO_CONFIRM_DEMO: "yes" }) && !noIndexDemo({}) && !noIndexDemo({ ALLOW_AUTO_CONFIRM_DEMO: "no" }));
 const rootLayout = code("app/[locale]/layout.tsx");
 check("the root layout sets robots noindex, nofollow under noIndexDemo", /noIndexDemo\(\)/.test(rootLayout) && /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/.test(rootLayout));
+
+// Z1 (D-Z01): a malformed NEXT_PUBLIC_APP_URL failed every page's metadata on Vercel.
+const origin = (value: string | undefined) => appOrigin({ NEXT_PUBLIC_APP_URL: value });
+check(
+  "appOrigin: a clean origin, a trailing slash, a bare host (read as https), unset and garbage — never a throw",
+  origin("https://kayedu.example") === "https://kayedu.example" &&
+    origin(" https://kayedu.example/ ") === "https://kayedu.example" &&
+    origin("http://localhost:3000") === "http://localhost:3000" &&
+    origin("kayedu-demo.vercel.app") === "https://kayedu-demo.vercel.app" &&
+    origin(undefined) === null &&
+    origin("") === null &&
+    origin("ftp://kayedu.example") === null &&
+    origin("https://") === null &&
+    origin("http://exa mple.com") === null,
+);
+check(
+  "appOriginProblem names a repaired or ignored value, and nothing for a clean or unset one",
+  appOriginProblem({ NEXT_PUBLIC_APP_URL: "kayedu-demo.vercel.app" }) !== null &&
+    appOriginProblem({ NEXT_PUBLIC_APP_URL: "ftp://x" }) !== null &&
+    appOriginProblem({ NEXT_PUBLIC_APP_URL: "https://kayedu.example" }) === null &&
+    appOriginProblem({}) === null,
+);
+const appUrlReaders = [...walk("app"), ...walk("lib"), ...walk("components"), "proxy.ts", "instrumentation.ts"]
+  .filter((file) => /process\.env\.NEXT_PUBLIC_APP_URL|env\.NEXT_PUBLIC_APP_URL/.test(code(file)))
+  .sort();
+check(
+  "NEXT_PUBLIC_APP_URL is read only through lib/app-origin.ts (and the start-up guard's unset warning)",
+  appUrlReaders.join() === ["lib/app-origin.ts", "lib/auth/production-guard.ts"].join(),
+  appUrlReaders.join(", "),
+);
+check("the root layout's metadataBase comes from appOrigin()", /const origin = appOrigin\(\)/.test(rootLayout) && !/new URL\(process\.env/.test(rootLayout));
 
 const pages = PUBLIC_FILES.filter((file) => file.endsWith("/page.tsx"));
 const untitled = pages.filter((page) => !/export async function generateMetadata/.test(read(page)));

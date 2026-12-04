@@ -14,5 +14,5 @@ export default function PublicError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(public)" error={error} reset={reset} />;
 }

@@ -1549,7 +1549,9 @@ async function main() {
   await assertSec("S1", "gates and e2e write only to staging or a local database, never the dev project", () => {
     const pool = (ref: string) => `postgresql://postgres.${ref}:pw@aws-0-eu-central-1.pooler.supabase.com:6543/postgres`;
     const dev = { DATABASE_URL: pool("devref"), DIRECT_URL: pool("devref") };
-    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string>; prisma: { seed: string } };
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string>; prisma?: unknown };
+    // Z1: Prisma's config moved from package.json#prisma to prisma.config.ts, which loads env itself.
+    const prismaConfig = read("prisma.config.ts");
     return [
       ["dev's own environment is refused", writeRefusal({ ...dev }, dev) !== null],
       ["a staging run on another project is allowed (same-region pooler host)", writeRefusal({ KAYEDU_ENV: "staging", DATABASE_URL: pool("stgref"), DIRECT_URL: pool("stgref") }, dev) === null],
@@ -1557,7 +1559,15 @@ async function main() {
       ["a local database is allowed", writeRefusal({ DATABASE_URL: "postgresql://u:p@localhost:5433/t" }, dev) === null],
       ["the production marker is refused even on localhost", writeRefusal({ KAYEDU_ENV: "production", DATABASE_URL: "postgresql://u:p@localhost:5433/t" }, dev) !== null],
       ["the gate client, check:all, gates:users and e2e all ask the guard", /assertSafeToWrite\(/.test(read("scripts/lib/gate-db.ts")) && /assertSafeToWrite\(/.test(read("scripts/run-gates.ts")) && /assertSafeToWrite\(/.test(read("scripts/gate-users.ts")) && /assertSafeToWrite\(/.test(read("playwright.config.ts"))],
-      ["no package script loads .env on its own (one loader)", !Object.values(pkg.scripts).some((script) => /--env-file/.test(script)) && !/--env-file/.test(pkg.prisma.seed)],
+      [
+        "no package script loads .env on its own (one loader); Prisma's config loads it only through loadEnv",
+        !Object.values(pkg.scripts).some((script) => /--env-file/.test(script)) &&
+          pkg.prisma === undefined &&
+          /seed: "node scripts\/with-env\.ts prisma\/seed\.ts"/.test(prismaConfig) &&
+          /import \{ loadEnv \} from "\.\/scripts\/lib\/env\.ts"/.test(prismaConfig) &&
+          /^loadEnv\(\);$/m.test(prismaConfig) &&
+          !/--env-file|loadEnvFile|dotenv/.test(prismaConfig),
+      ],
       ["db:deploy:staging is migrate deploy through the staging loader", /with-env\.ts --staging --exec prisma migrate deploy$/.test(pkg.scripts["db:deploy:staging"] ?? "")],
       [".env.staging is git-ignored and its example is committed", /^\.env\.\*$/m.test(read(".gitignore")) && /^!\.env\.staging\.example$/m.test(read(".gitignore")) && existsSync(join(ROOT, ".env.staging.example"))],
     ];
