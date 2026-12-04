@@ -27,7 +27,9 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "frame-ancestors 'self'",
   "form-action 'self'",
-  `img-src 'self' data: blob: ${supabaseOrigin}`.trim(),
+  // Z2: a private image is delivered by Cloudinary's signed download endpoint
+  // (api.cloudinary.com), never res.cloudinary.com — only the host in use.
+  `img-src 'self' data: blob: ${supabaseOrigin} https://api.cloudinary.com`.replace(/\s+/g, " ").trim(),
   `connect-src 'self' ${supabaseOrigin}`.trim(),
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",

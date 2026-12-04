@@ -55,6 +55,8 @@ npm run seed:preflight               # optional: can Supabase Auth create the @e
 npm run db:seed
 ```
 
+**Images (Z2).** With the three `CLOUDINARY_*` values and `MEDIA_UPLOADS_ENABLED="true"` in `.env.staging`, the seed also uploads its placeholder images (two logos, four teacher photos, two covers, two student photos) — private, under `kayedu/staging/…`, never dev's folder — and `seed:verify` section 11 checks them; without them it skips both with one line. `npm run check:cloudinary` (with `KAYEDU_ENV=staging`) proves the account and the folder first, with no database. Files uploaded before Z2 are copied once with `npm run media:to-cloudinary` (dry run, then `-- --apply`; `docs/deploy-vercel.md` §5).
+
 ## 5. Verify the seed
 
 ```powershell

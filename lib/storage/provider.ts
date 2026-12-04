@@ -1,4 +1,4 @@
-import type { StorageBucket } from "@/lib/storage-paths";
+import type { StorageBucket } from "../storage-paths.ts";
 
 /**
  * The storage seam (SYS, docs/02 §10) — everything the app asks of a file

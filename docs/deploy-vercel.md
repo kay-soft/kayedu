@@ -21,7 +21,8 @@ Set them in Vercel → Project → Settings → Environment Variables, per envir
 | `DIRECT_URL` | Yes for migrations (set it anyway — `prisma validate`/`generate` read the schema's `directUrl`) | server | Same screen → **Session pooler** (port 5432). |
 | `NEXT_PUBLIC_SUPABASE_URL` | **Yes** | public | Supabase → Project Settings → API → Project URL. |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | **Yes** | public | Same page → `anon` / publishable key. (The Data API is closed to it — SEC-10.) |
-| `MEDIA_UPLOADS_ENABLED` | No (default off) | server only | `true` lets the three image controls store a file in Supabase Storage (`lib/storage`): the branch logo (Settings → Branding), a teacher's photo (their portal's Profile page, or the branch's teacher page) and a class cover (the branch's class page, or the class's teacher). While off, each control says "Coming soon" and nothing is stored. The buckets (`avatars`, `logos`) already exist from the SEC-2a migration — nothing to create by hand. `MEDIA_AVATARS_DISPLAY` no longer exists (U9): remove it from Vercel if you set it. |
+| `MEDIA_UPLOADS_ENABLED` | **`true`** since Z2 (default off) | server only | `true` lets the three image controls store a file through `lib/storage` — **Cloudinary** when the three `CLOUDINARY_*` variables are set, else Supabase Storage: the branch logo (Settings → Branding), a teacher's photo (their portal's Profile page, or the branch's teacher page) and a class cover (the branch's class page, or the class's teacher). While off, each control says "Coming soon" and nothing is stored. A student's photo is not behind it (it needs storage only). Set it on Production and Preview, and on dev and staging. `MEDIA_AVATARS_DISPLAY` no longer exists (U9): remove it from Vercel if you set it. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | **Yes** for images (Z2); without them the app falls back to Supabase Storage | **server only** — never `NEXT_PUBLIC_` | Cloudinary console → Settings → API Keys (the cloud name is on the dashboard). One account serves every environment: the deployment writes under `kayedu/prod/…` (Production) or `kayedu/preview/…` (Preview), dev under `kayedu/dev/…`, staging under `kayedu/staging/…`. The secret is read only by `lib/storage/cloudinary.ts` (`check:security` SYS-STORAGE). The start-up log names the provider: `[kayedu] file storage: cloudinary (private, folder kayedu/prod)`. |
 | `EMAIL_ENABLED` | No (default off) | server only | W1 (D-W12): `true` would let notices go out by email, but **there is no sender until M20**, so nothing is sent either way and no screen promises an email. Leave it unset. In-app notices (the bell and `/notifications`) need nothing. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes for photos, ID cards, logos, session uploads | **server only** | Same page → `service_role` key. Never prefix with `NEXT_PUBLIC_`. Without it, Storage features degrade. |
 | `NEXT_PUBLIC_APP_URL` | **Yes** in production | public | The deployment's real origin **with `https://`**, e.g. `https://kayedu.example` or `https://<project>.vercel.app` — no trailing slash, no path. Used for the email-confirmation redirect, the share image's absolute URL (`metadataBase`) and the exam-close route's origin check. A value without the scheme (`kayedu.vercel.app`) once failed **every page** (Z1, below); it no longer can — it is read as `https://` + host and the start-up log says `[kayedu] NEXT_PUBLIC_APP_URL has no scheme — read as …; set it to that` — but set it correctly. Set it for **Production and Preview** separately (a preview's origin is its own). |
@@ -49,7 +50,7 @@ Set them in Vercel → Project → Settings → Environment Variables, per envir
 - **Install scripts and npm versions (Z1).** Vercel's build log prints `npm warn install-scripts 6 packages have install scripts not yet covered by allowScripts: …`. That wording is **npm 11.21**'s, which **runs** those scripts and only notes them; npm 12 says `… had install scripts blocked …` and does block them. Checked both ways on a clean install: even with npm 12 blocking all six, the deployment has the Prisma query engine, because our own `postinstall` (`prisma generate`) is the project's script, not a dependency's, and the Prisma CLI downloads the engines it needs. So this was **not** Z1's cause. Made explicit anyway:
   - `package.json` **`allowScripts`** approves exactly `@prisma/client`, `@prisma/engines` and `prisma` (pinned to 6.19.3 — after a Prisma upgrade run `npx npm@12 approve-scripts @prisma/client @prisma/engines prisma`, or edit the three pins). The other three (`unrs-resolver` — ESLint's resolver; `@parcel/watcher`, `@swc/core` — build-from-source fallbacks) are not needed by `next build` and stay unapproved: npm 11 still runs them with a notice, npm 12 skips them.
   - **Node is pinned to 24** (`"engines": { "node": "24.x" }`, `.nvmrc`), the major we test with locally (24.11.1). Vercel honours only the major: its Node 24 image brings its own npm minor (11.21 in the log), so the npm minor can still move under us — the next item is why that matters.
-  - **The lockfile is valid for every npm in play.** HEAD's lockfile was accepted by npm 11.6.2's `npm ci` but **refused by npm 11.21's and 12's** (`Missing: @emnapi/runtime@1.11.3 from lock file`); Vercel's default `npm install` tolerates that, an `npm ci` would not. Synced with `npx npm@11.21.3 install --package-lock-only --ignore-scripts` — only optional wasm-fallback entries added, no installed version changed. If you ever switch the Install Command to `npm ci`, re-check with `npx npm@<vercel's npm> ci --dry-run`.
+  - **The lockfile is valid for every npm in play.** HEAD's lockfile was accepted by npm 11.6.2's `npm ci` but **refused by npm 11.21's and 12's** (`Missing: @emnapi/runtime@1.11.3 from lock file`); Vercel's default `npm install` tolerates that, an `npm ci` would not. Synced with `npx npm@11.21.3 install --package-lock-only --ignore-scripts` (re-run it after any `npm install` with an older local npm — 11.6.2 drops those entries again, as it did when Z2 added `cloudinary`) — only optional wasm-fallback entries added, no installed version changed. If you ever switch the Install Command to `npm ci`, re-check with `npx npm@<vercel's npm> ci --dry-run`.
   - `npm warn Unknown env config "cache-dir"` is Vercel's own npm setting; harmless.
 - **The Prisma engine on Vercel.** `prisma/schema.prisma`'s generator lists `binaryTargets = ["native", "rhel-openssl-3.0.x"]`: Vercel's functions run on Amazon Linux 2023 (OpenSSL 3); on its build image `native` is the same file, so nothing doubles there, and the deployment carries its engine whatever machine ran `prisma generate`. Checked in a production build: `libquery_engine-rhel-openssl-3.0.x.so.node` is traced into the proxy's function and every route that imports Prisma.
 - **Prisma's config is `prisma.config.ts`** (Z1; `package.json#prisma` is deprecated): the schema path and the seed command (`node scripts/with-env.ts prisma/seed.ts`), unchanged. With a config file Prisma no longer reads `.env` itself, so the config calls the project's one loader (`scripts/lib/env.ts`): `.env` without overriding anything set, or `.env.staging` under `KAYEDU_ENV=staging`. On Vercel there is no `.env` and nothing is read. `npx prisma migrate deploy` from your machine works as before.
@@ -89,22 +90,50 @@ The override: `ALLOW_AUTO_CONFIRM_DEMO=yes` (exact value) on a production deploy
 
 ## 5. Storage
 
+### Cloudinary (Z2 — the store when its three variables are set)
+
+Every branch logo, teacher photo, class cover, student photo and generated ID card is stored **private** (`type: "private"`) in Cloudinary under `kayedu/<env>/<bucket>/<centerId>/…` and reaches a browser only through a **10-minute signed download URL** (`https://api.cloudinary.com/v1_1/<cloud>/image/download?…&expires_at=…&signature=…`), which the three signing routes (`/api/logos`, `/api/teacher-photos`, `/api/class-images`) redirect to and the student photo `<img>`s use. On this plan a signed delivery URL would never expire (expiry needs token auth, Advanced plan), so nothing uses one. Docs: `02-architecture.md` §10, D-Z02.
+
+After setting the variables (step 3 of §6) and before the first deploy that uses them:
+1. **`npm run check:cloudinary`** from your machine with the deployment's three values (it needs no database): every line PASS — private upload, a 10-minute link, the unsigned URL refused, an altered or expired link refused, the same bytes back, the test objects deleted. Run it per environment (`KAYEDU_ENV=staging npm run check:cloudinary` for staging).
+2. **Copy the existing files** — `npm run media:to-cloudinary` (dry run: counts only), then the same with `-- --apply`. Per environment; the exact commands are below. It never deletes from Supabase and skips what is already copied, so it is safe to repeat.
+3. In the Cloudinary **Media Library**: everything sits under `kayedu/<env>/…` (`avatars`, `id-cards`, `logos`), each asset's type is **private** (an ID card is a *raw* file), and nothing of ours is `upload` (public) type. Nothing appears directly under the root.
+4. In the app (DevTools → Network on a student page, a teacher's photo, a class card, a branch logo): an image request is either our route (`/api/logos/…` → 302) or `api.cloudinary.com/…/download?…&expires_at=…` — never `res.cloudinary.com/…/upload/…`. Opening an image link after 10 minutes gives 401.
+5. Print a student's ID card: it still shows the student's photo and the branch logo (they are inlined into the card).
+
+**Copying the existing files (once per environment, you run it):**
+```
+# dev (.env)
+npm run media:to-cloudinary
+npm run media:to-cloudinary -- --apply
+# staging (.env.staging)
+KAYEDU_ENV=staging npm run media:to-cloudinary
+KAYEDU_ENV=staging npm run media:to-cloudinary -- --apply
+# production: the production DATABASE_URL, NEXT_PUBLIC_SUPABASE_URL and
+# SUPABASE_SERVICE_ROLE_KEY and the three CLOUDINARY_* values set in the shell
+KAYEDU_ENV=production npm run media:to-cloudinary -- --production
+KAYEDU_ENV=production npm run media:to-cloudinary -- --production --apply
+```
+It refuses a production target without `--production`, and `--production` when the database or Supabase project is your dev or staging one.
+
+### Supabase Storage (the fallback adapter, kept)
+
 Buckets: `avatars`, `id-cards`, `logos`, `session-uploads`. The `20261017090100_sec2a_data_api_lockdown` migration creates them **private** with size and MIME caps (it only warns if the migration role lacks privilege on `storage.buckets` — then create them by hand).
 
 After `migrate deploy`, in Supabase → Storage check:
 - All four buckets exist and show **Private** (no "Public" badge).
 - No policy exists on `storage.objects` (zero policies = deny for everyone but the service role).
 - `npm run check:rls` prints the bucket check clean.
-- In the app, a photo/logo URL is a short-lived **signed** URL (`…/object/sign/<bucket>/…?token=…`), never `/object/public/…`.
+- While the Supabase adapter is the one in use (no Cloudinary variables), a photo/logo URL is a short-lived **signed** URL (`…/object/sign/<bucket>/…?token=…`), never `/object/public/…`. Nothing is deleted from these buckets when Cloudinary takes over; they stay as the fallback and as the source of `media:to-cloudinary`.
 
 ## 6. Release order
 
 Every deploy, in this order. Steps 1–3 are on your machine; nothing in the Vercel build runs a migration or a check.
 
 1. **`npm run build` passes locally** (a static check since Z1, CLAUDE.md rule 1). It catches what `next dev` hides: a build-time env read, a server/client boundary, a module that only fails bundled. To try the production behaviour too: `VERCEL_ENV=production ALLOW_AUTO_CONFIRM_DEMO=yes npx next start` (the override only if the target runs the demo posture) and open `/en/login`, `/ar/login`, `/en/explore` and one signed-in page — read-only.
-2. **Migrate the target database:** `npx prisma migrate deploy` with `DIRECT_URL` pointing at it (staging: `npm run db:deploy:staging`), then `npm run check:rls` against it. Never `migrate reset`, `db push` or a shadow-database diff (§2).
-3. **Check the deployment's environment** (Vercel → Settings → Environment Variables, the right environment): `DATABASE_URL` and `DIRECT_URL` point at the database you just migrated; `NEXT_PUBLIC_SUPABASE_URL`/`_ANON_KEY` are that project's; `NEXT_PUBLIC_APP_URL` starts with `https://`; the auth posture is either `REQUIRE_EMAIL_CONFIRMATION=true` (Confirm email on) or, for a demo only, `ALLOW_AUTO_CONFIRM_DEMO=yes`; nothing from "MUST NOT be set". A `NEXT_PUBLIC_*` change needs a new build (step 4).
-4. **Deploy** (push, or Redeploy in Vercel). Watch the build log for errors and the first request's log for `AuthMisconfiguredError` or a `[kayedu]` warning.
+2. **Migrate the target database:** `npx prisma migrate deploy` with `DIRECT_URL` pointing at it (staging: `npm run db:deploy:staging`), then `npm run check:rls` against it. Never `migrate reset`, `db push` or a shadow-database diff (§2). **Images (Z2):** `npm run check:cloudinary` with the target's Cloudinary values, then `npm run media:to-cloudinary` (dry run, then `--apply`) for that environment (§5).
+3. **Check the deployment's environment** (Vercel → Settings → Environment Variables, the right environment): `DATABASE_URL` and `DIRECT_URL` point at the database you just migrated; `NEXT_PUBLIC_SUPABASE_URL`/`_ANON_KEY` are that project's; `NEXT_PUBLIC_APP_URL` starts with `https://`; the three `CLOUDINARY_*` values and `MEDIA_UPLOADS_ENABLED=true` (Z2); the auth posture is either `REQUIRE_EMAIL_CONFIRMATION=true` (Confirm email on) or, for a demo only, `ALLOW_AUTO_CONFIRM_DEMO=yes`; nothing from "MUST NOT be set". A `NEXT_PUBLIC_*` change needs a new build (step 4).
+4. **Deploy** (push, or Redeploy in Vercel). Watch the build log for errors and the first request's log for `AuthMisconfiguredError`, a `[kayedu]` warning, and `[kayedu] file storage: cloudinary (private, folder kayedu/prod)` (or `kayedu/preview`).
 5. **The smoke list** below.
 
 ### Post-deploy smoke list
@@ -113,7 +142,7 @@ Do this by hand on the deployed URL, in a private window. Passwords are the seed
 
 1. **Log in as each role** and confirm it lands on its home with its own sidebar and no error page: `admin@…` (platform admin), `owner.center60@…`, `manager.downtown@…`, `receptionist.downtown@…`, `accountant.downtown@…`, `teacher.downtown@…`, `student.downtown@…`, `parent.family@…`. Try Arabic (RTL) and a phone-width window for at least one.
 2. **Sign-up:** register a new account from `/register`. With Confirm email on, a confirmation email arrives and its link opens `/<locale>/auth/confirm`, then signs in. With the demo override, it signs in directly. Delete/ignore the test account afterwards.
-3. **Student photo upload:** as an owner/manager/receptionist open a student → upload a small JPEG/PNG (< 1 MB). It must display (signed URL) and survive a reload.
+3. **Images (Z2):** as an owner/manager/receptionist open a student → upload a small JPEG/PNG (< 1 MB); it must display and survive a reload, and its request must be `api.cloudinary.com/…/download?…&expires_at=…`. Upload a branch logo (Settings → Branding), a teacher's photo and a class cover: each shows on its page and on Explore/Discover cards. Generate and print a student's ID card: the photo and the logo are on it. In the Cloudinary Media Library the four new files are under `kayedu/prod/…`, private.
 4. **Print a receipt:** as a receptionist/owner open a closed session with a payment → print/receipt view → browser print preview renders cleanly (no app chrome).
 5. **Response headers** (browser DevTools → Network → any page → Headers, or `curl -I https://<origin>/en/login`): `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Content-Security-Policy-Report-Only`; **no** `X-Powered-By`.
 6. **Start-up log:** Vercel → Logs shows no `AuthMisconfiguredError`; with either override (`ALLOW_AUTO_CONFIRM_DEMO`, `ALLOW_UNVERIFIED_EMAIL_CHANGE`) you see its loud warning (and know to remove it).

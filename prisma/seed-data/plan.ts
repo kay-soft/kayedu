@@ -776,3 +776,33 @@ export function seedAccounts(): SeedAccount[] {
   add(BANNED_USER, "Banned account (sign-in shows only “Your account is suspended”)", "—");
   return out;
 }
+
+/**
+ * Z2 (D-Z02): the seed's placeholder images, so testers see pictures. Flat
+ * initials and geometric art in `prisma/seed-data/media/` — never a photo of
+ * anyone. Uploaded through the real upload path (`lib/db/storage.ts`, so
+ * Cloudinary or Supabase, whichever `storage()` picks) only when storage is
+ * configured and `MEDIA_UPLOADS_ENABLED=true`; each one is skipped when its
+ * row already has a key (resumable). teacher.shared gets a photo at both
+ * branches, which also gives Y16's chosen Downtown photo a picture.
+ */
+export const DEV_Z_MEDIA = {
+  logos: [
+    { branch: "downtown", file: "logo-downtown.png" },
+    { branch: "nasrcity", file: "logo-nasrcity.png" },
+  ],
+  teacherPhotos: [
+    { branch: "downtown", teacher: { key: "hesham" }, file: "teacher-hesham.png" },
+    { branch: "nasrcity", teacher: { key: "hesham" }, file: "teacher-hesham.png" },
+    { branch: "downtown", teacher: { key: "mona" }, file: "teacher-mona.png" },
+    { branch: "downtown", teacher: { email: W_PEOPLE.premium.email }, file: "teacher-amira.png" },
+  ],
+  covers: [
+    { branch: "downtown", classKey: "dt-math-s2", file: "cover-math.png" },
+    { branch: "downtown", classKey: "dt-physics-s3", file: "cover-physics.png" },
+  ],
+  studentPhotos: [
+    { branch: "downtown", studentKey: "dt-youssef", file: "student-youssef.png" },
+    { branch: "downtown", studentKey: "dt-yara", file: "student-yara.png" },
+  ],
+} as const;

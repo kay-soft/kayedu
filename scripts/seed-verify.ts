@@ -38,6 +38,11 @@
  *      locations, revisions, the clash, the year end, the banned account,
  *      support mode, billing, announcements and the note. Y4, Y5 and Y23
  *      seed nothing and print INFO.
+ *  11. (Z2) the placeholder images — only when storage is configured and
+ *      MEDIA_UPLOADS_ENABLED=true (else INFO): both Center 60 logos, four
+ *      teacher photos (teacher.shared at both branches), two Downtown covers,
+ *      two Downtown student photos — each key in its centre's folder, the
+ *      object present in the configured store (a read-only HEAD), audited.
  *
  * X1 also counts a live assistant link as a relationship in section 4's
  * "no relationship at all" check: an assistant-only account (W7a) holds no
@@ -78,6 +83,9 @@ import { seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
 import { nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
+import { mediaUploadsEnabled } from "../lib/media.ts";
+import { storage, storageConfigured, storageDescription } from "../lib/storage/index.ts";
+import { AVATARS_BUCKET, LOGOS_BUCKET, isPathInCenter, type StorageBucket } from "../lib/storage-paths.ts";
 import { parseMapUrl } from "../lib/map-url.ts";
 import { findStudentClashes } from "../lib/student-clashes.ts";
 import { currentYearKey } from "../lib/school-year.ts";
@@ -1718,6 +1726,70 @@ async function main() {
   // ── Y23 ───────────────────────────────────────────────────────────────────
   console.log("  Y23 — the logo");
   console.log("    INFO  nothing seeded (brand files are code)");
+
+  // ── 11. Placeholder images (Z2) — only when storage and uploads are on ──────
+  console.log("");
+  console.log("11. Placeholder images (Z2)");
+  if (!storageConfigured() || !mediaUploadsEnabled()) {
+    console.log(`  INFO  skipped: ${storageConfigured() ? "MEDIA_UPLOADS_ENABLED is not true" : "no file storage configured"} — the seed uploads none then`);
+  } else {
+    console.log(`  storage: ${storageDescription()}`);
+    const stored = async (bucket: StorageBucket, centerId: string, key: string | null | undefined) =>
+      Boolean(key) && isPathInCenter(centerId, key!) && (await storage().lastModified(bucket, key!)) !== null;
+    const audited = async (action: string, entityId: string) => (await prisma.auditLog.count({ where: { action, entityId } })) >= 1;
+
+    for (const slug of [Y_DOWNTOWN, Y_NASR_CITY]) {
+      const center = await prisma.center.findUnique({ where: { slug }, select: { id: true, logoPath: true } });
+      check(
+        `${slug}: a logo, stored privately under the branch, written through center.logo.update`,
+        center !== null && (await stored(LOGOS_BUCKET, center.id, center.logoPath)) && (await audited("center.logo.update", center.id)),
+      );
+    }
+
+    const teacherPhoto = async (local: string, slug: string) => {
+      const user = await yUser(local);
+      const membership = user
+        ? await prisma.membership.findFirst({ where: { userId: user.id, role: "TEACHER", center: { slug } }, select: { id: true, centerId: true, photoKey: true } })
+        : null;
+      check(
+        `${local} has a photo at ${slug} (teacher.photo.update)`,
+        membership !== null && (await stored(AVATARS_BUCKET, membership.centerId, membership.photoKey)) && (await audited("teacher.photo.update", membership.id)),
+      );
+    };
+    await teacherPhoto("teacher.shared", Y_DOWNTOWN);
+    await teacherPhoto("teacher.shared", Y_NASR_CITY);
+    await teacherPhoto("teacher.downtown", Y_DOWNTOWN);
+    await teacherPhoto("teacher.premium", Y_DOWNTOWN);
+    const hesham = await yUser("teacher.shared");
+    const chosen = hesham
+      ? await prisma.teacherPublicProfile.findUnique({ where: { userId: hesham.id }, select: { photoMembership: { select: { photoKey: true, center: { select: { slug: true } } } } } })
+      : null;
+    check("…teacher.shared's chosen public photo (Y16, Downtown) now has a picture", chosen?.photoMembership?.center.slug === Y_DOWNTOWN && Boolean(chosen.photoMembership.photoKey));
+
+    const covers = await prisma.classGroup.findMany({
+      where: { center: { slug: Y_DOWNTOWN }, coverKey: { not: null } },
+      select: { id: true, centerId: true, coverKey: true, subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } },
+    });
+    const coverNames = covers.map((row) => `${row.subject?.nameEn ?? "?"} · ${row.grade?.nameEn ?? "?"}`).sort();
+    check(
+      "Downtown: two class covers — Mathematics · Secondary 2 and Physics · Secondary 3 (classGroup.cover.update)",
+      coverNames.join() === ["Mathematics · Secondary 2", "Physics · Secondary 3"].join() &&
+        (await Promise.all(covers.map(async (row) => (await stored(LOGOS_BUCKET, row.centerId, row.coverKey)) && (await audited("classGroup.cover.update", row.id))))).every(Boolean),
+      coverNames.join(", ") || "none",
+    );
+
+    const youssef = await yUser("student.downtown");
+    const photos = await prisma.studentProfile.findMany({
+      where: { center: { slug: Y_DOWNTOWN }, photoUrl: { not: null }, OR: [{ userId: youssef?.id ?? "" }, { firstName: "Yara", lastName: "Kamel" }] },
+      select: { id: true, centerId: true, photoUrl: true },
+    });
+    check(
+      "Downtown: student.downtown and Yara Kamel have photos, private, short-lived links only (student.photo.update)",
+      photos.length === 2 &&
+        (await Promise.all(photos.map(async (row) => (await stored(AVATARS_BUCKET, row.centerId, row.photoUrl)) && (await audited("student.photo.update", row.id))))).every(Boolean),
+      `${photos.length} found`,
+    );
+  }
 
   console.log(
     failures === 0

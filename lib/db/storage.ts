@@ -1,4 +1,5 @@
-import { storage } from "@/lib/storage";
+// Relative imports (Z2): the seed uploads its placeholder images through this module.
+import { storage } from "../storage/index.ts";
 import {
   AVATARS_BUCKET,
   ID_CARDS_BUCKET,
@@ -15,13 +16,13 @@ import {
   studentPhotoPath,
   teacherPhotoPath,
   type StorageBucket,
-} from "@/lib/storage-paths";
+} from "../storage-paths.ts";
 
 /**
  * Tenant-scoped file access (docs/02-architecture.md §10).
  *
- * SYS: the provider is behind `lib/storage` (`storage()` — today the
- * Supabase adapter); this module never names a provider. It is the policy
+ * SYS: the provider is behind `lib/storage` (`storage()` — Cloudinary when it
+ * is configured, else Supabase Storage, Z2); this module never names a provider. It is the policy
  * layer every caller uses: keys built here, re-checked against the centre,
  * uploads typed by their bytes — then handed to the provider.
  *

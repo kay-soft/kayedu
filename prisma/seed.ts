@@ -130,6 +130,7 @@ import {
 import { cardLayoutDocumentSchema } from "../lib/validation/settings.ts";
 import { ADDRESS_MAX, parseMapUrl } from "../lib/map-url.ts";
 import { MAX_TEACHER_VISIBILITY_DAYS } from "../lib/db/visibility.ts";
+import { seedMedia } from "./seed-data/z-media.ts";
 
 import { SeedAuth, offlineAuth, projectRefOf, runAuthPreflight, type AuthPort } from "./seed-data/auth.ts";
 import { productionTargetReason } from "./seed-data/production-refs.ts";
@@ -2814,6 +2815,22 @@ async function main() {
     today,
     fullYearEnd: terms.FULL.endDate,
     local: mode === "local",
+  });
+
+  // Z2 — placeholder images (logos, teacher photos, covers, student photos)
+  // once every account and class exists; skipped unless storage and uploads are on.
+  await seedMedia({
+    prisma,
+    line,
+    local: mode === "local",
+    branches: centres.map((ctx) => ({
+      key: ctx.branch.key,
+      centerId: ctx.center.id,
+      actorId: ctx.actorId,
+      teacherIds: ctx.teacherIds,
+      classes: ctx.classes.map((row) => ({ key: row.def.key, id: row.group.id })),
+      students: ctx.students.map((row) => ({ key: row.key, profileId: row.profileId })),
+    })),
   });
 
   // The deactivation of a class comes last: its history stays, its future goes.

@@ -37,7 +37,8 @@ If the docs are silent on something that touches **money, permissions, or tenant
 
 ## Stack
 - **Next.js (App Router) + TypeScript** — one language front to back
-- **PostgreSQL via Supabase** (Auth + Storage + Postgres), **Prisma v6** ORM
+- **PostgreSQL via Supabase** (Auth + Postgres; Storage as the fallback file store), **Prisma v6** ORM
+- **Cloudinary** for every stored image and ID card since Z2 — private objects, 10-minute signed download links, behind `lib/storage` only (`docs/02-architecture.md` §10)
 - **Vercel** hosting, Frankfurt region
 - **shadcn/ui + Tailwind** (base-nova style, `rtl: true`), **next-intl** for AR/EN + RTL
 

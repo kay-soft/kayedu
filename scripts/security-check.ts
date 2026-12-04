@@ -1414,12 +1414,24 @@ async function main() {
     return [[`client import closures reaching server-only modules: ${leaks.length === 0 ? "none" : leaks.slice(0, 5).join("; ")}`, leaks.length === 0]];
   });
 
-  await assertSec("SYS-STORAGE", "one storage seam: only the adapter talks to the provider, every file stays private (SYS)", () => {
+  await assertSec("SYS-STORAGE", "one storage seam: only the selected adapter talks to its provider, every file stays private (SYS, Z2)", () => {
     const files = [...walk("app"), ...walk("components"), ...walk("lib")];
+    // Z2: imports are resolved (the `@/` alias and relative paths alike), so a
+    // relative import cannot slip past a check that used to match the alias only.
+    const importsOf = (file: string): string[] =>
+      [...read(file).matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/g)].map(([, spec]) => {
+        const path = spec.startsWith("@/")
+          ? spec.slice(2)
+          : spec.startsWith(".")
+            ? join(dirname(file), spec).split("\\").join("/")
+            : `pkg:${spec}`;
+        return path.replace(/\.(ts|tsx|js)$/, "").replace(/\/index$/, "");
+      });
+    const importers = (target: string, among = files) => among.filter((file) => importsOf(file).includes(target)).sort();
     const callsStorageApi = files.filter((file) => /\.storage\s*\.\s*from\(/.test(read(file)));
-    const importsAdmin = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin["']/.test(read(file)));
-    const importsAdapter = files.filter((file) => /from\s+["']@\/lib\/storage\/supabase["']/.test(read(file)));
+    const importsAdmin = importers("lib/supabase/admin");
     const facade = read("lib/db/storage.ts");
+    const facadeCode = facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     // G2 (OD-14): the one extra importer. F2's ALLOW_UNVERIFIED_EMAIL_CHANGE path
     // sets an email through the admin API; remove it together with the flag in M20.
     const extraAdminImporter = "app/[locale]/account/actions.ts";
@@ -1432,7 +1444,16 @@ async function main() {
     const unexpectedAdminImporters = importsAdmin.filter(
       (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
     );
-    const wrapperImporters = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin-auth["']/.test(read(file)));
+    const wrapperImporters = importers("lib/supabase/admin-auth");
+    // Z2 (D-Z02): Cloudinary is the second adapter. Nothing but it may import the
+    // SDK or read its secret — in the app, the scripts or the seed.
+    const everywhere = [...files, ...walk("scripts"), ...walk("prisma"), "proxy.ts", "instrumentation.ts", "next.config.ts", "prisma.config.ts"].filter(
+      (file) => file !== "scripts/security-check.ts",
+    );
+    const sdkImporters = importers("pkg:cloudinary", everywhere);
+    const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const secretReaders = everywhere.filter((file) => /CLOUDINARY_API_SECRET/.test(code(file))).sort();
+    const cloudinaryAdapter = read("lib/storage/cloudinary.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
@@ -1443,8 +1464,26 @@ async function main() {
         `${adminAuthWrapper} is imported only by the platform-admin console, app/[locale]/(admin)/ (${wrapperImporters.join(", ") || "none"})`,
         wrapperImporters.every((file) => file.startsWith("app/[locale]/(admin)/")) && !/\.storage\s*\./.test(read(adminAuthWrapper)),
       ],
-      ["only lib/storage/index.ts picks the adapter", importsAdapter.length === 1 && importsAdapter[0] === "lib/storage/index.ts"],
-      ["the tenant-scoped API reaches the provider only through storage()", /from "@\/lib\/storage"/.test(facade) && !/supabase/i.test(facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""))],
+      [
+        `each adapter (Supabase, Cloudinary) is imported only by lib/storage/index.ts, the one switch (${[...importers("lib/storage/supabase"), ...importers("lib/storage/cloudinary")].join(", ") || "none"})`,
+        importers("lib/storage/supabase").join() === "lib/storage/index.ts" && importers("lib/storage/cloudinary").join() === "lib/storage/index.ts",
+      ],
+      [`only lib/storage/cloudinary.ts imports the cloudinary SDK (${sdkImporters.join(", ") || "none"})`, sdkImporters.join() === "lib/storage/cloudinary.ts"],
+      [`only lib/storage/cloudinary.ts reads CLOUDINARY_API_SECRET, and nothing names a NEXT_PUBLIC_ Cloudinary variable (${secretReaders.join(", ") || "none"})`, secretReaders.join() === "lib/storage/cloudinary.ts" && !everywhere.some((file) => /NEXT_PUBLIC_CLOUDINARY/.test(read(file)))],
+      [
+        "the tenant-scoped API reaches the provider only through storage() and names no provider",
+        importsOf("lib/db/storage.ts").includes("lib/storage") && /\bstorage\(\)\./.test(facadeCode) && !/supabase|cloudinary/i.test(facadeCode),
+      ],
+      [
+        "Cloudinary objects are private: uploaded type \"private\", never public delivery, an upload preset or a delivery-URL builder",
+        /type:\s*"private"/.test(cloudinaryAdapter) &&
+          !/type:\s*"(upload|authenticated)"/.test(cloudinaryAdapter) &&
+          !/upload_preset|unsigned_upload|\.url\(|secure_url|getPublicUrl/.test(cloudinaryAdapter),
+      ],
+      [
+        "a Cloudinary link is a private download URL with an expiry, from the caller's TTL",
+        /private_download_url\(/.test(cloudinaryAdapter) && /expires_at:\s*Math\.floor\(Date\.now\(\) \/ 1000\) \+ ttlSeconds/.test(cloudinaryAdapter) && /signedUrl\(bucket, key, ttlSeconds\)/.test(cloudinaryAdapter),
+      ],
       ["a browser gets a file only as a short-lived signed URL", /SIGNED_URL_TTL_SECONDS = 60 \* 10/.test(facade) && !/getPublicUrl/.test(files.map(read).join("\n"))],
     ];
   });
