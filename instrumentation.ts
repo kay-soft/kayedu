@@ -1,11 +1,32 @@
+import type { Instrumentation } from "next";
+
 /**
- * Server start-up hook (Next.js instrumentation). One job today: the SEC-2a
- * production auth guard — a production deployment refuses to start when
- * Supabase auto-confirms sign-ups or REQUIRE_EMAIL_CONFIRMATION is not "true"
- * (lib/auth/production-guard.ts). A no-op everywhere else.
+ * Server start-up hook (Next.js instrumentation). Two jobs:
+ *
+ * - `register`: the SEC-2a production auth guard — a production deployment
+ *   refuses to start when Supabase auto-confirms sign-ups or
+ *   REQUIRE_EMAIL_CONFIRMATION is not "true" (lib/auth/production-guard.ts),
+ *   plus Z1's non-fatal NEXT_PUBLIC_APP_URL warning. A no-op elsewhere.
+ * - `onRequestError` (Z1, D-Z01): one greppable line per server-side failure —
+ *   the route *pattern*, the kind of work, the error's class and its digest —
+ *   so the digest a broken page carries (`data-dgst`, the error boundary's
+ *   report) leads straight to the failing route in the Vercel log. Next prints
+ *   the error and its stack itself; this line adds the route. Never the
+ *   request's path, query, headers or the error's message: those can carry a
+ *   person's data.
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { enforceProductionAuthSettings } = await import("./lib/auth/production-guard");
   await enforceProductionAuthSettings();
 }
+
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
+  const digest = typeof error === "object" && error !== null && "digest" in error ? String(error.digest) : "none";
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = typeof error === "object" && error !== null && "code" in error ? ` code=${String(error.code)}` : "";
+  console.error(
+    `[kayedu] request error route=${context.routePath} type=${context.routeType} method=${request.method} ` +
+      `digest=${digest} error=${name}${code}`,
+  );
+};

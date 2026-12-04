@@ -25,7 +25,7 @@ export default function LocaleError({
     <div className="flex min-h-dvh flex-col bg-canvas text-text-primary">
       <PublicHeader />
       <main className="flex-1">
-        <ErrorState error={error} reset={reset} homeHref={`/${locale}`} />
+        <ErrorState boundary="[locale]" error={error} reset={reset} homeHref={`/${locale}`} />
       </main>
     </div>
   );

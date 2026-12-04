@@ -68,6 +68,7 @@ import { join, relative } from "node:path";
 import ts from "typescript";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope } from "../lib/auth/branch-scope.ts";
+import { ERROR_BOUNDARIES } from "../lib/error-boundaries.ts";
 import { centerInitial, nameInitial, personInitials } from "../lib/initials.ts";
 import { mergeFilterParams } from "../lib/ui/url-filter-params.ts";
 import { readSource } from "./lib/source.ts";
@@ -717,6 +718,27 @@ function checkRouteGroupBoundaries() {
     `Every route group has error.tsx and not-found.tsx (${groups.length} groups)`,
     groups.length > 0 && missing.length === 0,
     missing.join(", "),
+  );
+
+  // Z1 (D-Z01): every boundary reports itself to the server log under its own name.
+  const boundaries = [
+    { name: "[locale]", file: join(base, "error.tsx") },
+    ...groups.map((group) => ({ name: group, file: join(base, group, "error.tsx") })),
+  ].filter(({ file }) => existsSync(file));
+  const unnamed = boundaries
+    .filter(({ name, file }) => !readSource(file).includes(`<ErrorState boundary="${name}"`))
+    .map(({ name }) => name);
+  const listed = [...ERROR_BOUNDARIES].sort().join();
+  check(
+    `Every error.tsx passes its own boundary name to ErrorState, and ERROR_BOUNDARIES lists exactly them (${boundaries.length})`,
+    unnamed.length === 0 && listed === boundaries.map(({ name }) => name).sort().join(),
+    unnamed.length > 0 ? `unnamed: ${unnamed.join(", ")}` : `list: ${listed}`,
+  );
+  const state = stripComments(readSource(join(ROOT, "components/shared/error-state.tsx")));
+  check(
+    "ErrorState reports the boundary, digest and error class (never the message) to the server once per error",
+    /reportBoundaryErrorAction\(\{ boundary, digest: error\.digest, name: error\.name \}\)/.test(state) &&
+      /\}, \[boundary, error\]\)/.test(state),
   );
 }
 

@@ -15,5 +15,5 @@ export default function StudentError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(student)" error={error} reset={reset} />;
 }

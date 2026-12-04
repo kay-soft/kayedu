@@ -55,6 +55,13 @@ const nextConfig: NextConfig = {
   // click; the e2e suite runs its dev server with KAYEDU_E2E=1 (playwright.config.ts,
   // docs/staging.md §6). A normal `npm run dev` keeps it.
   ...(process.env.KAYEDU_E2E === "1" ? { devIndicators: false as const } : {}),
+  experimental: {
+    // Z1: Next's default ("security") makes `next dev` and `next build` stop on
+    // an advisory notice under an agent, so every other start failed in the
+    // Y-batch. Advisories are tracked with `npm audit` and upgraded on purpose
+    // (docs/deploy-vercel.md §6) instead.
+    agentUpgrade: false,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

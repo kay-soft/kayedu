@@ -14,5 +14,5 @@ export default function AuthError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  return <ErrorState error={error} reset={reset} />;
+  return <ErrorState boundary="(auth)" error={error} reset={reset} />;
 }
