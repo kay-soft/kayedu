@@ -28,31 +28,57 @@ import { cn } from "@/lib/utils";
  * scroll is why the session page no longer uses it — its receipt's lower
  * sections must be reachable by the page's own scroll. Use `stickySide` only
  * for a side column that is short.
+ *
+ * **`split` (Y4, docs/04 §15; the default moved to `xl` in Y23).** Where the
+ * two columns start: `xl` (the default) or `lg`. At 1024–1279px (a 1280px
+ * screen at 125% zoom) a third of the content is ~230px, too narrow for a
+ * card, so there the side cards sit **under** the main column in a two-up
+ * grid instead of squeezing beside it. Y4 did this for the class page alone;
+ * the session, student, teacher and workspace-session pages had the same
+ * clipped third, so Y23 made `xl` the rule. `lg` stays available for a page
+ * whose side column is only a line or two.
  */
 export function DetailLayout({
   main,
   side,
   below,
   stickySide,
+  split = "xl",
   className,
 }: {
   main: ReactNode;
   side: ReactNode;
   below?: ReactNode;
   stickySide?: boolean;
+  split?: "lg" | "xl";
   className?: string;
 }) {
+  const xl = split === "xl";
   return (
     <div className={cn("flex flex-col gap-6", className)}>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+      <div
+        className={cn(
+          "grid gap-6",
+          xl
+            ? "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:items-start"
+            : "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-6">{main}</div>
         <aside
           className={cn(
             "flex min-w-0 flex-col gap-6",
+            // Under the main column (before the split) the side cards share rows.
+            // At xl the column stretches its cards again: `items-start` in a flex
+            // column shrinks a card to its content, and a card whose rows are
+            // container queries (DetailRow, @container) then collapses to a sliver.
+            xl && "md:grid md:grid-cols-2 md:items-start xl:flex xl:flex-col xl:items-stretch",
             // The padding/negative margin give the cards' ring room inside the
             // scroll box, which would otherwise clip it.
             stickySide &&
-              "lg:sticky lg:top-24 lg:-m-1 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:p-1",
+              (xl
+                ? "xl:sticky xl:top-24 xl:-m-1 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto xl:p-1"
+                : "lg:sticky lg:top-24 lg:-m-1 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:p-1"),
             // U2 — printed, the column is never a capped scroll box: a page
             // prints every card in full.
             stickySide && "print:static print:m-0 print:max-h-none print:overflow-visible print:p-0",

@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 // Next, so what a new branch profile is seeded with is the REAL rule.
 import { centerGradeById } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { gradeChangeBlockers, recordSelfGradeChange, type GradeChangeBlocker } from "./school-year.ts";
 
 /**
  * The student's own study details (F4, docs/00 §4.3 "Study details",
@@ -19,27 +20,47 @@ import { writeAuditRow } from "./audit-row.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export type AccountGradeResult = { ok: true; gradeId: string | null } | { ok: false; error: "notFound" };
+export type AccountGradeResult =
+  | { ok: true; gradeId: string | null }
+  | { ok: false; error: "notFound" }
+  | { ok: false; error: "classesRunning"; blockers: GradeChangeBlocker[] };
 
 /**
  * Sets (or clears) the caller's own account grade. A grade the platform has
  * deactivated can be kept but not newly chosen (R8, as everywhere). Touches
  * `User.gradeId` and nothing else — no branch record, no enrolment.
+ *
+ * Y18 (D-Y18): refused while the student has ACTIVE enrolments in running
+ * classes (active, not ended) of the **current** account grade —
+ * `classesRunning`, with the list, so the page can offer Leave class for each.
+ * A change also answers the current year-end prompt of the new grade's system
+ * (`recordSelfGradeChange`, CHANGED), on the same transaction.
  */
 export async function setAccountGrade(
   db: PrismaClient,
   userId: string,
   gradeId: string | null,
+  now: Date = new Date(),
+  /** Y19 (D-Y19): runs on the change's own transaction, only when the grade changed — the platform admin's audit row. */
+  onChanged?: (tx: Prisma.TransactionClient, from: string | null) => Promise<void>,
 ): Promise<AccountGradeResult> {
   const user = await db.user.findUnique({ where: { id: userId }, select: { gradeId: true } });
   if (!user) return { ok: false, error: "notFound" };
-  if (gradeId !== null && gradeId !== user.gradeId) {
+  if (gradeId === user.gradeId) return { ok: true, gradeId };
+  if (gradeId !== null) {
     const grade = await db.catalogGrade.findFirst({ where: { id: gradeId, active: true }, select: { id: true } });
     if (!grade) return { ok: false, error: "notFound" };
   }
-  if (gradeId === user.gradeId) return { ok: true, gradeId };
-  await db.user.update({ where: { id: userId }, data: { gradeId } });
-  return { ok: true, gradeId };
+  const blockers = await gradeChangeBlockers(db, userId, user.gradeId, now);
+  if (blockers.length > 0) return { ok: false, error: "classesRunning", blockers };
+  return db.$transaction(async (tx): Promise<AccountGradeResult> => {
+    // Only from the grade the rule was checked against: a concurrent change is refused, not overwritten.
+    const changed = await tx.user.updateMany({ where: { id: userId, gradeId: user.gradeId }, data: { gradeId } });
+    if (changed.count !== 1) return { ok: false, error: "notFound" };
+    await recordSelfGradeChange(tx, userId, gradeId, now);
+    if (onChanged) await onChanged(tx, user.gradeId);
+    return { ok: true, gradeId };
+  });
 }
 
 export type DeclaredParent = {

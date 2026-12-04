@@ -48,6 +48,7 @@ import { createClassWithSessions } from "../../lib/db/class-sessions.ts";
 import { createPerson } from "../../lib/db/identity.ts";
 import { recordPayment, voidPayment } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
+import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { claimStudentCode } from "../../lib/db/students.ts";
@@ -78,9 +79,10 @@ import {
   DISCOVER_STUDENT,
   EXPIRED_WORKSPACE,
   PREMIUM_DOWNTOWN_CLASS,
-  PREMIUM_SEED_DAYS,
+  DEV_Y_BILLING,
   PREMIUM_WORKSPACE,
   W_PEOPLE,
+  MULTI_DEFAULT_EXPERIENCE,
   type PersonDef,
   type WorkspaceClassDef,
 } from "./plan.ts";
@@ -131,19 +133,33 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
 // ── Premium ─────────────────────────────────────────────────────────────────
 
 /**
- * teacher.premium: granted once, through the W6 writer acting as the seeded
- * platform admin, about a year ahead of this run. Any stored end (a re-run,
- * or an admin's change while testing) is left alone — never re-granted.
+ * teacher.premium: premium comes from one recorded premium payment (Y21,
+ * D-Y21) — `recordPremiumPayment` for `DEV_Y_BILLING.premiumMonths` months at
+ * the seeded price, as the seeded platform admin, which grants premium to the
+ * period's last day **through the W6 writer** (`grantPremium`) and audits both.
+ * Any stored end (a re-run, or an admin's change while testing) is left alone
+ * — never re-granted, and no payment is invented for it.
  */
 async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
   const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumUntil: true } });
   if (user.premiumUntil !== null) {
-    return `premium already set (until ${user.premiumUntil.toISOString().slice(0, 10)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
+    return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
-  const endDay = dateKey(addDays(todayInTimezone(TZ, ctx.now), PREMIUM_SEED_DAYS));
-  const granted = await grantPremium(ctx.prisma, { actorUserId: ctx.adminId, userId, endDay });
-  if (!granted.ok) failed("grant premium to teacher.premium", granted);
-  return `premium granted through ${endDay}`;
+  const price = (await premiumMonthlyPrice(ctx.prisma)) ?? DEV_Y_BILLING.premiumMonthlyPrice;
+  const paid = await recordPremiumPayment(ctx.prisma, {
+    actorUserId: ctx.adminId,
+    userId,
+    payment: {
+      months: DEV_Y_BILLING.premiumMonths,
+      amount: price * DEV_Y_BILLING.premiumMonths,
+      method: "BANK_TRANSFER",
+      reference: null,
+      paidAt: dateKey(todayInTimezone(TZ, ctx.now)),
+    },
+    now: ctx.now,
+  });
+  if (!paid.ok) failed("record teacher.premium's premium payment", paid);
+  return `premium paid for ${DEV_Y_BILLING.premiumMonths} months, through ${paid.periodTo}`;
 }
 
 // ── People and Downtown records ─────────────────────────────────────────────
@@ -208,7 +224,8 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
     const user =
       (await ctx.prisma.user.findUnique({ where: { email } })) ??
       (await createPerson(
-        { firstName: person.firstName, lastName: person.lastName, email, phone: phone.raw, altPhone: null, locale: person.arabicScript ? "ar" : "en" },
+        { firstName: person.firstName, lastName: person.lastName, email, phone: phone.raw, altPhone: null, locale: "en" }, // Y1 (D-Y01): every seeded account is English
+
         ctx.prisma,
       ));
     const profileId = await ensureDowntownProfile(ctx, {
@@ -461,7 +478,7 @@ async function ensureFixedAssistantInvite(ctx: Ctx, teacherUserId: string): Prom
     }
     // Direct update of the expiry only (the renewal of a waiting dev code; no writer renews an invite).
     await ctx.prisma.assistantInvite.update({ where: { id: found.id }, data: { expiresAt } });
-    return `${label}: waiting, expiry renewed to ${expiresAt.toISOString().slice(0, 10)}`;
+    return `${label}: waiting, expiry renewed to ${dateKey(expiresAt)}`;
   }
   if ((await assistantSlotsInUse(ctx.prisma, teacherUserId, ctx.now)) >= ASSISTANT_LIMITS.slotsPerTeacher) {
     return `${label}: skipped — the teacher's five slots are in use`;
@@ -481,7 +498,7 @@ async function ensureFixedAssistantInvite(ctx: Ctx, teacherUserId: string): Prom
     entityId: invite.id,
     after: { preset: "CO_TEACHER", expiresAt: expiresAt.toISOString() },
   });
-  return `${label}: created (CO_TEACHER), waiting until ${expiresAt.toISOString().slice(0, 10)}`;
+  return `${label}: created (CO_TEACHER), waiting until ${dateKey(expiresAt)}`;
 }
 
 async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: string, studentProfileId: string): Promise<string> {
@@ -494,7 +511,7 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
     if (!waiting(found)) return `${label}: ${found.usedAt ? "used" : "revoked"} — left as it is`;
     // Direct update of the expiry only (the renewal of a waiting dev code).
     await ctx.prisma.workspaceShareCode.update({ where: { id: found.id }, data: { expiresAt } });
-    return `${label}: waiting, expiry renewed to ${expiresAt.toISOString().slice(0, 10)}`;
+    return `${label}: waiting, expiry renewed to ${dateKey(expiresAt)}`;
   }
   const profile = await ctx.prisma.studentProfile.findFirst({
     where: { centerId, id: studentProfileId },
@@ -519,7 +536,7 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
     entityId: row.id,
     after: { studentProfileId, expiresAt: expiresAt.toISOString() },
   });
-  return `${label}: created, waiting until ${expiresAt.toISOString().slice(0, 10)}`;
+  return `${label}: created, waiting until ${dateKey(expiresAt)}`;
 }
 
 // ── Workspaces ──────────────────────────────────────────────────────────────
@@ -930,6 +947,14 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     await prisma.familyLink.create({ data: { parentUserId: multiId, studentUserId: child.id, status: "ACTIVE", source: "STUDENT_INVITE" } });
   }
   line(`  multi.experience: TEACHER + student at Downtown, parent of student.new (${link ? `link ${link.status}` : "link created"})`);
+  // Y3 (D-Y03): a default view (Teacher), so it can be seen and removed. The
+  // person's own preference column (its writer is a Server Action); set only
+  // while none is stored, so a tester's choice survives a re-run.
+  const defaulted = await prisma.user.updateMany({
+    where: { id: multiId, defaultExperienceKey: null },
+    data: { defaultExperienceKey: MULTI_DEFAULT_EXPERIENCE },
+  });
+  line(`  multi.experience: default view ${defaulted.count ? `set to ${MULTI_DEFAULT_EXPERIENCE}` : "already set — left"}`);
 
   // ── teacher.premium's workspace ───────────────────────────────────────────
   const wsId = await ensureWorkspace(ctx, premiumId, PREMIUM_WORKSPACE.name, ctx.now);
@@ -1110,7 +1135,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
     line("  teacher.expired: premium was revoked by hand — nothing more is written");
     return;
   } else {
-    premiumState = `premium ${isPremium(user, ctx.now) ? "active (changed by hand)" : `lapsed (ended ${user.premiumUntil.toISOString().slice(0, 10)})`} — left as it is`;
+    premiumState = `premium ${isPremium(user, ctx.now) ? "active (changed by hand)" : `lapsed (ended ${dateKey(user.premiumUntil)})`} — left as it is`;
   }
 
   const wsId = await ensureWorkspace(ctx, expiredId, def.name, tick(1));

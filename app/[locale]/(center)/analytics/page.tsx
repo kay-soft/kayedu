@@ -1,4 +1,4 @@
-import { Banknote, GraduationCap, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
+import { BadgePercent, Banknote, GraduationCap, NotebookText, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { BranchRevenueTable } from "@/app/[locale]/(center)/analytics/branch-revenue-table";
@@ -24,19 +24,25 @@ import { can } from "@/lib/auth/permissions";
 import { roleForExperience } from "@/lib/auth/relations";
 import { loadPermissionGrants } from "@/lib/db/permissions";
 import {
+  discountsByStaff,
+  discountTotals,
   expenseTotals,
   revenueByTeacher,
   revenueTotals,
   studentCounts,
   teacherCounts,
+  workbookSalesTotals,
 } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
+import { actorNames } from "@/lib/db/payments";
 import {
+  discountTotalsRollup,
   expenseTotalsRollup,
   revenueByBranch,
   revenueTotalsRollup,
   studentCountsRollup,
   teacherCountsRollup,
+  workbookSalesTotalsRollup,
 } from "@/lib/db/organizations";
 import { scoped } from "@/lib/db/scoped";
 import {
@@ -151,7 +157,7 @@ export default async function AnalyticsPage({
                 ? teacherVisibilityWindowFloor({ isPlatformAdmin: ctx.isPlatformAdmin, settings }, now)
                 : visibilityWindowFloor({ isPlatformAdmin: ctx.isPlatformAdmin, settings }, now),
             );
-            return { branch, range: { from: start, to: end } };
+            return { branch, range: { from: start, to: end }, timeZone: centreTimeZone(settings) };
           }),
         )
       ).filter((row): row is NonNullable<typeof row> => row !== null)
@@ -159,7 +165,7 @@ export default async function AnalyticsPage({
   const rollupBranchIds = rollupBranches?.map((row) => row.branch.id) ?? null;
   const rollupRanges = new Map(rollupBranches?.map((row) => [row.branch.id, row.range]) ?? []);
 
-  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch] =
+  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, byStaff, workbooks] =
     await Promise.all([
       rollupBranchIds
         ? revenueTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
@@ -180,9 +186,27 @@ export default async function AnalyticsPage({
       rollupBranchIds
         ? revenueByBranch(prisma, rollupBranches!.map((row) => row.branch), rollupRanges)
         : Promise.resolve([]),
+      // Y11 (D-Y11 item 8) — the Discounts line, from the frozen columns. The
+      // by-staff list is one branch's (names are that branch's staff).
+      rollupBranchIds
+        ? discountTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
+        : discountTotals(prisma, centerId, range, filters.teacherId),
+      rollupBranchIds ? Promise.resolve([]) : discountsByStaff(prisma, centerId, range, filters.teacherId),
+      // Y13 (D-Y13 item 5) — workbook sales from their frozen snapshots, each
+      // branch on its own calendar day; the branch share is branch revenue.
+      rollupBranches
+        ? workbookSalesTotalsRollup(
+            prisma,
+            rollupBranches.map((row) => ({ id: row.branch.id, timeZone: row.timeZone })),
+            rollupRanges,
+            filters.teacherId,
+          )
+        : workbookSalesTotals(prisma, centerId, range, timeZone, filters.teacherId),
     ]);
+  const staffNames = await actorNames(prisma, centerId, byStaff.map((row) => row.userId));
 
-  const net = revenue.centerShare - expenses.total;
+  // Net: the branch's share of sessions and of workbook sales, less expenses (D-Y13 item 5).
+  const net = revenue.centerShare + workbooks.branchShare - expenses.total;
   const daysInRange =
     from && to ? Math.max(1, Math.round((to.getTime() - from.getTime()) / 86_400_000) + 1) : null;
   const avgPerPayment = revenue.paymentCount > 0 ? Math.round(revenue.collected / revenue.paymentCount) : 0;
@@ -301,9 +325,15 @@ export default async function AnalyticsPage({
                 label={t("revenue.net")}
                 value={formatMoney(net, locale)}
                 icon={net < 0 ? <TrendingDown className="size-4" /> : <TrendingUp className="size-4" />}
-                zero={noRevenue && expenses.total === 0}
+                zero={noRevenue && expenses.total === 0 && workbooks.sales === 0}
                 zeroLabel={t("zeroHint")}
-                hint={filters.teacherId ? t("revenue.branchWide") : undefined}
+                hint={
+                  filters.teacherId
+                    ? t("revenue.branchWide")
+                    : workbooks.branchShare > 0
+                      ? t("revenue.netWithWorkbooks")
+                      : undefined
+                }
               />
             </>
           ) : null}
@@ -324,6 +354,88 @@ export default async function AnalyticsPage({
           ) : null}
         </StatGrid>
         </PageSection>
+
+        {/* Y11 — discounts given in the period: the total, who bore them, and
+            who gave them (the guard against a discount recorded while full
+            cash was taken). Only when there is one. */}
+        {discounts.count > 0 ? (
+          <PageSection
+            title={t("discounts.title")}
+            description={t("discounts.description", { count: discounts.count })}
+          >
+            <StatGrid count={3}>
+              <StatCard
+                label={t("discounts.total")}
+                value={formatMoney(discounts.total, locale)}
+                hint={t("discounts.gross", { amount: formatMoney(discounts.gross, locale) })}
+                icon={<BadgePercent className="size-4" />}
+              />
+              <StatCard label={t("discounts.branch")} value={formatMoney(discounts.centerPart, locale)} />
+              <StatCard label={t("discounts.teacher")} value={formatMoney(discounts.teacherPart, locale)} />
+            </StatGrid>
+            {byStaff.length > 0 ? (
+              <Card>
+                <CardContent className="flex flex-col gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-text-primary">{t("discounts.byStaffTitle")}</h3>
+                    <p className="text-xs text-text-secondary">{t("discounts.byStaffHint")}</p>
+                  </div>
+                  {/* Stacked rows at every width (docs/04 §6: no horizontal scroll). */}
+                  <ul className="flex flex-col divide-y divide-border-subtle">
+                    {byStaff.map((row) => {
+                      const name = staffNames.get(row.userId);
+                      return (
+                        <li key={row.userId} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                          <span className="min-w-0 break-words font-medium text-text-primary">
+                            {name ? fullName(name) : t("discounts.unknownStaff")}
+                          </span>
+                          <span className="flex flex-wrap items-baseline gap-x-3 text-text-secondary">
+                            <span>{t("discounts.staffCount", { count: row.count })}</span>
+                            <span className="font-semibold tabular-nums text-text-primary">
+                              {formatMoney(row.total, locale)}
+                            </span>
+                          </span>
+                          <span className="basis-full text-xs text-text-muted">
+                            {t("discounts.staffParts", {
+                              branch: formatMoney(row.centerPart, locale),
+                              teacher: formatMoney(row.teacherPart, locale),
+                            })}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </CardContent>
+              </Card>
+            ) : null}
+          </PageSection>
+        ) : null}
+
+        {/* Y13 — workbook sales in the period: the total and, for whoever
+            sees profit, the two frozen shares. Only when there is one. */}
+        {workbooks.sales > 0 ? (
+          <PageSection
+            title={t("workbooks.title")}
+            description={t("workbooks.description", {
+              count: workbooks.copies,
+              countLabel: formatNumber(workbooks.copies, locale),
+            })}
+          >
+            <StatGrid count={showProfit ? 3 : 1}>
+              <StatCard
+                label={t("workbooks.total")}
+                value={formatMoney(workbooks.total, locale)}
+                icon={<NotebookText className="size-4" />}
+              />
+              {showProfit ? (
+                <>
+                  <StatCard label={t("workbooks.branchShare")} value={formatMoney(workbooks.branchShare, locale)} />
+                  <StatCard label={t("workbooks.teacherShare")} value={formatMoney(workbooks.teacherShare, locale)} />
+                </>
+              ) : null}
+            </StatGrid>
+          </PageSection>
+        ) : null}
 
         {/* Two cards about students, three about teachers — five in one
             four-wide grid stranded a single tile on its own row. */}

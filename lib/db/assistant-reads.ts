@@ -105,3 +105,37 @@ export async function assistantClassDetail(
 }
 
 export type AssistantClassDetail = NonNullable<Awaited<ReturnType<typeof assistantClassDetail>>>;
+
+/**
+ * Y10 (D-Y10) — "My classes" (the teacher's Classes page, and the same rows
+ * for their assistant): the teacher's classes at one branch (`assistantClassList`,
+ * names-only selects), each with its **next session** — the earliest SCHEDULED
+ * session of the class on or after `today` (the branch's day), not moved away,
+ * not closed — read in one query for every class. One branch per call; the
+ * pages union them in memory (rule 1).
+ */
+export async function teacherClassOverview(
+  db: Db,
+  input: { centerId: string; teacherUserId: string; today: Date },
+) {
+  const classes = await assistantClassList(db, input);
+  const next =
+    classes.length === 0
+      ? []
+      : await db.session.findMany({
+          where: scopedWhere(input.centerId, {
+            classGroupId: { in: classes.map((row) => row.id) },
+            date: { gte: input.today },
+            status: "SCHEDULED" as const,
+            closedAt: null,
+            ...NOT_MOVED_SESSION,
+          }),
+          select: { id: true, classGroupId: true, date: true, startTime: true, endTime: true },
+          orderBy: [{ classGroupId: "asc" }, { date: "asc" }, { startTime: "asc" }],
+          distinct: ["classGroupId"],
+        });
+  const nextByClass = new Map(next.map((row) => [row.classGroupId, row]));
+  return classes.map((row) => ({ ...row, nextSession: nextByClass.get(row.id) ?? null }));
+}
+
+export type TeacherClassOverviewRow = Awaited<ReturnType<typeof teacherClassOverview>>[number];

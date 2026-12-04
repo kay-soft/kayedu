@@ -3,11 +3,14 @@ import { z } from "zod";
 // Relative imports on purpose — `npm run check:admin` exercises the real
 // schemas outside the Next.js runtime (same reasoning as
 // lib/validation/settings.ts).
-import { localeSchema } from "./auth.ts";
+import { localeSchema, personName } from "./auth.ts";
+import { optionalPhone } from "./phone-schema.ts";
+import { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS } from "../admin-user-filters.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
 import { premiumEndDayError } from "../auth/premium.ts";
+import { SUPPORT_REASON_MAX } from "../support-mode.ts";
 import { visibilityWindowField } from "./settings.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
@@ -31,13 +34,20 @@ const optionalText = (max: number) =>
 
 const centerName = z.string().trim().min(1, "required").max(120, "tooLong");
 
+/**
+ * Y16 (D-Y16): `/explore/teachers/<id>` is a teacher's public profile, so a
+ * branch may not take a slug that would sit on the same path.
+ */
+export const RESERVED_BRANCH_SLUGS: readonly string[] = ["teachers", "revisions"];
+
 const slug = z
   .string()
   .trim()
   .toLowerCase()
   .min(2, "invalidSlug")
   .max(60, "invalidSlug")
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "invalidSlug");
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "invalidSlug")
+  .refine((value) => !RESERVED_BRANCH_SLUGS.includes(value), "invalidSlug");
 
 const themeColor = z
   .string()
@@ -176,6 +186,14 @@ const catalogShareEgp = z
   .transform((value) => (value === "" ? 0 : parseEgpToPiastres(value, MAX_PRICE_PIASTRES)))
   .refine((value): value is number => value !== null, "invalidAmount");
 
+/** Y18 — a year-end part: "" (the "none" option) is null; whether the pair is a real day is the authority's call. */
+const catalogYearEndPart = z
+  .string()
+  .trim()
+  .default("")
+  .refine((value) => value === "" || /^[0-9]{1,2}$/.test(value), "invalidYearEnd")
+  .transform((value) => (value === "" ? null : Number(value)));
+
 const catalogEntryFields = {
   locale: localeSchema,
   kind: catalogKind,
@@ -189,6 +207,9 @@ const catalogEntryFields = {
     .optional()
     .transform((value) => (value && value.length > 0 ? value : null)),
   defaultFixedCenterShare: catalogShareEgp,
+  /** Y18 — an education system's school-year end (month 1–12, day 1–31; both empty = none). */
+  yearEndMonth: catalogYearEndPart,
+  yearEndDay: catalogYearEndPart,
   /** A subject's grades (U3), posted as repeated `gradeIds` fields — the action reads them with `getAll`. */
   gradeIds: z.array(z.string().trim().min(1, "gradeNotFound").max(64, "gradeNotFound")).max(500).default([]),
 };
@@ -202,6 +223,13 @@ export const catalogEntryToggleSchema = z.object({
   kind: catalogKind,
   id: catalogEntryId,
   active: z.enum(["true", "false"], { error: "notFound" }).transform((value) => value === "true"),
+});
+
+/** Y7 — the grade order's up / down control on /admin/catalog. */
+export const catalogGradeMoveSchema = z.object({
+  locale: localeSchema,
+  id: catalogEntryId,
+  direction: z.enum(["up", "down"], { error: "notFound" }),
 });
 
 export const catalogEntryDeleteSchema = z.object({
@@ -228,6 +256,20 @@ export const centerVisibilityWindowSchema = z.object({
 
 /** A branch id from an admin form — opaque, like an organization's (the seeded branches predate uuids). */
 const branchId = z.string().trim().min(1, "notFound").max(64, "notFound");
+
+/**
+ * Y5 (D-Y05): the branch's "Allow teacher assistants" switch, a platform-admin
+ * setting since it left Settings → General. An unchecked switch is absent
+ * from FormData, which means off.
+ */
+export const branchAssistantsSettingSchema = z.object({
+  locale: localeSchema,
+  id: branchId,
+  allowTeacherAssistants: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
+});
 
 /** Edit a branch: names and theme colour — never the slug or the timezone. */
 export const branchEditSchema = z.object({
@@ -291,4 +333,80 @@ export const premiumGrantSchema = z.object({
 export const premiumRevokeSchema = z.object({
   locale: localeSchema,
   userId: premiumUserId,
+});
+
+// ── Y19 (D-Y19): Users, ban and account support ─────────────────────────────
+
+const userIdField = z.string().trim().min(1, "accountNotFound").max(64, "accountNotFound");
+
+/** The Users list's URL state — anything unknown is dropped, never an error. */
+export const adminUserListParamsSchema = z.object({
+  q: z.string().trim().max(100).optional().catch(undefined),
+  kind: z.enum(USER_KINDS).optional().catch(undefined),
+  banned: z.enum(BAN_FILTERS).optional().catch(undefined),
+  premium: z.enum(PREMIUM_FILTERS).optional().catch(undefined),
+  from: dateKeyField.optional().catch(undefined),
+  to: dateKeyField.optional().catch(undefined),
+});
+
+export const banUserSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  reason: z.string({ error: "reasonRequired" }).trim().min(1, "reasonRequired").max(BAN_REASON_MAX, "reasonTooLong"),
+});
+
+/** Unban, sign out everywhere and the temporary password: the account alone. */
+export const adminUserTargetSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+});
+
+export const adminUserProfileSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  firstName: personName,
+  lastName: personName,
+  // Normalized through lib/phone.ts — the one normalizer (rule 10).
+  contactPhone: optionalPhone,
+  preferredLocale: localeSchema,
+});
+
+export const adminUserGradeSchema = z.object({
+  locale: localeSchema,
+  userId: userIdField,
+  gradeId: z
+    .string()
+    .trim()
+    .max(64, "notFound")
+    .optional()
+    .transform((value) => (value && value.length > 0 ? value : null)),
+});
+
+// ── Support mode (Y20, D-Y20) ───────────────────────────────────────────────
+
+/** "Open as support" on /admin/centers/[id]: the branch and a required reason. */
+export const supportStartSchema = z.object({
+  locale: localeSchema,
+  id: centerId,
+  reason: z
+    .string({ error: "reasonRequired" })
+    .trim()
+    .min(1, "reasonRequired")
+    .max(SUPPORT_REASON_MAX, "reasonTooLong"),
+});
+
+/** The audit pages' filters (/admin/audit, /admin/centers/[id]/audit) — a bad value reads as unset. */
+export const platformAuditParamsSchema = z.object({
+  admin: z.string().trim().min(1).max(64).optional().catch(undefined),
+  branch: z.string().trim().min(1).max(64).optional().catch(undefined),
+  action: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[A-Za-z0-9._-]*$/)
+    .optional()
+    .catch(undefined)
+    .transform((value) => (value && value.length > 0 ? value : undefined)),
+  from: dateKeyField.optional().catch(undefined),
+  to: dateKeyField.optional().catch(undefined),
 });

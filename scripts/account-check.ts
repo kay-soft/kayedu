@@ -32,6 +32,7 @@ import { profileFromMetadata } from "../lib/auth/identity-link.ts";
 import { onboardingPath } from "../lib/auth/onboarding.ts";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow, undoDeadline } from "../lib/promotion.ts";
 import { gradePickerData } from "../lib/student-grade-options.ts";
+import { currentYearKey, isValidYearEnd, schoolYearLabel, yearEndDateKey, yearEndOf } from "../lib/school-year.ts";
 import {
   allowUnverifiedEmailChange,
   emailChangeMode,
@@ -261,7 +262,7 @@ check("the register form requires an intent (a required radio group)", /name="si
 console.log("\nF4 - the account grade never reaches a branch record");
 const study = code("lib/db/account-study.ts");
 const setGrade = functionBody("lib/db/account-study.ts", "setAccountGrade");
-check("setAccountGrade writes User.gradeId and nothing else", /user\.update\(/.test(setGrade) && !/studentProfile|enrollment|payment/i.test(setGrade));
+check("setAccountGrade writes User.gradeId and nothing else", /user\.update(Many)?\(/.test(setGrade) && !/studentProfile|enrollment|payment/i.test(setGrade));
 check(
   "the only branch write in account-study is the explicit, audited applyAccountGrade (student.grade.account), scoped by centerId",
   (study.match(/studentProfile\.(update|updateMany|create|delete)\w*\(/g) ?? []).length === 1 &&
@@ -311,6 +312,64 @@ check(
   !/next(Grade)?\b/i.test(code("lib/student-grade-options.ts")) &&
     gradePickerData("en", [catalogGrade], null, { noSystem: "Other", inactive: "Off" }).systems[0].value === "none",
 );
+
+// ── Y18 (D-Y18): the school year's end and the account-grade change rule.
+// Pure and static here; the same rules against real rows (refused with the
+// list, an ended class not blocking, Move / Stay / Remind me later, the notice)
+// are check:notifications' Y18 block.
+console.log("\nY18 - the school year's end and the account-grade rule");
+{
+  const juneEnd = { month: 6, day: 30 };
+  const at = (iso: string) => new Date(iso);
+  check("a year end is both parts or neither, and a real day", isValidYearEnd(null, null) && isValidYearEnd(6, 30) && isValidYearEnd(2, 29) && !isValidYearEnd(6, null) && !isValidYearEnd(null, 30) && !isValidYearEnd(4, 31) && !isValidYearEnd(13, 1) && !isValidYearEnd(0, 1));
+  check("no year end, no key", currentYearKey(null, at("2026-07-01T10:00:00Z")) === null && yearEndOf({ yearEndMonth: null, yearEndDay: null }) === null && yearEndOf({ yearEndMonth: 6, yearEndDay: null }) === null);
+  check(
+    "the key is this year from the year end itself (Cairo's day), last year before it",
+    currentYearKey(juneEnd, at("2026-06-29T20:00:00Z")) === 2025 && // 23:00 on 29 June in Cairo
+      currentYearKey(juneEnd, at("2026-06-29T21:30:00Z")) === 2026 && // 00:30 on 30 June in Cairo
+      currentYearKey(juneEnd, at("2026-12-02T10:00:00Z")) === 2026 &&
+      currentYearKey(juneEnd, at("2027-01-15T10:00:00Z")) === 2026,
+  );
+  check("29 February is the 28th in a year without one", yearEndDateKey({ month: 2, day: 29 }, 2027) === "2027-02-28" && yearEndDateKey({ month: 2, day: 29 }, 2028) === "2028-02-29");
+  check("the label names the school year that ended", schoolYearLabel(2026) === "2025/26" && schoolYearLabel(2000) === "1999/00");
+
+  const schoolYear = code("lib/db/school-year.ts");
+  const blockers = functionBody("lib/db/school-year.ts", "gradeChangeBlockers");
+  check(
+    "the blockers are ACTIVE enrolments in active, not-ended classes of the current grade, one scoped read per profile",
+    /scopedWhere\(profile\.centerId,/.test(blockers) && /status: "ACTIVE"/.test(blockers) && /classGroup: \{ active: true, gradeId, endDate: \{ gte: today \} \}/.test(blockers) &&
+      /todayInTimezone\(centreTimeZone\(profile\.center\.settings\), now\)/.test(blockers) && /studentProfileId: profile\.id/.test(blockers),
+  );
+  check("the blockers read only the user's own active profiles", /userId,\s*active: true/.test(blockers));
+  check(
+    "setAccountGrade refuses with the list before it writes, and records CHANGED on the same transaction",
+    setGrade.indexOf("gradeChangeBlockers(") > 0 && setGrade.indexOf("gradeChangeBlockers(") < setGrade.indexOf("$transaction") &&
+      /error: "classesRunning", blockers/.test(setGrade) && /recordSelfGradeChange\(tx,/.test(setGrade),
+  );
+  const decide = functionBody("lib/db/school-year.ts", "recordYearDecision");
+  check(
+    "Move re-derives the prompt, refuses while classes run, and changes the account grade only from the prompt's grade",
+    /pendingYearPrompt\(tx, userId, now\)/.test(decide) && /gradeChangeBlockers\(tx, userId, prompt\.fromGrade\.id, now\)/.test(decide) &&
+      /user\.updateMany\(\{\s*where: \{ id: userId, gradeId: prompt\.fromGrade\.id \}/.test(decide) && !/studentProfile|enrollment\.(update|create|delete)/.test(decide),
+  );
+  check("nothing in the year-end module writes a branch record", !/studentProfile\.(update|create|delete)|enrollment\.(update|create|delete)/.test(schoolYear));
+  const yearActions = code("app/[locale]/account/year-actions.ts");
+  check(
+    "Remind me later writes no row: only a cookie naming this sign-in",
+    /YEAR_PROMPT_LATER_COOKIE/.test(yearActions) && /claims\.sessionId/.test(functionBody("app/[locale]/account/year-actions.ts", "remindYearLaterAction")) &&
+      !/prisma\.|recordYearDecision/.test(functionBody("app/[locale]/account/year-actions.ts", "remindYearLaterAction")),
+  );
+  check("both year-end actions act as the session's user", (yearActions.match(/await getCurrentUser\(\)/g) ?? []).length === 2 && !/name="userId"|formData\.get\("userId"\)/.test(yearActions));
+  const shell = code("app/[locale]/(student)/student-shell.tsx");
+  check(
+    "the dialog follows the rating pop-up: asked only when no rating is pending, and skipped while the cookie names this sign-in",
+    /pendingRatings\.length === 0 \? await owedYearPrompt/.test(shell) && /later === \(claims\.sessionId \?\? YEAR_PROMPT_NO_SESSION\)/.test(shell) &&
+      shell.indexOf("<RatingPopup") < shell.indexOf("<YearEndDialog"),
+  );
+  const dialog = code("app/[locale]/(student)/year-end-dialog.tsx");
+  check("the dialog is answered, not dismissed: no close button, no outside or Escape dismissal", /showClose=\{false\}/.test(dialog) && /disablePointerDismissal/.test(dialog) && /onOpenChange=\{\(\) => undefined\}/.test(dialog));
+  check("the parent portal shows nothing new", !/YearEnd|pendingYearPrompt|GRADE_YEAR_END/.test(sources.filter((file) => file.includes("(parent)")).map(code).join("\n")));
+}
 
 // ── W5 (D-W34): the experience list and the remembered one. The list against
 // real rows is check:people's W5 block; this is what needs no database.

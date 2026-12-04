@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
+import { FieldGrid } from "@/components/shared/field";
 import { FieldError } from "@/components/shared/form-message";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -61,7 +62,7 @@ export function EntityFields({
   const t = useTranslations("Shared");
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       {fields.map((field, index) => {
         const id = `${idPrefix}-${field.name}`;
         // With an odd number of fields the first takes the whole row, so a
@@ -81,7 +82,7 @@ export function EntityFields({
               : false;
 
         return (
-          <div key={field.name} className={`flex min-w-0 flex-col gap-1.5 ${spanRow ? "sm:col-span-2" : ""}`}>
+          <div key={field.name} className={`flex min-w-0 flex-col gap-2 ${spanRow ? "col-span-full" : ""}`}>
             <Label htmlFor={id}>
               {field.label}
               {optional ? (
@@ -143,12 +144,12 @@ export function EntityFields({
             )}
 
             {field.kind !== "select" && field.hint ? (
-              <p className="text-xs text-text-muted">{field.hint}</p>
+              <p className="-mt-1 text-xs text-text-muted">{field.hint}</p>
             ) : null}
             {error ? <FieldError>{translateError(error)}</FieldError> : null}
           </div>
         );
       })}
-    </div>
+    </FieldGrid>
   );
 }

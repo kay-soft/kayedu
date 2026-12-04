@@ -91,6 +91,7 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
         />
       </div>
       <SlotConflictNotice
+        workspaceId={workspaceId}
         idPrefix="ws-slot"
         conflicts={conflicts.conflicts}
         policy={conflicts.policy}
@@ -170,6 +171,7 @@ export function ClassActiveControl({ workspaceId, classId, active }: { workspace
       <input type="hidden" name="classId" value={classId} />
       <input type="hidden" name="active" value="true" />
       <SlotConflictNotice
+        workspaceId={workspaceId}
         idPrefix={`ws-reactivate-${classId}`}
         conflicts={conflicts.conflicts}
         policy={conflicts.policy}

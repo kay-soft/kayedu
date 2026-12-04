@@ -4,6 +4,7 @@ import { AddStudentDialog } from "@/app/[locale]/(center)/students/add-student-d
 import { ArrowUpRight, SearchX, Users } from "lucide-react";
 import { searchStudentsTypeAheadAction } from "@/app/[locale]/(center)/students/actions";
 import { UndoPromotionButton } from "@/app/[locale]/(center)/students/promote/undo-promotion-button";
+import { StudentFilters } from "@/app/[locale]/(center)/students/student-filters";
 import {
   StudentRow,
   type StudentRowData,
@@ -27,8 +28,9 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabelWithSelection } from "@/lib/catalog";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
+import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { fullName, localName } from "@/lib/identity";
@@ -43,17 +45,23 @@ import { ResultsRegion } from "@/components/shared/results-region";
  * embedding a registration form in the page, so the list is what a
  * receptionist actually lands on and a center with thousands of students
  * never loads them all at once (docs/02-architecture.md §14).
+ *
+ * Y7 (D-Y07): filters in the URL (T4) — `?status=` (Active by default,
+ * Inactive, All) and `?grade=` (the grade on file at this branch) in the
+ * filter row, a sheet on a phone; "Grade differs from account" is a toggle
+ * chip in the header beside Promote students, with its count.
  */
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; gradeDiffers?: string; status?: string; grade?: string }>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "student.manage");
 
-  const { q, page: pageParam, gradeDiffers: gradeDiffersParam } = await searchParams;
+  const { q, page: pageParam, gradeDiffers: gradeDiffersParam, status: statusParam, grade: gradeParam } = await searchParams;
+  const status = parseListStatus(statusParam);
   // F4: "Grade differs from account" - students whose own account grade is set and unlike this branch's.
   const gradeDiffers = gradeDiffersParam === "1";
   const query = (q ?? "").trim();
@@ -65,23 +73,24 @@ export default async function StudentsPage({
   const tCommon = await getTranslations("Settings.common");
   const locale = await getLocale();
 
+  const [grades, differingIds] = await Promise.all([db.grades.list(), db.students.idsGradeDiffersFromAccount()]);
+  // Only a grade this branch has on its list filters anything; a stale id is ignored.
+  const grade = grades.some((row) => row.id === gradeParam) ? gradeParam! : "";
+  const filterWhere = studentListFilterWhere({ status, gradeId: grade || null });
   const searchWhere = query.length > 0 ? studentSearchWhere(query) : undefined;
-  const differingIds = gradeDiffers ? await db.students.idsGradeDiffersFromAccount() : null;
-  const where =
-    differingIds === null
-      ? searchWhere
-      : searchWhere
-        ? { AND: [searchWhere, { id: { in: differingIds } }] }
-        : { id: { in: differingIds } };
+  const where = {
+    AND: [filterWhere, ...(searchWhere ? [searchWhere] : []), ...(gradeDiffers ? [{ id: { in: differingIds } }] : [])],
+  };
 
-  const [students, total, grades, latestOpen] = await Promise.all([
+  const [students, total, differingCount, latestOpen] = await Promise.all([
     db.students.search({
       where,
       take: pageSize,
       skip: (page - 1) * pageSize,
     }),
     db.students.count(where),
-    db.grades.list(),
+    // The chip's count: students whose account grade differs, under the current Status filter.
+    db.students.count({ AND: [studentListFilterWhere({ status }), { id: { in: differingIds } }] }),
     ctxCan(ctx, "student.promote") ? db.gradePromotions.latestOpen() : null,
   ]);
 
@@ -113,22 +122,23 @@ export default async function StudentsPage({
   const undoableBatch =
     latestOpen && isWithinUndoWindow(latestOpen.createdAt, now) ? latestOpen : null;
 
-  const buildHref = (targetPage: number) => {
+  // Every href keeps the list's state; the page resets to 1 whenever a filter changes.
+  const listHref = (state: { gradeDiffers?: boolean; status?: string; grade?: string; page?: number }) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
-    if (gradeDiffers) params.set("gradeDiffers", "1");
-    if (targetPage > 1) params.set("page", String(targetPage));
+    if (state.gradeDiffers) params.set("gradeDiffers", "1");
+    if (state.status && state.status !== "active") params.set("status", state.status);
+    if (state.grade) params.set("grade", state.grade);
+    if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
   };
-  // The chip toggles its own param and keeps the search; the page resets.
-  const gradeDiffersHref = (() => {
-    const params = new URLSearchParams();
-    if (query) params.set("q", query);
-    if (!gradeDiffers) params.set("gradeDiffers", "1");
-    const qs = params.toString();
-    return qs ? `${ROUTES.centerStudents}?${qs}` : ROUTES.centerStudents;
-  })();
+  const buildHref = (targetPage: number) => listHref({ gradeDiffers, status, grade, page: targetPage });
+  // The chip toggles its own param and keeps the search and the filters.
+  const gradeDiffersHref = listHref({ gradeDiffers: !gradeDiffers, status, grade });
+  // Reset clears the filter row; the search and the chip stay.
+  const resetHref = listHref({ gradeDiffers });
+  const filtered = query.length > 0 || gradeDiffers || status !== "active" || grade !== "";
 
   return (
     <div className="flex flex-col gap-6">
@@ -136,9 +146,30 @@ export default async function StudentsPage({
         title={t("title")}
         // With a search, the count is the matches — say so, rather than claim
         // the branch has that many students (docs/04 §14.6).
-        description={query ? t("subtitleFiltered", { count: total, query }) : t("subtitle", { count: total })}
+        description={
+          query
+            ? t("subtitleFiltered", { count: total, query })
+            : filtered
+              ? t("subtitleFilters", { count: total })
+              : t("subtitle", { count: total })
+        }
         action={
-          <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <SoftLink
+              href={gradeDiffersHref}
+              aria-pressed={gradeDiffers}
+              className={cn(
+                "inline-flex min-h-11 items-center justify-center gap-2 rounded-full border px-4 text-sm font-medium transition-ui-fast",
+                gradeDiffers
+                  ? "border-brand bg-brand text-brand-foreground"
+                  : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
+              )}
+            >
+              {t("gradeDiffersChip")}
+              <span className={cn("tabular-nums", gradeDiffers ? "text-brand-foreground/80" : "text-text-muted")}>
+                {formatNumber(differingCount, locale)}
+              </span>
+            </SoftLink>
             {canPromote ? (
               <LinkButton href={ROUTES.centerStudentsPromote} className="w-full sm:w-auto">
                 <ArrowUpRight className="size-4" aria-hidden />
@@ -182,32 +213,24 @@ export default async function StudentsPage({
             search={searchStudentsTypeAheadAction}
           />
 
-          <nav aria-label={t("filtersLabel")} className="flex flex-wrap gap-2">
-            <SoftLink
-              href={gradeDiffersHref}
-              aria-pressed={gradeDiffers}
-              className={cn(
-                "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-ui-fast",
-                gradeDiffers
-                  ? "border-brand bg-brand text-brand-foreground"
-                  : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
-              )}
-            >
-              {t("gradeDiffersChip")}
-            </SoftLink>
-          </nav>
+          <StudentFilters
+            status={status}
+            grade={grade}
+            grades={grades.map(toOption)}
+            resetHref={resetHref}
+          />
 
           <ResultsRegion className="flex flex-col gap-4">
             {rows.length === 0 ? (
-              query.length > 0 ? (
+              filtered ? (
                 <EmptyState
                   icon={<SearchX />}
                   tone="warning"
-                  title={t("noMatches")}
-                  description={t("noMatchesHint")}
+                  title={query ? t("noMatches") : t("noFilterMatches")}
+                  description={query ? t("noMatchesHint") : t("noFilterMatchesHint")}
                   action={
                     <LinkButton href={ROUTES.centerStudents} size="sm" soft>
-                      {t("clearSearch")}
+                      {query ? t("clearSearch") : t("clearFilters")}
                     </LinkButton>
                   }
                 />

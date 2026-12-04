@@ -1,0 +1,78 @@
+import type { Prisma } from "@prisma/client";
+
+/**
+ * Y7 (D-Y07) — the Students and Teachers list filters, as `where` fragments.
+ * Pure on purpose (no client, no `@/` imports): the list pages pass them to the
+ * centre-scoped `scoped(ctx).students` / `.teachers` helpers, which add
+ * `centerId`, and `check:people` builds the same fragments to prove they stay
+ * inside one branch.
+ *
+ * - **Status** — Active (the default: no `?status=`), Inactive, All.
+ * - **A student's grade** — the grade on file at this branch
+ *   (`StudentProfile.gradeId`) only; never a past grade or the account grade.
+ * - **A teacher's subject / grade** — "taught at this branch, ever": any
+ *   class whose teacher they are **at this `centerId`**, inactive and
+ *   deactivated classes included; with **Current only**, a class that is
+ *   active and has not ended by the branch's today. The class relation is
+ *   filtered by `centerId` itself, so a class the same person teaches at
+ *   another centre never matches (the M12 leak rule) — the membership's own
+ *   centre scope alone would not stop that, because `User.taughtClasses`
+ *   spans every centre.
+ */
+
+export type ListStatus = "active" | "inactive" | "all";
+
+/** `?status=` → the filter; anything unknown (or nothing) is Active, the default. */
+export function parseListStatus(raw: string | undefined): ListStatus {
+  return raw === "inactive" || raw === "all" ? raw : "active";
+}
+
+/** The `active` column condition for a status, or nothing for All. */
+export function statusWhere(status: ListStatus): { active?: boolean } {
+  if (status === "all") return {};
+  return { active: status === "active" };
+}
+
+export function studentListFilterWhere(filters: {
+  status: ListStatus;
+  gradeId?: string | null;
+}): Prisma.StudentProfileWhereInput {
+  return {
+    ...statusWhere(filters.status),
+    ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
+  };
+}
+
+export type TeacherTaughtFilter = {
+  subjectId?: string | null;
+  gradeId?: string | null;
+  /** Only classes that are active and not yet ended (by `today`). */
+  currentOnly?: boolean;
+  /** The branch's today (`todayInTimezone(centreTimeZone(settings))`), used by Current only. */
+  today: Date;
+};
+
+/**
+ * The "taught at this branch" condition on a teacher `Membership`, or
+ * undefined when no subject, grade or Current only is set (every teacher).
+ */
+export function teacherTaughtWhere(
+  centerId: string,
+  filter: TeacherTaughtFilter,
+): Prisma.MembershipWhereInput | undefined {
+  if (!filter.subjectId && !filter.gradeId && !filter.currentOnly) return undefined;
+  const classWhere: Prisma.ClassGroupWhereInput = {
+    centerId,
+    ...(filter.subjectId ? { subjectId: filter.subjectId } : {}),
+    ...(filter.gradeId ? { gradeId: filter.gradeId } : {}),
+    ...(filter.currentOnly ? { active: true, endDate: { gte: filter.today } } : {}),
+  };
+  return { user: { taughtClasses: { some: classWhere } } };
+}
+
+export function teacherListFilterWhere(
+  centerId: string,
+  filters: { status: ListStatus } & TeacherTaughtFilter,
+): Prisma.MembershipWhereInput {
+  return { ...statusWhere(filters.status), ...(teacherTaughtWhere(centerId, filters) ?? {}) };
+}

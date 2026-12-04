@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 
+import { saveOwnLocaleAction } from "@/app/[locale]/account/locale-actions";
 import { Link, usePathname } from "@/lib/i18n/navigation";
 import { routing } from "@/lib/i18n/routing";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,10 @@ import { cn } from "@/lib/utils";
  * "EN" while it is Arabic. Two states, so one button, not a dropdown and not
  * a two-segment track that makes you read which half is lit.
  *
+ * For a signed-in person the click also saves the chosen language to their own
+ * `User.locale` (`saveOwnLocaleAction`, Y1), so sign-in lands in the language
+ * they last used; guests keep it in the `NEXT_LOCALE` cookie.
+ *
  * It navigates to the *same route* in the other locale through next-intl's
  * `Link` (the existing locale-switching mechanism — there is no second one),
  * and carries the query string along, so a filtered Analytics view, a
@@ -25,15 +30,15 @@ import { cn } from "@/lib/utils";
  * the fallback is the same button without the query, so there is never a
  * frame with no toggle.
  */
-export function LocaleToggle({ className }: { className?: string }) {
+export function LocaleToggle({ className, persist = true }: { className?: string; persist?: boolean }) {
   return (
-    <Suspense fallback={<ToggleLink query={null} className={className} />}>
-      <ToggleWithQuery className={className} />
+    <Suspense fallback={<ToggleLink query={null} className={className} persist={persist} />}>
+      <ToggleWithQuery className={className} persist={persist} />
     </Suspense>
   );
 }
 
-function ToggleWithQuery({ className }: { className?: string }) {
+function ToggleWithQuery({ className, persist }: { className?: string; persist: boolean }) {
   const searchParams = useSearchParams();
   // Rebuilt as a record that keeps repeated keys (`?a=1&a=2`), which
   // `Object.fromEntries` would collapse.
@@ -43,15 +48,18 @@ function ToggleWithQuery({ className }: { className?: string }) {
     if (existing === undefined) query[key] = value;
     else query[key] = Array.isArray(existing) ? [...existing, value] : [existing, value];
   }
-  return <ToggleLink query={query} className={className} />;
+  return <ToggleLink query={query} className={className} persist={persist} />;
 }
 
 function ToggleLink({
   query,
   className,
+  persist,
 }: {
   query: Record<string, string | string[]> | null;
   className?: string;
+  /** Y19: false on the suspended and forced-change pages, whose account may save nothing. */
+  persist: boolean;
 }) {
   const t = useTranslations("LocaleToggle");
   const locale = useLocale();
@@ -65,6 +73,15 @@ function ToggleLink({
       href={query && Object.keys(query).length > 0 ? { pathname, query } : pathname}
       locale={target}
       hrefLang={target}
+      // Y1 (D-Y01): a signed-in person's choice is also saved to their own
+      // User.locale (a guest's is a no-op — the NEXT_LOCALE cookie keeps it).
+      // Fire-and-forget: the navigation never waits on it and never fails on it.
+      onClick={() => {
+        if (!persist) return;
+        saveOwnLocaleAction(target).catch((error: unknown) => {
+          console.warn("The language preference was not saved:", error);
+        });
+      }}
       aria-label={label}
       title={label}
       className={cn(

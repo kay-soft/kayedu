@@ -23,7 +23,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { createHash } from "node:crypto";
 import { readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type BlockScope, type Role } from "@prisma/client";
+import { type BlockScope, type Prisma, type Role } from "@prisma/client";
 import {
   MissingCenterScopeError,
   scopedData,
@@ -31,6 +31,7 @@ import {
   scopedWhere,
 } from "../lib/db/tenant-scope.ts";
 import { loadExperiences, resolveLastExperience } from "../lib/auth/experiences.ts";
+import { clearStaleDefaultExperience, resolveDefaultExperience } from "../lib/auth/default-experience.ts";
 import { fullName, localName } from "../lib/identity.ts";
 import {
   createPerson,
@@ -47,6 +48,12 @@ import { createTeacherMembership } from "../lib/db/teacher-membership.ts";
 import { classCoverKeyOf, setClassCoverKey, setTeacherPhotoKey, teacherPhotoKeyById } from "../lib/db/media.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { confirmGradePromotion, promotionPreview, undoGradePromotion } from "../lib/db/promotion.ts";
+import {
+  parseListStatus,
+  studentListFilterWhere,
+  teacherListFilterWhere,
+  teacherTaughtWhere,
+} from "../lib/db/people-filters.ts";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow } from "../lib/promotion.ts";
 import {
   StoragePathError,
@@ -299,6 +306,7 @@ async function cleanup() {
       OR: [
         { email: { startsWith: "people-check-f4-" } },
         { email: { startsWith: "people-check-u4-" } },
+        { email: { startsWith: "people-check-y7-" } },
         { email: { in: [SHARED_EMAIL, TEACHER_EMAIL, LOCAL_ONLY_EMAIL, LOCAL_EMAIL, CONTACT_PHONE_EMAIL] } },
         { phone: SHARED_PHONE },
         { email: { startsWith: RACE_EMAIL_PREFIX } },
@@ -307,6 +315,9 @@ async function cleanup() {
   });
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: "People-Check" } } });
+  // Y7: the promotion fixtures' education systems, and the list-filter subjects.
+  await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "People-Check" } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: { startsWith: "People-Check" } } });
   // W5: the experience fixtures.
   await prisma.user.deleteMany({ where: { email: { startsWith: EXP_PREFIX } } });
   await prisma.center.deleteMany({ where: { slug: { startsWith: EXP_PREFIX } } });
@@ -472,26 +483,196 @@ async function checkExperiences(): Promise<void> {
     "The list reads the person's rows only: another Owner's list holds none of these branches",
     (await keys(soloOwner.id)).every((key) => !ownerList.some((entry) => entry.key === key)),
   );
+
+  // Y3 (D-Y03): the default view — a switcher key on the person's own row. It
+  // only ever picks an entry of the current list; a key that no longer
+  // resolves is ignored and cleared, and today's landing rules decide.
+  const defaulted = await person("default-view");
+  const defaultedMembership = await member(defaulted.id, one.id, "RECEPTIONIST");
+  await member(defaulted.id, two.id, "RECEPTIONIST");
+  const defaultKey = `staff:${one.id}`;
+  await prisma.user.update({ where: { id: defaulted.id }, data: { defaultExperienceKey: defaultKey } });
+  const heldList = await loadExperiences(prisma, defaulted.id);
+  check("A default view that resolves picks its own entry and branch", resolveDefaultExperience(defaultKey, heldList)?.centerId === one.id);
+  check(
+    "A default naming an experience this person does not hold resolves to nothing",
+    resolveDefaultExperience(`org:${orgTwo.id}`, heldList) === null && resolveDefaultExperience("admin", heldList) === null && resolveDefaultExperience(null, heldList) === null,
+  );
+  await prisma.membership.update({ where: { id: defaultedMembership.id }, data: { active: false } });
+  const lostList = await loadExperiences(prisma, defaulted.id);
+  check("Access lost: the stale default is ignored (no entry)", resolveDefaultExperience(defaultKey, lostList) === null);
+  const clearedStale = await clearStaleDefaultExperience(prisma, defaulted.id, defaultKey);
+  check(
+    "Access lost: the stale default is cleared from the person's row",
+    clearedStale && (await prisma.user.findUniqueOrThrow({ where: { id: defaulted.id } })).defaultExperienceKey === null,
+  );
+  await prisma.user.update({ where: { id: defaulted.id }, data: { defaultExperienceKey: `staff:${two.id}` } });
+  check(
+    "Clearing a stale key never clears a default set again meanwhile",
+    !(await clearStaleDefaultExperience(prisma, defaulted.id, defaultKey)) &&
+      (await prisma.user.findUniqueOrThrow({ where: { id: defaulted.id } })).defaultExperienceKey === `staff:${two.id}`,
+  );
+  const signIn = readSource("app/[locale]/(auth)/actions.ts");
+  check(
+    "Sign-in lands in the default only through the current list, and clears a stale one",
+    /resolveDefaultExperience\(user\.defaultExperienceKey, await listExperiences\(user\.id\)\)/.test(signIn) &&
+      /clearStaleDefaultExperience\(prisma, user\.id, user\.defaultExperienceKey\)/.test(signIn),
+  );
+  check(
+    "Setting a default looks the key up in the current list first",
+    /listExperiences\(user\.id\)\)\.find\(\(item\) => item\.key === choice\.key\)[\s\S]*defaultExperienceKey: entry\.key/.test(signIn),
+  );
 }
 
 /**
  * F4 — bulk grade promotion is previewable, partial and undoable, and moves
  * only this branch's grade on file. Runs the REAL `lib/db/promotion.ts`.
  */
+/**
+ * Y7 (D-Y07) — the Students and Teachers list filters stay inside one branch.
+ * Runs the REAL `lib/db/people-filters.ts` fragments through the same
+ * `scopedWhere(centerId, …)` the scoped helpers use.
+ */
+async function checkListFilters(centerA: { id: string }, centerB: { id: string }): Promise<void> {
+  console.log("\nY7 — list filters (status, grade on file, taught at this branch)");
+
+  check(
+    "Status defaults to Active; Inactive and All parse; anything else is Active",
+    parseListStatus(undefined) === "active" && parseListStatus("inactive") === "inactive" && parseListStatus("all") === "all" &&
+      parseListStatus("ACTIVE") === "active" && parseListStatus("x") === "active",
+  );
+
+  const g1 = await prisma.catalogGrade.create({ data: { nameAr: "People-Check Y7 G1", nameEn: "People-Check Y7 G1" } });
+  const g2 = await prisma.catalogGrade.create({ data: { nameAr: "People-Check Y7 G2", nameEn: "People-Check Y7 G2" } });
+  const profile = async (centerId: string, n: number, gradeId: string, active: boolean) => {
+    const user = await prisma.user.create({ data: { firstName: `Y7S${n}`, lastName: "Check", email: `people-check-y7-s${n}@kayedu.test` } });
+    return prisma.studentProfile.create({ data: { userId: user.id, centerId, studentCode: `PCY7-${n}`, gradeId, active } });
+  };
+  const aActiveG1 = await profile(centerA.id, 1, g1.id, true);
+  const aInactiveG1 = await profile(centerA.id, 2, g1.id, false);
+  const aActiveG2 = await profile(centerA.id, 3, g2.id, true);
+  const bActiveG1 = await profile(centerB.id, 4, g1.id, true);
+  const fixtures = new Set([aActiveG1.id, aInactiveG1.id, aActiveG2.id, bActiveG1.id]);
+  const studentsAt = async (centerId: string, where: Prisma.StudentProfileWhereInput) =>
+    (await prisma.studentProfile.findMany({ where: scopedWhere(centerId, where), select: { id: true } }))
+      .map((row) => row.id)
+      .filter((id) => fixtures.has(id))
+      .sort()
+      .join();
+
+  check(
+    "Students: Active (the default) + a grade lists this branch's active students in that grade on file only",
+    (await studentsAt(centerA.id, studentListFilterWhere({ status: "active", gradeId: g1.id }))) === aActiveG1.id,
+  );
+  check(
+    "Students: Inactive and All follow the status column",
+    (await studentsAt(centerA.id, studentListFilterWhere({ status: "inactive", gradeId: g1.id }))) === aInactiveG1.id &&
+      (await studentsAt(centerA.id, studentListFilterWhere({ status: "all", gradeId: g1.id }))) === [aActiveG1.id, aInactiveG1.id].sort().join() &&
+      (await studentsAt(centerA.id, studentListFilterWhere({ status: "active" }))) === [aActiveG1.id, aActiveG2.id].sort().join(),
+  );
+  check(
+    "Students: another branch's student in the same grade never appears (branch-scoped)",
+    !(await studentsAt(centerA.id, studentListFilterWhere({ status: "all", gradeId: g1.id }))).includes(bActiveG1.id) &&
+      (await studentsAt(centerB.id, studentListFilterWhere({ status: "all", gradeId: g1.id }))) === bActiveG1.id,
+  );
+
+  // Teachers: T1 teaches S1 at A in a DEACTIVATED class, and S2 only at B.
+  // T2 teaches S2 at A in a current class. T3 is an inactive teacher at A.
+  const s1 = await prisma.catalogSubject.create({ data: { nameAr: "People-Check Y7 S1", nameEn: "People-Check Y7 S1" } });
+  const s2 = await prisma.catalogSubject.create({ data: { nameAr: "People-Check Y7 S2", nameEn: "People-Check Y7 S2" } });
+  const person = (n: number) =>
+    prisma.user.create({ data: { firstName: `Y7T${n}`, lastName: "Check", email: `people-check-y7-t${n}@kayedu.test` } });
+  const t1 = await person(1);
+  const t2 = await person(2);
+  const t3 = await person(3);
+  const m1 = await prisma.membership.create({ data: { userId: t1.id, centerId: centerA.id, role: "TEACHER" } });
+  await prisma.membership.create({ data: { userId: t1.id, centerId: centerB.id, role: "TEACHER" } });
+  const m2 = await prisma.membership.create({ data: { userId: t2.id, centerId: centerA.id, role: "TEACHER" } });
+  const m3 = await prisma.membership.create({ data: { userId: t3.id, centerId: centerA.id, role: "TEACHER", active: false } });
+  const today = new Date("2026-11-30T00:00:00Z");
+  const classAt = (centerId: string, teacherId: string, subjectId: string, gradeId: string, active: boolean, endDate: string) =>
+    prisma.classGroup.create({
+      data: { centerId, teacherId, subjectId, gradeId, active, startDate: new Date("2026-09-01"), endDate: new Date(endDate) },
+    });
+  await classAt(centerA.id, t1.id, s1.id, g1.id, false, "2027-01-31");
+  await classAt(centerB.id, t1.id, s2.id, g2.id, true, "2027-01-31");
+  await classAt(centerA.id, t2.id, s2.id, g2.id, true, "2027-01-31");
+  await classAt(centerA.id, t3.id, s1.id, g1.id, true, "2026-10-31"); // ended
+  const teacherFixtures = new Set([m1.id, m2.id, m3.id]);
+  const TEACHER_Y7: Role = "TEACHER";
+  const teachersAt = async (filter: Parameters<typeof teacherListFilterWhere>[1]) =>
+    (
+      await prisma.membership.findMany({
+        where: scopedWhere(centerA.id, { ...teacherListFilterWhere(centerA.id, filter), role: TEACHER_Y7 }),
+        select: { id: true },
+      })
+    )
+      .map((row) => row.id)
+      .filter((id) => teacherFixtures.has(id))
+      .sort()
+      .join();
+
+  check(
+    "Teachers: Subject = taught here EVER (a deactivated class counts)",
+    (await teachersAt({ status: "active", subjectId: s1.id, today })) === m1.id,
+  );
+  check(
+    "Teachers: a subject the same teacher teaches only at ANOTHER branch never matches here (M12 leak rule)",
+    (await teachersAt({ status: "active", subjectId: s2.id, today })) === m2.id,
+  );
+  check(
+    "Teachers: Grade works the same way, branch-scoped",
+    (await teachersAt({ status: "active", gradeId: g2.id, today })) === m2.id &&
+      (await teachersAt({ status: "all", gradeId: g1.id, today })) === [m1.id, m3.id].sort().join(),
+  );
+  check(
+    "Teachers: Current only keeps active, not-yet-ended classes (deactivated and ended ones drop out)",
+    (await teachersAt({ status: "active", subjectId: s1.id, currentOnly: true, today })) === "" &&
+      (await teachersAt({ status: "all", currentOnly: true, today })) === m2.id,
+  );
+  check(
+    "Teachers: Status — Active by default, Inactive, All",
+    (await teachersAt({ status: "active", today })) === [m1.id, m2.id].sort().join() &&
+      (await teachersAt({ status: "inactive", today })) === m3.id &&
+      (await teachersAt({ status: "all", today })) === [m1.id, m2.id, m3.id].sort().join(),
+  );
+  const fragment = teacherTaughtWhere(centerA.id, { subjectId: s1.id, today }) as
+    | { user?: { taughtClasses?: { some?: { centerId?: string } } } }
+    | undefined;
+  check(
+    "The taught-here condition names this centre on the class itself; no filter = no condition",
+    fragment?.user?.taughtClasses?.some?.centerId === centerA.id && teacherTaughtWhere(centerA.id, { today }) === undefined,
+  );
+}
+
 async function checkGradePromotion(
   centerA: { id: string },
   centerB: { id: string },
 ): Promise<void> {
   console.log("\nF4 — grade promotion (preview, partial, undo, isolation)");
 
-  const gFrom = await prisma.catalogGrade.create({ data: { nameAr: "People-Check F4 From", nameEn: "People-Check F4 From" } });
-  const gTo = await prisma.catalogGrade.create({ data: { nameAr: "People-Check F4 To", nameEn: "People-Check F4 To" } });
-  const gOther = await prisma.catalogGrade.create({ data: { nameAr: "People-Check F4 Other", nameEn: "People-Check F4 Other" } });
-  const gUnoffered = await prisma.catalogGrade.create({ data: { nameAr: "People-Check F4 Unoffered", nameEn: "People-Check F4 Unoffered" } });
-  const gRetired = await prisma.catalogGrade.create({ data: { nameAr: "People-Check F4 Retired", nameEn: "People-Check F4 Retired", active: false } });
+  // Y7 (D-Y07): grades have an order, and To is always From's next grade.
+  // System 1: From (1) → To (2) → Third (3). System 2: FromU (1) → Unoffered
+  // (2, never picked by the branches). System 3: FromR (1) → Retired (2,
+  // switched off by the platform, the system's last grade). Other has no system.
+  const system = (tag: string) =>
+    prisma.catalogEducationSystem.create({ data: { nameAr: `People-Check F4 ${tag}`, nameEn: `People-Check F4 ${tag}` } });
+  const grade = (name: string, educationSystemId: string | null, sortOrder: number, active = true) =>
+    prisma.catalogGrade.create({ data: { nameAr: `People-Check F4 ${name}`, nameEn: `People-Check F4 ${name}`, educationSystemId, sortOrder, active } });
+  const sys1 = await system("System 1");
+  const sys2 = await system("System 2");
+  const sys3 = await system("System 3");
+  const gFrom = await grade("From", sys1.id, 1);
+  const gTo = await grade("To", sys1.id, 2);
+  const gThird = await grade("Third", sys1.id, 3);
+  const gOther = await grade("Other", null, 1);
+  const gFromU = await grade("FromU", sys2.id, 1);
+  const gUnoffered = await grade("Unoffered", sys2.id, 2);
+  const gFromR = await grade("FromR", sys3.id, 1);
+  const gRetired = await grade("Retired", sys3.id, 2, false);
   for (const centerId of [centerA.id, centerB.id]) {
-    for (const grade of [gFrom, gTo, gOther, gRetired]) {
-      await prisma.centerCatalogSelection.create({ data: { centerId, kind: "GRADE", gradeId: grade.id } });
+    for (const offered of [gFrom, gTo, gThird, gOther, gFromU, gFromR, gRetired]) {
+      await prisma.centerCatalogSelection.create({ data: { centerId, kind: "GRADE", gradeId: offered.id } });
     }
   }
 
@@ -549,10 +730,19 @@ async function checkGradePromotion(
 
   // ── Refusals before anything is written ─────────────────────────────────
   check("Promoting into the same grade is refused", (await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gFrom.id, studentIds: [s1.profileId] })).ok === false);
-  const unoffered = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gUnoffered.id, studentIds: [s1.profileId] });
-  check("A To grade this branch never picked is refused (notFound)", !unoffered.ok && unoffered.error === "notFound");
-  const retired = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gRetired.id, studentIds: [s1.profileId] });
-  check("A To grade the platform has deactivated is refused", !retired.ok && retired.error === "notFound");
+  // Y7: To is From's next grade, never a free choice.
+  const skipping = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gThird.id, studentIds: [s1.profileId] });
+  check("A To grade two years ahead is refused (notNextGrade) — one year at a time", !skipping.ok && skipping.error === "notNextGrade");
+  const sideways = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gOther.id, studentIds: [s1.profileId] });
+  check("A To grade of another system is refused (notNextGrade)", !sideways.ok && sideways.error === "notNextGrade");
+  const backwards = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gTo.id, toGradeId: gFrom.id, studentIds: [s1.profileId] });
+  check("Promoting backwards is refused (notNextGrade)", !backwards.ok && backwards.error === "notNextGrade");
+  const last = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gRetired.id, toGradeId: gFrom.id, studentIds: [s1.profileId] });
+  check("The last grade of a system has no promotion (noNextGrade)", !last.ok && last.error === "noNextGrade");
+  const unoffered = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFromU.id, toGradeId: gUnoffered.id, studentIds: [s1.profileId] });
+  check("A next grade this branch never picked is refused (notFound)", !unoffered.ok && unoffered.error === "notFound");
+  const retired = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFromR.id, toGradeId: gRetired.id, studentIds: [s1.profileId] });
+  check("A next grade the platform has deactivated is refused (notFound) — it is not skipped", !retired.ok && retired.error === "notFound");
   const none = await confirmGradePromotion(prisma, { centerId: centerA.id, actorUserId: actor, fromGradeId: gFrom.id, toGradeId: gTo.id, studentIds: [] });
   check("Confirming with nobody ticked is refused", !none.ok && none.error === "noStudentsToPromote");
   check("None of those refusals moved anyone", (await gradeOf(s1.profileId)) === gFrom.id);
@@ -599,7 +789,8 @@ async function checkGradePromotion(
   const bUndo = first.ok ? await undoGradePromotion(prisma, { centerId: centerB.id, actorUserId: actor, batchId: first.batchId }) : null;
   check("Another branch cannot undo this branch's batch (notFound)", bUndo !== null && !bUndo.ok && bUndo.error === "notFound");
   check("Another branch sees none of this branch's batches", (await prisma.gradePromotionBatch.count({ where: scopedWhere(centerB.id) })) === 0);
-  const bConfirm = await confirmGradePromotion(prisma, { centerId: centerB.id, actorUserId: actor, fromGradeId: gTo.id, toGradeId: gFrom.id, studentIds: [s1.profileId] });
+  // Y7: a valid next-grade move (To → Third) from B, naming A's student.
+  const bConfirm = await confirmGradePromotion(prisma, { centerId: centerB.id, actorUserId: actor, fromGradeId: gTo.id, toGradeId: gThird.id, studentIds: [s1.profileId] });
   check("Another branch cannot move this branch's student by id", !bConfirm.ok && (await gradeOf(s1.profileId)) === gTo.id);
 
   // ── Undo: only the latest batch, only untouched rows ─────────────────────
@@ -1153,6 +1344,7 @@ async function main() {
 
   // ── 5b. F4: previewable, partial, undoable promotion ───────────────────
   await checkGradePromotion(centerA, centerB);
+  await checkListFilters(centerA, centerB);
 
   // ── 6. Storage paths are the tenant boundary for files ─────────────────
   const photoPath = studentPhotoPath(centerA.id, inA.profileId, "png", "abc");

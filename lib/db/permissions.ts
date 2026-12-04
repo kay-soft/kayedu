@@ -1,4 +1,4 @@
-import type { Center, PrismaClient, Role } from "@prisma/client";
+import type { Center, Prisma, PrismaClient, Role } from "@prisma/client";
 
 // Relative imports only, and a `PrismaClient` taken as a parameter rather
 // than importing the app singleton — this module stays resolvable outside
@@ -100,7 +100,8 @@ export async function membershipBranchGrantsFor(
 }
 
 export function grantMembershipBranch(
-  db: PrismaClient,
+  // Y2: also a transaction client — the ACCESS_CHANGED notice commits with it.
+  db: PrismaClient | Prisma.TransactionClient,
   membershipId: string,
   centerId: string,
   grantedBy: string,
@@ -113,7 +114,8 @@ export function grantMembershipBranch(
 }
 
 export function revokeMembershipBranch(
-  db: PrismaClient,
+  // Y2: also a transaction client — the ACCESS_CHANGED notice commits with it.
+  db: PrismaClient | Prisma.TransactionClient,
   membershipId: string,
   centerId: string,
 ) {

@@ -231,6 +231,10 @@ export async function setRoomLinks(
  * Rule 7: the `room.link` / `room.unlink` audit rows (one per pair, ids only)
  * are written on this same transaction, so a link can never commit without its
  * row — nor a row without its link. `actorUserId` is the signed-in user.
+ * Y20 (D-Y20): the room's own create and edit are audited too (`room.create`,
+ * `room.update`) — the capacity and the names of the fields that changed, never
+ * the name itself (a typed label, D-20). An edit that changes nothing writes
+ * no row.
  */
 export async function saveRoomWithLinks(
   db: PrismaClient,
@@ -243,9 +247,11 @@ export async function saveRoomWithLinks(
   actorUserId: string | null = null,
 ): Promise<SetRoomLinksResult> {
   return db.$transaction(async (tx): Promise<SetRoomLinksResult> => {
+    let existing: { name: string; capacity: number } | null = null;
     if (roomId) {
       const room = await tx.room.findFirst({ where: scopedWhere(centerId, { id: roomId }) });
       if (!room) return { ok: false, error: "roomNotFound" };
+      existing = room;
     }
     const planned = await planRoomLinkDiff(tx, centerId, roomId, linkedRoomIds, clock, locale);
     if (!planned.ok) return planned;
@@ -254,8 +260,31 @@ export async function saveRoomWithLinks(
     if (!savedId) {
       if (!fields) return { ok: false, error: "roomNotFound" };
       savedId = (await tx.room.create({ data: scopedData(centerId, fields), select: { id: true } })).id;
+      await writeAuditRow(tx, {
+        centerId,
+        actorUserId,
+        action: "room.create",
+        entityType: "Room",
+        entityId: savedId,
+        after: { capacity: fields.capacity },
+      });
     } else if (fields) {
       await tx.room.updateMany({ where: scopedWhere(centerId, { id: savedId }), data: fields });
+      const changed = [
+        ...(existing && existing.name !== fields.name ? ["name"] : []),
+        ...(existing && existing.capacity !== fields.capacity ? ["capacity"] : []),
+      ];
+      if (changed.length > 0) {
+        await writeAuditRow(tx, {
+          centerId,
+          actorUserId,
+          action: "room.update",
+          entityType: "Room",
+          entityId: savedId,
+          before: { capacity: existing?.capacity ?? 0 },
+          after: { capacity: fields.capacity, fields: changed },
+        });
+      }
     }
 
     await writeRoomLinkDiff(tx, centerId, savedId, planned.plan);
@@ -577,8 +606,14 @@ export function classRoomSetFrom(row: {
   };
 }
 
-/** The Prisma `select` fragment `classRoomSetFrom` reads. */
+/**
+ * The Prisma `select` fragment `classRoomSetFrom` reads — plus (Y6) the two
+ * over-capacity columns, so every reader of a class's room set also has what
+ * `lib/rooms.ts`'s `classSeatLimit` needs.
+ */
 export const ROOM_SET_SELECT = {
+  overCapacityEnabled: true,
+  maxStudents: true,
   roomId: true,
   room: { select: { id: true, name: true, capacity: true } },
   extraRooms: {

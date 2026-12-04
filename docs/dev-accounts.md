@@ -2,6 +2,8 @@
 
 > Every account the demo seed (`npm run db:seed`, `prisma/seed.ts`) owns in Supabase Auth. **All fictional, all on one reserved domain: `@example.com` by default, or whatever `SEED_EMAIL_DOMAIN` says in your `.env`** (the table below is regenerated for the configured domain by `npm run seed:docs`). The password of every one is the value of **`SEED_PASSWORD`** in your `.env` (≥ 6 characters, never committed, never printed by any script) — **except the platform admin**, whose password is **`SEED_ADMIN_PASSWORD`** (≥ 6 characters and different from `SEED_PASSWORD`; SEC-2a, D-21). Sign in at `/en/login` or `/ar/login`.
 >
+> **Language (Y1, D-Y01):** every seeded account is English — `User.locale` is `en`, set explicitly (the schema default is now `en` too) — so signing in lands at `/en/...` for all of them. Switching the language while signed in saves the choice to that account, and the next sign-in follows it. `npm run seed:verify` checks it.
+>
 > The blueprint these come from is `prisma/seed-data/plan.ts` — `npm run seed:verify` checks this file lists every account in it, at the configured domain.
 
 ## Accounts
@@ -14,6 +16,7 @@
 | `manager.downtown@example.com` | Hala Mostafa | Manager | Center 60 — Downtown |
 | `receptionist.downtown@example.com` | Mina Gerges | Receptionist | Center 60 — Downtown |
 | `accountant.downtown@example.com` | Ehab Lotfy | Accountant | Center 60 — Downtown |
+| `receptionist.former@example.com` | Sameh Adly | Receptionist (deactivated — try Remove on Users & roles) | Center 60 — Downtown |
 | `manager.nasrcity@example.com` | Wael Shaker | Manager | Center 60 — Nasr City |
 | `receptionist.nasrcity@example.com` | Noha Fouad | Receptionist | Center 60 — Nasr City |
 | `accountant.nasrcity@example.com` | Samar Khalil | Accountant | Center 60 — Nasr City |
@@ -39,6 +42,7 @@
 | `student.workspace@example.com` | Seif Ragab | Workspace student (linked by invitation) | workspace “Premium Physics” |
 | `student.invited@example.com` | Malak Ezzat | Student (with a pending workspace invitation) | Center 60 — Downtown |
 | `multi.experience@example.com` | Rami Wahba | Teacher + student + parent (the role switcher) | Center 60 — Downtown (+ student.new's parent) |
+| `user.banned@example.com` | Tamer Fathy | Banned account (sign-in shows only “Your account is suspended”) | — |
 <!-- accounts:end -->
 
 ## What each should see
@@ -47,31 +51,35 @@ Navigation is gated on the stored permission matrix (`PermissionGrant`), with ea
 
 | Role | Sidebar |
 |---|---|
-| Owner / Manager | Dashboard · Reception · Sessions · Approvals · Classes · Students · Teachers · Analytics · Expenses · Refunds · Settlements · Audit trail · Settings |
-| Receptionist | Dashboard · Reception · Sessions · Students |
-| Accountant | Dashboard · Analytics · Expenses |
-| Teacher (with a branch; premium or not — premium does not change the nav) | Dashboard · Sessions · Calendar · Students · Classes · Exams & homework · Approvals · Earnings · Settlements · Assistants · Workspaces · Profile |
+| Owner / Manager | Dashboard · Reception desk · Sessions · Approvals · Classes · Students · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Audit trail · Settings |
+| Receptionist | Dashboard · Reception desk · Sessions · Students · Workbooks |
+| Accountant | Dashboard · Analytics · Expenses · Workbooks |
+| Teacher (with a branch; premium or not — premium does not change the nav) | Dashboard · Sessions · Calendar · Students · Classes · Branches · Exams & homework · Approvals · Earnings · Settlements · Workbooks · Assistants · Workspaces · Profile — **Workbooks** shows only to a teacher who has a workbook (Y13: `teacher.downtown`, `teacher.shared`; not `teacher.nasrcity`) |
 | Teacher with only a workspace (`teacher.expired`) | Workspaces · Calendar · Exams & homework · Earnings · Assistants · Branches |
 | Assistant, Full (`assistant.premium`) | Home · Exams & homework · Classes · Workspaces · Requests · Overview · Earnings |
 | Assistant, custom check-in + payments (`assistant.checkin`) | Home · Workspaces |
-| Student | Schedule · Calendar · Exams & homework · Discover · Reservations |
-| Parent | Schedule · Calendar |
-| Platform admin | Centers · Platform · Catalog · Teachers (W6: premium by exact email) |
+| Student | My schedule · My classes · Calendar · Exams & homework · Discover · My requests |
+| Parent | My schedule · My classes · Calendar |
+| Platform admin | Branches · Platform · Catalog · Teachers · Users · Owners · Watch · Audit trail · Billing · Announcements |
+| Deactivated staff member (`receptionist.former`, Y2) | No sidebar: no branch resolves, so sign-in lands on the hub's empty state; the bell holds "You no longer have access to Center 60 — Downtown." Downtown's **Users & roles** lists the row with **Activate** and (Owner only) **Remove** |
+| Banned account (`user.banned`, Y19) | No sidebar: every page is "Your account is suspended" with the reason and **Sign out** |
+| A new Owner from the dev invitation (`owner.invited`, Y3 — no account until you register from the link) | After registering: the Owner sidebar above, at Al Amal Learning Hub (ONBOARDING) |
+| Several experiences with a default view (`multi.experience`, Y3) | Sign-in lands on the **teacher** sidebar (its default); the role switcher reaches Student and Parent |
 
-The teacher, workspace-only and assistant lists are the hand-written oracles in `scripts/lib/expected-nav.ts` (`EXPECTED_TEACHER_NAV`, `EXPECTED_WORKSPACE_ONLY_TEACHER_NAV`, `EXPECTED_ASSISTANT_NAV`); `seed:verify`, `check:permissions` and `e2e/navigation.spec.ts` read them.
+The lists are the hand-written oracles in `scripts/lib/expected-nav.ts` (`EXPECTED_CENTER_NAV`, `EXPECTED_TEACHER_NAV`, `EXPECTED_WORKSPACE_ONLY_TEACHER_NAV`, `EXPECTED_ASSISTANT_NAV`, `EXPECTED_STUDENT_NAV`, `EXPECTED_PARENT_NAV`, `EXPECTED_ADMIN_NAV`), shown here with their English labels (`messages/en.json` → `Nav`); `seed:verify`, `check:permissions`, `check:admin` and `e2e/navigation.spec.ts` read them.
 
 `owner.suspended@example.com` resolves no centre at all and is sent to the select-centre screen's empty state; `owner.onboarding@example.com` signs in normally. A parent with a linked child lands on `/parent` (SYS — the select-centre hub used to tell them they were not connected to a branch); `teacher.new@example.com` lands on the hub, whose "Find a branch to teach at" leads to the directory, and any `/teacher/*` URL sends them there directly. `npm run e2e` (SYS) signs in as these accounts and checks each row of this table.
 
 ## The world behind them
 
-- **Organization "Center 60"** — two branches, **Downtown** (centre data window **30 days**, teacher window 30) and **Nasr City** (centre window **60 days**, teacher window 30, a styled ID card). One org-level Owner; per branch a Manager, Receptionist and Accountant; six teachers at Nasr City and **eight at Downtown** (Hesham Mansour teaches at both; Mahmoud Gaber also teaches at Al Nokhba; X1 adds teacher.premium and multi.experience at Downtown); five rooms each with two joinable pairs; **56 students and 11 classes at Downtown** (X1 adds teacher.premium's class and its ten new students), **45 students and 10 classes at Nasr City**. Downtown has a custom payment method ("Bank transfer").
+- **Organization "Center 60"** — two branches, **Downtown** (centre data window **30 days**, teacher window 30) and **Nasr City** (centre window **60 days**, teacher window 30, a styled ID card). One org-level Owner; per branch a Manager, Receptionist and Accountant; six teachers at Nasr City and **eight at Downtown** (Hesham Mansour teaches at both; Mahmoud Gaber also teaches at Al Nokhba; X1 adds teacher.premium and multi.experience at Downtown); five rooms each with two joinable pairs (Downtown also has the **Studio**, Y6); **77 student records and 13 classes at Downtown** (X1 adds teacher.premium's class and its new students, Y6 Arabic · Secondary 1 and 20 Secondary 1 students, Y17 English · Secondary 2), **45 students and 10 classes at Nasr City** (counts from the Y24 dry run's `seed:verify` section 7). Downtown has a custom payment method ("Bank transfer").
 - **Branch limits (F1, U5)** — Center 60 may have **3** branches (it has two, so the platform admin can add one more at **Branches → Add to an existing center**; a fourth is refused until the limit is raised at **Branches → Centers & branch limits**). Al Nokhba Academy and both test centres have a limit of **1** and are at it. Re-running the seed puts these limits back. Since U5 **no centre account can add, edit, pause or delete a branch** — there is no Settings → Branches; the platform admin does all of it from `/admin/centers/[id]` and `/admin/organizations/[id]`.
 - **Organization "Al Nokhba Academy"** — one smaller branch (20 students, 4 classes): the isolation test bed. Farida Salah studies here *and* at Downtown.
 - **Two sign-in test centres** — Al Amal Learning Hub (ONBOARDING) and Future Skills Academy (SUSPENDED), one staff account each.
 - **Catalog** — three education systems (Egyptian National, American, IGCSE), 19 grades and **11 subjects, each once**, linked to the grades that teach them (71 subject–grade links — Mathematics alone to 14 grades across the three systems), all bilingual (U3).
 - **History** — the last five weeks of closed sessions (≈ 80% present, 10% late, 10% absent; payments over Cash / InstaPay / Vodafone Cash and the custom method; a few live absent-switch voids; one auto-closed, one cancelled session per branch), then **today, relative to when you ran the seed**: a live session (started earlier today, not ended), upcoming sessions, a one-time session, an extra session and one rescheduled session.
-- **Money and workflow** — settlements (one PAID, one APPROVED, one DRAFT per Center 60 branch), expenses in Rent / Salaries / Utilities / Supplies / Marketing, ratings inside the last seven days (the three signed-in students' own sessions are left unrated so the pop-up appears), reservations (pending, confirmed, and rejected inside the 7-day cooldown) and teacher change requests (NEW_CLASS, NEW_SESSION, and a zero-centre teacher's request to teach).
-- **Not signed-in people** — about 110 students, parents' phone numbers and the other teachers are real rows with no login. Their emails are `@example.com` too and mean nothing.
+- **Money and workflow** — settlements (Y12: every closed session up to eight days ago paid per session, the last seven days unsettled, and one legacy APPROVED period per Center 60 branch — see **Settlements (Y12)**), expenses in Rent / Salaries / Utilities / Supplies / Marketing, ratings inside the last seven days (the three signed-in students' own sessions are left unrated so the pop-up appears), reservations (pending, confirmed, and rejected inside the 7-day cooldown) and teacher change requests (NEW_CLASS, NEW_SESSION, and a zero-centre teacher's request to teach).
+- **Not signed-in people** — about 130 students (Y6 added 20 Secondary 1 students at Downtown), parents' phone numbers and the other teachers are real rows with no login. Their emails are `@example.com` too and mean nothing.
 - **Phones** are stored in E.164, `+201XXXXXXXXX` (010 / 011 / 012 / 015), produced through `lib/phone.ts`, and shown as `+20 1XX XXX XXXX`; you can search by any spelling (`0101…`, `+20 101…`); no photos exist (`photoUrl` is empty).
 
 ## Bookable classes — single-session attendance (F6, seeded since U3)
@@ -106,14 +114,14 @@ The seed's X1 phase (`prisma/seed-data/w-world.ts`) builds this through the W wr
 
 | Account | What it shows | Try |
 |---|---|---|
-| `teacher.premium@…` (Amira Soliman) | Premium for about a year from the seed run (granted by the seeded platform admin through W6). A TEACHER at **Downtown**, teaching **Physics · Secondary 2** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
+| `teacher.premium@…` (Amira Soliman) | Premium for 12 months from the seed run — one recorded **premium payment** (Y21: `recordPremiumPayment`, which grants premium through the W6 writer). A TEACHER at **Downtown**, teaching **Physics · Secondary 2** (Thursdays 15:00–16:30, Lab, **FIXED 30 EGP** of 150 EGP — the branch cut, from tomorrow on; no history and no money, so Downtown's analytics and settlements are unchanged), and the owner of the workspace **"Premium Physics"**. The teacher nav is the same as any teacher's. | Workspaces → Premium Physics: Classes, Students, Sessions (today's live one), Settings; Assistants (two linked, one waiting invite); Earnings (Downtown + the workspace, the workspace never settled); Exams & homework with the Source filter. |
 | `teacher.downtown@…` (Mona El-Sayed) | The **free** teacher: never premium, no workspace, no assistant. Assistants and Workspaces show the premium card ("Contact KayEdu") and no action. | Compare with teacher.premium. |
 | `teacher.expired@…` (Khaled Fawzy) | Premium that **has lapsed** (granted on a clock 50 days back, ending 40 days later). No branch: the workspace-only shell. Its workspace **"Chemistry Circle"** has one class, one student and one closed past session, all **read-only** with the "renew premium" banner; Earnings reads it; Assistants shows its one assistant with **Remove** only (revoking and removing need no premium, D-W37). | Try to add a student or a session: refused. |
 | `assistant.premium@…` (Laila Hamdy) | teacher.premium's assistant on the **Full** preset — every key but `students.phones`. Works at Downtown (Exams & homework, Classes, Requests, Overview) and in the workspace (check-in, payments, Earnings). It is also teacher.expired's assistant, but that link is **not effective** while the premium has lapsed, so that teacher's name is never shown. | Account → Assistant roles lists one teacher. Check a student in on today's workspace session. |
 | `assistant.checkin@…` (Bassem Naguib) | teacher.premium's assistant, invited as **Co-teacher**, then cut down to **`checkin.workspace` + `payments.workspace`** — the teacher's page reads **Custom**. The workspace keys grant nothing at a branch, so this assistant does nothing at Downtown, and with no `analytics.view` sees no Earnings. | Only Home and Workspaces in the sidebar; check in and take a payment on the live workspace session. |
 | `student.workspace@…` (Seif Ragab) | A login whose User.phone the teacher typed: the invitation was **accepted**, so the profile in Premium Physics is linked (no branch profile). Enrolled in the workspace's Physics · Secondary 3 class; has submitted the closed workspace exam. | Calendar shows the workspace sessions tagged Private; Exams & homework shows the open quiz, the homework and the revealed "Forces test". |
 | `student.invited@…` (Malak Ezzat) | A Downtown student (enrolled in teacher.premium's Downtown class) whose User.phone matches a **PENDING** invitation from Premium Physics. | The bell and the hub show the invitation; Accept or Decline. |
-| `multi.experience@…` (Rami Wahba) | **The one seeded multi-experience account** (W5): a TEACHER at Downtown (no classes), a Downtown student (in teacher.premium's class), and the parent of `student.new`. The parent link is a **fixture** the writer would refuse (a student account cannot accept a parent code), inserted in the shape `e2e/experience-switcher.spec.ts` uses; that spec still inserts its own account. | Sign in: the hub offers Teacher, Student and Parent; switch between them from the header. |
+| `multi.experience@…` (Rami Wahba) | **The one seeded multi-experience account** (W5): a TEACHER at Downtown (no classes), a Downtown student (in teacher.premium's class), and the parent of `student.new`. The parent link is a **fixture** the writer would refuse (a student account cannot accept a parent code), inserted in the shape `e2e/experience-switcher.spec.ts` uses; that spec still inserts its own account. | Sign in: **Y3:** its default view is **Teacher**, so sign-in lands on the teacher dashboard rather than the hub; the switcher marks Teacher **Default** and offers **Remove default** (then sign-in shows the hub with Teacher, Student and Parent). Switch between them from the header. |
 
 **The workspace "Premium Physics".** Two classes, both at the forced **PERCENTAGE 0** cut (a workspace class is never FIXED, D-W24): Physics · Secondary 3 (Sundays 19:00–20:30, 200 EGP) and Physics · Secondary 2 (Wednesdays 19:00–20:30, 150 EGP). Nine students: six typed with a phone only, `student.workspace` (linked), `student.invited`'s typed profile (invitation pending) and **Hazem Lotfy** (unlinked, holding the dev share code). The last 45 days are closed sessions with check-ins and payments over the hidden **Cash** method, with **one void** and **one refund**, so Earnings shows payments − refunds (`seed:verify` prints the reconciliation). After 00:40 Cairo the seed also starts an extra session about 20 minutes before it runs, partly checked in and partly paid (through the real workspace writers), so check-in, pay and End session can be tried. Exams and homework: "Kinematics quiz" (open now), "Forces test" (closed, score and answers revealed), "Homework: motion graphs" (published) and "Energy exam (draft)".
 
@@ -130,7 +138,250 @@ Like the parent codes above: fixed, **dev-only** plaintexts, stored only as thei
 
 - Each code works **once**. Both expire **7 days** after the seed run that last touched them. **Re-run `npm run db:seed` to renew an expired dev code**: a waiting code (unused, unrevoked) gets a fresh 7-day expiry — a direct update of its `expiresAt` only; a used or revoked code is never touched or resurrected. `seed:verify` checks that both are waiting and unexpired right after a seed.
 - **Never** seed these codes into a production project (the seed refuses a production target anyway).
+
+### The dev Owner invitation (Y3)
+
+Like the codes above: a fixed, **dev-only** token. Every other invitation token is random (`randomBytes(32)`) and shown once to the inviter.
+
+| Link | What it is | Use it to test |
+|---|---|---|
+| `/en/invite/seed-owner-invite-al-amal-dev-only` (or `/ar/…`) | A waiting **OWNER** invitation at **Al Amal Learning Hub** (ONBOARDING) for **`owner.invited@…`** — an address with **no account** | Open the link signed out → **Create an account**: the register page says "You're joining Al Amal Learning Hub as Owner", the email is fixed, there are no Student/Parent/Teacher cards. Register → you land on Al Amal's dashboard with "You're now Owner at Al Amal Learning Hub". Opening the link again says it was already accepted. |
+
+- It works **once**. A re-run of `npm run db:seed` renews a waiting one's expiry (7 days, `expiresAt` only); an accepted, revoked or expired one is left as it is (`seed:verify` then reports it). To test again, invite a fresh address from Users & Roles.
+- `owner.invited@…` is not in the accounts table above: the seed creates no Auth account for it — registering creates it. **Never** seed this into a production project (the seed refuses a production target anyway).
 - On a throwaway **local** database (no Supabase Auth) the accounts have no login, so the two workspace invitations are not sent and `seed:verify` skips the checks that need a login.
+
+## A holiday ahead, and a class bigger than its room (Y6)
+
+| Branch | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown | **Founders' Day (demo)** — a holiday on the first day **4–13 days ahead** whose sessions are all plain class sessions (no extra or one-time session, booking, attendance or homework on them), added through the real writer, so that day's sessions are **cancelled and tagged** with it | Classes → **Holidays**: the date is marked in the calendar and listed. **Remove** → "Restore these N sessions?" → **Restore** brings exactly those back (a clash you add first is listed; Warn needs the tick, Block leaves it cancelled), **Keep cancelled** leaves them cancelled. Add another holiday on a day with sessions: the preview lists what it cancels and what has already started. |
+| Center 60 — Downtown | **Arabic · Secondary 1** (Mona, Saturdays 13:00–14:30) in the **Studio** (a new room, **20** seats), with **Allow more students than the room holds** on and **Maximum students 30** — every Secondary 1 student at Downtown (**21** — 20 generated and Mazen) is enrolled | The class page: "21 of 20 seats — over the room's capacity" in amber, and "Maximum students: 30"; the Classes list shows 21 / 20 in amber. Enrol students from the roster until 30 — the 31st is refused as full. At the desk on a Saturday, checking in more than 20 shows the amber line on the card (never a refusal). |
+
+- A re-run of `npm run db:seed` leaves a future **Founders' Day (demo)** as it is; once it has passed, the next run adds a new one ahead. `seed:verify` checks the holiday (4–13 days ahead, its tagged sessions all cancelled, none of that day's sessions left scheduled) and the class (on, maximum 30, a 20-seat room, more than 20 and at most 30 enrolled).
+- Every other seeded class keeps the booking mode it was given (**Off** unless listed above), so the seed world reads as before; a class **you** create now opens with single-session attendance **Instant** (Y6).
+
+## Grades in order, one-year promotion and the list filters (Y7)
+
+| Where | What | Use it to test |
+|---|---|---|
+| The global catalog (`admin@…`, `/admin/catalog` → Grades) | Each seeded system's grades **in their real order**, set by the seed through the admin writer: **Egyptian National** Primary 1 → 6, Preparatory 1 → 3, Secondary 1 → 3 (12 grades); **American** Grade 9 → 12; **IGCSE** Year 9 → 11 | Grades are grouped by system with "3 of 12"; **Move up** / **Move down** swap a grade with its neighbour (try it with the keyboard), and the platform audit list shows `platform.catalog.reorder`. Put it back afterwards — promotion follows this order. |
+| Center 60 — Downtown (`manager.downtown@…`) | Promote students follows the order: From **Secondary 1** shows To **Secondary 2** (read-only); **Primary 6** leads to **Preparatory 1**; **Secondary 3** is the last grade | `/students/promote`: pick Secondary 1 → the preview (21 students) → **Promote 21 students to Secondary 2** → the dialog "Move 21 students from Secondary 1 to Secondary 2 at Downtown…" — Promote stays disabled until **I've checked this list** is ticked. Pick Secondary 3: "…is the last grade". Undo from the banner afterwards. |
+| Center 60 — Downtown | **Students** and **Teachers** list filters, both on **Active** by default | Students: Status, Grade (Secondary 1 → 21), and the header chip **Grade differs from account** with its count. Teachers: Subject / Grade taught here (ever) and **Current classes only**; only Downtown's own classes count, so a subject a teacher teaches only at Nasr City never matches at Downtown. At 375px the filters open in a sheet from **Filters**. |
+
+- The seed writes the order only when it differs (`reorderCatalogGrades` is no write — and no audit row — for the same order), so a re-run is a no-op; a grade added by hand to a seeded system stays after the seeded ones. `seed:verify` checks each system's order, the 1..n numbering and `nextGrade` along it.
+
+## Adding a student who isn't enrolled, and the grade warning (Y8)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown (`manager.downtown@…`) | **The grade-warning student**: the lowest-numbered generated **Secondary 1** student (the seed prints the name — "grade warning: <name> — Secondary 1 here, Secondary 2 on the account"), enrolled in **Arabic · Secondary 1** like every Secondary 1 student, whose own account grade is **Secondary 2** | Classes → **Physics · Secondary 3** → search the student → **Enroll**: "Is this the right student?" names both grades; **Change their grade here to Secondary 3 and continue** is refused, listing Arabic · Secondary 1; **Continue anyway** enrols. The same from the student's page → **Enrol in a class**. On Students the chip **Grade differs from account** counts one more. |
+| Center 60 — Downtown (`receptionist.downtown@…` / `manager.downtown@…`) | Any student who isn't enrolled, at the desk (session mode) on today's class session | The confirm panel shows **This session only / Enrol in the class** beside the payment method; the receptionist sees Enrol disabled ("needs the Manage classes permission"); the manager's Enrol enrols, checks in as **Enrolled** and takes the payment. A one-time session shows no choice. |
+| Center 60 — Downtown (`manager.downtown@…`) | Any class session on a later day (Sessions → a future date) | Add a student → the panel reads **Book this session** (no price, no method) or **Enrol**; a booked student appears under **Booked — not arrived** with **Cancel booking**, whatever the class's booking mode (try **Physics · Secondary 3**, booking Off). |
+
+- The seed sets the account grade through the student's own writer (`setAccountGrade`) and only when the account has none, so a re-run is a no-op. `seed:verify` checks the student (both grades, in Arabic · Secondary 1, not in Physics · Secondary 3).
+
+## Teacher requests from any teacher; approve with edits (Y9)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown (`manager.downtown@…`) | **Walid Ashour's** (`teacher.new@…`, no branch) pending class request: Physics · Secondary 3, Thursdays 13:00–15:00 and Sundays 13:00–14:30, a period two weeks ahead for 90 days, 180 EGP proposed, enrolment needs approval, single sessions online with 4 seats, his phone | Approvals → Class requests: the card's **About the teacher** (Not a teacher here, his phone, no ratings, 0 classes here). **Approve** → the New class dialog prefilled; change a time, pick a room, set the price → **Create class and approve**: the class exists, the request is approved and Walid is a teacher at Downtown (Teachers list). Or **Decline** with **Block requests from this teacher**, then see him in Settings → General → Blocked from sending requests |
+| Center 60 — Nasr City (`manager.nasrcity@…`) | **Salma Reda's** (`teacher.nasrcity@…`) pending session request: an extra session on her English · Secondary 2 class, 8 days ahead, 18:00–19:30, preferred room Room C | Approvals → Session requests: **Approve** → the New session dialog with the room prefilled → **Create session and approve** |
+| `/teacher/centers` as `teacher.downtown@…` | Every active branch, Downtown marked **You teach here** | Request a class or a one-time session at Nasr City or Al Nokhba (approving makes them a teacher there) |
+| Settings → General (`manager.downtown@…`) | **Teacher requests** switch (on) | Turn it off: a teacher who doesn't work at Downtown sees "This branch isn't taking requests right now"; Downtown's trusted teachers still can |
+
+- Both requests are written with the shared payload builders (`classRequestPayload` / `sessionRequestPayload`), once per teacher and type — a re-run is a no-op. `seed:verify` checks both. Walid's request at Downtown is pending, so the directory's one-pending-per-branch rule refuses him a second one there; ask Nasr City instead.
+
+## My classes; schedule requests and withdrawing (Y10)
+
+| Where | What | Use it to test |
+|---|---|---|
+| `/teacher/classes` as `teacher.downtown@…` (Mona) | **My classes** (the default tab): her Downtown classes with schedule, period, students and next session. **My requests**: her pending **Reschedule** of an Arabic · Secondary 3 Sunday session (the first one 14 or more days ahead) to the Monday after, 17:00–19:00, with a reason | Open a class → next sessions with **Ask to reschedule** / **Ask to cancel**, the roster's names; **Ask to end the class** in the header. The session already asked about shows **Waiting for the branch** with **Withdraw** |
+| `/teacher/classes` as `teacher.shared@…` (Hesham) | Under **All branches**, his classes at Downtown and Nasr City with the Branch filter. **My requests**: his pending **End class** for Mathematics · Secondary 2 at Downtown, last day four weeks from the seed day, with a reason | The Math · Secondary 2 class page shows the waiting end request with **Withdraw** |
+| Approvals → **Schedule changes** (`manager.downtown@…`) | Both requests, each with the session or class, the proposal and the reason | **Approve** Mona's → the Reschedule dialog opens on her proposed day and time — change a time or room → **Reschedule and approve**; the session is moved (Sessions shows "Moved from …"). **Approve** Hesham's → "End this class?" → the class ends on the last day; later sessions with nothing on them are removed. Or **Decline** either |
+
+- Both are filed through the teacher's own writer (`fileScheduleRequest`), once per teacher and type — a re-run is a no-op. Their targets are 14 or more days ahead, beyond the seeded holiday, so nothing in the seed cancels them. `seed:verify` checks both.
+
+## Discounts (Y11)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Sessions, about six days back: **Revision clinic (discounts)** (`manager.downtown@…`) | A closed one-time session with Mr. Yasser, 150 EGP, a 20 % cut (branch 30, teacher 120). Three paid drop-ins, one discount per bearer: **10 % the branch bears** (collected 135, branch 15, teacher 120), **20 EGP the teacher bears** (collected 130, branch 30, teacher 100), **30 EGP split, branch 10** (collected 120, branch 20, teacher 100) | The green **Discount** badge on each paid row; the receipt's **Gross**, **Discounts borne by the branch / by the teacher** and the **Discounts** section (each line's price, discount, who bore it, collected); the print view |
+| Downtown → Sessions, about eight days back: **Mock exam (session discount)** | A closed one-time session with a **session-wide 10 % the branch bears** (badge in the header) and two drop-ins who paid with it (source SESSION, the session's reason) | The **Session discount · 10%** badge; the two discounted lines on the receipt |
+| Analytics (`owner`/`manager.downtown@…`), a range covering the last ten days | **Discounts**: 5 discounted payments — the total, borne by the branch, borne by teachers, and **By who gave them** (the seeded receptionist) | That collected + discounts + refunds = gross for the period |
+| `/teacher/earnings` and the session pages as Mr. Yasser (when his account has a sign-in) | "Discounts you bore" — 40 EGP over the two Revision clinic payments the teacher bore | The teacher's receipt reads **Discounts you bore** |
+| Any live session today (`manager.downtown@…`) | **Discount for this session** in the action bar; the **Discount** button beside the payment method at the desk and on Record payment | Set 10 % on a session, check a student in at the desk as `receptionist.downtown@…` (pre-filled, no Change / Remove), then as the manager change it for one student; void and re-record with a different discount |
+
+- Both sessions are created once (found by title) and closed at the end of their slot; the payments go through `recordPayment` with `historicalBackfill` (and `setSessionDiscount` for the session-wide one), each with its `payment.record` and `payment.discount` audit rows. A re-run is a no-op. They come before the settlements step, so a seeded payout claims their net teacher share: **Mock exam** (about eight days back) is paid and its slip shows the branch's discount; **Revision clinic** (about six days back) is left unsettled for Pay teacher. `seed:verify` checks a payment per bearer, the session-wide one, the reasons, the audit rows, and every payment's split through `discountedSplit` (amount = price − discount).
+
+## Settlements (Y12)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Settlements** (`manager.downtown@…` or `owner.center60@…`), **Today** | Today's sessions: the live and upcoming ones listed muted (**Not closed yet**); any that ended earlier today closed and payable | The day view; **Pay teacher** after ending a session (one step, no draft); **Print slip** on the row once paid |
+| The same, **Yesterday** or any day of the last seven | Closed sessions, **Not settled**, each with **Pay teacher** (Revision clinic about six days back carries all three discount kinds) | Pay one; the row turns **Settled** with the payer and the day; the slip lists the discounts by who bore them and the teacher's share paid, with signature lines |
+| The same, a day eight or more days back (Downtown's window is 30 days, Nasr City's 60) | Every closed session **Settled** by the manager that evening (Mock exam about eight days back carries the branch-borne session discount) | **Print slip** on an old row; the session page's "Teacher paid … on …" line and its Print slip |
+| **Not settled only** (last 30 days) | The last seven days' unpaid shares, one card per teacher with the total held and **Pay all for <teacher>** | Pay all: one settlement per session, all or none; the per-teacher totals; the Teacher filter |
+| **Older settlements** panel (bottom of the page) | Downtown: Mona El-Sayed's **APPROVED** period (the first history week), drafted by the manager and approved by the owner. Nasr City: Salma Reda's, the same way | As `manager.downtown@…`: the "you created this" hint and no Mark paid (D-12 still applies to legacy rows); as `owner.center60@…`: **Mark paid** — the panel empties. Those sessions read **In an older settlement** on the day view until then |
+| `/teacher/settlements` as `teacher.downtown@…` (Mona) or `teacher.shared@…` (Hesham, both branches) | Per branch: each closed session **Settled** (paid date, amount) or **Held by the branch**, and the two totals | Read-only; the Branch filter under All branches; the period presets |
+
+- Built through the real writers: the legacy period with `createPeriodSettlement(…, { legacyFixture: true })` (the only caller besides the gates — new periods are otherwise refused) and `approveSettlement`; every payout with `payTeacherForSession` at the session's end + 10 minutes, each with its `settlement.pay` audit row on its transaction. A re-run skips any session already holding a settlement. Al Nokhba has no settlements. `seed:verify` checks the shapes per Center 60 branch, the unsettled last seven days, the audit rows, and the SEC-2b claim invariants (one live claim per payment, total = live claims).
+
+## Workbooks (Y13)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Workbooks** (`manager.downtown@…` or `owner.center60@…`) | Two workbooks: **Physics revision workbook** (Mona El-Sayed, on one of her classes, EGP 120 a copy, a FIXED cut of EGP 20 a copy) and **Algebra problem book** (Hesham Mansour, EGP 80 a copy, a 25 % cut) | The list's filters (teacher, class, status), the cut column, on hand, sold and the position badges: Mona **Owed EGP 100**, Hesham **Paid ahead EGP 300** |
+| **Physics revision workbook** | 40 received; an EGP 300 advance; six copies sold over the last week (three students, one walk-in "Walk-in parent", Cash and InstaPay); an EGP 200 payout — **34 on hand**, earned EGP 600, owed EGP 100 | **Sell** (a student or a walk-in, a method) → **Print receipt**; **Void** a sale (the copies return); **Receive / Return / Adjust**; **Pay teacher** — the payout pre-filled with EGP 100 |
+| **Algebra problem book** | 30 received; four copies sold (one walk-in with no name); an EGP 240 payout of everything owed, then an EGP 300 advance — **26 on hand**, **paid ahead EGP 300** | Payout is disabled while nothing is owed; an advance; the summary strip |
+| Downtown → Workbooks as `receptionist.downtown@…` | The list and pages, **Sell** and **Void**, no New workbook / Edit / stock / Pay teacher; no cut column | `workbook.view` + `workbook.sell` without `workbook.manage` |
+| As `accountant.downtown@…` | The list and pages, read-only | `workbook.view` only (Owner can grant `workbook.manage`) |
+| Analytics (`owner`/`manager.downtown@…`), a range covering the last week | **Workbooks** (with Y14's booklet sales): 13 copies sold, EGP 1,190; branch EGP 230; teachers EGP 960 — and Net includes the branch share | That branch + teacher = total |
+| `/teacher/workbooks` as `teacher.downtown@…` (Mona) or `teacher.shared@…` (Hesham) | Their own workbook at Downtown: on hand, sold, earned, paid, **Owed to you EGP 100** / **Paid ahead EGP 300**; the nav item shows | Read-only; a teacher with no workbook (e.g. `teacher.nasrcity@…`, Salma) has no Workbooks item |
+
+- Built through the real writers (`createWorkbook`, `recordStockMovement`, `sellWorkbook`, `payWorkbookTeacher`), each with its audit row on its transaction, back-dated with an explicit time. A re-run finds each workbook by title and skips every step whose row exists. Nasr City and Al Nokhba have no workbooks. `seed:verify` checks both workbooks' teacher, cut, class, stock, sales (one walk-in), one advance and one payout, the position, every sale's split through `workbookSaleSplit`, no negative stock, and one audit row per write.
+
+## Workbooks at check-in (Y14)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → **Workbooks** → **Exam-week booklet** | Mona El-Sayed's, EGP 50 a copy, a 20 % cut, no class; 20 received, **3 sold at check-in, 17 on hand** | Its Sales list shows the three copies, each from a session |
+| Downtown → Sessions → **Revision day (workbooks at check-in)** (a closed one-time session three days back, Mona, EGP 100) | Three check-ins paid at the desk; two bought the booklet with the check-in (1 and 2 copies), one didn't | The roster's **book badge** and each sale's line; the receipt's **Workbooks** section: 3 copies, **EGP 150** collected, branch EGP 30, teacher EGP 120 (with profit view) — apart from the EGP 300 of attendance money; the print view |
+| Downtown → the **next upcoming session of Mona's class** | The booklet attached to that one session, beside the class's own **Physics revision workbook** | The **Workbooks** card: From the class / This session only, Remove, Attach; on its day, the check-in panel's two **Bought** rows |
+| A live session of your own (`manager.downtown@…`) | Attach the booklet, then check a student in at the desk as `receptionist.downtown@…` with **Bought** ticked | One confirm writes the payment and the sale; **Sell workbook** for a walk-in; voiding the payment leaves the sale |
+
+- Built by `seedWorkbookCheckIns` through the real writers: `attachSessionWorkbook`, then per check-in **one transaction** of `recordPayment` + `writePaymentRecordAudit` + `sellSessionWorkbooksOrThrow` (`historicalBackfill`), then `closeSession`. A re-run finds the booklet and the revision day by title, finishes an open one and skips a check-in that has its payment. `seed:verify` checks the booklet's stock, the revision day's two sales and their totals, that each sale sits on its own roster row with a payment, both links and their audit rows, and that every link and session-linked sale stays on its branch.
+
+## Branch locations, Discover branches and the Branch filter (Y15)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Settings → General → **Location** (`owner.center60@…` or `manager.downtown@…`) | Address **15 Talaat Harb St, Downtown, Cairo**, a Google Maps search link | Edit both; a non-Google link is refused ("Use a Google Maps link…"); clearing both hides the location |
+| Nasr City → Settings → General → **Location** | Address **42 Abbas El-Akkad St, Nasr City, Cairo**, a Google Maps search link | The same, per branch |
+| `/explore` → Branches → Center 60 — Downtown (signed out) | The address on the card; on the page, the address and **Open in Maps** | A listed branch's location is public; the other seeded branches show none |
+| `student.downtown@…` → Discover → **Branches** | Branch cards with logo, name, address and "n open classes" | Open one: the Discover branch page (classes, teachers, location) |
+| Discover / Explore → Classes → **Branch** filter | Every accessible (Discover) or listed (Explore) branch | The cards narrow to that branch; the whole card opens the class page; a class page lists at most 3 upcoming sessions |
+
+- Written by `seedCentre` from `BRANCH_EXTRAS` (only while the branch has neither value), each link checked by `lib/map-url.ts` first. `seed:verify` checks both branches' values.
+
+## Revisions and teacher profiles (Y16)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Downtown → Sessions, 16 days ahead (`manager.downtown@…`) | **Physics · Secondary 3** class revision, 10:00–13:00, **60 seats**, Instant, EGP 120 (its own price), badged **Revision**; 3 bookings (student.nasrcity, student.downtown, an enrolled student) | The session page's seats and booking line; Booked — not arrived; the class page's Upcoming sessions does not list it |
+| Nasr City → Sessions, 17 days ahead (`manager.nasrcity@…`) | One-time **Biology final revision** (Omar), 11:00–13:30, **Needs approval**, at most 40 online; 3 requests, 1 confirmed | Approvals → Bookings: two pending requests on a one-time session; approve or decline |
+| `student.downtown@…` → Discover → **Revisions** | Both revisions with date, time, subject, grade, teacher, branch, price and a seat status | Filters (branch, grade, subject, day); open a card → the revision page; a new account books the Downtown one |
+| `/explore?view=revisions` (signed out) | The same two revisions (both branches are listed) | **Sign in to book** goes through sign-in to the Discover revision page |
+| `/explore` → a class card → **Hesham Mansour** | teacher.shared's **profile**: bio, Teaches, Grades, classes at Downtown and Nasr City | `teacher.shared@…` → Profile → **Public profile**: hide it → the links open his page at each branch; the photo choice lists branches with a photo |
+| `teacher.nasrcity@…` → Sessions | Her pending session request is marked **Revision** | Approve it as `manager.nasrcity@…`: New session opens with Revision ticked |
+
+- Written by `seedRevisions` / `seedTeacherProfile` (`prisma/seed.ts`) through `createManualSession` / `createOneOffSession`, `requestBooking`, `confirmBooking` and `saveTeacherPublicProfile`; resumable. No seeded teacher has an uploaded photo, so the profile shows initials until a Downtown photo is uploaded (then it is the chosen one). `seed:verify` has a Y16 section.
+
+## My classes and the clash warning (Y17)
+
+| Where / as whom | What you see | Try |
+|---|---|---|
+| `student.downtown@…` → **My classes** | His running classes: **Pure Mathematics · Secondary 2** (Downtown, Hesham, Saturdays 16:00–18:00), **Physics · Secondary 2** (teacher.premium's, Thursdays 15:00–16:30) — each with its weekly schedule, next session, **Open class** and **Leave class** | Open a class → the schedule and period, **Your attendance in this class** (Present / Late / Absent), and the three columns: next 3 sessions, upcoming exams, upcoming homework (teacher.premium's class lists "Electricity quiz" and "Homework: circuits"; no score anywhere) |
+| `student.downtown@…` → Discover (Secondary 2 pre-selected) → **English · Secondary 2** at Downtown | Karim's class, **Saturdays 16:00–18:00**, Instant, no one enrolled — the same weekday and time as his Mathematics | **Enrol** → the dialog opens with "This overlaps your schedule — This overlaps Pure Mathematics · Secondary 2 at Center 60 — Downtown on Saturdays 4:00 – 6:00 PM" and **Leave that class**; the confirm reads **Continue anyway** (Cancel to leave the seed as it is) |
+| `student.workspace@…` → **My classes** | The workspace's Physics · Secondary 3, tagged **Private class** with "Premium Physics" | The class page lists the open quiz and the homework |
+| `parent.family@…` → **My classes** | The selected child's classes at that branch, with no Leave; the child selector when there are two | Open a class → schedule, attendance counts and the next 3 sessions — no exams or homework (parents see none in v1) |
+
+- Written by `seedClashClass` (`prisma/seed.ts`, `DEV_Y_CLASH` in `prisma/seed-data/plan.ts`) through `createClassWithSessions`, from tomorrow to the full-year term's end; found again by subject, grade and teacher, so a re-run adds nothing. `seed:verify` has a Y17 section.
+
+## The school year's end (Y18)
+
+Egyptian National's school year ends on **30 June** — always already past at seed time (the latest 30 June is the current year end), so the 2025/26 prompt (or whichever year it is when you test) is open.
+
+| Where | What you see | Try |
+|---|---|---|
+| Sign in as `student.downtown@…` (account grade **Secondary 2**) | After any rating pop-up: **"The 2025/26 school year has ended. Move to Secondary 3?"** with **Move to Secondary 3 · Stay in Secondary 2 · Remind me later**; the bell has "The 2025/26 school year has ended for Egyptian National…" | **Move** → refused: "Finish or leave these classes first." listing Pure Mathematics · Secondary 2 (Downtown) and Physics · Secondary 2, each with **Leave class**. **Remind me later** → gone until the next sign-in (nothing is written). Don't press Stay unless you mean it — it records this year's answer |
+| `student.downtown@…` → Account → **Study details** | The same question in an amber block with Move · Stay above the grade picker | Pick Secondary 3 and Save → refused with the same list |
+| Sign in as `student.both@…` (Farida, account grade Secondary 2) | No dialog, no notice | Account → Study details: "2025/26 school year: you chose to stay in your grade on <seed day>." |
+| `admin@…` → `/admin/catalog` → Education systems | Egyptian National's row: "School year ends June 30" | Edit it: **School year ends — month** / **Day** (both "Not set" = never asked) |
+
+- Written by `seedYearEnd` (`prisma/seed.ts`, `DEV_Y_YEAR_END` in `prisma/seed-data/plan.ts`): the two account grades through `setAccountGrade` **before** the year end is set (so neither counts as "set their grade themselves"), then the year end through `updateCatalogEntry`, then Farida's Stay through `recordYearDecision`. Each step is skipped when already done. `seed:verify` has a Y18 section.
+- e2e answers the dialog **Remind me later** on every signed-in page (`e2e/support/year-end.ts`), which writes nothing — the seeded state survives a run.
+
+## Users, a banned account and account support (Y19)
+
+`user.banned@…` (Tamer Fathy) is banned by the platform admin with the reason *"Dozens of fake session bookings across branches in one week. Contact KayEdu to discuss reinstating the account."*
+
+| Where | What you see | Try |
+|---|---|---|
+| Sign in as `user.banned@…` | Only **"Your account is suspended"** with the reason, "Contact KayEdu…" and **Sign out** | Open any address (`/en/explore`, `/en/account`, `/en/student/discover`) → back on the suspended page |
+| `admin@…` → **Users** | Every account, newest first, 50 a page | Search `user.banned`, part of a name, or a seeded phone in any format (`+20 10…`, `010…`, Arabic digits); filter Kind, Banned, Premium (Premium now: `teacher.premium`; Expired: `teacher.expired`), Created |
+| `admin@…` → Users → Tamer Fathy | Banned badge, the reason, who banned and when; the recent platform rows (Banned, Sessions ended) | **Unban** → sign in as `user.banned` works normally; ban again with a reason (they are signed out at once) |
+| `admin@…` → any non-admin account → **Set a temporary password** | The password once, with Copy | Sign in with it → **Choose a new password** before anything else |
+| `admin@…` → **Owners** | Every Owner with their center and its branches | Open an Owner's account or a branch |
+| `admin@…` → **Watch** | Accounts ranked by self-service activity in the last 7 days (reservations, bookings, teacher requests, rate-limit window) and the self-service limits | **Ban** from a row |
+
+- Written by `seedBannedAccount` (`prisma/seed.ts`, `BANNED_USER` and `DEV_Y_BAN` in `prisma/seed-data/plan.ts`) through the real writer `banUser`; an account already banned is left as it is. `seed:verify` has a Y19 section.
+- Setting a temporary password on a seeded account replaces its seed password: on the **Choose a new password** screen, type the seed password again to put it back.
+
+## KayEdu billing (Y21)
+
+Every date is relative to the seed run's Cairo today, so the statuses hold for a few days after a reseed (Al Nokhba turns from Due soon to **Due** four days later).
+
+| Where | What you see | Try |
+|---|---|---|
+| `admin@…` → **Billing** | Collected this month; **Premium price per month: EGP 500**; **Centers**: Al Amal Learning Hub **Overdue** (with **Suspend**), Al Nokhba Academy **Due soon** ("in 4 days"), Center 60 **Paid up** (quarterly, paid about 3 months ahead), Future Skills Academy **No plan**; **Premium teachers**: teacher.expired **Overdue** (premium ended), teacher.premium **Paid up** | **Record payment** on Al Nokhba (the next month pre-filled) → Paid up, paid through moves. **Set plan** on Future Skills Academy. **Suspend** on Al Amal → the dialog lists its branch ("Will be suspended") — don't confirm unless you mean it (reinstate on the branch's page) |
+| `admin@…` → Billing → Center 60 | Plan (quarterly, EGP 4,000/month, internal notes), Standing, branches, and **three payments — one voided** ("Recorded twice by mistake…") | **Void** a payment with a reason → paid through moves back at once |
+| `admin@…` → Billing → teacher.premium | Premium until about a year ahead; one 12-month premium payment (EGP 6,000) | **Record premium payment** → refused "at most 400 days ahead" for 12 months; 1 month works only if the end stays within 400 days |
+| `admin@…` → the bell | "Al Nokhba Academy's KayEdu subscription is due on <date>", "Al Amal Learning Hub's … is overdue …", "Khaled Fawzy's premium ended on <date> …" | Open one → that payer's billing page |
+| `owner.nokhba@…` → the bell | "Your KayEdu subscription for Al Nokhba Academy is due on <date>. Contact KayEdu to pay." | Opens the dashboard |
+| `owner.onboarding@…` → the bell | "Your KayEdu subscription for Al Amal Learning Hub is overdue — it was due on <date>…" | — |
+| `teacher.expired@…` → the bell | "Premium ended on <date>. Contact KayEdu to renew." | Opens Account → Premium |
+
+- Written by `seedBilling` (`prisma/seed.ts`, `DEV_Y_BILLING` in `prisma/seed-data/plan.ts`) through the admin's own writers (`setPremiumMonthlyPrice`, `setOrganizationBillingPlan`, `recordOrganizationPayment`, `voidPlatformPayment`) before the X1 phase, which records teacher.premium's premium payment (`recordPremiumPayment`). The price is set only while unset, a plan only while the organization has none, payments only while it has none. `seed:verify` has a Y21 section.
+- A plan switches nothing on or off: Al Amal stays **ONBOARDING** however overdue it is.
+
+## Admin dashboard, branch health, announcements and notes (Y22)
+
+| Where | What you see | Try |
+|---|---|---|
+| `admin@…` → **Platform** | The **Platform dashboard**: KayEdu's money (collected this month, expected per month — the three plans of centers with a live branch plus premium accounts × EGP 500 — and the overdue total from Al Amal), centers by state, branches, teachers (and how many premium), students, parents, sign-ups per week, sessions held and payments recorded per month, the most active branches | Open a most-active branch → its admin page. **Open billing** → Billing |
+| `admin@…` → **Branches** | Each card's health: last session held, last staff sign-in, active students, sessions this week, **Setup: n of 5**. A branch with no recent sessions or unfinished setup (e.g. Al Amal Learning Hub — ONBOARDING, no session ever held) shows **Needs attention** with its reasons | **Needs attention (n)** filters the cards |
+| `admin@…` → **Announcements** | Two published: "New: your admin dashboard shows branch health" (**All owners**) and "Exam season: check your schedule" (**All students**), both in Arabic and English | **New announcement** → All parents, English only → publish; **Unpublish** one |
+| `owner.center60@…` (any Owner) → the bell | "KayEdu: New: your admin dashboard shows branch health" with its message under it; **not** the students' one | Open it → the inbox, the whole message |
+| `student.downtown@…` (any student) → the bell | "KayEdu: Exam season: check your schedule"; **not** the owners' one. In Arabic: "KayEdu: موسم الامتحانات: راجع جدولك" | Unpublish it as the admin before opening it → gone from the bell; open it first → it stays |
+| `admin@…` → Branches → **Centers & branch limits** → Al Nokhba Academy | **Internal notes**: "Asked about a second branch in March. Call the Owner before the next renewal." — by the platform admin | **Add note**; the same section is on every user's page (`/admin/users/[id]`) |
+
+- Written by `seedAnnouncementsAndNotes` (`prisma/seed.ts`, `DEV_Y_ANNOUNCEMENTS` / `DEV_Y_NOTE` in `prisma/seed-data/plan.ts`) through `publishAnnouncement` and `addAdminNote`, near the end of the seed so every seeded account signed up before them (an announcement reaches only people who signed up before it was published). An announcement is published only while none has its English title; the note only while Al Nokhba has none with its text. `seed:verify` has a Y22 section.
+- No notice is written at publish: each person's bell works out their announcements the first time it is read.
+
+## Tester checklist (Y-batch)
+
+One line per role, the account in parentheses: what the sidebar or first screen shows, then what to try. It keeps the X1 lines (premium, assistants, workspaces, the switcher) and adds every Y feature. Sidebar counts are the shared lists in `scripts/lib/expected-nav.ts`; the other figures come from the seed and its Y24 dry run (`seed:verify` section 10). Everything dated is relative to the day of the reseed — test within four days of it (Al Nokhba's "Due soon" turns "Due" on the fifth). Each line works in English and Arabic, at 375px and 1280px.
+
+1. **Platform admin** (`admin@…`, password `SEED_ADMIN_PASSWORD`): 10 items — Branches · Platform · Catalog · Teachers · Users · Owners · Watch · Audit trail · Billing · Announcements. Try: **Platform** = the Platform dashboard (money, centers by state, sign-ups, most active branches); **Branches** = health per branch, **Needs attention** includes Al Amal Learning Hub; **Catalog** = Egyptian National's 12 grades in order with Move up/down and "School year ends June 30"; **Teachers** = premium by exact email; **Users** → search `user.banned` → Unban / Ban, Set a temporary password on another account; **Owners**; **Watch**; **Billing** = Al Amal **Overdue** (Suspend), Al Nokhba **Due soon** (in 4 days), Center 60 **Paid up** (three payments, one voided), Future Skills **No plan**, teacher.premium Paid up, teacher.expired Overdue, premium EGP 500/month; **Announcements** = two published (All owners, All students); Al Nokhba's page has the internal note; a branch page → **Open as support** with a reason (60 minutes) → the red banner, money refused, **Exit**, then **Audit trail** shows the support rows (the branch's own trail doesn't). The bell: Al Nokhba due soon, Al Amal overdue, Khaled Fawzy's premium ended.
+2. **Owner, Center 60** (`owner.center60@…`): 14 items — Dashboard · Reception desk · Sessions · Approvals · Classes · Students · Teachers · Analytics · Expenses · Refunds · Settlements · Workbooks · Audit trail · Settings, at both Center 60 branches. Try: Downtown **Users & roles** → `receptionist.former` shows Activate and **Remove**; **Settlements** → Older settlements → **Mark paid** Mona's legacy APPROVED period; **Classes → Holidays** → Founders' Day (demo) 4–13 days ahead → Remove → Restore; Settings → General → **Location**; the bell: "KayEdu: New: your admin dashboard shows branch health" (never the students' one); the branch sidebar foot reads "Powered by KayEdu".
+3. **Manager, Downtown** (`manager.downtown@…`): the same 14 items. Try: **Approvals** → Class requests → Walid Ashour's (not a teacher here, his phone) → **Approve** opens New class prefilled → Create class and approve; Schedule changes → Mona's reschedule (Approve → Reschedule dialog) and Hesham's end class; **Settlements** day view → a day in the last seven → **Pay teacher** → Print slip; **Not settled only** → Pay all; a day 8+ back is Settled; **Sessions** → Revision clinic (discounts) (6 days back): three discounts, one per bearer; Mock exam (session discount) (8 days back): Session discount · 10%; **Classes** → Arabic · Secondary 1: "21 of 20 seats" in amber, maximum 30; Physics · Secondary 3 → enrol the grade-warning student (printed by the seed) → "Is this the right student?"; **Students** → Grade differs from account chip, **Promote** Secondary 1 → 21 students → Secondary 2; the Physics · Secondary 3 revision 16 days ahead (60 seats, 3 booked); **Workbooks**: Physics revision workbook Owed EGP 100, Algebra problem book Paid ahead EGP 300, Exam-week booklet 17 on hand; a live session → **Discount for this session**.
+4. **Receptionist, Downtown** (`receptionist.downtown@…`): 5 items — Dashboard · Reception desk · Sessions · Students · Workbooks. Try: the desk on today's class session → a student who isn't enrolled → **This session only** (Enrol disabled, "needs the Manage classes permission"); check in with **Bought** ticked on an attached workbook; Workbooks → **Sell** / **Void**, no New workbook, no cut column.
+5. **Accountant, Downtown** (`accountant.downtown@…`): 4 items — Dashboard · Analytics · Expenses · Workbooks (read-only). Try: Analytics over the last ten days → **Discounts**: 5 discounted payments; over the last week → **Workbooks**: 13 copies, EGP 1,190 (branch 230, teachers 960); Expenses → Categories.
+6. **Former receptionist** (`receptionist.former@…`): no sidebar — the hub's empty state; the bell: "You no longer have access to Center 60 — Downtown." Try: after the Owner's Activate, sign in again → the Receptionist sidebar.
+7. **Manager, Nasr City** (`manager.nasrcity@…`): the 14 items at Nasr City. Try: Approvals → Session requests → Salma's (Room C preferred, marked Revision) → New session opens with Revision ticked; Bookings → Biology final revision (17 days ahead): 2 pending, 1 confirmed; Settlements → Salma's legacy APPROVED period (no Mark paid for the manager who drafted it).
+8. **Receptionist / Accountant, Nasr City** (`receptionist.nasrcity@…`, `accountant.nasrcity@…`): 5 and 4 items, as at Downtown; Nasr City has no workbooks.
+9. **Owner, Al Nokhba** (`owner.nokhba@…`): the 14 items at Al Nokhba Academy. Try: the bell — "Your KayEdu subscription for Al Nokhba Academy is due on <date>. Contact KayEdu to pay." (opens the dashboard) and the owners' announcement. **Receptionist, Al Nokhba** (`receptionist.nokhba@…`): 5 items.
+10. **Owner, onboarding** (`owner.onboarding@…`): the 14 items at Al Amal Learning Hub (ONBOARDING). Try: the bell — "Your KayEdu subscription for Al Amal Learning Hub is overdue — it was due on <date>. Contact KayEdu to pay."
+11. **Owner, suspended** (`owner.suspended@…`): no branch — the select-centre empty state.
+12. **New Owner from the invitation** (`owner.invited@…`, no account yet): signed out, open `/en/invite/seed-owner-invite-al-amal-dev-only` → **Create an account** → "You're joining Al Amal Learning Hub as Owner", the email fixed, no intent cards → register → Al Amal's dashboard with "You're now Owner at Al Amal Learning Hub". Once only.
+13. **Teacher at both branches** (`teacher.shared@…`, Hesham): 14 items — Dashboard · Sessions · Calendar · Students · Classes · Branches · Exams & homework · Approvals · Earnings · Settlements · Workbooks · Assistants · Workspaces · Profile. Try: **Classes** → My classes under All branches with the Branch filter; My requests → End class (Mathematics · Secondary 2) → **Withdraw**; **Profile** → Public profile (bio; hide it); **Workbooks** → Paid ahead EGP 300; **Settlements** per branch (Settled / Held by the branch).
+14. **Teacher, Downtown** (`teacher.downtown@…`, Mona): 14 items. Try: **Classes** → My classes → Arabic · Secondary 3 → the session already asked about shows **Waiting for the branch** → Withdraw; Ask to reschedule / cancel another; **Workbooks** → Owed to you EGP 100; the free teacher: Assistants and Workspaces show the premium card.
+15. **Teacher, Nasr City** (`teacher.nasrcity@…`, Salma): 13 items — no Workbooks (she has none). Try: Sessions → her pending session request marked **Revision**.
+16. **Teacher across organizations** (`teacher.crossorg@…`, Mahmoud): Nasr City and Al Nokhba under All branches. Try: **Branches** → request a class at Downtown.
+17. **Teacher with no branch** (`teacher.new@…`, Walid): the hub → "Find a branch to teach at" → **Branches** (the directory); his pending request at Downtown — a second one there is refused; ask Nasr City instead.
+18. **Premium teacher** (`teacher.premium@…`, Amira): the 14 items. Try: Workspaces → **Premium Physics** (2 classes, 9 students, today's live session, the share code); Assistants (two linked, one waiting invite `SEED-ASST-NVTE`); Earnings (Downtown + the workspace); Account → Premium (about a year ahead, from a 12-month premium payment).
+19. **Premium lapsed** (`teacher.expired@…`, Khaled): 6 items — Workspaces · Calendar · Exams & homework · Earnings · Assistants · Branches. Try: Chemistry Circle is read-only with the renew banner; the bell — "Premium ended on <date>. Contact KayEdu to renew." → Account → Premium.
+20. **Assistant, Full** (`assistant.premium@…`): 7 items — Home · Exams & homework · Classes · Workspaces · Requests · Overview · Earnings. Try: check a student in on today's workspace session. **Assistant, check-in** (`assistant.checkin@…`): 2 items — Home · Workspaces; check in and take a payment there, no Earnings.
+21. **Student, Downtown** (`student.downtown@…`, Youssef): 6 items — My schedule · My classes · Calendar · Exams & homework · Discover · My requests. Try: the rating pop-up first (no close, Escape ignored, Submit after every star), then **"The 2025/26 school year has ended."** → Move to Secondary 3 → refused with his running classes → **Remind me later**; **My classes** → Pure Mathematics · Secondary 2 and Physics · Secondary 2; Discover → **English · Secondary 2** at Downtown → Enrol → the clash warning (Cancel); Discover → **Revisions** (both) and **Branches** (addresses); the bell — "KayEdu: Exam season: check your schedule".
+22. **Student at two organizations** (`student.both@…`, Farida): 6 items. Try: no year-end dialog; Account → Study details: "you chose to stay"; the child selector of her two parents shows both branches.
+23. **Student, Nasr City** (`student.nasrcity@…`, Mariam): 6 items. Try: she is booked on the Downtown revision; book English · Primary 6 at Downtown (Instant, at most 3 per session).
+24. **Student with no branch** (`student.new@…`, Omar): Discover; My requests shows his pending reservation.
+25. **Workspace student** (`student.workspace@…`, Seif): My classes → Physics · Secondary 3, tagged **Private class**; Exams & homework → the open quiz, the homework, the revealed "Forces test". **Invited student** (`student.invited@…`, Malak): the bell and hub show the workspace invitation → Accept / Decline.
+26. **Parent of two** (`parent.family@…`, Hanan): 3 items — My schedule · My classes · Calendar. Try: My classes for Yara (Downtown) and Ziad (Nasr City) with the child selector, no Leave, no exams. **Parent of one child at two branches** (`parent.nokhba@…`, Ashraf): Farida at Al Nokhba and Downtown.
+27. **Several experiences** (`multi.experience@…`, Rami): lands on the teacher dashboard (its default view); the switcher marks Teacher **Default** → Remove default → sign-in shows the hub with Teacher, Student and Parent.
+28. **Banned** (`user.banned@…`, Tamer): only "Your account is suspended" with the reason, whatever address you open; Sign out.
+29. **Guest** (signed out): sign-in → **Continue as guest** → `/explore`: Classes with the Branch filter, **Revisions** (both), Branches (Downtown and Nasr City with an address and Open in Maps), a class card → Hesham Mansour's public profile; the KayEdu logo in the header.
 
 ## Running it
 
@@ -142,6 +393,8 @@ npm run db:seed                  # re-runs the same Auth check first; safe to ru
 npm run seed:verify
 (bash) unset ALLOW_DEV_WIPE           (PowerShell) Remove-Item Env:ALLOW_DEV_WIPE
 ```
+
+**`seed:verify` section 10 (Y24)** checks every Y feature above with expectations written out in `scripts/seed-verify.ts` itself, never read from the seed's code. Some are relative to the seed day (the holiday 4–13 days ahead, the requests, Al Nokhba due in 4 days, unsettled last 7 days), so run it right after `db:seed`, as above.
 
 The wipe empties the application tables only. It never touches `_prisma_migrations`, the `auth` / `storage` schemas, RLS settings or any Supabase-owned object — so Supabase Auth users from earlier seeds stay.
 

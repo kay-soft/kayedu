@@ -31,6 +31,14 @@
  * and being writable — the same shape `updateCenterVisibilityWindowAction`
  * writes in, under the caps its schema enforces.
  *
+ * Y21 (D-Y21) adds §12: KayEdu billing — the four statuses at their
+ * boundaries (pure and on real rows), paid through moved by a payment and
+ * back by its void, the refusals (no plan, overlap, future, before the start,
+ * zero), the void-only trigger and the one-payer CHECK, admin-only reads and
+ * writes, no lifecycle change but the Suspend shortcut, premium payments
+ * extending premium through the W6 writer (grant, extend, 400 days, a void
+ * leaving premium alone), the month's collected total, and the statics.
+ *
  * W6 (D-W35) adds §9: premium — `isPremium` at the boundary instant, the
  * end-date rule in Cairo (past and 401 days refused, exactly 400 allowed),
  * every non-admin role refused on lookup, grant, extend and revoke by direct
@@ -40,6 +48,24 @@
  * actions and nav, and — since W7a — `requirePremium` called only from
  * `lib/db/assistants.ts`).
  *
+ * Y22 (D-Y22) adds §13: the admin dashboard reconciles with its sources as
+ * deltas (KayEdu's collected month = Billing's, overdue = every started unpaid
+ * period, expected = active plans + premium, organizations by state, branches,
+ * teachers with premium, students, parents, sign-ups, sessions held and
+ * payments recorded — a voided payment and a PERSONAL workspace's activity
+ * left out), branch health reads branches only and flags an idle branch, and
+ * internal notes are admin-only, add-only and never in an audit row.
+ *
+ * Y20 (D-Y20) adds §11: support mode — a session starts only for a platform
+ * admin, with a reason, on an accessible branch; it lasts 60 minutes and is
+ * over at its end with no job; Exit and signing out close it; a new one
+ * replaces (or records as EXPIRED) the last; at most one open per admin (the
+ * hand-written partial unique index `SupportSession_one_open_per_admin`);
+ * every row the admin writes at the branch while it is live is marked
+ * PLATFORM_SUPPORT with its session (the database trigger), and its money
+ * writes are refused there; the branch's own Audit trail leaves those rows out
+ * while KayEdu's audit reads show them.
+ *
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
@@ -48,6 +74,7 @@ import {
   ACCESSIBLE_LIFECYCLE_STATES,
   addBranchToOrganization,
   createCenterWithSettings,
+  createPersonalWorkspace,
   platformOrganizationList,
   updateOrganizationBranchLimit,
   isValidLifecycleTransition,
@@ -91,10 +118,77 @@ import {
   revokePremium,
 } from "../lib/db/premium.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
+import {
+  ADMIN_USER_AUDIT_ACTIONS,
+  adminUserDetail,
+  banUser,
+  listAdminUsers,
+  platformAbuseWatch,
+  platformOwnerList,
+  searchAdminUsers,
+  setTemporaryPassword,
+  setUserGradeByAdmin,
+  signOutUserEverywhere,
+  unbanUser,
+  updateUserByAdmin,
+  type AdminUserFilters,
+} from "../lib/db/admin-users.ts";
+import { accountRestriction } from "../lib/auth/account-status.ts";
+import { completeForcedPasswordChange } from "../lib/auth/account.ts";
+import { latestSessionEndReason } from "../lib/auth/session-cutoff.ts";
+import { TEMPORARY_PASSWORD_PATTERN } from "../lib/auth/temporary-password.ts";
+import { passwordChecks } from "../lib/password-policy.ts";
+import { EXPECTED_ADMIN_NAV } from "./lib/expected-nav.ts";
+import { randomUUID } from "node:crypto";
 import { addDays, dateKey, dayMarker } from "../lib/scheduling.ts";
 import { navForExperience } from "../components/shell/nav.ts";
-import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import {
+  BILLING_AUDIT_ACTIONS,
+  billingOverview,
+  organizationStandings,
+  premiumMonthlyPrice,
+  recordOrganizationPayment,
+  recordPremiumPayment,
+  setOrganizationBillingPlan,
+  setPremiumMonthlyPrice,
+  suspendOrganizationBranches,
+  teacherBillingDetail,
+  voidPlatformPayment,
+  type BillingPlanInput,
+  type PaymentInput,
+} from "../lib/db/billing.ts";
+import {
+  addMonthsToDay,
+  billingStatus,
+  billingToday,
+  firstDueDay,
+  organizationDue,
+  owedThrough,
+  premiumBilling,
+  premiumPaymentPeriod,
+  shiftDay,
+  type BillingPlan,
+} from "../lib/billing.ts";
 import { readSource } from "./lib/source.ts";
+import {
+  SUPPORT_AUDIT_ACTIONS,
+  SUPPORT_READ_ONLY_MONEY_ACTIONS,
+  SUPPORT_SESSION_MINUTES,
+  endSupportSession,
+  isSupportReadOnlyMoneyError,
+  isSupportSessionLive,
+  listPlatformAudit,
+  liveSupportSession,
+  startSupportSession,
+  type PlatformAuditFilters,
+} from "../lib/db/support-sessions.ts";
+import { writeAuditRow } from "../lib/db/audit-row.ts";
+import { loadAuditFeed } from "../lib/db/audit-feed.ts";
+import { supportStartSchema } from "../lib/validation/admin.ts";
+import { DASHBOARD_MONTHS, DASHBOARD_WEEKS, organizationState, platformDashboard } from "../lib/db/platform-dashboard.ts";
+import { HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
+import { ADMIN_NOTE_AUDIT_ACTION, addAdminNote, listAdminNotes } from "../lib/db/admin-notes.ts";
 
 const prisma = await gatePrisma();
 
@@ -107,6 +201,18 @@ const SLUG_F1_SECOND = "admin-check-f1-second";
 const SLUG_F1_THIRD = "admin-check-f1-third";
 const SLUG_F1_FOURTH = "admin-check-f1-fourth";
 const F1_ORG_NAME = "Admin Check F1 Org";
+// Y21: billing fixtures — their own organizations, branches and accounts.
+const SLUG_Y21 = "admin-check-y21";
+const SLUG_Y21_BARE = "admin-check-y21-bare";
+const Y21_ORG_NAME = "Admin Check Y21 Org";
+const Y21_BARE_ORG_NAME = "Admin Check Y21 Bare Org";
+const Y21_EMAIL_PREFIX = "admin-check-y21-";
+// Y22: dashboard, health and notes fixtures — their own organizations, branches, a workspace and accounts.
+const SLUG_Y22 = "admin-check-y22";
+const SLUG_Y22_IDLE = "admin-check-y22-idle";
+const Y22_ORG_NAME = "Admin Check Y22 Org";
+const Y22_IDLE_ORG_NAME = "Admin Check Y22 Idle Org";
+const Y22_EMAIL_PREFIX = "admin-check-y22-";
 
 let failures = 0;
 
@@ -120,6 +226,67 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y22: notes (author RESTRICT), the premium payment, the plan, the workspace and its personal organization.
+  await prisma.adminNote.deleteMany({ where: { OR: [{ author: { email: { startsWith: "admin-check-" } } }, { user: { email: { startsWith: Y22_EMAIL_PREFIX } } }] } });
+  await deleteAuditRows(prisma, { action: "platform.note.create", actor: { email: { startsWith: "admin-check-" } } });
+  const y22Orgs = await prisma.organization.findMany({
+    where: { OR: [{ name: { in: [Y22_ORG_NAME, Y22_IDLE_ORG_NAME] } }, { owner: { email: { startsWith: Y22_EMAIL_PREFIX } } }] },
+    select: { id: true },
+  });
+  const y22Users = await prisma.user.findMany({ where: { email: { startsWith: Y22_EMAIL_PREFIX } }, select: { id: true } });
+  const y22OrgIds = y22Orgs.map((org) => org.id);
+  const y22UserIds = y22Users.map((row) => row.id);
+  const y22Payments = await prisma.platformPayment.findMany({
+    where: { OR: [{ organizationId: { in: y22OrgIds } }, { teacherUserId: { in: y22UserIds } }] },
+    select: { id: true },
+  });
+  await deleteAuditRows(prisma, {
+    OR: [
+      { entityType: "PlatformPayment", entityId: { in: y22Payments.map((row) => row.id) } },
+      { entityType: "Organization", entityId: { in: y22OrgIds } },
+      { entityType: "User", entityId: { in: y22UserIds } },
+      { center: { slug: { in: [SLUG_Y22, SLUG_Y22_IDLE] } } },
+    ],
+  });
+  await deletePlatformPayments(prisma, { id: { in: y22Payments.map((row) => row.id) } });
+  await prisma.organizationBilling.deleteMany({ where: { organizationId: { in: y22OrgIds } } });
+  await prisma.center.deleteMany({ where: { organizationId: { in: y22OrgIds } } });
+  await prisma.organization.deleteMany({ where: { id: { in: y22OrgIds } } });
+  await prisma.catalogSubject.deleteMany({ where: { nameEn: "Admin-Check Y22" } });
+  // Y21: payments (append-only — the maintenance path), plans and their audit rows go before their payers.
+  const y21Orgs = await prisma.organization.findMany({ where: { name: { in: [Y21_ORG_NAME, Y21_BARE_ORG_NAME] } }, select: { id: true } });
+  const y21Users = await prisma.user.findMany({ where: { email: { startsWith: Y21_EMAIL_PREFIX } }, select: { id: true } });
+  const y21OrgIds = y21Orgs.map((org) => org.id);
+  const y21UserIds = y21Users.map((user) => user.id);
+  const y21Payments = await prisma.platformPayment.findMany({
+    where: { OR: [{ organizationId: { in: y21OrgIds } }, { teacherUserId: { in: y21UserIds } }] },
+    select: { id: true },
+  });
+  await deleteAuditRows(prisma, {
+    OR: [
+      { entityType: "PlatformPayment", entityId: { in: y21Payments.map((row) => row.id) } },
+      { entityType: "Organization", entityId: { in: y21OrgIds } },
+      { entityType: "User", entityId: { in: y21UserIds } },
+      { center: { slug: { in: [SLUG_Y21, SLUG_Y21_BARE] } } },
+      { entityType: "PlatformSetting", actor: { email: { startsWith: "admin-check-" } } },
+    ],
+  });
+  await deletePlatformPayments(prisma, { id: { in: y21Payments.map((row) => row.id) } });
+  await prisma.organizationBilling.deleteMany({ where: { organizationId: { in: y21OrgIds } } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_Y21, SLUG_Y21_BARE] } } });
+  await prisma.organization.deleteMany({ where: { id: { in: y21OrgIds } } });
+  // Y20: support sessions restrict their branch and admin from going — they and their rows go first.
+  const y20Sessions = await prisma.supportSession.findMany({
+    where: { OR: [{ admin: { email: { startsWith: "admin-check-" } } }, { center: { slug: { in: [SLUG_A, SLUG_B] } } }] },
+    select: { id: true },
+  });
+  if (y20Sessions.length > 0) {
+    const ids = y20Sessions.map((row) => row.id);
+    await deleteAuditRows(prisma, { OR: [{ supportSessionId: { in: ids } }, { entityType: "SupportSession", entityId: { in: ids } }] });
+    await prisma.supportSession.deleteMany({ where: { id: { in: ids } } });
+  }
+  await deleteAuditRows(prisma, { action: { startsWith: "admin-check-y20." } });
+  await deleteAuditRows(prisma, { actor: { email: { startsWith: "admin-check-y20-" } } });
   const f1Orgs = await prisma.organization.findMany({ where: { name: F1_ORG_NAME }, select: { id: true } });
   await deleteAuditRows(prisma, { entityType: "Organization", entityId: { in: f1Orgs.map((org) => org.id) } });
   await prisma.center.deleteMany({
@@ -132,6 +299,12 @@ async function cleanup() {
     action: { startsWith: "platform.premium." },
     entityType: "User",
     entityId: { in: premiumFixtures.map((user) => user.id) },
+  });
+  // Y19: the account-support rows name their User too; and the gate's own rate-limit buckets.
+  const y19Fixtures = await prisma.user.findMany({ where: { email: { startsWith: Y19_EMAIL_PREFIX } }, select: { id: true } });
+  await deleteAuditRows(prisma, { entityType: "User", entityId: { in: y19Fixtures.map((user) => user.id) } });
+  await prisma.rateLimitBucket.deleteMany({
+    where: { OR: [{ key: { contains: "admin-check-y19" } }, ...y19Fixtures.map((user) => ({ key: { endsWith: `:${user.id}` } }))] },
   });
   await prisma.user.deleteMany({ where: { email: { startsWith: "admin-check-" } } });
   // CatalogSubject is global (M13) — it doesn't cascade away with the
@@ -556,6 +729,10 @@ async function main() {
 
   await checkOrganizationsAndLimits(admin.id, centerA.organizationId);
   await checkPremium(admin.id, centerA.id);
+  await checkAdminUsers(admin.id, centerA.id);
+  await checkSupportMode(admin.id, centerA.id, centerB.id);
+  await checkBilling(admin.id);
+  await checkDashboardHealthNotes(admin.id);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -712,6 +889,8 @@ async function checkOrganizationsAndLimits(adminId: string, centerAOrganizationI
   );
 }
 
+const Y19_EMAIL_PREFIX = "admin-check-y19-";
+
 // ── 9. W6 (D-W35): premium — the predicate, the date rules, admin-only writes ─
 
 const PREMIUM_TARGET_EMAIL = "admin-check-premium-target@kayedu.test";
@@ -808,18 +987,25 @@ async function checkPremium(adminId: string, centerId: string) {
   const auditCount = () => prisma.auditLog.count({ where: { action: { startsWith: PREMIUM_AUDIT_PREFIX }, entityId: target.id } });
   const premiumOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: target.id }, select: { premiumUntil: true } })).premiumUntil;
 
+  // The writers (grantPremium, extendPremium) check against the real clock, so
+  // every date a write is given comes from today (realPlus); the pure rule
+  // checks above keep the pinned `now` (CP2 item 6: plus(n) from 7 Nov had
+  // drifted into the past).
+  const realNow = new Date();
+  const realPlus = (days: number) => dateKey(addDays(dayMarker(premiumToday(realNow)), days));
+
   // ── 9e. Every non-admin is refused on lookup, grant, extend and revoke ────
   // Give the target a live period first, so extend and revoke would have
   // something to change if the refusal were missing.
-  await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: premiumUntilForDay(plus(30)) } });
+  await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: premiumUntilForDay(realPlus(30)) } });
   const before = await premiumOf();
   const auditsBefore = await auditCount();
   for (const actor of actors) {
     const lookup = await findPremiumAccountByEmail(prisma, { actorUserId: actor.id, email: PREMIUM_TARGET_EMAIL });
     const unknown = await findPremiumAccountByEmail(prisma, { actorUserId: actor.id, email: "admin-check-nobody@kayedu.test" });
     const byId = await findPremiumAccountById(prisma, { actorUserId: actor.id, userId: target.id });
-    const grant = await grantPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: plus(60) });
-    const extend = await extendPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: plus(60) });
+    const grant = await grantPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: realPlus(60) });
+    const extend = await extendPremium(prisma, { actorUserId: actor.id, userId: target.id, endDay: realPlus(60) });
     const revoke = await revokePremium(prisma, { actorUserId: actor.id, userId: target.id });
     const refused = [lookup, unknown, byId, grant, extend, revoke].every((result) => !result.ok && result.error === "forbidden");
     check(`${actor.label}: lookup (known and unknown email), grant, extend and revoke are all forbidden`, refused);
@@ -832,6 +1018,9 @@ async function checkPremium(adminId: string, centerId: string) {
   await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: null } });
 
   // ── 9f. Lookup: exact email only, one neutral answer ──────────────────────
+  // Y19 old -> new (the Y19 prompt's allowed change): "no listing, no partial
+  // search of users" -> the Teachers lookup stays exact-email only (below), and
+  // the Users list (§10) exists for platform admins only, refused to everyone else.
   const exact = await findPremiumAccountByEmail(prisma, { actorUserId: adminId, email: `  ${PREMIUM_TARGET_EMAIL.toUpperCase()}  ` });
   check("Lookup is case-insensitive and trimmed", exact.ok && exact.account?.userId === target.id && exact.account.premiumUntil === null);
   const partial = await findPremiumAccountByEmail(prisma, { actorUserId: adminId, email: "admin-check-premium-target" });
@@ -851,11 +1040,11 @@ async function checkPremium(adminId: string, centerId: string) {
   );
 
   // ── 9g. Grant, extend, revoke — the date rules and the state rules ────────
-  const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(-1) });
-  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(401) });
-  const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: plus(10) });
+  const pastGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(-1) });
+  const farGrant = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(401) });
+  const extendNone = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
   const revokeNone = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
-  const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: plus(10) });
+  const missing = await grantPremium(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000", endDay: realPlus(10) });
   check(
     "Grant: a past date and a date 401 days ahead are refused; extend and revoke refuse a non-premium account; an unknown id is accountNotFound",
     !pastGrant.ok && pastGrant.error === "dateInPast" &&
@@ -872,8 +1061,6 @@ async function checkPremium(adminId: string, centerId: string) {
       premiumGrantSchema.safeParse({ locale: "en", userId: target.id, endDay: premiumToday() }).success,
   );
 
-  const realNow = new Date();
-  const realPlus = (days: number) => dateKey(addDays(dayMarker(premiumToday(realNow)), days));
   const granted = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(30) });
   check(
     "Grant stores the end of that day in Cairo, and the account is premium on the next read",
@@ -1002,6 +1189,958 @@ async function checkPremium(adminId: string, centerId: string) {
   check("Only lib/db/premium.ts writes User.premiumUntil", writers.length === 1 && writers[0] === "lib/db/premium.ts", writers.join(", "));
   const deciders = files.filter((file) => file !== "lib/auth/premium.ts" && /premiumUntil\??\.getTime\(\)|premiumUntil\s*[<>]=?|[<>]=?\s*\w*\.premiumUntil/.test(stripComments(readSource(join(process.cwd(), file)))));
   check("Nothing outside lib/auth/premium.ts (and the writer's notLater rule) compares premiumUntil with a time", deciders.every((file) => file === "lib/db/premium.ts"), deciders.join(", "));
+}
+
+// ── 10. Y19 (D-Y19): Users, ban, account support, owners, watch ─────────────
+
+async function checkAdminUsers(adminId: string, centerId: string) {
+  console.log("\nY19 — users, ban, account support, owners, watch (D-Y19)");
+  const email = (key: string) => `${Y19_EMAIL_PREFIX}${key}@kayedu.test`;
+  const freePhone = async (): Promise<string> => {
+    for (;;) {
+      const candidate = `+20101${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+      if ((await prisma.user.count({ where: { phone: candidate } })) === 0) return candidate;
+    }
+  };
+  const phone = await freePhone();
+  const target = await prisma.user.create({
+    data: { firstName: "Yasmin", lastName: "Watchcase", email: email("target"), locale: "en", authId: randomUUID(), phone, contactPhone: "+201234567890" },
+  });
+  const bare = await prisma.user.create({ data: { firstName: "Bare", lastName: "Account", email: email("bare"), locale: "en" } });
+  const otherAdmin = await prisma.user.create({ data: { firstName: "Other", lastName: "Admin", email: email("admin2"), locale: "en", isPlatformAdmin: true, authId: randomUUID() } });
+  const owner = await prisma.user.create({ data: { firstName: "Olfat", lastName: "Owner", email: email("owner"), locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId, role: "OWNER" } });
+  const nonAdmins: { label: string; id: string | null }[] = [
+    { label: "no actor", id: null },
+    { label: "an account with no relation", id: bare.id },
+    { label: "a centre OWNER", id: owner.id },
+  ];
+  const noFilters: AdminUserFilters = { query: "", kind: null, banned: null, premium: null, createdFrom: null, createdTo: null };
+  const portCalls: string[] = [];
+  const fakePort = { setPassword: async (authId: string, password: string) => (portCalls.push(`${authId}:${password}`), true) };
+
+  // ── 10a. Admin only — the users list exists for platform admins only ──────
+  for (const actor of nonAdmins) {
+    const results = [
+      await listAdminUsers(prisma, { actorUserId: actor.id, filters: noFilters, page: 1 }),
+      await searchAdminUsers(prisma, { actorUserId: actor.id, query: "Watchcase" }),
+      await adminUserDetail(prisma, { actorUserId: actor.id, userId: target.id }),
+      await platformOwnerList(prisma, { actorUserId: actor.id }),
+      await platformAbuseWatch(prisma, { actorUserId: actor.id }),
+      await banUser(prisma, { actorUserId: actor.id, userId: target.id, reason: "x" }),
+      await unbanUser(prisma, { actorUserId: actor.id, userId: target.id }),
+      await signOutUserEverywhere(prisma, { actorUserId: actor.id, userId: target.id }),
+      await setTemporaryPassword(prisma, fakePort, { actorUserId: actor.id, userId: target.id }),
+      await updateUserByAdmin(prisma, { actorUserId: actor.id, userId: target.id, profile: { firstName: "X", lastName: "Y", contactPhone: null, locale: "ar" } }),
+      await setUserGradeByAdmin(prisma, { actorUserId: actor.id, userId: target.id, gradeId: null }),
+    ];
+    check(
+      `${actor.label}: the users list, search, user page, owners, watch and every support write are forbidden`,
+      results.every((result) => !result.ok && result.error === "forbidden"),
+    );
+  }
+  const untouched = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check(
+    "…and nothing changed: not banned, no cut-off, no forced change, the name kept, the port never called",
+    untouched.bannedAt === null && untouched.sessionCutoffAt === null && !untouched.mustChangePassword && untouched.firstName === "Yasmin" && portCalls.length === 0,
+  );
+
+  // ── 10b. Search: name, email, and phone in any format ─────────────────────
+  const national = phone.slice(3); // "10…" after "+20"
+  const arabicDigits = `0${national}`.replace(/[0-9]/g, (digit) => "٠١٢٣٤٥٦٧٨٩"[Number(digit)]);
+  const finds = async (query: string) => {
+    const found = await listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query }, page: 1 });
+    return found.ok && found.rows.some((row) => row.id === target.id);
+  };
+  for (const query of [`+20 ${national.slice(0, 3)} ${national.slice(3)}`, `0${national}`, `0020${national}`, national.slice(-6), arabicDigits]) {
+    check(`Phone search finds the account by "${query}"`, await finds(query));
+  }
+  check("The contact phone finds it too (+201234567890 as 01234567890)", await finds("01234567890"));
+  check("Part of a name, part of an email and several words find it", (await finds("watchc")) && (await finds(`${Y19_EMAIL_PREFIX}tar`)) && (await finds("yasmin watch")));
+  check("An unrelated query does not find it", !(await finds("zzz-no-such-person")));
+  const typeAhead = await searchAdminUsers(prisma, { actorUserId: adminId, query: "Watchcase" });
+  check("The type-ahead returns at most 8, the account among them", typeAhead.ok && typeAhead.rows.length <= 8 && typeAhead.rows.some((row) => row.id === target.id));
+  const scoped = (filters: Partial<AdminUserFilters>) =>
+    listAdminUsers(prisma, { actorUserId: adminId, filters: { ...noFilters, query: Y19_EMAIL_PREFIX, ...filters }, page: 1 });
+  const ids = (result: Awaited<ReturnType<typeof scoped>>) => (result.ok ? result.rows.map((row) => row.id) : []);
+  check("Kind filter: owner = staff, the other admin = admin, the bare account = none", ids(await scoped({ kind: "staff" })).includes(owner.id) &&
+    ids(await scoped({ kind: "admin" })).includes(otherAdmin.id) && ids(await scoped({ kind: "none" })).includes(bare.id) && !ids(await scoped({ kind: "none" })).includes(owner.id));
+  check("Premium filter: none of the fixtures is premium now; all are never-premium", ids(await scoped({ premium: "active" })).length === 0 && ids(await scoped({ premium: "never" })).includes(target.id));
+  const firstPage = await listAdminUsers(prisma, { actorUserId: adminId, filters: noFilters, page: 1 });
+  check("The list pages at 50", firstPage.ok && firstPage.rows.length <= 50 && firstPage.total >= firstPage.rows.length);
+
+  // ── 10c. Ban — reasons, self, admins, the cut-off, the audit row ──────────
+  const reason = "Repeated fake bookings across branches — admin-check";
+  const selfBan = await banUser(prisma, { actorUserId: adminId, userId: adminId, reason });
+  const adminBan = await banUser(prisma, { actorUserId: adminId, userId: otherAdmin.id, reason });
+  const blank = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason: "   " });
+  const long = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason: "x".repeat(501) });
+  check("Ban refuses oneself (selfBan), a platform admin (adminTarget), a blank and a 501-character reason",
+    !selfBan.ok && selfBan.error === "selfBan" && !adminBan.ok && adminBan.error === "adminTarget" &&
+    !blank.ok && blank.error === "reasonRequired" && !long.ok && long.error === "reasonTooLong");
+  const banned = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason });
+  const afterBan = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Ban sets bannedAt, the reason and bannedBy", banned.ok && afterBan.bannedAt !== null && afterBan.bannedReason === reason && afterBan.bannedBy === adminId);
+  check("Ban signs them out everywhere: a cut-off keeping no session, the notice removedByAdmin",
+    afterBan.sessionCutoffAt !== null && afterBan.sessionCutoffKeepId === null && (await latestSessionEndReason(prisma, target.id)) === "removedByAdmin");
+  check("A banned account is restricted to the suspended page (every experience goes through accountRestriction)", accountRestriction(afterBan) === "suspended");
+  const again = await banUser(prisma, { actorUserId: adminId, userId: target.id, reason });
+  check("Banning twice is alreadyBanned", !again.ok && again.error === "alreadyBanned");
+  let checkRefusedSelf = false;
+  try {
+    await prisma.user.update({ where: { id: bare.id }, data: { bannedAt: new Date(), bannedReason: "x", bannedBy: bare.id } });
+  } catch {
+    checkRefusedSelf = true;
+  }
+  let checkRefusedAdmin = false;
+  try {
+    await prisma.user.update({ where: { id: otherAdmin.id }, data: { bannedAt: new Date(), bannedReason: "x", bannedBy: adminId } });
+  } catch {
+    checkRefusedAdmin = true;
+  }
+  let checkRefusedPartial = false;
+  try {
+    await prisma.user.update({ where: { id: bare.id }, data: { bannedAt: new Date() } });
+  } catch {
+    checkRefusedPartial = true;
+  }
+  check("The database refuses a self-ban, a banned admin and a ban without its reason (User_ban_check)", checkRefusedSelf && checkRefusedAdmin && checkRefusedPartial);
+  const bannedFilter = ids(await scoped({ banned: "banned" }));
+  check("The banned filter lists it; not-banned does not", bannedFilter.includes(target.id) && !ids(await scoped({ banned: "notBanned" })).includes(target.id));
+
+  // ── 10d. Unban ────────────────────────────────────────────────────────────
+  const unbanned = await unbanUser(prisma, { actorUserId: adminId, userId: target.id });
+  const afterUnban = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const unbanAgain = await unbanUser(prisma, { actorUserId: adminId, userId: target.id });
+  check("Unban clears all three columns and the restriction; twice is notBanned",
+    unbanned.ok && afterUnban.bannedAt === null && afterUnban.bannedReason === null && afterUnban.bannedBy === null &&
+      accountRestriction(afterUnban) === null && !unbanAgain.ok && unbanAgain.error === "notBanned");
+
+  // ── 10e. Sign out everywhere ──────────────────────────────────────────────
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  const signedOut = await signOutUserEverywhere(prisma, { actorUserId: adminId, userId: target.id });
+  const afterSignOut = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const selfSignOut = await signOutUserEverywhere(prisma, { actorUserId: adminId, userId: adminId });
+  check("Sign out everywhere moves the cut-off and keeps no session; not for oneself",
+    signedOut.ok && afterSignOut.sessionCutoffAt!.getTime() > afterBan.sessionCutoffAt!.getTime() && afterSignOut.sessionCutoffKeepId === null &&
+      !selfSignOut.ok && selfSignOut.error === "self");
+
+  // ── 10f. Temporary password ───────────────────────────────────────────────
+  const noLogin = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: bare.id });
+  const toAdmin = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: otherAdmin.id });
+  const toSelf = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: adminId });
+  const failing = await setTemporaryPassword(prisma, { setPassword: async () => false }, { actorUserId: adminId, userId: target.id });
+  const afterFailing = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Temporary password: no login (noLogin), a platform admin, oneself refused; a Supabase failure writes nothing",
+    !noLogin.ok && noLogin.error === "noLogin" && !toAdmin.ok && toAdmin.error === "adminTarget" && !toSelf.ok && toSelf.error === "self" &&
+      !failing.ok && failing.error === "failed" && !afterFailing.mustChangePassword && portCalls.length === 0);
+  const temporary = await setTemporaryPassword(prisma, fakePort, { actorUserId: adminId, userId: target.id });
+  const afterTemporary = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const password = temporary.ok ? temporary.password : "";
+  const met = passwordChecks(password);
+  check("The password is shown once, meets the policy, and was set on the person's own login",
+    temporary.ok && TEMPORARY_PASSWORD_PATTERN.test(password) && met.length && met.letter && met.digit && portCalls.length === 1 && portCalls[0] === `${target.authId}:${password}`);
+  check("…the account must change it (restricted to the forced change) and every session was cut",
+    afterTemporary.mustChangePassword && accountRestriction(afterTemporary) === "mustChangePassword" && afterTemporary.sessionCutoffAt!.getTime() >= afterSignOut.sessionCutoffAt!.getTime());
+
+  // ── 10g. The forced change ────────────────────────────────────────────────
+  const ip = `admin-check-y19-${randomUUID()}`;
+  const set: string[] = [];
+  const forced = await completeForcedPasswordChange(
+    prisma,
+    { setPassword: async (next: string) => (set.push(next), { ok: true as const }) },
+    { user: afterTemporary, ip },
+    { newPassword: "my-own-pass-42" },
+  );
+  const afterForced = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  const notRequired = await completeForcedPasswordChange(prisma, { setPassword: async () => ({ ok: true as const }) }, { user: afterForced, ip }, { newPassword: "my-own-pass-43" });
+  check("The forced change sets the new password and clears the flag; a second one is notRequired",
+    forced.ok && set.length === 1 && !afterForced.mustChangePassword && accountRestriction(afterForced) === null && !notRequired.ok && notRequired.error === "notRequired");
+
+  // ── 10h. Edit ─────────────────────────────────────────────────────────────
+  const unchanged = await updateUserByAdmin(prisma, {
+    actorUserId: adminId,
+    userId: target.id,
+    profile: { firstName: "Yasmin", lastName: "Watchcase", contactPhone: "+201234567890", locale: "en" },
+  });
+  const edited = await updateUserByAdmin(prisma, {
+    actorUserId: adminId,
+    userId: target.id,
+    profile: { firstName: "Yasmine", lastName: "Watchcase", contactPhone: null, locale: "ar" },
+  });
+  const afterEdit = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+  check("Edit: an unchanged form writes nothing; a change writes the User row only, never User.phone",
+    unchanged.ok && unchanged.changed.length === 0 && edited.ok && JSON.stringify(edited.changed) === JSON.stringify(["firstName", "contactPhone", "locale"]) &&
+      afterEdit.firstName === "Yasmine" && afterEdit.contactPhone === null && afterEdit.locale === "ar" && afterEdit.phone === phone);
+
+  // ── 10i. Audit rows: centre-less, ids and enums only, no reason, no password ─
+  const rows = await prisma.auditLog.findMany({ where: { entityType: "User", entityId: target.id }, orderBy: { createdAt: "asc" } });
+  const actions = rows.map((row) => row.action);
+  const serialised = JSON.stringify(rows);
+  check("Every support write is audited (ban, unban, sign out, temporary password, update) and each cut-off too",
+    [ADMIN_USER_AUDIT_ACTIONS.ban, ADMIN_USER_AUDIT_ACTIONS.unban, ADMIN_USER_AUDIT_ACTIONS.signOut, ADMIN_USER_AUDIT_ACTIONS.temporaryPassword, ADMIN_USER_AUDIT_ACTIONS.update]
+      .every((action) => actions.filter((candidate) => candidate === action).length === 1) &&
+      actions.filter((action) => action === "user.sessions.cutoff").length === 3 && actions.includes("account.password.change"));
+  check("No row carries the reason, the password, a name, an email or a phone, and none names a centre",
+    rows.every((row) => row.centerId === null && forbiddenAuditKey(row.after) === null && forbiddenAuditKey(row.before) === null) &&
+      !serialised.includes(reason) && (password === "" || !serialised.includes(password)) && !serialised.includes("Yasmin") && !serialised.includes("@") && !serialised.includes(national),
+    serialised.slice(0, 400));
+  const update = rows.find((row) => row.action === ADMIN_USER_AUDIT_ACTIONS.update);
+  check("The update row carries the changed field names only", JSON.stringify(update?.after) === JSON.stringify({ fields: ["firstName", "contactPhone", "locale"] }));
+
+  // ── 10j. The user page ────────────────────────────────────────────────────
+  const detail = await adminUserDetail(prisma, { actorUserId: adminId, userId: target.id });
+  const ownerDetail = await adminUserDetail(prisma, { actorUserId: adminId, userId: owner.id });
+  const missing = await adminUserDetail(prisma, { actorUserId: adminId, userId: "00000000-0000-4000-8000-000000000000" });
+  check("The user page lists the recent platform rows about the account, newest first",
+    detail.ok && detail.account !== null && detail.account.audit.length >= 5 && detail.account.audit[0].createdAt.getTime() >= detail.account.audit[detail.account.audit.length - 1].createdAt.getTime());
+  check("…an Owner's page shows the branch membership; an unknown id is account: null",
+    ownerDetail.ok && ownerDetail.account?.memberships.some((membership) => membership.role === "OWNER" && membership.center.id === centerId) === true && missing.ok && missing.account === null);
+
+  // ── 10k. Owners ───────────────────────────────────────────────────────────
+  const owners = await platformOwnerList(prisma, { actorUserId: adminId });
+  const listed = owners.ok ? owners.owners.find((row) => row.userId === owner.id) : undefined;
+  check("Owners lists the Owner with their organization and its branches",
+    listed !== undefined && listed.organizations.some((organization) => organization.branches.some((branch) => branch.id === centerId)));
+  const personal = await prisma.center.findMany({ where: { kind: "PERSONAL" }, select: { id: true } });
+  const personalIds = new Set(personal.map((center) => center.id));
+  check("…and never a PERSONAL workspace (rule 13)", owners.ok && owners.owners.every((row) => row.organizations.every((organization) => organization.branches.every((branch) => !personalIds.has(branch.id)))));
+
+  // ── 10l. Watch — counts only; the IP buckets cannot be joined ─────────────
+  const now = new Date();
+  const windowMs = 60 * 60_000;
+  await prisma.rateLimitBucket.create({ data: { key: `selfServicePerUser:${bare.id}`, windowStart: new Date(now.getTime() - (now.getTime() % windowMs)), count: 7 } });
+  await prisma.changeRequest.create({ data: { centerId, type: "NEW_CLASS", requestedBy: bare.id, payload: {} } });
+  const watch = await platformAbuseWatch(prisma, { actorUserId: adminId, now });
+  const watched = watch.ok ? watch.rows.find((row) => row.userId === bare.id) : undefined;
+  check("Watch counts the account's teacher request and its rate-limit window, and ranks by total",
+    watched !== undefined && watched.teachRequests === 1 && watched.rateLimited === 7 && watched.total === 8 &&
+      watch.ok && watch.rows.every((row, index) => index === 0 || watch.rows[index - 1].total >= row.total));
+  check("…counts only: a row holds numbers and the account's name, never a reservation, class or session",
+    watched !== undefined && Object.keys(watched).sort().join() ===
+      ["bannedAt", "bookingsCancelled", "bookingsMade", "bookingsRejected", "email", "firstName", "isPlatformAdmin", "lastName", "rateLimited", "reservationsCancelled", "reservationsMade", "reservationsRejected", "teachRequests", "total", "userId"].sort().join());
+
+  // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
+  const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
+  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit; Y21: + billing; Y22: + announcements)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
+  const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
+    (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
+  );
+  check("No other experience's nav links /admin/users, /admin/owners or /admin/watch",
+    otherNavs.every((nav) => nav.every((item) => !["/admin/users", "/admin/owners", "/admin/watch"].includes(item.href))));
+  const usersActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/actions.ts")));
+  const exportedActions = [...usersActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Every Users action starts with requirePlatformAdmin()",
+    exportedActions.length === 7 && exportedActions.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    exportedActions.map(([, name]) => name).join(", "));
+  for (const page of ["users/page.tsx", "users/[id]/page.tsx", "owners/page.tsx", "watch/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const session = stripComments(readSource(join(process.cwd(), "lib/auth/session.ts")));
+  const identityBody = session.slice(session.indexOf("export const getAppIdentity"), session.indexOf("const getCutOffCheckedIdentity"));
+  check("The ban and the forced change are enforced in getAppIdentity (every page, action and route handler)",
+    /accountRestriction\(identity\.user\)/.test(identityBody) && /redirect\(/.test(identityBody));
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const writers = files.filter((file) => /data:\s*\{[^}]*\b(bannedAt|bannedReason|bannedBy)\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/admin-users.ts writes the ban columns", writers.length === 1 && writers[0] === "lib/db/admin-users.ts", writers.join(", "));
+  const temporaryWriters = files.filter((file) => /data:\s*\{[^}]*mustChangePassword:\s*true/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/admin-users.ts sets mustChangePassword", temporaryWriters.length === 1 && temporaryWriters[0] === "lib/db/admin-users.ts", temporaryWriters.join(", "));
+  const adminPages = sourceFiles("app/[locale]/(admin)/admin/users").concat(sourceFiles("app/[locale]/(admin)/admin/watch"), ["lib/db/admin-users.ts"]);
+  check("Nothing on the admin's user pages reads an assessment answer, an option's correctness or an attempt (rule 11)",
+    adminPages.every((file) => !/assessmentAnswer|assessmentOption|isCorrect|assessmentAttempt/.test(stripComments(readSource(join(process.cwd(), file))))));
+}
+
+
+// ── 11. Y20 (D-Y20): support mode ───────────────────────────────────────────
+
+async function checkSupportMode(adminId: string, centerId: string, otherCenterId: string) {
+  console.log("\nY20 — support mode: sessions, expiry, exit, audit, money read-only (D-Y20)");
+  const owner = await prisma.user.create({ data: { firstName: "Sara", lastName: "Owner", email: "admin-check-y20-owner@kayedu.test", locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId, role: "OWNER" } });
+  const otherAdmin = await prisma.user.create({
+    data: { firstName: "Second", lastName: "Admin", email: "admin-check-y20-admin2@kayedu.test", locale: "en", isPlatformAdmin: true },
+  });
+  const reason = "Owner reports the rooms page shows a deleted room";
+
+  // ── 11a. Who may start one, and the reason ────────────────────────────────
+  for (const actor of [{ label: "no actor", id: "" }, { label: "a centre OWNER", id: owner.id }]) {
+    const refused = await startSupportSession(prisma, { actorUserId: actor.id, centerId, reason });
+    check(`Support mode is refused to ${actor.label} (forbidden)`, !refused.ok && refused.error === "forbidden");
+  }
+  const blank = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason: "   " });
+  check("A support session needs a reason (reasonRequired)", !blank.ok && blank.error === "reasonRequired");
+  const long = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason: "x".repeat(501) });
+  check("A reason over 500 characters is refused (reasonTooLong)", !long.ok && long.error === "reasonTooLong");
+  check("The form refuses an empty reason too",
+    !supportStartSchema.safeParse({ locale: "en", id: centerId, reason: " " }).success &&
+      supportStartSchema.safeParse({ locale: "en", id: centerId, reason }).success);
+  await prisma.center.update({ where: { id: otherCenterId }, data: { lifecycleState: "SUSPENDED" } });
+  const suspended = await startSupportSession(prisma, { actorUserId: adminId, centerId: otherCenterId, reason });
+  check("A suspended branch cannot be opened as support (branchUnavailable)", !suspended.ok && suspended.error === "branchUnavailable");
+  await prisma.center.update({ where: { id: otherCenterId }, data: { lifecycleState: "ACTIVE" } });
+  check("No session row was written by a refusal", (await prisma.supportSession.count({ where: { adminUserId: adminId } })) === 0);
+
+  // ── 11b. Start: 60 minutes, the start row, the reason on the session only ─
+  const started = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  check("A platform admin opens the branch as support", started.ok);
+  if (!started.ok) return;
+  const session = started.session;
+  check(`It lasts ${SUPPORT_SESSION_MINUTES} minutes from its start`,
+    session.endsAt.getTime() - session.startedAt.getTime() === SUPPORT_SESSION_MINUTES * 60_000 && session.endedAt === null);
+  check("The reason is kept on the session", session.reason === reason);
+  const startRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.start, entityId: session.id } });
+  check("platform.support.start is audited on the branch, marked PLATFORM_SUPPORT with its session",
+    startRow?.centerId === centerId && startRow.actorUserId === adminId && startRow.actorKind === "PLATFORM_SUPPORT" && startRow.supportSessionId === session.id);
+  check("The start row carries no reason (D-20)",
+    forbiddenAuditKey(startRow?.after) === null && !JSON.stringify(startRow?.after ?? {}).includes(reason));
+
+  // ── 11c. Live until its end — computed, no job ────────────────────────────
+  const live = await liveSupportSession(prisma, adminId, new Date(session.startedAt.getTime() + 1000));
+  check("The session is live for its admin, with its branch", live?.id === session.id && live.center.id === centerId);
+  check("Nobody else has a live session from it", (await liveSupportSession(prisma, otherAdmin.id)) === null && (await liveSupportSession(prisma, owner.id)) === null);
+  const lastMs = new Date(session.endsAt.getTime() - 1);
+  check("Live one millisecond before its end; over at its end (no job, rule 12)",
+    (await liveSupportSession(prisma, adminId, lastMs))?.id === session.id &&
+      (await liveSupportSession(prisma, adminId, session.endsAt)) === null &&
+      isSupportSessionLive(session, lastMs) && !isSupportSessionLive(session, session.endsAt));
+
+  // ── 11d. Every row the admin writes there is a support row ─────────────────
+  const adminRow = await writeAuditRow(prisma, { centerId, actorUserId: adminId, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
+  check("A write by the admin at the branch is marked PLATFORM_SUPPORT with the session, by the database",
+    adminRow.actorKind === "PLATFORM_SUPPORT" && adminRow.supportSessionId === session.id);
+  const ownerRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
+  check("The branch's own Owner's row stays USER", ownerRow.actorKind === "USER" && ownerRow.supportSessionId === null);
+  const elsewhere = await writeAuditRow(prisma, { centerId: otherCenterId, actorUserId: adminId, action: "admin-check-y20.room.update", entityType: "Room", entityId: randomUUID() });
+  check("A row at another branch is never marked with this session", elsewhere.actorKind === "USER" && elsewhere.supportSessionId === null);
+  let forged = false;
+  try {
+    await prisma.auditLog.create({ data: { centerId, actorUserId: owner.id, action: "admin-check-y20.forged", entityType: "Room", entityId: randomUUID(), actorKind: "PLATFORM_SUPPORT" } });
+    forged = true;
+  } catch {
+    forged = false;
+  }
+  check("A PLATFORM_SUPPORT row without its session is refused (AuditLog_actor_kind_check)", !forged);
+  let flipped = false;
+  try {
+    await prisma.auditLog.update({ where: { id: adminRow.id }, data: { actorKind: "USER", supportSessionId: null } });
+    flipped = true;
+  } catch {
+    flipped = false;
+  }
+  check("A support row can never be turned back into USER (append-only)", !flipped);
+
+  // ── 11e. Money is read-only — refused by the database ─────────────────────
+  for (const action of [...SUPPORT_READ_ONLY_MONEY_ACTIONS, "settlement.pay", "settlement.create", "settlement.adjust"]) {
+    let refusal: unknown = null;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await writeAuditRow(tx, { centerId, actorUserId: adminId, action, entityType: "Payment", entityId: randomUUID() });
+      });
+    } catch (error) {
+      refusal = error;
+    }
+    check(`${action} by the admin in support mode is refused (supportReadOnlyMoney)`, isSupportReadOnlyMoneyError(refusal), String(refusal));
+  }
+  const ownerMoney = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.void", entityType: "Payment", entityId: randomUUID() });
+  check("The branch's own Owner still voids (the refusal is the support session's alone)", ownerMoney.actorKind === "USER");
+  const migration = readSource(join(process.cwd(), "prisma/migrations/20261202140000_y20_support_mode/migration.sql"));
+  const sqlList = migration.slice(migration.indexOf("IF NEW.\"action\" IN ("), migration.indexOf("RAISE EXCEPTION 'supportReadOnlyMoney"));
+  const sqlActions = [...sqlList.matchAll(/'([a-z.]+)'/g)].map((match) => match[1]).filter((action) => action !== "settlement.%");
+  check("The database's money list is exactly SUPPORT_READ_ONLY_MONEY_ACTIONS (+ settlement.*)",
+    JSON.stringify([...sqlActions].sort()) === JSON.stringify([...SUPPORT_READ_ONLY_MONEY_ACTIONS].sort()) && /LIKE 'settlement\.%'/.test(sqlList),
+    sqlActions.join(", "));
+
+  // ── 11f. The branch's own trail leaves support rows out; KayEdu's shows them ─
+  const feed = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 });
+  const feedIds = new Set(feed.entries.map((entry) => entry.id));
+  check("The branch's own Audit trail shows its Owner's row and none of the support rows",
+    feedIds.has(ownerRow.id) && !feedIds.has(adminRow.id) && !feedIds.has(startRow?.id ?? "") &&
+      feed.entries.every((entry) => entry.action !== SUPPORT_AUDIT_ACTIONS.start));
+  const noFilters: PlatformAuditFilters = { actorUserId: null, centerId: null, action: null, from: null, to: null };
+  const platform = await listPlatformAudit(prisma, { actorUserId: adminId, scope: "platform", filters: { ...noFilters, centerId }, page: 1 });
+  const platformIds = new Set(platform.ok ? platform.rows.map((row) => row.id) : []);
+  check("/admin/audit shows the support rows and the platform rows, not the Owner's own",
+    platformIds.has(adminRow.id) && platformIds.has(startRow?.id ?? "") && !platformIds.has(ownerRow.id));
+  const supportShown = platform.ok ? platform.rows.find((row) => row.id === adminRow.id) : undefined;
+  check("A support row names its session and the reason typed (from the session, not the row)", supportShown?.support?.id === session.id && supportShown.support.reason === reason);
+  const branchAudit = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: noFilters, page: 1 });
+  const branchIds = new Set(branchAudit.ok ? branchAudit.rows.map((row) => row.id) : []);
+  check("The branch's admin audit page shows everything there, support rows marked",
+    branchIds.has(adminRow.id) && branchIds.has(ownerRow.id) && !branchIds.has(elsewhere.id) &&
+      (branchAudit.ok ? branchAudit.rows.find((row) => row.id === adminRow.id)?.actorKind : null) === "PLATFORM_SUPPORT");
+  const byAction = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, action: "platform.support" }, page: 1 });
+  check("The action filter matches an action's start", byAction.ok && byAction.rows.length > 0 && byAction.rows.every((row) => row.action.startsWith("platform.support")));
+  for (const actor of ["", owner.id]) {
+    const refused = await listPlatformAudit(prisma, { actorUserId: actor, scope: "platform", filters: noFilters, page: 1 });
+    check(`KayEdu's audit is refused to ${actor ? "a centre OWNER" : "no actor"}`, !refused.ok);
+  }
+
+  // ── 11g. Exit ends it ──────────────────────────────────────────────────────
+  const exited = await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  const closed = await prisma.supportSession.findUnique({ where: { id: session.id } });
+  check("Exit closes the session (EXIT, now) and nothing is live", exited.closed.length === 1 && closed?.endReason === "EXIT" && closed.endedAt !== null && (await liveSupportSession(prisma, adminId)) === null);
+  const endRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.end, entityId: session.id } });
+  check("platform.support.end is audited with the end reason, marked with its session",
+    endRow?.actorKind === "PLATFORM_SUPPORT" && endRow.supportSessionId === session.id && (endRow.after as { endReason?: string } | null)?.endReason === "EXIT");
+  check("Exit with nothing open changes nothing", (await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" })).closed.length === 0);
+  let reopened = false;
+  try {
+    await prisma.supportSession.update({ where: { id: session.id }, data: { endedAt: null, endReason: null } });
+    reopened = true;
+  } catch {
+    reopened = false;
+  }
+  check("A closed session never reopens (SupportSession_close_only)", !reopened);
+
+  // ── 11h. Sign-out, replacement, expiry, one open per admin ────────────────
+  const second = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const signedOut = await endSupportSession(prisma, { actorUserId: adminId, reason: "SIGN_OUT" });
+  check("Signing out closes it (SIGN_OUT)", second.ok && signedOut.closed[0]?.endReason === "SIGN_OUT");
+  const third = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const fourth = await startSupportSession(prisma, { actorUserId: adminId, centerId: otherCenterId, reason });
+  const replaced = third.ok ? await prisma.supportSession.findUnique({ where: { id: third.session.id } }) : null;
+  check("Opening another branch replaces the live session (REPLACED) — one branch at a time", fourth.ok && replaced?.endReason === "REPLACED");
+  check("Only the newest is live, at the other branch", (await liveSupportSession(prisma, adminId))?.centerId === otherCenterId);
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  const past = new Date(Date.now() - (SUPPORT_SESSION_MINUTES + 5) * 60_000);
+  const stale = await startSupportSession(prisma, { actorUserId: adminId, centerId, reason, now: past });
+  check("A session started over an hour ago is not live now", stale.ok && (await liveSupportSession(prisma, adminId)) === null);
+  await startSupportSession(prisma, { actorUserId: adminId, centerId, reason });
+  const expired = stale.ok ? await prisma.supportSession.findUnique({ where: { id: stale.session.id } }) : null;
+  check("The next one records it EXPIRED at its own end", expired?.endReason === "EXPIRED" && expired.endedAt?.getTime() === expired.endsAt.getTime());
+  let secondOpen = false;
+  try {
+    await prisma.supportSession.create({ data: { adminUserId: adminId, centerId, reason, endsAt: new Date(Date.now() + 60_000) } });
+    secondOpen = true;
+  } catch {
+    secondOpen = false;
+  }
+  check("At most one open session per admin (SupportSession_one_open_per_admin)", !secondOpen);
+  const index = await prisma.$queryRaw<{ indexdef: string }[]>`
+    SELECT indexdef FROM pg_indexes WHERE indexname = 'SupportSession_one_open_per_admin'`;
+  check("The hand-written partial unique index exists (CLAUDE.md rule 7)",
+    index.length === 1 && /UNIQUE/i.test(index[0].indexdef) && /"endedAt" IS NULL/.test(index[0].indexdef), index[0]?.indexdef ?? "missing");
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+
+  // ── 11i. Statics ───────────────────────────────────────────────────────────
+  const supportActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/support-actions.ts")));
+  const supportExports = [...supportActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Both support actions start with requirePlatformAdmin()",
+    supportExports.length === 2 && supportExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    supportExports.map(([, name]) => name).join(", "));
+  const auth = stripComments(readSource(join(process.cwd(), "app/[locale]/(auth)/actions.ts")));
+  const signOut = auth.slice(auth.indexOf("export async function signOutAction"));
+  check("Signing out ends the support session before the sign-out",
+    /endSupportSession\(prisma, \{ actorUserId: user\.id, reason: "SIGN_OUT" \}\)/.test(signOut) &&
+      signOut.indexOf("endSupportSession(") < signOut.indexOf("supabase.auth.signOut()"));
+  for (const page of ["audit/page.tsx", "centers/[id]/audit/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const centerPage = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/centers/[id]/page.tsx")));
+  check("The branch's admin page keeps the Settings card's \"Allow teacher assistants\" (Y5) and offers Open as support",
+    /<BranchSettingsForm[\s\S]*?allowTeacherAssistants=/.test(centerPage) && /<SupportOpenButton /.test(centerPage));
+}
+
+// ── 12. Y21 (D-Y21): KayEdu billing ─────────────────────────────────────────
+
+async function checkBilling(adminId: string) {
+  console.log("\nY21 — billing: plans, payments, the four statuses, premium payments, admin only (D-Y21)");
+  const now = new Date();
+  const today = billingToday(now);
+
+  // ── 12a. The rules, pure — the four statuses at their boundaries ──────────
+  const status = (daysAhead: number, grace = 7) => billingStatus(shiftDay(today, daysAhead), today, grace).status;
+  check("8 days before the due day → Paid up; 7 → Due soon", status(8) === "PAID_UP" && status(7) === "DUE_SOON");
+  check("1 day before → Due soon; the due day itself → Due", status(1) === "DUE_SOON" && status(0) === "DUE");
+  check("Grace 7: 7 days past → still Due; 8 days past → Overdue", status(-7) === "DUE" && status(-8) === "OVERDUE");
+  check("Grace 0: the due day → Due; the day after → Overdue", status(0, 0) === "DUE" && status(-1, 0) === "OVERDUE");
+  const plan = (over: Partial<BillingPlan> = {}): BillingPlan => ({
+    monthlyPrice: 100_000, cycle: "MONTHLY", customMonths: null, billingDay: 15, startDate: "2026-01-10", upfrontMonths: null, graceDays: 7, ...over,
+  });
+  check("Nothing paid: next due = the first billing day on or after the start", JSON.stringify(organizationDue(plan(), null)) === JSON.stringify({ paidThrough: null, nextDue: "2026-01-15" }));
+  check("…a billing day earlier in the month than the start → the next month's", firstDueDay(plan({ billingDay: 5 })) === "2026-02-05");
+  check("Months paid upfront: paid through the day before the first due day after them",
+    JSON.stringify(organizationDue(plan({ billingDay: 10, upfrontMonths: 3 }), null)) === JSON.stringify({ paidThrough: "2026-04-09", nextDue: "2026-04-10" }));
+  check("Paid through = the latest period end; next due = the day after", JSON.stringify(organizationDue(plan(), "2026-03-31")) === JSON.stringify({ paidThrough: "2026-03-31", nextDue: "2026-04-01" }));
+  check("A month is added with the day clamped (31 Jan + 1 month = 28 Feb)", addMonthsToDay("2026-01-31", 1) === "2026-02-28");
+  const until = premiumUntilForDay("2026-06-30");
+  const pb = premiumBilling(until, "2026-06-23");
+  check("Premium: its last day, due the day after, Due soon 7 days before the end", pb?.endDay === "2026-06-30" && pb.nextDue === "2026-07-01" && pb.status === "DUE_SOON");
+  check("…and Paid up 8 days before", premiumBilling(until, "2026-06-22")?.status === "PAID_UP");
+  const active = premiumPaymentPeriod(premiumUntilForDay(shiftDay(today, 10)), 2, now);
+  const lapsed = premiumPaymentPeriod(null, 1, now);
+  check("A premium payment covers from the day after the current end (premium now), else from today",
+    active.extend && active.from === shiftDay(today, 11) && active.to === shiftDay(addMonthsToDay(shiftDay(today, 11), 2), -1) &&
+      !lapsed.extend && lapsed.from === today && lapsed.to === shiftDay(addMonthsToDay(today, 1), -1));
+
+  // ── Fixtures ──────────────────────────────────────────────────────────────
+  const founded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y21", slug: SLUG_Y21, themeColor: "#0f766e",
+    invite: invite(`${Y21_EMAIL_PREFIX}owner@kayedu.test`, adminId), organization: { name: Y21_ORG_NAME },
+  });
+  const bareFounded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y21 Bare", slug: SLUG_Y21_BARE, themeColor: "#0f766e",
+    invite: invite(`${Y21_EMAIL_PREFIX}owner2@kayedu.test`, adminId), organization: { name: Y21_BARE_ORG_NAME },
+  });
+  if (!founded.ok || !bareFounded.ok) {
+    check("Y21 fixtures created", false);
+    return;
+  }
+  const organizationId = founded.center.organizationId;
+  const bareOrganizationId = bareFounded.center.organizationId;
+  const owner = await prisma.user.create({ data: { firstName: "Billing", lastName: "Owner", email: `${Y21_EMAIL_PREFIX}owner@kayedu.test`, locale: "en" } });
+  await prisma.membership.create({ data: { userId: owner.id, centerId: founded.center.id, role: "OWNER" } });
+  const teacher = await prisma.user.create({ data: { firstName: "Premium", lastName: "Payer", email: `${Y21_EMAIL_PREFIX}teacher@kayedu.test`, locale: "en" } });
+  const nonAdmins = [null, owner.id, teacher.id];
+  const start = shiftDay(today, -60);
+  const planInput: BillingPlanInput = { ...plan({ startDate: start, billingDay: 1 }), notes: "Pays late; call first" };
+  const payment = (from: string, to: string, over: Partial<PaymentInput> = {}): PaymentInput => ({
+    amount: 100_000, periodFrom: from, periodTo: to, method: "BANK_TRANSFER", reference: "TRX-Y21-SECRET", paidAt: today, ...over,
+  });
+
+  // ── 12b. Admin only — every reader and writer refuses everyone else ───────
+  for (const actorUserId of nonAdmins) {
+    const results = [
+      await setOrganizationBillingPlan(prisma, { actorUserId, organizationId, plan: planInput }),
+      await recordOrganizationPayment(prisma, { actorUserId, organizationId, payment: payment(start, shiftDay(start, 30)) }),
+      await recordPremiumPayment(prisma, { actorUserId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today } }),
+      await setPremiumMonthlyPrice(prisma, { actorUserId, price: 1 }),
+      await suspendOrganizationBranches(prisma, { actorUserId, organizationId }),
+      await billingOverview(prisma, { actorUserId, status: null, month: today.slice(0, 7) }),
+      await teacherBillingDetail(prisma, { actorUserId, userId: teacher.id }),
+    ];
+    check(`${actorUserId === null ? "No actor" : actorUserId === owner.id ? "A centre OWNER" : "A plain account"} is refused every billing read and write (forbidden)`,
+      results.every((result) => !result.ok && result.error === "forbidden"));
+  }
+  check("…and nothing was written for them", (await prisma.organizationBilling.count({ where: { organizationId } })) === 0 &&
+    (await prisma.platformPayment.count({ where: { OR: [{ organizationId }, { teacherUserId: teacher.id }] } })) === 0);
+
+  // ── 12c. The plan ─────────────────────────────────────────────────────────
+  const noPlan = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(start, shiftDay(start, 30)) });
+  check("A payment for an organization with no plan is refused (noPlan)", !noPlan.ok && noPlan.error === "noPlan");
+  const badDay = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: { ...planInput, billingDay: 29 } });
+  const badCustom = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: { ...planInput, cycle: "CUSTOM", customMonths: null } });
+  check("A billing day of 29, or CUSTOM without months, is refused (invalidPlan)", !badDay.ok && badDay.error === "invalidPlan" && !badCustom.ok && badCustom.error === "invalidPlan");
+  const planSet = await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: planInput });
+  check("The admin sets the plan", planSet.ok);
+  const planRows = await prisma.auditLog.findMany({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "Organization", entityId: organizationId } });
+  check("…audited platform.billing.plan.set: centre-less, the numbers and dates, never the notes",
+    planRows.length === 1 && planRows[0].centerId === null && planRows[0].actorUserId === adminId &&
+      (planRows[0].after as Record<string, unknown>)?.monthlyPrice === 100_000 && !JSON.stringify(planRows[0]).includes("Pays late"));
+  await setOrganizationBillingPlan(prisma, { actorUserId: adminId, organizationId, plan: planInput });
+  check("…an unchanged plan writes nothing", (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityId: organizationId } })) === 1);
+  let dbRefused = false;
+  try {
+    await prisma.organizationBilling.update({ where: { organizationId }, data: { billingDay: 31 } });
+  } catch {
+    dbRefused = true;
+  }
+  check("The database refuses a billing day past 28 (OrganizationBilling_plan_check)", dbRefused);
+
+  // ── 12d. Payments move "paid through"; the four statuses on real rows ─────
+  const standing = async () => (await organizationStandings(prisma, [organizationId], now)).get(organizationId);
+  const recordThrough = async (to: string) => recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(start, to) });
+  const expectations: [number, string][] = [[7, "PAID_UP"], [6, "DUE_SOON"], [-1, "DUE"], [-9, "OVERDUE"]];
+  let lastId: string | null = null;
+  for (const [throughAhead, expected] of expectations) {
+    if (lastId) await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: lastId, reason: "Boundary fixture" });
+    const recorded = await recordThrough(shiftDay(today, throughAhead));
+    lastId = recorded.ok ? recorded.id : null;
+    const found = await standing();
+    check(`Paid through today ${throughAhead >= 0 ? "+" : "−"} ${Math.abs(throughAhead)} → next due the day after → ${expected}`,
+      recorded.ok && found?.due.paidThrough === shiftDay(today, throughAhead) && found.due.nextDue === shiftDay(today, throughAhead + 1) && found.standing.status === expected,
+      JSON.stringify(found?.standing));
+  }
+  const overlap = await recordThrough(shiftDay(today, -20));
+  check("A period overlapping a live payment is refused (periodOverlap)", !overlap.ok && overlap.error === "periodOverlap");
+  const future = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 20), { paidAt: shiftDay(today, 1) }) });
+  check("A payment paid in the future is refused (paidInFuture)", !future.ok && future.error === "paidInFuture");
+  const early = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(start, -1), shiftDay(start, -1)) });
+  check("A period before the plan's start is refused (periodBeforeStart)", !early.ok && early.error === "periodBeforeStart");
+  const zero = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 20), { amount: 0 }) });
+  check("A zero amount is refused (invalidAmount)", !zero.ok && zero.error === "invalidAmount");
+  const moved = await recordOrganizationPayment(prisma, { actorUserId: adminId, organizationId, payment: payment(shiftDay(today, -8), shiftDay(today, 40)) });
+  const afterMove = await standing();
+  check("Recording the next period moves paid through and turns Overdue into Paid up",
+    moved.ok && afterMove?.due.paidThrough === shiftDay(today, 40) && afterMove.standing.status === "PAID_UP");
+  const recordRow = moved.ok ? await prisma.auditLog.findFirst({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: moved.id } }) : null;
+  check("…audited platform.payment.record: centre-less, the amount and period, never the reference",
+    recordRow?.centerId === null && (recordRow?.after as Record<string, unknown>)?.amount === 100_000 && !JSON.stringify(recordRow).includes("TRX-Y21-SECRET") &&
+      forbiddenAuditKey(recordRow?.after) === null);
+
+  // ── 12e. Void — never a delete, never an edit ─────────────────────────────
+  const blank = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "  " }) : null;
+  check("A void needs a reason (invalidReason)", blank !== null && !blank.ok && blank.error === "invalidReason");
+  const voided = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "Bounced cheque from the bank" }) : null;
+  const afterVoid = await standing();
+  check("Voiding it stops it counting at once (back to Overdue)", voided?.ok === true && afterVoid?.standing.status === "OVERDUE");
+  const again = moved.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: moved.id, reason: "Again" }) : null;
+  check("…a second void is refused (alreadyVoided)", again !== null && !again.ok && again.error === "alreadyVoided");
+  const voidRow = moved.ok ? await prisma.auditLog.findFirst({ where: { action: BILLING_AUDIT_ACTIONS.paymentVoid, entityId: moved.id } }) : null;
+  check("…audited platform.payment.void with the amount, never the reason",
+    voidRow?.centerId === null && (voidRow?.after as Record<string, unknown>)?.amount === 100_000 && !JSON.stringify(voidRow).includes("Bounced"));
+  const refusedBy = async (fn: () => Promise<unknown>) => { try { await fn(); return false; } catch { return true; } };
+  check("The database refuses editing a payment's amount (PlatformPayment_void_only)",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.update({ where: { id: moved.id }, data: { amount: 1 } }))));
+  check("…refuses un-voiding it",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.update({ where: { id: moved.id }, data: { voidedAt: null, voidReason: null, voidedById: null } }))));
+  check("…refuses deleting it outside the maintenance transaction",
+    moved.ok && (await refusedBy(() => prisma.platformPayment.delete({ where: { id: moved.id } }))));
+  check("…refuses a payment with two payers, or none (PlatformPayment_one_payer_check)",
+    (await refusedBy(() => prisma.platformPayment.create({ data: { organizationId, teacherUserId: teacher.id, amount: 1, periodFrom: dayMarker(today), periodTo: dayMarker(today), method: "CASH", paidAt: dayMarker(today), recordedById: adminId } }))) &&
+      (await refusedBy(() => prisma.platformPayment.create({ data: { amount: 1, periodFrom: dayMarker(today), periodTo: dayMarker(today), method: "CASH", paidAt: dayMarker(today), recordedById: adminId } }))));
+
+  // ── 12f. Never a lifecycle change by itself; the Suspend shortcut ─────────
+  const stateBefore = (await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } })).lifecycleState;
+  await billingOverview(prisma, { actorUserId: adminId, status: "OVERDUE", month: today.slice(0, 7), now });
+  check("Reading an Overdue organization changes no lifecycle state",
+    (await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } })).lifecycleState === stateBefore);
+  const overview = await billingOverview(prisma, { actorUserId: adminId, status: "OVERDUE", month: today.slice(0, 7), now });
+  check("The overview's Overdue filter lists it; No plan lists the bare organization",
+    overview.ok && overview.overview.organizations.some((row) => row.organizationId === organizationId) &&
+      overview.overview.organizations.every((row) => row.standing?.status === "OVERDUE") &&
+      (await billingOverview(prisma, { actorUserId: adminId, status: "NO_PLAN", month: today.slice(0, 7), now })).ok);
+  const suspended = await suspendOrganizationBranches(prisma, { actorUserId: adminId, organizationId });
+  const afterSuspend = await prisma.center.findUniqueOrThrow({ where: { id: founded.center.id } });
+  const lifecycleRow = await prisma.auditLog.findFirst({ where: { action: "platform.center.lifecycle.transition", centerId: founded.center.id } });
+  check("Suspend (the admin's own shortcut) suspends its branches, each audited as the branch page's control does",
+    suspended.ok && suspended.suspended === 1 && afterSuspend.lifecycleState === "SUSPENDED" &&
+      (lifecycleRow?.after as Record<string, unknown>)?.lifecycleState === "SUSPENDED");
+  const twice = await suspendOrganizationBranches(prisma, { actorUserId: adminId, organizationId });
+  check("…a suspended branch is left alone the second time", twice.ok && twice.suspended === 0);
+  check("The bare organization has no plan and no standing", !(await organizationStandings(prisma, [bareOrganizationId], now)).has(bareOrganizationId));
+
+  // ── 12g. Premium payments extend premium through the W6 writer ────────────
+  const priceBefore = await premiumMonthlyPrice(prisma);
+  const priceSet = await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: 50_000 });
+  check("The premium price is a platform setting the admin sets (audited platform.billing.plan.set on PlatformSetting)",
+    priceSet.ok && (await premiumMonthlyPrice(prisma)) === 50_000 &&
+      (priceBefore === 50_000 || (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.planSet, entityType: "PlatformSetting", actorUserId: adminId } })) >= 1));
+  const granted = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 50_000, method: "INSTAPAY", reference: null, paidAt: today }, now });
+  const afterGrant = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  const expectedTo = shiftDay(addMonthsToDay(today, 1), -1);
+  check("A premium payment for a non-premium account grants premium to the period's last day",
+    granted.ok && granted.periodTo === expectedTo && afterGrant.premiumUntil !== null && premiumEndDay(afterGrant.premiumUntil) === expectedTo);
+  check("…through the W6 writer: one platform.premium.grant row beside platform.payment.record",
+    (await prisma.auditLog.count({ where: { action: "platform.premium.grant", entityId: teacher.id } })) === 1 &&
+      granted.ok && (await prisma.auditLog.count({ where: { action: BILLING_AUDIT_ACTIONS.paymentRecord, entityId: granted.id } })) === 1);
+  const extended = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 2, amount: 100_000, method: "CASH", reference: null, paidAt: today }, now });
+  const afterExtend = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  const extendFrom = shiftDay(expectedTo, 1);
+  check("A second payment extends from the day after the current end (platform.premium.extend)",
+    extended.ok && afterExtend.premiumUntil !== null && premiumEndDay(afterExtend.premiumUntil) === shiftDay(addMonthsToDay(extendFrom, 2), -1) &&
+      (await prisma.auditLog.count({ where: { action: "platform.premium.extend", entityId: teacher.id } })) === 1);
+  const paymentsBefore = await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } });
+  const tooFar = await recordPremiumPayment(prisma, { actorUserId: adminId, userId: teacher.id, payment: { months: 12, amount: 600_000, method: "CASH", reference: null, paidAt: today }, now });
+  const afterTooFar = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  check("Past the W6 writer's 400 days the payment is refused (dateTooFar) and nothing is written",
+    !tooFar.ok && tooFar.error === "dateTooFar" && (await prisma.platformPayment.count({ where: { teacherUserId: teacher.id } })) === paymentsBefore &&
+      afterTooFar.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
+  const voidPremium = extended.ok ? await voidPlatformPayment(prisma, { actorUserId: adminId, paymentId: extended.id, reason: "Wrong teacher" }) : null;
+  const afterPremiumVoid = await prisma.user.findUniqueOrThrow({ where: { id: teacher.id }, select: { premiumUntil: true } });
+  check("Voiding a premium payment leaves premiumUntil as it is (premium changes only through the W6 writer)",
+    voidPremium?.ok === true && afterPremiumVoid.premiumUntil?.getTime() === afterExtend.premiumUntil?.getTime());
+  const detail = await teacherBillingDetail(prisma, { actorUserId: adminId, userId: teacher.id, now });
+  check("The teacher's history lists both payments (one voided) and paid through = the live one's end",
+    detail.ok && detail.detail?.payments.length === 2 && detail.detail.payments.filter((row) => row.voidedAt).length === 1 && detail.detail.row.paidThrough === expectedTo);
+  if (priceBefore !== 50_000) await setPremiumMonthlyPrice(prisma, { actorUserId: adminId, price: priceBefore });
+
+  // ── 12h. The collected total: live payments in the month, voided ones out ─
+  const month = today.slice(0, 7);
+  const totals = await billingOverview(prisma, { actorUserId: adminId, status: null, month, now });
+  const live = await prisma.platformPayment.aggregate({
+    where: { voidedAt: null, paidAt: { gte: dayMarker(`${month}-01`), lte: dayMarker(shiftDay(addMonthsToDay(`${month}-01`, 1), -1)) } },
+    _sum: { amount: true },
+  });
+  check("The month's collected total is the sum of its non-voided payments (organizations + premium)",
+    totals.ok && totals.overview.collected.total === (live._sum.amount ?? 0) &&
+      totals.overview.collected.total === totals.overview.collected.organizations + totals.overview.collected.premium);
+
+  // ── 12i. Statics ──────────────────────────────────────────────────────────
+  const billingActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/billing/actions.ts")));
+  const billingExports = [...billingActions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Every billing action starts with requirePlatformAdmin()",
+    billingExports.length === 6 && billingExports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)),
+    billingExports.map(([, name]) => name).join(", "));
+  for (const page of ["billing/page.tsx", "billing/organizations/[id]/page.tsx", "billing/teachers/[id]/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const premiumWriters = files.filter((file) => /data:\s*\{[^}]*\bpremiumUntil\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("lib/db/premium.ts is still the only writer of premiumUntil", premiumWriters.length === 1 && premiumWriters[0] === "lib/db/premium.ts", premiumWriters.join(", "));
+  const planReaders = files.filter((file) => /organizationBilling\b/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/billing.ts reads a plan — no feature is gated on it (module entitlements stay rejected)",
+    planReaders.length === 1 && planReaders[0] === "lib/db/billing.ts", planReaders.join(", "));
+}
+
+// ── 13. Y22 (D-Y22): the admin dashboard, branch health, internal notes ─────
+
+async function checkDashboardHealthNotes(adminId: string) {
+  console.log("\nY22 — the dashboard reconciles with its sources, branch health reads branches only, notes are admin-only (D-Y22)");
+  const now = new Date();
+  const today = billingToday(now);
+
+  // ── 13a. The rules, pure ──────────────────────────────────────────────────
+  check("An organization's state is its most alive branch's (SUSPENDED + ACTIVE → ACTIVE)", organizationState(["SUSPENDED", "ACTIVE"]) === "ACTIVE");
+  check("…SUSPENDED + ARCHIVED → SUSPENDED; no branch left → NO_BRANCHES",
+    organizationState(["ARCHIVED", "SUSPENDED"]) === "SUSPENDED" && organizationState([]) === "NO_BRANCHES");
+  const owedPlan: BillingPlan = { monthlyPrice: 50_000, cycle: "MONTHLY", customMonths: null, billingDay: 1, startDate: "2026-01-01", upfrontMonths: null, graceDays: 7 };
+  check("Owed today = every started, unpaid period (due 40 days ago, monthly → 2 periods)",
+    owedThrough(owedPlan, { paidThrough: null, nextDue: shiftDay(today, -40) }, today).periods === 2 &&
+      owedThrough(owedPlan, { paidThrough: null, nextDue: shiftDay(today, -40) }, today).amount === 100_000);
+  check("…nothing owed while the due day is ahead", owedThrough(owedPlan, { paidThrough: null, nextDue: shiftDay(today, 1) }, today).amount === 0);
+  const healthy = {
+    lastSessionHeld: today,
+    lastStaffSignIn: new Date(now.getTime() - 86_400_000),
+    signInKnown: true,
+    activeStudents: 1,
+    sessionsThisWeek: 1,
+    checklist: { rooms: true, classes: true, teachers: true, paymentMethods: true, firstSession: true },
+  };
+  check("A busy, set-up branch carries no flag", healthFlags(healthy, "ACTIVE", now).length === 0);
+  check(`No session held in ${HEALTH_RECENT_DAYS} days → noRecentSessions`,
+    healthFlags({ ...healthy, lastSessionHeld: shiftDay(today, -(HEALTH_RECENT_DAYS + 1)) }, "ACTIVE", now).includes("noRecentSessions") &&
+      healthFlags({ ...healthy, lastSessionHeld: null }, "ONBOARDING", now).includes("noRecentSessions"));
+  check("No staff sign-in in 14 days → noRecentStaffSignIn; unknown sign-ins flag nothing",
+    healthFlags({ ...healthy, lastStaffSignIn: new Date(now.getTime() - 15 * 86_400_000) }, "ACTIVE", now).includes("noRecentStaffSignIn") &&
+      !healthFlags({ ...healthy, lastStaffSignIn: null, signInKnown: false }, "ACTIVE", now).includes("noRecentStaffSignIn"));
+  check("An open checklist item → setupIncomplete; a suspended branch is never flagged",
+    healthFlags({ ...healthy, checklist: { ...healthy.checklist, rooms: false } }, "GRACE", now).includes("setupIncomplete") &&
+      healthFlags({ ...healthy, lastSessionHeld: null, checklist: { ...healthy.checklist, rooms: false } }, "SUSPENDED", now).length === 0);
+
+  // ── 13b. Admin only ───────────────────────────────────────────────────────
+  const plain = await prisma.user.create({ data: { firstName: "Plain", lastName: "Y22", email: `${Y22_EMAIL_PREFIX}plain@kayedu.test`, locale: "en" } });
+  const noSignIns = async () => new Map<string, Date>();
+  for (const actorUserId of [null, plain.id]) {
+    const results = [
+      await platformDashboard(prisma, { actorUserId }),
+      await platformBranchHealth(prisma, { actorUserId, signIns: noSignIns }),
+      await listAdminNotes(prisma, { actorUserId, subject: { userId: plain.id } }),
+      await addAdminNote(prisma, { actorUserId, subject: { userId: plain.id }, body: "y22 should never be written" }),
+    ];
+    check(`${actorUserId === null ? "No actor" : "A plain account"} is refused the dashboard, branch health and notes (forbidden)`,
+      results.every((result) => !result.ok && result.error === "forbidden"));
+  }
+  check("…and no note was written for them", (await prisma.adminNote.count({ where: { userId: plain.id } })) === 0);
+
+  // ── Baselines, then fixtures ──────────────────────────────────────────────
+  const before = await platformDashboard(prisma, { actorUserId: adminId, now });
+  if (!before.ok) {
+    check("Y22 baseline dashboard read", false);
+    return;
+  }
+  const founded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y22", slug: SLUG_Y22, themeColor: "#0f766e",
+    invite: invite(`${Y22_EMAIL_PREFIX}owner@kayedu.test`, adminId), organization: { name: Y22_ORG_NAME },
+  });
+  const idleFounded = await createCenterWithSettings(prisma, {
+    name: "Admin Check Y22 Idle", slug: SLUG_Y22_IDLE, themeColor: "#0f766e",
+    invite: invite(`${Y22_EMAIL_PREFIX}owner2@kayedu.test`, adminId), organization: { name: Y22_IDLE_ORG_NAME },
+  });
+  if (!founded.ok || !idleFounded.ok) {
+    check("Y22 fixtures created", false);
+    return;
+  }
+  const branch = founded.center;
+  const idle = idleFounded.center;
+  const user = (tag: string, extra: { authId?: string; premiumUntil?: Date } = {}) =>
+    prisma.user.create({ data: { firstName: "Y22", lastName: tag, email: `${Y22_EMAIL_PREFIX}${tag}@kayedu.test`, locale: "en", ...extra } });
+  const owner = await user("owner", { authId: `y22-auth-owner-${randomUUID()}` });
+  await prisma.membership.create({ data: { userId: owner.id, centerId: branch.id, role: "OWNER", active: true, joinedAt: now } });
+  const teacher = await user("teacher");
+  await prisma.membership.create({ data: { userId: teacher.id, centerId: branch.id, role: "TEACHER", active: true, joinedAt: now } });
+  const student = await user("student");
+  const profile = await prisma.studentProfile.create({
+    data: { userId: student.id, centerId: branch.id, studentCode: "Y22-1001", firstName: "Y22", lastName: "student", active: true },
+  });
+  const parent = await user("parent");
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  const signup = await user("signup", { authId: `y22-auth-signup-${randomUUID()}` });
+  const subject = await prisma.catalogSubject.create({ data: { nameAr: "Admin-Check Y22", nameEn: "Admin-Check Y22" } });
+  const room = await prisma.room.create({ data: { centerId: branch.id, name: "Y22 room", capacity: 20 } });
+  const classGroup = await prisma.classGroup.create({
+    data: { startDate: dayMarker(shiftDay(today, -30)), endDate: dayMarker(shiftDay(today, 30)), centerId: branch.id, teacherId: teacher.id, subjectId: subject.id, price: 12_345 },
+  });
+  await prisma.enrollment.create({ data: { centerId: branch.id, studentProfileId: profile.id, classGroupId: classGroup.id, status: "ACTIVE" } });
+  const held = await prisma.session.create({
+    data: {
+      centerId: branch.id, classGroupId: classGroup.id, teacherId: teacher.id, roomId: room.id, date: dayMarker(today),
+      startTime: "06:00", endTime: "07:00", priceSnapshot: 12_345, status: "COMPLETED", closedAt: now, closedBy: adminId,
+    },
+  });
+  const method = await prisma.centerPaymentMethod.findFirst({ where: { centerId: branch.id, active: true } });
+  const pay = async (centerId: string, sessionId: string, studentProfileId: string, methodId: string, voided: boolean) => {
+    const attendee = await prisma.sessionAttendee.create({ data: { centerId, sessionId, studentProfileId: voided ? null : studentProfileId, recordedBy: adminId } });
+    return prisma.payment.create({
+      data: {
+        centerId, sessionId, teacherId: teacher.id, sessionAttendeeId: attendee.id, studentProfileId, amount: 12_345,
+        paymentMethodId: methodId, methodLabelSnapshot: "Cash", priceSnapshot: 12_345, centerShareSnapshot: 1_345, teacherShareSnapshot: 11_000,
+        recordedBy: adminId, ...(voided ? { voided: true, voidedAt: now, voidedBy: adminId, voidReason: "y22 fixture" } : {}),
+      },
+    });
+  };
+  if (!method) {
+    check("Y22 fixture branch has a payment method (provisioning baseline)", false);
+    return;
+  }
+  await pay(branch.id, held.id, profile.id, method.id, false);
+  await pay(branch.id, held.id, profile.id, method.id, true);
+
+  // A PERSONAL workspace with the same activity — counted nowhere (rule 13).
+  const wsOwner = await user("ws-owner");
+  const workspace = await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: wsOwner.id, firstName: "Y22", lastName: "ws-owner", email: wsOwner.email, phone: null }, name: "Y22 workspace" }),
+  );
+  const wsStudent = await user("ws-student");
+  const wsProfile = await prisma.studentProfile.create({
+    data: { userId: wsStudent.id, centerId: workspace.center.id, studentCode: "Y22-WS-1", firstName: "Y22", lastName: "ws-student", active: true },
+  });
+  const wsClass = await prisma.classGroup.create({
+    data: { startDate: dayMarker(shiftDay(today, -30)), endDate: dayMarker(shiftDay(today, 30)), centerId: workspace.center.id, teacherId: wsOwner.id, subjectId: subject.id, price: 9_000 },
+  });
+  const wsSession = await prisma.session.create({
+    data: {
+      centerId: workspace.center.id, classGroupId: wsClass.id, teacherId: wsOwner.id, date: dayMarker(today),
+      startTime: "06:00", endTime: "07:00", priceSnapshot: 9_000, status: "COMPLETED", closedAt: now, closedBy: wsOwner.id,
+    },
+  });
+  const wsMethod = await prisma.centerPaymentMethod.findFirst({ where: { centerId: workspace.center.id } });
+  if (wsMethod) {
+    const attendee = await prisma.sessionAttendee.create({ data: { centerId: workspace.center.id, sessionId: wsSession.id, studentProfileId: wsProfile.id, recordedBy: wsOwner.id } });
+    await prisma.payment.create({
+      data: {
+        centerId: workspace.center.id, sessionId: wsSession.id, teacherId: wsOwner.id, sessionAttendeeId: attendee.id, studentProfileId: wsProfile.id,
+        amount: 9_000, paymentMethodId: wsMethod.id, methodLabelSnapshot: "Cash", priceSnapshot: 9_000, centerShareSnapshot: 0, teacherShareSnapshot: 9_000, recordedBy: wsOwner.id,
+      },
+    });
+  }
+
+  // KayEdu's money: a plan due long ago (overdue) and a premium payment this month.
+  const plan = await setOrganizationBillingPlan(prisma, {
+    actorUserId: adminId, organizationId: branch.organizationId,
+    plan: { monthlyPrice: 50_000, cycle: "MONTHLY", customMonths: null, billingDay: 1, startDate: shiftDay(today, -100), upfrontMonths: null, graceDays: 0, notes: null },
+  });
+  const premium = await recordPremiumPayment(prisma, {
+    actorUserId: adminId, userId: teacher.id, payment: { months: 1, amount: 77_700, method: "CASH", reference: null, paidAt: today },
+  });
+  check("Y22 fixtures: a plan and a premium payment recorded", plan.ok && premium.ok);
+
+  // ── 13c. The dashboard reconciles with its sources (deltas; a shared database) ─
+  const after = await platformDashboard(prisma, { actorUserId: adminId, now: new Date() });
+  if (!after.ok) {
+    check("Y22 dashboard read", false);
+    return;
+  }
+  const b = before.dashboard;
+  const a = after.dashboard;
+  const last = <T,>(rows: T[]) => rows[rows.length - 1];
+  check("Collected this month grows by exactly the premium payment (EGP 777)",
+    last(a.revenue).total - last(b.revenue).total === 77_700 && last(a.revenue).premium - last(b.revenue).premium === 77_700,
+    JSON.stringify({ before: last(b.revenue), after: last(a.revenue) }));
+  const overview = await billingOverview(prisma, { actorUserId: adminId, status: null, month: today.slice(0, 7) });
+  check("…and equals Billing's collected total for the month (one source)", overview.ok && overview.overview.collected.total === last(a.revenue).total);
+  const standing = (await organizationStandings(prisma, [branch.organizationId])).get(branch.organizationId);
+  const owed = standing ? owedThrough(standing.plan, standing.due, today).amount : -1;
+  check("The overdue total grows by what the overdue organization owes today (every started, unpaid period)",
+    standing?.standing.status === "OVERDUE" && owed > 0 && a.overdue.total - b.overdue.total === owed && a.overdue.organizations - b.overdue.organizations === 1,
+    JSON.stringify({ owed, before: b.overdue, after: a.overdue }));
+  const priceNow = await premiumMonthlyPrice(prisma);
+  check("Expected per month grows by the new active plan (EGP 500) and one premium account × the premium price",
+    a.expectedMonthly.organizations - b.expectedMonthly.organizations === 50_000 && a.expectedMonthly.plans - b.expectedMonthly.plans === 1 &&
+      a.expectedMonthly.premiumAccounts - b.expectedMonthly.premiumAccounts === 1 &&
+      a.expectedMonthly.premium - b.expectedMonthly.premium === (priceNow ?? 0),
+    JSON.stringify({ before: b.expectedMonthly, after: a.expectedMonthly }));
+  check("Organizations: +2, both ONBOARDING (a workspace's personal organization is not one)",
+    a.organizations.total - b.organizations.total === 2 && a.organizations.byState.ONBOARDING - b.organizations.byState.ONBOARDING === 2,
+    JSON.stringify({ before: b.organizations, after: a.organizations }));
+  check("Branches: +2 (the workspace is not a branch); equals platformCenterCounts",
+    a.branches.total - b.branches.total === 2 && JSON.stringify(a.branches) === JSON.stringify(await platformCenterCounts(prisma)));
+  check("Teachers +1 (the branch teacher; the workspace owner is not counted), premium +1",
+    a.teachers.total - b.teachers.total === 1 && a.teachers.premium - b.teachers.premium === 1, JSON.stringify({ before: b.teachers, after: a.teachers }));
+  check("Students +1 (the workspace profile is not counted); equals platformStudentCount",
+    a.students - b.students === 1 && a.students === (await platformStudentCount(prisma)));
+  check("Parents +1 (an ACTIVE link to a child with a branch record)", a.parents - b.parents === 1);
+  check("Sign-ups this week: +2 (the two new accounts with a login)", last(a.signups).count - last(b.signups).count === 2,
+    JSON.stringify({ before: last(b.signups), after: last(a.signups) }));
+  check("This month's activity: +1 session held, +1 payment, +EGP 123.45 — the voided payment and the workspace's are left out",
+    last(a.activity).sessionsHeld - last(b.activity).sessionsHeld === 1 && last(a.activity).payments - last(b.activity).payments === 1 &&
+      last(a.activity).paymentsTotal - last(b.activity).paymentsTotal === 12_345,
+    JSON.stringify({ before: last(b.activity), after: last(a.activity) }));
+  check("No workspace is ever among the most active branches",
+    !a.mostActive.some((row) => row.centerId === workspace.center.id));
+  check("Six months and eight weeks, oldest first, this month and week last",
+    a.revenue.length === DASHBOARD_MONTHS && a.activity.length === DASHBOARD_MONTHS && a.signups.length === DASHBOARD_WEEKS &&
+      last(a.revenue).month === today.slice(0, 7));
+
+  // ── 13d. Branch health — branches only; flags a branch with no recent sessions ─
+  const seen: string[][] = [];
+  const signIns = async (authIds: readonly string[]) => {
+    seen.push([...authIds]);
+    return new Map([[owner.authId!, new Date(now.getTime() - 86_400_000)]]);
+  };
+  const healthResult = await platformBranchHealth(prisma, { actorUserId: adminId, signIns });
+  const health = healthResult.ok ? healthResult.health : new Map();
+  const busy = health.get(branch.id);
+  const idleHealth = health.get(idle.id);
+  check("Health reads branches only: the PERSONAL workspace has no entry", healthResult.ok && !health.has(workspace.center.id));
+  check("The busy branch: last session held today, a staff sign-in yesterday, 1 active student, ≥ 1 session this week",
+    busy?.lastSessionHeld === today && busy.lastStaffSignIn?.getTime() === now.getTime() - 86_400_000 && busy.activeStudents === 1 && busy.sessionsThisWeek >= 1,
+    JSON.stringify(busy));
+  check("…its checklist is complete (rooms, classes, teachers, payment methods, first session) and it carries no flag",
+    busy !== undefined && Object.values(busy.checklist).every(Boolean) && busy.flags.length === 0, JSON.stringify(busy));
+  check("The idle branch is flagged: no recent sessions, setup not finished, no staff sign-in",
+    idleHealth?.flags.includes("noRecentSessions") === true && idleHealth.flags.includes("setupIncomplete") &&
+      idleHealth.flags.includes("noRecentStaffSignIn") && idleHealth.lastSessionHeld === null && !idleHealth.checklist.firstSession,
+    JSON.stringify(idleHealth));
+  check("Sign-ins are asked once, for staff logins only (never the teacher's or a student's)",
+    seen.length === 1 && seen[0].includes(owner.authId!) && !seen[0].includes(signup.authId!));
+  const unknown = await platformBranchHealth(prisma, { actorUserId: adminId, signIns: async () => null });
+  check("Sign-ins that cannot be read flag nothing (signInKnown false)",
+    unknown.ok && unknown.health.get(idle.id)?.signInKnown === false && !unknown.health.get(idle.id)?.flags.includes("noRecentStaffSignIn"));
+  await transitionCenterLifecycle(prisma, idle.id, "SUSPENDED");
+  const suspended = await platformBranchHealth(prisma, { actorUserId: adminId, signIns });
+  check("A suspended branch is never flagged", suspended.ok && suspended.health.get(idle.id)?.flags.length === 0);
+
+  // ── 13e. Notes — admin only, add-only, never in an audit row ──────────────
+  const secret = `Y22 note — call before the 5th ${randomUUID()}`;
+  const orgNote = await addAdminNote(prisma, { actorUserId: adminId, subject: { organizationId: branch.organizationId }, body: secret });
+  const userNote = await addAdminNote(prisma, { actorUserId: adminId, subject: { userId: student.id }, body: `${secret} (person)` });
+  check("A platform admin adds a note on an organization and on a person", orgNote.ok && userNote.ok);
+  const blank = await addAdminNote(prisma, { actorUserId: adminId, subject: { userId: student.id }, body: "   " });
+  const long = await addAdminNote(prisma, { actorUserId: adminId, subject: { userId: student.id }, body: "x".repeat(2001) });
+  const ghost = await addAdminNote(prisma, { actorUserId: adminId, subject: { userId: randomUUID() }, body: "y22" });
+  const personalOrg = await addAdminNote(prisma, { actorUserId: adminId, subject: { organizationId: workspace.organizationId }, body: "y22" });
+  check("A blank or 2,001-character note is refused (invalidNote); an unknown person or a personal organization is not a subject",
+    !blank.ok && blank.error === "invalidNote" && !long.ok && long.error === "invalidNote" &&
+      !ghost.ok && ghost.error === "subjectNotFound" && !personalOrg.ok && personalOrg.error === "subjectNotFound");
+  const listed = await listAdminNotes(prisma, { actorUserId: adminId, subject: { organizationId: branch.organizationId } });
+  check("The organization's notes list its note with the author", listed.ok && listed.rows.length === 1 && listed.rows[0].body === secret && listed.rows[0].author.id === adminId);
+  const noteRows = await prisma.auditLog.findMany({ where: { action: ADMIN_NOTE_AUDIT_ACTION, entityType: "AdminNote", entityId: { in: [orgNote.ok ? orgNote.id : "", userNote.ok ? userNote.id : ""] } } });
+  check("Each note writes one platform.note.create row: centre-less, ids only — never the text",
+    noteRows.length === 2 && noteRows.every((row) => row.centerId === null && row.actorUserId === adminId && !JSON.stringify(row.after).includes("Y22 note") && forbiddenAuditKey(row.after) === null),
+    JSON.stringify(noteRows.map((row) => row.after)));
+
+  // ── 13f. Statics ──────────────────────────────────────────────────────────
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const noteReaders = files.filter((file) => /\badminNote\./.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/admin-notes.ts reads or writes a note", noteReaders.length === 1 && noteReaders[0] === "lib/db/admin-notes.ts", noteReaders.join(", "));
+  const noteUsers = files.filter((file) => /AdminNotesSection|listAdminNotes|addAdminNote/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Notes are rendered and posted from admin pages only",
+    noteUsers.every((file) => file.startsWith("app/[locale]/(admin)/") || file.startsWith("components/admin/") || file === "lib/db/admin-notes.ts"), noteUsers.join(", "));
+  const noteActions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/notes-actions.ts")));
+  check("The note action starts with requirePlatformAdmin()", /export async function addAdminNoteAction\([\s\S]*?\{\s*const admin = await requirePlatformAdmin\(\);/.test(noteActions));
+  for (const page of ["platform/page.tsx", "centers/page.tsx", "announcements/page.tsx"]) {
+    const source = stripComments(readSource(join(process.cwd(), `app/[locale]/(admin)/admin/${page}`)));
+    check(`/admin/${page} calls requirePlatformAdmin()`, /await requirePlatformAdmin\(\)/.test(source));
+  }
+  for (const file of ["lib/db/platform-dashboard.ts", "lib/db/branch-health.ts"]) {
+    const source = stripComments(readSource(join(process.cwd(), file)));
+    check(`${file} reads branches through PLATFORM_CENTER (BRANCH_ONLY), never a kind of its own`,
+      /PLATFORM_CENTER/.test(source) && !/kind:\s*"(BRANCH|PERSONAL)"/.test(source) && /isPlatformAdminUser\(/.test(source));
+  }
 }
 
 main()

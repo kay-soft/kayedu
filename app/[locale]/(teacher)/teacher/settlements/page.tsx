@@ -1,33 +1,45 @@
 import { HandCoins } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { PageHeader } from "@/components/shared/page-header";
+import { DateFilter } from "@/components/shared/date-filter";
 import { EmptyState } from "@/components/shared/empty-state";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { FilterBar } from "@/components/shared/filter-bar";
+import { FormMessage } from "@/components/shared/form-message";
+import { PageHeader } from "@/components/shared/page-header";
+import { ResultsRegion } from "@/components/shared/results-region";
 import { BranchFilter } from "@/components/teacher/branch-filter";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { prisma } from "@/lib/db/client";
+import { sumMoney } from "@/lib/db/money-sums";
 import { scoped } from "@/lib/db/scoped";
-import { formatDate, formatMoney } from "@/lib/format";
+import { settlementBoardRows, type BoardRow } from "@/lib/db/settlement-board";
+import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
+import { ROUTES } from "@/lib/routes";
+import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
-
-const STATUS_BADGE = {
-  DRAFT: "neutral",
-  APPROVED: "info",
-  PAID: "success",
-  CANCELLED: "danger",
-} as const;
+import {
+  EARNINGS_PRESETS,
+  earningsFilterValue,
+  earningsRange,
+  parseEarningsPeriod,
+} from "@/lib/validation/earnings";
 
 /**
- * The teacher's own read-only settlement history (spec §4.2 item 9): a union
- * of this teacher's own settlements across every center they teach at — the
- * same "one context per center, unioned in memory" shape the rest of the
- * teacher portal already uses (docs/01-data-model.md §4). Deliberately
- * outside any data-visibility window (spec §5 "Teacher settlements" —
- * carved out so a teacher can always verify they were paid).
+ * **The teacher's Settlements (Y12, D-Y12 item 7; spec §4.2 item 9).** Per
+ * branch, per closed session of theirs: **Settled** (the day it was paid and
+ * the amount) or **Held by the branch** (the share not paid yet — a legacy
+ * draft or approved settlement counts as held too), with each branch's two
+ * totals. Read-only, as before. The period is the teacher portal's own (the
+ * last 7 / 30 / 90 days or this month, a custom range; the last 30 days by
+ * default) through the shared date filter, read from each branch's calendar.
  *
- * U7: the branches in view (All branches by default), each card naming its
- * branch, and a Branch filter under All branches.
+ * Each branch is its own scoped read in the teacher's context, unioned in
+ * memory (docs/01 §4); a teacher's portal is never windowed by a centre, and
+ * settlement records are carved out of every window (§5), so no floor
+ * applies here. U7: the branches in view, with the Branch filter under All
+ * branches. A PERSONAL workspace is never settled (D-W24), so none appears.
  */
 export default async function TeacherSettlementsPage({
   searchParams,
@@ -39,73 +51,136 @@ export default async function TeacherSettlementsPage({
   const contexts = branchesInView(scope, rawParams.branch);
   const withBranch = showsBranches(scope);
   const branchFilter = withBranch && contexts.length === 1 ? contexts[0].center.id : null;
+  const choice = parseEarningsPeriod(rawParams);
+  const now = new Date();
 
-  const t = await getTranslations("Settlements");
-  const tStatus = await getTranslations("Settlements.status");
-  const locale = await getLocale();
+  const [t, tPresets, locale] = await Promise.all([
+    getTranslations("Settlements"),
+    getTranslations("Earnings.presets"),
+    getLocale(),
+  ]);
 
   const perCenter = await Promise.all(
-    contexts.map(async (centerCtx) => ({
-      center: centerCtx.center,
-      settlements: await scoped(centerCtx).settlements.list({ teacherId: centerCtx.user.id }),
-    })),
+    contexts.map(async (centerCtx) => {
+      const range = earningsRange(choice, todayInTimezone(centreTimeZone(centerCtx.settings), now));
+      const sessions = await scoped(centerCtx).settlements.boardSessions({
+        from: range.start,
+        to: range.end,
+        teacherId: centerCtx.user.id,
+      });
+      const rows = (await settlementBoardRows(prisma, centerCtx.center.id, sessions)).filter(
+        (row) => row.state === "settled" || row.state === "notSettled" || row.state === "olderPending",
+      );
+      return { center: centerCtx.center, rows: rows.reverse() };
+    }),
   );
-
-  const rows = perCenter.flatMap(({ center, settlements }) =>
-    settlements.map((settlement) => ({ center, settlement })),
+  const todayIso = dateKey(
+    todayInTimezone(commonTimeZone(contexts.map((centerCtx) => centreTimeZone(centerCtx.settings))), now),
   );
-  rows.sort((a, b) => b.settlement.createdAt.getTime() - a.settlement.createdAt.getTime());
+  const presets = EARNINGS_PRESETS.map((kind) => ({ kind, label: tPresets(kind) }));
+  const anyRows = perCenter.some((entry) => entry.rows.length > 0);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("teacherTitle")} description={t("teacherSubtitle")} />
 
-      {withBranch ? (
-        <BranchFilter
-          branches={scope.inView.map((centerCtx) => ({ id: centerCtx.center.id, name: centerCtx.center.name }))}
-          value={branchFilter ?? ""}
-        />
-      ) : null}
-
       <Card>
-        <CardContent className="flex flex-col gap-3">
-          {rows.length === 0 ? (
-            <EmptyState
-              icon={<HandCoins />}
-              title={t("teacherEmpty")}
-              description={t("teacherEmptyHint")}
+        <CardContent className="flex flex-col gap-4">
+          <FilterBar>
+            <DateFilter
+              value={earningsFilterValue(choice)}
+              todayIso={todayIso}
+              resetHref={ROUTES.teacherSettlements}
+              presets={presets}
             />
-          ) : (
-            rows.map(({ center, settlement }) => (
-              <div
-                key={settlement.id}
-                className="flex flex-col gap-1 rounded-xl border border-border p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-text-primary">{center.name}</p>
-                  <Badge variant={STATUS_BADGE[settlement.status]}>
-                    {tStatus(settlement.status)}
-                  </Badge>
-                </div>
-                <p className="text-xs text-text-secondary">
-                  {settlement.session
-                    ? t("scopeSession", {
-                        date: formatDate(settlement.session.date, locale),
-                        class: sessionDisplayName(locale, settlement.session),
-                      })
-                    : t("scopePeriod", {
-                        from: formatDate(settlement.periodFrom!, locale),
-                        to: formatDate(settlement.periodTo!, locale),
-                      })}
-                </p>
-                <p className="text-sm font-medium tabular-nums text-text-primary">
-                  {formatMoney(settlement.totalAmount, locale)}
-                </p>
-              </div>
-            ))
-          )}
+          </FilterBar>
+          {withBranch ? (
+            <BranchFilter
+              branches={scope.inView.map((centerCtx) => ({ id: centerCtx.center.id, name: centerCtx.center.name }))}
+              value={branchFilter ?? ""}
+            />
+          ) : null}
         </CardContent>
       </Card>
+
+      <ResultsRegion className="flex flex-col gap-6">
+        {choice.invalid ? <FormMessage tone="warning">{t("teacher.invalidPeriod")}</FormMessage> : null}
+        {!anyRows ? (
+          <Card>
+            <CardContent>
+              <EmptyState icon={<HandCoins />} title={t("teacherEmpty")} description={t("teacherEmptyHint")} />
+            </CardContent>
+          </Card>
+        ) : (
+          perCenter
+            .filter((entry) => entry.rows.length > 0)
+            .map(({ center, rows }) => (
+              <TeacherBranchCard key={center.id} branchName={center.name} rows={rows} locale={locale} />
+            ))
+        )}
+      </ResultsRegion>
     </div>
+  );
+}
+
+async function TeacherBranchCard({
+  branchName,
+  rows,
+  locale,
+}: {
+  branchName: string;
+  rows: BoardRow[];
+  locale: string;
+}) {
+  const tTeacher = await getTranslations("Settlements.teacher");
+  const settled = sumMoney(rows.filter((row) => row.state === "settled").map((row) => row.figures.teacherShare));
+  // Held: the share no PAID settlement covers — unpaid, or in a legacy draft/approved one.
+  const held = sumMoney(
+    rows.filter((row) => row.state !== "settled").map((row) => row.figures.payable + row.figures.claimed),
+  );
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{branchName}</CardTitle>
+        <CardDescription>{tTeacher("branchTotals", { settled: formatMoney(settled, locale), held: formatMoney(held, locale) })}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col gap-3 md:gap-0">
+          {rows.map((row) => {
+            const isSettled = row.state === "settled";
+            const amount = isSettled ? row.figures.teacherShare : row.figures.payable + row.figures.claimed;
+            return (
+              <li
+                key={row.session.id}
+                className="flex flex-col gap-2 rounded-xl border border-border p-3 md:flex-row md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+              >
+                <div className="min-w-0 md:flex-1">
+                  <p className="text-sm font-medium break-words text-text-primary">
+                    {sessionDisplayName(locale, row.session)}
+                  </p>
+                  <p className="text-xs tabular-nums text-text-secondary">
+                    {formatDate(row.session.date, locale)} · {formatTimeRange(row.session.startTime, row.session.endTime, locale)}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-3 md:w-72 md:shrink-0 md:justify-end">
+                  <div className="flex flex-col md:items-end">
+                    <Badge variant={isSettled ? "success" : "warning"} className="w-fit">
+                      {isSettled ? tTeacher("settled") : tTeacher("held")}
+                    </Badge>
+                    {isSettled && row.settlement?.paidAt ? (
+                      <span className="mt-0.5 text-xs text-text-secondary">
+                        {tTeacher("paidOn", { date: formatDate(row.settlement.paidAt, locale) })}
+                      </span>
+                    ) : null}
+                  </div>
+                  <span className="text-sm font-medium tabular-nums text-text-primary">{formatMoney(amount, locale)}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
   );
 }

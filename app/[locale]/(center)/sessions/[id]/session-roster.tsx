@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { AlertTriangle, Ban, LogIn, Undo2, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Ban, BookOpen, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -18,6 +18,16 @@ import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
+import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
+import {
+  useWorkbookOutcomeText,
+  WorkbookPurchaseRows,
+  type WorkbookOffer,
+} from "@/components/center/workbook-purchase-rows";
+import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -34,8 +44,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
-import { Link } from "@/lib/i18n/navigation";
-import { formatMoney } from "@/lib/format";
+import { Link, useRouter } from "@/lib/i18n/navigation";
+import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -64,8 +74,17 @@ export type RosterRowData = {
    */
   notArrived: boolean;
   /** `methodLabel` is the payment's frozen `methodLabelSnapshot` (R1), never the live name. */
-  payment: { id: string; amount: number; methodLabel: string; refunded: boolean } | null;
+  payment: {
+    id: string;
+    amount: number;
+    methodLabel: string;
+    refunded: boolean;
+    /** Y11 — piastres taken off the price (0 = none); the row shows a green Discount badge. */
+    discount: number;
+  } | null;
   consecutiveAbsences: number;
+  /** Y14 — this student's non-voided workbook sales at this session: the book badge and their Void. */
+  workbooks: { saleId: string; title: string; quantity: number; amount: number }[];
 };
 
 /**
@@ -95,6 +114,18 @@ export type RosterRowData = {
  * hide controls; the server actions re-check every permission (docs/02 §6).
  * `readOnly` — cancelled, rescheduled (M15) or closed (R2) — renders no
  * attendance or payment control at all.
+ *
+ * Y11 (D-Y11): **Record payment** carries the discount line (the session's
+ * discount pre-filled, or this student's own — `PaymentDiscountControl`), and a
+ * paid row with a discount shows a green **Discount** badge whose accessible
+ * name carries the amount.
+ *
+ * Y14 (D-Y14): **Record payment** carries the "Bought <title>" rows
+ * (`WorkbookPurchaseRows`, `workbook.sell`), sold on the payment's own
+ * transaction; a student who bought a workbook here shows a **book badge**,
+ * and each of their sales is listed on the row with its own **Void**
+ * (`workbook.sell`, Y13's void — a separate record: voiding the payment never
+ * voids it, and the void help says so).
  */
 export function SessionRoster({
   sessionId,
@@ -106,6 +137,9 @@ export function SessionRoster({
   canRefund,
   paymentMethods,
   readOnly = false,
+  discount,
+  workbookOffers = [],
+  canVoidWorkbook = false,
 }: {
   sessionId: string;
   rows: RosterRowData[];
@@ -118,6 +152,12 @@ export function SessionRoster({
   paymentMethods: PaymentMethodOption[];
   /** Cancelled, already-rescheduled (M15) or closed (R2) — no attendance/payment control renders. */
   readOnly?: boolean;
+  /** Y11 — the discount line of Record payment (absent: a free session). */
+  discount?: PaymentDiscountSetup;
+  /** Y14 — the "Bought" rows of Record payment (empty without workbook.sell). */
+  workbookOffers?: WorkbookOffer[];
+  /** Y14 — `workbook.sell` on a session that is still open: a sale's Void on its row. */
+  canVoidWorkbook?: boolean;
 }) {
   const t = useTranslations("Sessions.roster");
 
@@ -139,6 +179,9 @@ export function SessionRoster({
           canRefund={canRefund}
           paymentMethods={paymentMethods}
           readOnly={readOnly}
+          discount={discount}
+          workbookOffers={workbookOffers}
+          canVoidWorkbook={canVoidWorkbook && !readOnly}
         />
       ))}
     </ul>
@@ -155,6 +198,9 @@ function AttendeeRow({
   canRefund,
   paymentMethods,
   readOnly,
+  discount,
+  workbookOffers,
+  canVoidWorkbook,
 }: {
   sessionId: string;
   row: RosterRowData;
@@ -165,8 +211,14 @@ function AttendeeRow({
   canRefund: boolean;
   paymentMethods: PaymentMethodOption[];
   readOnly: boolean;
+  discount?: PaymentDiscountSetup;
+  workbookOffers: WorkbookOffer[];
+  canVoidWorkbook: boolean;
 }) {
   const t = useTranslations("Sessions.roster");
+  const tDiscounts = useTranslations("Discounts");
+  const tWorkbooks = useTranslations("Workbooks.checkIn");
+  const workbookText = useWorkbookOutcomeText();
   const tErrors = useTranslations("Sessions.errors");
   const tAttendance = useTranslations("Sessions.attendance");
   const tCommon = useTranslations("Settings.common");
@@ -187,6 +239,13 @@ function AttendeeRow({
     recordPaymentAction,
     IDLE_SESSION_STATE,
   );
+  // Y11 — the session's discount changed since the page loaded: fetch the current one.
+  const router = useRouter();
+  useEffect(() => {
+    // Y14 — likewise a workbook whose price moved or that is no longer offered.
+    if (paymentState.error === "sessionDiscountChanged" || paymentState.error?.startsWith("workbook.")) router.refresh();
+  }, [paymentState, router]);
+  const paymentWorkbooks = workbookText(paymentState);
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidState, voidFormAction] = useGuardedActionState(
     voidPaymentAction,
@@ -203,6 +262,18 @@ function AttendeeRow({
   // An active payment a switch to Absent would void (R2) — a refunded one
   // already went back in cash and is left alone.
   const voidableOnAbsent = Boolean(row.payment && !row.payment.refunded);
+
+  // Y11 — a discounted payment's green badge; the amount is in its accessible name.
+  const discountBadge =
+    row.payment && row.payment.discount > 0 ? (
+      <Badge
+        variant="success"
+        className="ms-2"
+        aria-label={tDiscounts("badgeLabel", { amount: formatMoney(row.payment.discount, locale) })}
+      >
+        {tDiscounts("badge")}
+      </Badge>
+    ) : null;
 
   const hiddenRowFields = (
     <>
@@ -226,6 +297,18 @@ function AttendeeRow({
             <Ltr>{row.studentCode}</Ltr>
             {row.isDropIn ? (
               <Badge variant="info">{row.booked ? t("booked") : t("dropIn")}</Badge>
+            ) : null}
+            {/* Y14 — bought a workbook here; the titles are in its accessible name. */}
+            {row.workbooks.length > 0 ? (
+              <Badge
+                variant="neutral"
+                aria-label={tWorkbooks("badgeLabel", {
+                  titles: row.workbooks.map((sale) => sale.title).join(tWorkbooks("listSeparator")),
+                })}
+              >
+                <BookOpen className="size-3" aria-hidden />
+                {tWorkbooks("badge")}
+              </Badge>
             ) : null}
           </p>
         </div>
@@ -308,6 +391,9 @@ function AttendeeRow({
                     </DialogDescription>
                   </DialogHeader>
                   <DialogBody className="flex flex-col gap-2">
+                    {row.workbooks.length > 0 ? (
+                      <p className="text-xs text-text-secondary">{t("voidKeepsWorkbooks")}</p>
+                    ) : null}
                     <Label htmlFor={`absent-reason-${row.studentProfileId}`}>
                       {t("voidDialog.reasonLabel")}
                     </Label>
@@ -351,6 +437,7 @@ function AttendeeRow({
               amount: formatMoney(row.payment.amount, locale),
               method: row.payment.methodLabel,
             })}
+            {discountBadge}
             {row.payment.refunded ? (
               <Badge variant="neutral" className="ms-2">
                 {t("refunded")}
@@ -366,6 +453,7 @@ function AttendeeRow({
                 amount: formatMoney(row.payment.amount, locale),
                 method: row.payment.methodLabel,
               })}
+              {discountBadge}
               {/* A refund is not "upcoming": no status blue (docs/04 §11.9). */}
               {row.payment.refunded ? (
                 <Badge variant="neutral" className="ms-2">
@@ -385,6 +473,8 @@ function AttendeeRow({
                       <div id={`${row.studentProfileId}-void-help`} className="flex basis-full flex-col gap-1 text-xs text-text-secondary">
                         <p>{t("voidHelp")}</p>
                         <p>{t("reversalResets")}</p>
+                        {/* Y14 — separate records: the workbook sale stays. */}
+                        {row.workbooks.length > 0 ? <p>{t("voidKeepsWorkbooks")}</p> : null}
                       </div>
                       <input type="hidden" name="locale" value={locale} />
                       <input type="hidden" name="paymentId" value={row.payment.id} />
@@ -475,6 +565,10 @@ function AttendeeRow({
             <input type="hidden" name="locale" value={locale} />
             <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
             <PaymentMethodSelector methods={paymentMethods} />
+            {discount ? <PaymentDiscountControl setup={discount} /> : null}
+            {workbookOffers.length > 0 ? (
+              <WorkbookPurchaseRows offers={workbookOffers} idPrefix={`roster-${row.studentProfileId}`} />
+            ) : null}
             {/* Recording the payment is the row's next step: the primary. */}
             <SubmitButton className="w-full sm:w-auto sm:self-start">
               {t("recordPayment")}
@@ -484,6 +578,32 @@ function AttendeeRow({
       ) : null}
       {paymentState.error ? (
         <FormMessage>{tErrors(paymentState.error)}</FormMessage>
+      ) : null}
+      {paymentWorkbooks.outOfStock.map((line) => (
+        <FormMessage key={line} tone="warning">
+          {line}
+        </FormMessage>
+      ))}
+
+      {/* Y14 — the workbooks this student bought here, each voided on its own. */}
+      {row.workbooks.length > 0 ? (
+        <ul className="flex flex-col gap-1 border-t border-border-subtle pt-2">
+          {row.workbooks.map((sale) => (
+            <li key={sale.saleId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+              <span className="flex min-w-0 items-center gap-1.5 text-text-primary">
+                <BookOpen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                <span className="min-w-0 break-words">
+                  {tWorkbooks("rosterLine", {
+                    title: sale.title,
+                    quantity: formatNumber(sale.quantity, locale),
+                    amount: formatMoney(sale.amount, locale),
+                  })}
+                </span>
+              </span>
+              {canVoidWorkbook ? <VoidSaleButton saleId={sale.saleId} /> : null}
+            </li>
+          ))}
+        </ul>
       ) : null}
       {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
       {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}

@@ -8,8 +8,9 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        // 44px min touch target (docs/04 §6) — inputs are used at the desk.
-        "flex h-11 w-full min-w-0 rounded-lg border border-border-control bg-surface px-3 py-2 text-sm text-foreground shadow-xs transition-ui outline-none hover:border-border-control-hover",
+        // 44px min touch target (docs/04 §6) — inputs are used at the desk; 40px from md
+        // inside a dense surface (docs/04 §15).
+        "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface px-3 py-2 text-sm text-foreground shadow-xs transition-ui outline-none hover:border-border-control-hover",
         "placeholder:text-text-placeholder selection:bg-brand selection:text-brand-foreground",
         "file:inline-flex file:border-0 file:bg-transparent file:text-sm file:font-medium",
         "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",

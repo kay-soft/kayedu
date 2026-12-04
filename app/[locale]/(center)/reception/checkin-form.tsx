@@ -3,13 +3,26 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { useRouter } from "@/lib/i18n/navigation";
+
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
 import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
+import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
+import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
+import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
+import {
+  useWorkbookOutcomeText,
+  WorkbookPurchaseRows,
+  type WorkbookOffer,
+} from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -17,6 +30,7 @@ import { formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
+import type { JoinAs } from "@/lib/validation/staff-add";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 /** One open session a student can be checked in to — the shape the picker needs. */
@@ -26,6 +40,14 @@ export type OpenSessionOption = {
   label: string;
   teacherName: string | null;
   startTime: string;
+  /** Y8 — the student is in this session's class (no "Enrol in the class" choice). */
+  enrolled: boolean;
+  /** Y8 — false for a one-time session: always "this session only". */
+  hasClass: boolean;
+  /** Y11 — this session's discount line (absent for a free session). */
+  discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks this session offers (absent without workbook.sell). */
+  workbooks?: WorkbookOffer[];
 };
 
 /**
@@ -53,6 +75,7 @@ export function CheckInForm({
   sessions,
   preselectSessionId,
   paymentMethods,
+  canEnrol,
 }: {
   studentProfileId: string;
   studentName: string;
@@ -64,6 +87,8 @@ export function CheckInForm({
   preselectSessionId: string | null;
   /** The centre's active methods (R1), oldest first. */
   paymentMethods: PaymentMethodOption[];
+  /** Y8 — `class.manage`: "Enrol in the class" is usable (otherwise shown disabled). */
+  canEnrol: boolean;
 }) {
   const t = useTranslations("Reception");
   const tErrors = useTranslations("Sessions.errors");
@@ -71,8 +96,21 @@ export function CheckInForm({
   const locale = useLocale();
 
   const [sessionId, setSessionId] = useState(preselectSessionId ?? "");
+  const [joinAs, setJoinAs] = useState<JoinAs>("session");
   const [state, formAction] = useGuardedActionState(checkInAction, IDLE_SESSION_STATE);
+  // Y11 — the session's discount changed since the page loaded: fetch the current one.
+  const router = useRouter();
+  useEffect(() => {
+    // Y14 — likewise a workbook whose price moved or that is no longer offered.
+    if (state.error === "sessionDiscountChanged" || state.error?.startsWith("workbook.")) router.refresh();
+  }, [state, router]);
+  const workbookText = useWorkbookOutcomeText();
   const saved = state.status === "saved";
+  // Y8 — the grade warning step, until it is answered or cancelled.
+  const [dismissedWarning, setDismissedWarning] = useState<object | null>(null);
+  const warning = state.gradeWarning && dismissedWarning !== state ? state.gradeWarning : null;
+  const selected = sessions.find((session) => session.sessionId === sessionId);
+  const showChoice = selected !== undefined && !selected.enrolled && selected.hasClass;
 
   // A completed action hands the keyboard back to the search input, text
   // selected so the next scan or typing replaces it.
@@ -89,11 +127,26 @@ export function CheckInForm({
         <FormMessage tone="success">
           {state.alreadyCheckedIn
             ? t("sessionMode.alreadyCheckedInShort", { name: studentName })
-            : t("sessionMode.checkedInAs", {
+            : t(state.added === "enrolledCheckedIn" ? "joinChoice.doneEnrolledCheckedIn" : "sessionMode.checkedInAs", {
                 name: studentName,
                 status: tAttendance(state.attendanceStatus ?? "PRESENT"),
               })}
         </FormMessage>
+        {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
+        {(() => {
+          // Y14 — what was bought with the check-in, and any workbook that ran out.
+          const { sold, outOfStock } = workbookText(state);
+          return (
+            <>
+              {sold ? <FormMessage tone="success">{sold}</FormMessage> : null}
+              {outOfStock.map((line) => (
+                <FormMessage key={line} tone="warning">
+                  {line}
+                </FormMessage>
+              ))}
+            </>
+          );
+        })()}
         <LinkButton href={ROUTES.centerReception} className="w-full sm:w-fit">
           {t("nextStudent")}
         </LinkButton>
@@ -115,6 +168,18 @@ export function CheckInForm({
         photoUrl={studentPhotoUrl}
       />
 
+      {warning ? (
+        <GradeWarningStep
+          warning={warning}
+          refusal={state.error === "gradeHasClasses" || state.error === "gradeNotOffered" ? state.error : null}
+          pending={false}
+          asSubmit
+          onCancel={() => setDismissedWarning(state)}
+        />
+      ) : null}
+
+      {/* Hidden, not unmounted, during the warning step: what was chosen goes with the answer. */}
+      <div className={cn("flex flex-col gap-5", warning && "hidden")}>
       {sessions.length === 0 ? (
         <FormMessage tone="info">{t("noLiveSessions")}</FormMessage>
       ) : (
@@ -148,19 +213,43 @@ export function CheckInForm({
         </div>
       )}
 
+      {showChoice ? (
+        <JoinChoiceSelector value={joinAs} onChange={setJoinAs} future={false} enrolDisabled={!canEnrol} />
+      ) : null}
+
       <div className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
         <PaymentMethodSelector methods={paymentMethods} />
+        {/* Y11 — a different session is a different discount line (keyed). */}
+        {selected?.discount ? <PaymentDiscountControl key={selected.sessionId} setup={selected.discount} /> : null}
+        {/* Y14 — a different session offers different workbooks (keyed). */}
+        {selected?.workbooks && selected.workbooks.length > 0 ? (
+          <div className="mt-2">
+            <WorkbookPurchaseRows
+              key={selected.sessionId}
+              offers={selected.workbooks}
+              idPrefix={`desk-${selected.sessionId}`}
+            />
+          </div>
+        ) : null}
         <p className="text-xs text-text-muted">{t("statusAuto")}</p>
       </div>
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
+      {state.error && !state.gradeWarning ? (
+        <FormMessage>
+          {state.error === "sessionFull" && state.errorDate
+            ? tErrors("sessionFullOn", { date: state.errorDate })
+            : tErrors(state.error)}
+        </FormMessage>
+      ) : null}
 
       {sessions.length > 0 ? (
         <SubmitButton className="w-full sm:w-auto" disabled={sessionId === ""}>
-          {t("submit")}
+          {showChoice && joinAs === "enrol" ? t("joinChoice.submitEnrolCheckIn") : t("submit")}
         </SubmitButton>
       ) : null}
+      </div>
     </form>
   );
 }

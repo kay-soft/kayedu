@@ -68,6 +68,7 @@ export async function reserveClassAction(
   revalidatePath(`/${locale}${ROUTES.studentDiscover}`);
   revalidatePath(`/${locale}${ROUTES.studentReservations}`);
   revalidatePath(`/${locale}${ROUTES.studentSchedule}`);
+  revalidatePath(`/${locale}${ROUTES.studentClasses}`, "layout");
 
   return { status: result.kind === "enrolled" ? "enrolled" : "pending" };
 }

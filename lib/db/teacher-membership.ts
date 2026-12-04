@@ -73,7 +73,14 @@ export type TeacherMembershipOptions = {
   /** Set only after staff confirmed the match panel ("Use this person"). */
   linkUserId: string | null;
   /** Where the add came from — recorded on the audit row. */
-  via: "teacher.add" | "class.create";
+  via: "teacher.add" | "class.create" | "changeRequest.approve";
+  /**
+   * Y9 (D-Y09): approving a non-member's own request adds **that account**
+   * — the requester is known, so no phone or email is matched (a phone is
+   * never an identity key, SEC-2a). `input` carries only this centre's local
+   * name and contact, seeded from the account and the request.
+   */
+  accountUserId?: string;
   /**
    * Refuse a match who holds another role here or is a platform
    * administrator. The class dialog sets it (it cannot become a hidden way to
@@ -122,6 +129,8 @@ export async function addTeacherMembership(
   input: PersonInput,
   options: TeacherMembershipOptions,
 ): Promise<TeacherMembershipResult> {
+  if (options.accountUserId) return addAccountMembership(tx, centerId, options.accountUserId, input, options);
+
   // The one normalizer at the write itself, not only in the form schema: a
   // caller that skips zod (the seed, a gate) still stores the E.164 form (U4).
   const { email } = input;
@@ -235,6 +244,70 @@ export async function addTeacherMembership(
     after: { role: "TEACHER", via: options.via, linked: true, matchedOn: match.matchedOn },
   });
   return { ok: true, membershipId: membership.id, userId: matched.id, outcome: "linked" };
+}
+
+/**
+ * Y9 — the requester's own account becomes this branch's teacher (approving
+ * their request). A former membership here comes back (re-activated, its flag
+ * kept); otherwise a new one is created, trusted by default (`isTrustedTeacher`
+ * omitted = the column default). An account that is already an active
+ * teacher here is `alreadyTeacher`. Audited like every other add, with
+ * `via: "changeRequest.approve"`.
+ */
+async function addAccountMembership(
+  tx: Tx,
+  centerId: string,
+  userId: string,
+  input: PersonInput,
+  options: TeacherMembershipOptions,
+): Promise<TeacherMembershipResult> {
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
+  if (!user) return fail("matchGone");
+  const local = {
+    firstName: input.firstName,
+    lastName: input.lastName,
+    email: input.email,
+    phone: normalizePhone(input.phone),
+    altPhone: normalizePhone(input.altPhone),
+  };
+  const existing = await tx.membership.findFirst({
+    where: scopedWhere(centerId, { userId, role: TEACHER }),
+  });
+  if (existing?.active) return fail("alreadyTeacher");
+  if (existing) {
+    await tx.membership.updateMany({
+      where: scopedWhere(centerId, { id: existing.id }),
+      data: { active: true, joinedAt: existing.joinedAt ?? new Date(), ...local },
+    });
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId: options.actorUserId,
+      action: "membership.activate",
+      entityType: "Membership",
+      entityId: existing.id,
+      before: { active: existing.active },
+      after: { active: true, via: options.via, linked: true },
+    });
+    return { ok: true, membershipId: existing.id, userId, outcome: "reactivated" };
+  }
+  const membership = await tx.membership.create({
+    data: scopedData(centerId, {
+      userId,
+      role: TEACHER,
+      joinedAt: new Date(),
+      ...local,
+      ...trustedData(options),
+    }),
+  });
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId: options.actorUserId,
+    action: "membership.create",
+    entityType: "Membership",
+    entityId: membership.id,
+    after: { role: "TEACHER", via: options.via, linked: true },
+  });
+  return { ok: true, membershipId: membership.id, userId, outcome: "linked" };
 }
 
 /**

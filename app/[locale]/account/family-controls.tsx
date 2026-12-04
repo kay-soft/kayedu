@@ -13,7 +13,7 @@ import {
 import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
@@ -139,16 +139,16 @@ function InviteParentDialog({
       }}
     >
       <input type="hidden" name="locale" value={locale} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FieldGrid>
           <Field id="invite-first" label={t("firstName")} error={fieldError("parentFirstName")}>
             <Input id="invite-first" name="parentFirstName" autoComplete="off" required maxLength={60} />
           </Field>
           <Field id="invite-last" label={t("lastName")} error={fieldError("parentLastName")}>
             <Input id="invite-last" name="parentLastName" autoComplete="off" required maxLength={60} />
           </Field>
-        </div>
+        </FieldGrid>
         <Field id="invite-phone" label={t("phone")} hint={t("phoneHint")} error={fieldError("parentPhone")}>
           <Input
             id="invite-phone"

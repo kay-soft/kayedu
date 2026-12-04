@@ -23,9 +23,10 @@
  *     the pop-up's candidate list; one attended 2 days ago does.
  *  3. Attended, not just enrolled — a session the student is only enrolled
  *     in (no `SessionAttendee` row) never appears, even when recent.
- *  4. Skippability — an explicit skip removes a session from the candidate
- *     list and it never resurfaces on a later call (simulating "next
- *     login"); an already-rated session is excluded the same way.
+ *  4. Mandatory since Y1 (D-Y01) — a skip written before Y1 still removes a
+ *     session from the candidate list for good, an already-rated session is
+ *     excluded the same way, and nothing writes a new skip (no action, no
+ *     Skip button, a pop-up that cannot be closed).
  *  5. Rating writes — `notAttended`/`alreadyRated` refusals, and a
  *     successful rating actually lands with the session's `teacherId`
  *     denormalized onto it.
@@ -40,7 +41,6 @@ import { gatePrisma } from "./lib/gate-db.ts";
 
 import {
   attendedSessionsToRate,
-  skipSessionRating,
   submitSessionRating,
   teacherRatingAverage,
   teacherRatingAverages,
@@ -134,6 +134,26 @@ function checkExportedSurface() {
     "lib/db/ratings.ts exports exactly the expected functions — no raw list-by-teacherId read has been added",
     exported.length === expected.length && expected.every((name) => exported.includes(name)),
     JSON.stringify(exported),
+  );
+
+  // Y16 (D-Y16): the teacher profile and the revision pages show the average
+  // only — they read it through the aggregate functions and never touch a
+  // SessionRating row or a count.
+  const y16Files = [
+    "lib/db/teacher-profiles.ts",
+    "lib/db/revisions.ts",
+    "app/[locale]/(student)/student/discover/discover-data.ts",
+    "app/[locale]/(public)/explore/teachers/[teacherUserId]/page.tsx",
+    "app/[locale]/(student)/student/discover/teachers/[teacherUserId]/page.tsx",
+  ];
+  const y16Leaks = y16Files.filter((file) => {
+    const text = readSource(`${ROOT}/${file}`);
+    return /sessionRating\b|SessionRating\b|ratingCount|_count[\s\S]{0,40}ratings/.test(text);
+  });
+  check(
+    "Y16: teacher profiles and revisions read the rating only as an average (no SessionRating row, no count)",
+    y16Leaks.length === 0,
+    y16Leaks.join(", "),
   );
 }
 
@@ -234,37 +254,46 @@ async function main() {
     JSON.stringify(pendingAfterRating.map((row) => row.sessionId)),
   );
 
-  // ── 4. Skippability ────────────────────────────────────────────────────────
+  // ── 4. Skips written before Y1 stay honoured; nothing writes a new one ────
+  // Y1 (D-Y01) made the rating mandatory: the pop-up has no Skip and no action
+  // writes a SessionRatingSkip. A row written before then still keeps its
+  // session out of the pending list - simulated here with a direct insert.
   const skippableSession = await makeSession(centerA.id, classA.id, teacher.id, daysAgo(3));
   await attend(centerA.id, skippableSession.id, profileA.id, teacher.id);
 
   const pendingWithSkippable = await attendedSessionsToRate(prisma, studentA.id, now);
   check(
-    "The skippable session appears in the pending list before being skipped",
+    "An unrated attended session appears in the pending list",
     pendingWithSkippable.map((row) => row.sessionId).includes(skippableSession.id),
   );
 
-  await skipSessionRating(prisma, { studentUserId: studentA.id, sessionId: skippableSession.id });
+  await prisma.sessionRatingSkip.create({ data: { studentUserId: studentA.id, sessionId: skippableSession.id } });
   const pendingAfterSkip = await attendedSessionsToRate(prisma, studentA.id, now);
   check(
-    "A skipped session is excluded immediately",
+    "A skip written before Y1 still excludes its session from the pending list",
     !pendingAfterSkip.map((row) => row.sessionId).includes(skippableSession.id),
     JSON.stringify(pendingAfterSkip.map((row) => row.sessionId)),
   );
 
-  // Simulate "never re-prompt at next login": calling the same read again,
-  // fresh, later, still excludes it — no re-prompt window, no expiry.
   const pendingMuchLater = await attendedSessionsToRate(prisma, studentA.id, new Date(now.getTime() + 60_000));
   check(
-    "The same skip still holds on a later, independent call — skipping costs nothing, permanently, for that session",
+    "The same legacy skip still holds on a later, independent call",
     !pendingMuchLater.map((row) => row.sessionId).includes(skippableSession.id),
   );
 
-  const skipAgain = await skipSessionRating(prisma, {
-    studentUserId: studentA.id,
-    sessionId: skippableSession.id,
-  });
-  check("Skipping an already-skipped session is a harmless no-op", skipAgain === undefined);
+  const actionsSource = readSource(`${ROOT}/app/[locale]/(student)/actions.ts`);
+  const popupSource = readSource(`${ROOT}/app/[locale]/(student)/rating-popup.tsx`);
+  check(
+    "No Server Action writes a skip: the student actions file neither imports nor exports a skip",
+    !/skipSessionRating/i.test(actionsSource),
+  );
+  check(
+    "The rating pop-up is mandatory: no Skip, no close button, no pointer dismissal, Escape ignored",
+    !/skipSessionRating|t\("skip"\)/.test(popupSource) &&
+      popupSource.includes("showClose={false}") &&
+      popupSource.includes("disablePointerDismissal") &&
+      popupSource.includes("onOpenChange={() => undefined}"),
+  );
 
   // ── 6. Cross-centre continuity + average-only aggregate ───────────────────
   const sessionB = await makeSession(centerB.id, classB.id, teacher.id, daysAgo(1));

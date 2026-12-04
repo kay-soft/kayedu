@@ -4,8 +4,12 @@ import { z } from "zod";
 // lib/validation/classes.ts: this module stays resolvable outside the
 // Next.js runtime.
 import { localeSchema } from "./auth.ts";
-import { isValidTime } from "../scheduling.ts";
+import { classPeriodError, dayMarker, isValidTime } from "../scheduling.ts";
+import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
+import type { ClassRequestDetails, ScheduleRequest, SessionRequestDetails } from "../teacher-requests.ts";
 import { dateKeyField } from "./class-period.ts";
+import { MAX_BOOKING_SEATS, classSlotsSchema } from "./classes.ts";
+import { optionalPhone } from "./phone-schema.ts";
 
 /**
  * Teacher portal schemas (M7). Every Server Action under
@@ -130,16 +134,15 @@ export const teacherUnblockStudentSchema = z.object({
   blockId: recordId,
 });
 
-// ── Classes: request a new class (ChangeRequest, spec §4.2 item 4) ─────────
+// ── Requests: a class or a session, from any teacher (Y9, D-Y09) ────────────
 // R3: no capacity — a class's seats come from the room set the centre picks
-// when it creates the class (a request never chooses a room). A stale form
-// still posting `capacity` parses; zod drops the key before the payload.
-
-const dayOfWeek = z
-  .string()
-  .trim()
-  .transform((value) => Number(value))
-  .refine((value) => Number.isInteger(value) && value >= 0 && value <= 6, "invalidDay");
+// when it approves (a request never chooses a room set or a centre cut). A
+// stale form still posting `capacity` parses; zod drops the key.
+//
+// Y9: a request carries everything a teacher can propose from the New class
+// dialog (`lib/teacher-requests.ts`). The schema still accepts a pre-Y9 post —
+// one `dayOfWeek`/`startTime`/`endTime` and nothing else — as a single
+// weekly row with the rest empty.
 
 const timeValue = z
   .string()
@@ -148,63 +151,181 @@ const timeValue = z
 
 export const MAX_REQUEST_LATE_THRESHOLD_MINUTES = 240;
 
-export const classRequestSchema = z
-  .object({
-    ...base,
-    ...branchRef,
-    subjectId: optionalRef,
-    gradeId: optionalRef,
-    dayOfWeek,
-    startTime: timeValue,
-    endTime: timeValue,
-    lateThresholdMinutes: wholeNumber(MAX_REQUEST_LATE_THRESHOLD_MINUTES),
-    note: optionalText(300),
-  })
-  .refine((value) => value.startTime < value.endTime, {
-    path: ["endTime"],
-    message: "invalidTimeRange",
+/** A proposed price per session in EGP → piastres; blank = none proposed. */
+const proposedPrice = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value, ctx) => {
+    if (!value) return null;
+    const piastres = parseEgpToPiastres(value, MAX_PRICE_PIASTRES);
+    if (piastres === null) {
+      ctx.addIssue({ code: "custom", message: "invalidAmount" });
+      return z.NEVER;
+    }
+    return piastres;
   });
 
-// ── Centre directory: request to teach at a centre with zero memberships
-// (M15, spec §5.1 "Teacher onboarding") ─────────────────────────────────────
+/** "YYYY-MM-DD" or blank (null). */
+const optionalDateKey = z.preprocess(
+  (value) => (value === undefined || (typeof value === "string" && value.trim() === "") ? null : value),
+  dateKeyField.nullable(),
+);
 
-export const teachAtCenterRequestSchema = z
-  .object({
-    ...base,
-    centerId: recordId,
-    subjectId: optionalRef,
-    gradeId: optionalRef,
-    dayOfWeek,
-    startTime: timeValue,
-    endTime: timeValue,
-    lateThresholdMinutes: wholeNumber(MAX_REQUEST_LATE_THRESHOLD_MINUTES),
-    note: optionalText(300),
-  })
-  .refine((value) => value.startTime < value.endTime, {
-    path: ["endTime"],
-    message: "invalidTimeRange",
-  });
+const optionalBookingMode = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).optional(),
+);
 
-// ── Sessions: request a new one-off session (ChangeRequest, spec §4.2 item 2) ─
+const optionalYesNo = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  z.enum(["true", "false"]).optional(),
+);
+
+const optionalBookingSeats = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value ? Number(value) : null))
+  .refine(
+    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_BOOKING_SEATS),
+    "invalidBookingSeats",
+  );
+
+/** A pre-Y9 class-request post (one row on the form itself) becomes one weekly row. */
+function legacyWeeklyRow(input: unknown): unknown {
+  if (!input || typeof input !== "object") return input;
+  const raw = input as Record<string, unknown>;
+  if (raw.slots !== undefined || raw.dayOfWeek === undefined) return raw;
+  return {
+    ...raw,
+    slots: JSON.stringify([
+      { dayOfWeek: Number(raw.dayOfWeek), startTime: String(raw.startTime ?? ""), endTime: String(raw.endTime ?? "") },
+    ]),
+  };
+}
+
+export const classRequestSchema = z.preprocess(
+  legacyWeeklyRow,
+  z
+    .object({
+      ...base,
+      ...branchRef,
+      educationSystemId: optionalRef,
+      subjectId: optionalRef,
+      gradeId: optionalRef,
+      slots: classSlotsSchema,
+      startDate: optionalDateKey,
+      endDate: optionalDateKey,
+      proposedPrice,
+      lateThresholdMinutes: wholeNumber(MAX_REQUEST_LATE_THRESHOLD_MINUTES),
+      requiresConfirmation: optionalYesNo,
+      sessionBookingMode: optionalBookingMode,
+      maxBookingSeats: optionalBookingSeats,
+      note: optionalText(300),
+      // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
+      contactPhone: optionalPhone,
+    })
+    .superRefine((value, ctx) => {
+      // A period is optional, but never half of one; when given, the one rule.
+      if (value.startDate && !value.endDate) ctx.addIssue({ code: "custom", path: ["endDate"], message: "required" });
+      if (!value.startDate && value.endDate) ctx.addIssue({ code: "custom", path: ["startDate"], message: "required" });
+      if (value.startDate && value.endDate) {
+        const error = classPeriodError(dayMarker(value.startDate), dayMarker(value.endDate));
+        if (error) ctx.addIssue({ code: "custom", path: ["endDate"], message: error });
+      }
+    })
+    .transform((value) => ({
+      locale: value.locale,
+      centerId: value.centerId,
+      details: {
+        educationSystemId: value.educationSystemId,
+        subjectId: value.subjectId,
+        gradeId: value.gradeId,
+        slots: value.slots,
+        startDate: value.startDate,
+        endDate: value.endDate,
+        proposedPrice: value.proposedPrice,
+        lateThresholdMinutes: value.lateThresholdMinutes,
+        requiresConfirmation: value.requiresConfirmation === undefined ? null : value.requiresConfirmation === "true",
+        sessionBookingMode: value.sessionBookingMode ?? null,
+        maxBookingSeats: value.maxBookingSeats,
+        note: value.note,
+        contactPhone: value.contactPhone,
+      } satisfies ClassRequestDetails,
+    })),
+);
 
 // SEC-50: a strict "YYYY-MM-DD" calendar day, stored as that key — a
 // malformed one used to be sliced into the payload and break every approve.
 const sessionDate = dateKeyField;
 
+/**
+ * A session request (Y9): an extra session on one of the teacher's own
+ * classes (`mode = "class"`, members only — the action checks the class) or a
+ * one-time session with its own title, catalog pick and proposed price
+ * (`mode = "oneOff"`). Either may name a preferred room. A pre-Y9 post (no
+ * `mode`) is a class session.
+ */
 export const sessionRequestSchema = z
   .object({
     ...base,
     ...branchRef,
-    classGroupId: recordId,
+    mode: z.preprocess((value) => (value === "" ? undefined : value), z.enum(["class", "oneOff"]).default("class")),
+    classGroupId: optionalRef,
+    title: optionalText(80),
+    subjectId: optionalRef,
+    gradeId: optionalRef,
+    proposedPrice,
     date: sessionDate,
     startTime: timeValue,
     endTime: timeValue,
+    preferredRoomId: optionalRef,
     note: optionalText(300),
+    contactPhone: optionalPhone,
+    // Y16 (D-Y16): "This is a revision" — a mark only; the branch sets the rest.
+    revision: z
+      .string()
+      .optional()
+      .transform((value) => value === "on" || value === "true"),
   })
   .refine((value) => value.startTime < value.endTime, {
     path: ["endTime"],
     message: "invalidTimeRange",
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === "class" && !value.classGroupId) {
+      ctx.addIssue({ code: "custom", path: ["classGroupId"], message: "required" });
+    }
+    if (value.mode === "oneOff" && !value.title) {
+      ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
+    }
+  })
+  .transform((value) => {
+    const oneOff = value.mode === "oneOff";
+    return {
+      locale: value.locale,
+      centerId: value.centerId,
+      mode: value.mode,
+      details: {
+        classGroupId: oneOff ? null : value.classGroupId,
+        title: oneOff ? value.title : null,
+        subjectId: oneOff ? value.subjectId : null,
+        gradeId: oneOff ? value.gradeId : null,
+        proposedPrice: oneOff ? value.proposedPrice : null,
+        date: value.date,
+        startTime: value.startTime,
+        endTime: value.endTime,
+        preferredRoomId: value.preferredRoomId,
+        note: value.note,
+        contactPhone: value.contactPhone,
+        revision: value.revision,
+      } satisfies SessionRequestDetails,
+    };
   });
+
+/** Which form a teach-here post came from (the directory sends both kinds, Y9). */
+export const requestKindSchema = z.object({ kind: z.enum(["class", "session"]).default("class") });
 
 /** A teacher's decision on one of their own requests or bookings (U7: names its branch). */
 export const teacherApprovalIdSchema = z.object({
@@ -213,12 +334,86 @@ export const teacherApprovalIdSchema = z.object({
   id: recordId,
 });
 
+// ── Schedule requests (Y10, D-Y10) ──────────────────────────────────────────
+
+/** A reason the teacher gives: required for a cancellation or an end, optional for a move. */
+const requiredReason = z.string().trim().min(1, "required").max(300, "tooLong");
+
+/**
+ * One of the three schedule requests, by `kind`. The target (a session or a
+ * class) is re-found at the posted branch with the actor's own teacher id —
+ * the posted ids are never trusted (`lib/db/schedule-requests.ts`).
+ */
+export const scheduleRequestSchema = z
+  .discriminatedUnion("kind", [
+    z.object({
+      ...base,
+      ...branchRef,
+      kind: z.literal("reschedule"),
+      sessionId: recordId,
+      date: dateKeyField,
+      startTime: timeValue,
+      endTime: timeValue,
+      reason: optionalText(300),
+    }),
+    z.object({ ...base, ...branchRef, kind: z.literal("cancel"), sessionId: recordId, reason: requiredReason }),
+    z.object({ ...base, ...branchRef, kind: z.literal("endClass"), classGroupId: recordId, lastDate: dateKeyField, reason: requiredReason }),
+  ])
+  .superRefine((value, ctx) => {
+    if (value.kind === "reschedule" && !(value.startTime < value.endTime)) {
+      ctx.addIssue({ code: "custom", path: ["endTime"], message: "invalidTimeRange" });
+    }
+  })
+  .transform((value): { locale: string; centerId: string; request: ScheduleRequest } => {
+    if (value.kind === "reschedule") {
+      return {
+        locale: value.locale,
+        centerId: value.centerId,
+        request: {
+          type: "RESCHEDULE_SESSION",
+          details: { sessionId: value.sessionId, date: value.date, startTime: value.startTime, endTime: value.endTime, reason: value.reason },
+        },
+      };
+    }
+    if (value.kind === "cancel") {
+      return {
+        locale: value.locale,
+        centerId: value.centerId,
+        request: { type: "CANCEL_SESSION", details: { sessionId: value.sessionId, reason: value.reason } },
+      };
+    }
+    return {
+      locale: value.locale,
+      centerId: value.centerId,
+      request: { type: "END_CLASS", details: { classGroupId: value.classGroupId, lastDate: value.lastDate, reason: value.reason } },
+    };
+  });
+
+/** Withdraw one of the teacher's own PENDING requests (Y10): its branch and id. */
+export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recordId });
+
 // ── Action state ────────────────────────────────────────────────────────────
 
 export type TeacherActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted";
+  status?: "created" | "saved" | "deleted" | "withdrawn";
 };
 
 export const IDLE_TEACHER_STATE: TeacherActionState = {};
+
+/**
+ * Y16 (D-Y16) — the teacher's public profile (Profile page): shown or hidden,
+ * a bio up to 300 characters (blank = none) and the branch photo to show
+ * ("" = the most recently set one). The data layer re-checks the photo is one
+ * of the teacher's own.
+ */
+export const teacherPublicProfileSchema = z.object({
+  ...base,
+  visible: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
+  bio: optionalText(300),
+  photoMembershipId: optionalRef,
+});

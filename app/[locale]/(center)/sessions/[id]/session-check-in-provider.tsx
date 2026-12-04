@@ -9,6 +9,8 @@ import {
   type CheckInConfirmStudent,
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
+import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
 import type { SessionActionState } from "@/lib/validation/sessions";
@@ -48,6 +50,12 @@ export function SessionCheckInProvider({
   paymentMethods,
   canRecordPayment,
   bookedStudentIds = [],
+  mode = "checkIn",
+  hasClass,
+  canEnrol,
+  canBook,
+  discount,
+  workbooks,
   children,
 }: {
   sessionId: string;
@@ -58,10 +66,24 @@ export function SessionCheckInProvider({
   canRecordPayment: boolean;
   /** F6 — students (profile ids) holding a CONFIRMED booking: the panel says "Booked". */
   bookedStudentIds?: string[];
+  /** Y8 — `future`: a session that is not today's — the panel books or enrols (no money). */
+  mode?: "checkIn" | "future";
+  /** Y8 — a class session (a one-time session offers no "Enrol in the class"). */
+  hasClass: boolean;
+  /** Y8 — `class.manage`. */
+  canEnrol: boolean;
+  /** Y8 — `approvals.manage`: book a future session for a student. */
+  canBook: boolean;
+  /** Y11 — the session's discount line in the panel (absent: none offered). */
+  discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks the session offers (absent without workbook.sell + payment.record). */
+  workbooks?: WorkbookOffer[];
   children: React.ReactNode;
 }) {
   const t = useTranslations("Reception");
   const tAttendance = useTranslations("Sessions.attendance");
+  const tGrade = useTranslations("Reception.gradeWarning");
+  const workbookText = useWorkbookOutcomeText();
 
   const [open, setOpen] = useState(false);
   // Kept after closing so the dialog's exit transition still has content.
@@ -81,17 +103,35 @@ export function SessionCheckInProvider({
     (result: SessionActionState, methodId: string, name: string) => {
       if (methodId) setLastMethodId(methodId);
       setOpen(false);
+      const status = tAttendance(result.attendanceStatus ?? "PRESENT");
+      const workbooks = workbookText(result);
       notify(
         "success",
         result.alreadyCheckedIn
           ? t("sessionMode.alreadyCheckedInShort", { name })
-          : t("sessionMode.checkedInAs", {
-              name,
-              status: tAttendance(result.attendanceStatus ?? "PRESENT"),
-            }),
+          : result.added === "booked"
+            ? t("joinChoice.doneBooked", { name })
+            : result.added === "enrolled"
+              ? t("joinChoice.doneEnrolled", { name })
+              : result.added === "enrolledCheckedIn"
+                ? t("joinChoice.doneEnrolledCheckedIn", { name, status })
+                : t("sessionMode.checkedInAs", { name, status }),
+        // Y14 — what was bought with the check-in.
+        workbooks.sold ? { description: workbooks.sold } : undefined,
       );
+      // Y14 — a ticked workbook that ran out was not sold; the rest was recorded.
+      for (const line of workbooks.outOfStock) notify("info", line);
+      // Y8 — after a grade change here: the account grade is the student's to change.
+      if (result.gradeChanged) {
+        notify(
+          "info",
+          result.gradeChanged.askAccount
+            ? tGrade("changedAskAccount", { name: result.gradeChanged.name })
+            : tGrade("changed", { name: result.gradeChanged.name }),
+        );
+      }
     },
-    [t, tAttendance],
+    [t, tAttendance, tGrade, workbookText],
   );
 
   return (
@@ -114,10 +154,15 @@ export function SessionCheckInProvider({
               student={target}
               enrolled={target.enrolled}
               booked={!target.enrolled && bookedStudentIds.includes(target.id)}
+              mode={mode}
+              canBook={canBook}
+              joinChoice={target.enrolled || !hasClass ? "hidden" : canEnrol ? "enabled" : "noPermission"}
               priceLabel={priceLabel}
               paymentMethods={paymentMethods}
               recordPayment={canRecordPayment}
               defaultMethodId={lastMethodId}
+              discount={discount}
+              workbooks={workbooks}
               onSaved={(result, methodId) => saved(result, methodId, target.name)}
               onCancel={cancel}
             />

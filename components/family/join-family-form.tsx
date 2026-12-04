@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Link2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { acceptFamilyCodeSchema, IDLE_FAMILY_STATE } from "@/lib/validation/parents";
 
 /** Where a code waits while a guest signs in (this tab only, never a server). */
 const PENDING_CODE_KEY = "kayedu.familyJoinCode";
@@ -68,6 +69,10 @@ export function JoinFamilyForm({
   const [code, setCode] = useState("");
   const [state, formAction, pending] = useGuardedActionState(acceptFamilyCodeAction, IDLE_FAMILY_STATE);
   useActionFeedback(state, { success: (status) => (status === "linked" ? tToasts("familyLinked") : null) });
+  // Y1 (D-Y01): the code is checked on the client with the server's schema; the
+  // field is controlled and the submit goes through startTransition, so a
+  // refusal keeps what was typed.
+  const form = useKeptForm({ schema: acceptFamilyCodeSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
 
   // Pick the code up from the fragment (or from before a sign-in), then take
   // it out of the address bar and the history entry.
@@ -91,7 +96,7 @@ export function JoinFamilyForm({
     if (mode === "join") router.push(ROUTES.parentHome);
   }, [state, mode, router]);
 
-  const fieldError = state.fieldErrors?.code ? tErrors(state.fieldErrors.code) : undefined;
+  const fieldError = form.error("code") ? tErrors(form.error("code") as string) : undefined;
   const id = `family-code-${mode}`;
 
   return (
@@ -99,10 +104,11 @@ export function JoinFamilyForm({
       noValidate
       className="flex flex-col gap-4"
       onSubmit={(event) => {
-        event.preventDefault();
-        if (!signedIn) return;
-        const formData = new FormData(event.currentTarget);
-        startTransition(() => formAction(formData));
+        if (!signedIn) {
+          event.preventDefault();
+          return;
+        }
+        form.onSubmit(event);
       }}
     >
       <input type="hidden" name="locale" value={locale} />

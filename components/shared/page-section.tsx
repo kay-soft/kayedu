@@ -15,8 +15,11 @@ export function PageSection({
   description,
   action,
   className,
+  id,
   children,
 }: {
+  /** An anchor a link can open at (Y18: `#study-details` from the year-end notice). */
+  id?: string;
   title: string;
   description?: string;
   action?: ReactNode;
@@ -24,7 +27,7 @@ export function PageSection({
   children: ReactNode;
 }) {
   return (
-    <section className={cn("flex flex-col gap-3", className)}>
+    <section id={id} className={cn("flex scroll-mt-20 flex-col gap-3", className)}>
       <SectionHeader title={title} description={description} action={action} />
       {children}
     </section>

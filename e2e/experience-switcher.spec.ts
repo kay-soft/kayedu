@@ -7,7 +7,7 @@ import { e2eEmail } from "../scripts/lib/e2e-users";
 import { ACCOUNTS, SEED } from "./support/accounts";
 import { closeNav, expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
-import { signUp, signUpProjectOnly } from "./support/signup";
+import { signInWith, signUp, signUpProjectOnly } from "./support/signup";
 import { selectBranch } from "./support/ui";
 
 /**
@@ -320,4 +320,87 @@ test("a teacher who is also a student and a parent moves between all three, and 
   await page.goto(`/${appLocale}/parent`);
   sheet = await openSwitcher(page, appLocale);
   await expect(sheet.getByRole("menuitem")).toHaveCount(2);
+});
+
+/** The three relations the multi-kind journeys need, inserted straight in (the seed stays as it is). */
+async function giveThreeExperiences(email: string, tag: string): Promise<string> {
+  const db = new PrismaClient();
+  try {
+    const me = await db.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+    const downtown = await db.center.findFirstOrThrow({ where: { name: SEED.downtown }, select: { id: true } });
+    const child = await db.user.findUniqueOrThrow({ where: { email: ACCOUNTS.studentNew.email }, select: { id: true } });
+    const membership = await db.membership.create({ data: { userId: me.id, centerId: downtown.id, role: "TEACHER" } });
+    await db.studentProfile.create({ data: { userId: me.id, centerId: downtown.id, studentCode: tag, profileCompletedAt: new Date() } });
+    await db.familyLink.create({ data: { parentUserId: me.id, studentUserId: child.id, status: "ACTIVE", source: "STUDENT_INVITE" } });
+    return membership.id;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+async function storedDefault(email: string): Promise<string | null> {
+  const db = new PrismaClient();
+  try {
+    return (await db.user.findUniqueOrThrow({ where: { email }, select: { defaultExperienceKey: true } })).defaultExperienceKey;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+// Y3 (D-Y03): "Set as default" / "Remove default" in the switcher; sign-in honours it; a stale one is cleared.
+test("a default view is set in the switcher, honoured at sign-in, removed from Account, and a stale one is cleared @write", async ({ page, appLocale, msg, baseURL, e2eTag }, testInfo) => {
+  signUpProjectOnly(testInfo);
+  assertSafeToWrite("e2e: default view fixture");
+
+  const email = e2eEmail(e2eTag, "default");
+  await signUp(page, appLocale, { firstName: "Default", lastName: `View ${e2eTag}`, email }, "TEACHER");
+  const membershipId = await giveThreeExperiences(email, e2eTag);
+
+  await page.goto(`/${appLocale}/parent`);
+  await expectHealthy(page, appLocale);
+
+  // Set the Student portal as the default: marked "Default" in text, and its toggle now removes it.
+  let sheet = await openSwitcher(page, appLocale);
+  const student = msg("Experiences.student");
+  await sheet.getByRole("menuitemcheckbox", { name: msg("Experiences.setDefaultFor", { name: student }) }).click();
+  await expect(page.getByText(msg("Experiences.defaultSet", { name: student }), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(row(sheet, student)).toContainText(msg("Experiences.default"));
+  await expect(sheet.getByRole("menuitemcheckbox", { name: msg("Experiences.removeDefaultFor", { name: student }) })).toHaveAttribute("aria-checked", "true");
+  await expect.poll(() => storedDefault(email)).toBe("student");
+  // Exactly one default.
+  await expect(sheet.getByRole("menuitemcheckbox", { checked: true })).toHaveCount(1);
+  await page.keyboard.press("Escape");
+
+  // Sign-in lands in it (not the hub, which three experiences would otherwise open).
+  await page.context().clearCookies();
+  await signInWith(page, appLocale, email);
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/student/schedule$`));
+  await expectHealthy(page, appLocale);
+
+  // Account settings names it, and "Change" opens the switcher, where it is removed.
+  await page.goto(`/${appLocale}/account?from=student`);
+  await expect(page.getByText(msg("Account.defaultView.label"))).toBeVisible();
+  await expect(page.locator("main").getByText(student, { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: msg("Account.defaultView.change"), exact: true }).click();
+  sheet = page.getByRole("dialog", { name: msg("Experiences.title") });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("menuitemcheckbox", { name: msg("Experiences.removeDefaultFor", { name: student }) }).click();
+  await expect(page.getByText(msg("Experiences.defaultRemoved"), { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(sheet.getByRole("menuitemcheckbox", { checked: true })).toHaveCount(0);
+  await expect.poll(() => storedDefault(email)).toBeNull();
+  await page.keyboard.press("Escape");
+
+  // A default that no longer resolves: ignored at sign-in (the hub, two left) and cleared.
+  const db = new PrismaClient();
+  try {
+    await db.user.update({ where: { email }, data: { defaultExperienceKey: "teacher" } });
+    await db.membership.update({ where: { id: membershipId }, data: { active: false } });
+  } finally {
+    await db.$disconnect();
+  }
+  await page.context().clearCookies();
+  await signInWith(page, appLocale, email);
+  await page.waitForURL(`${baseURL}/${appLocale}/select-center`);
+  await expectHealthy(page, appLocale);
+  await expect.poll(() => storedDefault(email)).toBeNull();
 });

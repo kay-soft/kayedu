@@ -50,6 +50,7 @@
  *
  * Needs a reachable database and cleans up after itself.
  */
+import { BRANCH_ONLY } from "../lib/db/center-kind.ts";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -775,6 +776,8 @@ async function checkRlsAndGrants() {
   const prefixes = gateSlugPrefixes();
   const missing = await prisma.center.findMany({
     where: {
+      // CP2 item 7: branches only — a PERSONAL workspace is authorised by ownership, never the matrix (rule 13, D-W20).
+      ...BRANCH_ONLY,
       permissionGrants: { none: { role: "TEACHER", action: "assessment.manage.own" } },
       NOT: prefixes.map((prefix) => ({ slug: { startsWith: prefix } })),
     },
@@ -1565,6 +1568,32 @@ async function checkAttemptTablesAndStatics() {
   const groups = ["(center)", "(parent)", "(admin)"];
   const offenders = groups.flatMap((group) => walk(join(ROOT, "app", "[locale]", group)).filter((file) => /assessment-attempts|student\/assessments/.test(readSource(file))));
   check("No centre, parent or admin file reaches the attempts module (D-W11)", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+
+  // Y17 (D-Y17 item 2): My classes' class page lists the class's upcoming exams
+  // and homework through the student's own list (listStudentAssessments), copied
+  // field by field into a shape with no score — titles and times only (rule 11).
+  const myClassData = readSource(join(ROOT, "app/[locale]/(student)/student/classes/data.ts"));
+  const myClassPage = readSource(join(ROOT, "app/[locale]/(student)/student/classes/[centerId]/[classId]/page.tsx"));
+  const myClassShape = /export type MyClassAssessment = \{([\s\S]*?)\n\};/.exec(myClassData)?.[1] ?? "";
+  check(
+    "Y17: My classes' exams and homework come from the student's own list, narrowed to one class (listStudentAssessments … { classGroupId })",
+    /listStudentAssessments\(\s*prisma,\s*\{ centerId: profile\.centerId, studentProfileId: profile\.studentProfileId, userId \}/.test(myClassData) &&
+      /\{ classGroupId \}/.test(myClassData),
+  );
+  check(
+    "Y17: the My classes item shape has titles and times only — no score, no option, no correctness",
+    myClassShape.length > 0 && /title: string/.test(myClassShape) && !/score|correct|option|answer|percentage/i.test(myClassShape),
+    myClassShape.trim(),
+  );
+  check(
+    "Y17: neither My classes file names a score, an option or a correct answer, nor imports the teacher's results module",
+    !/\.score\b|isCorrect|correctOption|showCorrectAnswers|assessment-results|readAttemptReveal|readStudentAssessment/.test(myClassData + myClassPage),
+  );
+  check(
+    "Y17: the list's class filter keeps visibleTo (published, the student's own enrolment or attempt)",
+    /classGroupId \? \{ classGroupId \} : \{\}/.test(readSource(join(ROOT, "lib/db/assessment-attempts.ts"))) &&
+      /status: "PUBLISHED" as const/.test(readSource(join(ROOT, "lib/db/assessment-attempts.ts"))),
+  );
 
   const route = readSource(join(ROOT, "app/api/assessment-attempts/[attemptId]/close/route.ts"));
   check("The close route checks the origin and submits only the signed-in student's own one-sitting attempt", /request\.headers\.get\("origin"\)/.test(route) && /studentBranches\(user\.id\)/.test(route) && /onlyOneSitting: true/.test(route) && !/export (async )?function GET/.test(route));

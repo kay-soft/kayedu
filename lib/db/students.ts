@@ -94,15 +94,15 @@ export const TEACHER_LIST_SELECT = {
   user: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.MembershipSelect;
 
-/** The typed words — one word when the whole query is written like a phone. */
-function searchWords(query: string): string[] {
+/** The typed words — one word when the whole query is written like a phone. Y19: shared with the admin's Users search. */
+export function searchWords(query: string): string[] {
   const trimmed = query.trim();
   if (trimmed !== "" && looksLikePhone(trimmed)) return [trimmed.replace(/\s+/g, "")];
   return trimmed.split(/\s+/).filter(Boolean);
 }
 
-/** A phone-shaped token's `contains` filter on a stored E.164 column, or null. */
-function phoneContains(token: string): { contains: string } | null {
+/** A phone-shaped token's `contains` filter on a stored E.164 column, or null. Y19: shared with the admin's Users search. */
+export function phoneContains(token: string): { contains: string } | null {
   if (!looksLikePhone(token)) return null;
   const digits = phoneSearchDigits(token);
   return digits === "" ? null : { contains: digits };

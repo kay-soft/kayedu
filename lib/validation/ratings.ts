@@ -17,13 +17,30 @@ export const submitSessionRatingSchema = z.object({
   score: z.coerce.number().int().min(1, "invalidScore").max(5, "invalidScore"),
 });
 
-export const skipSessionRatingSchema = z.object({
-  sessionId: recordId,
+/**
+ * The mandatory pop-up (Y1, D-Y01) posts every listed session's score at once:
+ * `ratings` is a JSON array of `{ sessionId, score }`. Each entry is checked
+ * with `submitSessionRatingSchema`; the server re-derives attendance per entry.
+ * There is no skip schema any more - nothing writes a skip.
+ */
+export const submitSessionRatingsSchema = z.object({
+  ratings: z
+    .string()
+    .max(20_000, "notFound")
+    .transform((value, ctx) => {
+      try {
+        return JSON.parse(value) as unknown;
+      } catch {
+        ctx.addIssue({ code: "custom", message: "notFound" });
+        return z.NEVER;
+      }
+    })
+    .pipe(z.array(submitSessionRatingSchema).min(1, "notFound").max(100, "notFound")),
 });
 
 export type RatingActionState = {
   error?: string;
-  status?: "rated" | "skipped";
+  status?: "rated";
 };
 
 export const IDLE_RATING_STATE: RatingActionState = {};

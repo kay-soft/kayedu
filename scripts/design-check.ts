@@ -62,7 +62,7 @@
  * lib/db/, lib/money.ts, lib/auth/" constraint is reported with
  * `git diff --stat` in the R10a summary rather than gated here.)
  */
-import { readdirSync, statSync, existsSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import ts from "typescript";
@@ -118,6 +118,138 @@ function stripComments(source: string): string {
 }
 
 const FILES = uiFiles();
+
+// ── Y4. Density (docs/04 §15) ───────────────────────────────────────────────
+
+function checkDensity() {
+  const shell = stripComments(read("components/shared/dialog-shell.tsx"));
+  const dialog = stripComments(read("components/ui/dialog.tsx"));
+  const css = read("app/globals.css");
+
+  check(
+    "DialogShell has three widths: narrow 32rem, default 42rem, wide 56rem",
+    /size === "narrow"[\s\S]*sm:max-w-lg/.test(shell) &&
+      /size === "default" && "sm:max-w-2xl"/.test(shell) &&
+      /size === "wide" && "sm:max-w-4xl"/.test(shell),
+  );
+  check("DialogShell's default width is the 42rem one", /size = "default"/.test(shell));
+  check(
+    "Dialog bands use a 16px gutter at every width (no sm:px-6) and the body is a container",
+    !/sm:px-6/.test(dialog) && /@container flex-1 p-4/.test(dialog),
+  );
+  check(
+    "The compact (40px from md) control variant exists and the dialog popup opts in",
+    /@custom-variant dense/.test(css) && /"dense fixed inset-0/.test(dialog),
+  );
+  check(
+    "Every form control carries md:dense:h-10 beside its 44px height",
+    [
+      "components/ui/input.tsx",
+      "components/ui/select.tsx",
+      "components/ui/combobox.tsx",
+      "components/ui/date-picker.tsx",
+      "components/ui/time-picker.tsx",
+      "components/ui/button.tsx",
+      "components/shared/submit-button.tsx",
+      "components/shared/link-button.tsx",
+    ].every((file) => /h-11[^"`]*md:dense:h-10|md:dense:h-10[^"`]*h-11|size-11 md:dense:size-10/.test(read(file))),
+  );
+
+  // Wide (56rem) is for the class and session forms only.
+  const wideUsers = FILES.filter((file) => /size="wide"/.test(stripComments(read(file))));
+  const allowedWide = ["classes/class-form.tsx", "classes/[id]/class-profile-form.tsx"];
+  check(
+    'size="wide" is used only by the class forms',
+    wideUsers.every((file) => allowedWide.some((allowed) => norm(file).endsWith(allowed))),
+    wideUsers.join(", "),
+  );
+
+  // A dialog's sections sit in a grid that follows the dialog's width, not the screen's.
+  check(
+    "DialogSections and FieldGrid lay out by container width (no lg:/sm: columns)",
+    /@3xl:grid-cols-2/.test(shell) && !/lg:grid-cols-2/.test(shell) && /@sm:grid-cols-2/.test(read("components/shared/field.tsx")),
+  );
+
+  // Y23 (D-Y23): the sweep's own rules.
+  check(
+    "The Settings pages are a dense surface (the layout's content wrapper opts in)",
+    /className="dense min-w-0">\{children\}/.test(stripComments(read("app/[locale]/(center)/settings/layout.tsx"))),
+  );
+  const general = stripComments(read("app/[locale]/(center)/settings/general-form.tsx"));
+  check(
+    "General settings: cards two across by the form's own width (@3xl), fields paired by the card's (@md) — no viewport sm: pairs",
+    /@container flex flex-col gap-6/.test(general) &&
+      /@3xl:grid-cols-2/.test(general) &&
+      /@md:grid-cols-2/.test(general) &&
+      !/\bsm:grid-cols-2/.test(general),
+  );
+}
+
+// ── Brand assets (Y23, D-Y23, docs/04 "Brand assets") ───────────────────────
+
+/** A PNG's pixel size, from its IHDR chunk. */
+function pngSize(path: string): { width: number; height: number } | null {
+  const bytes = readFileSync(join(ROOT, path));
+  if (bytes.length < 24 || bytes.toString("latin1", 1, 4) !== "PNG") return null;
+  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+}
+
+function checkBrand() {
+  console.log("\nBrand assets (Y23)");
+
+  for (const file of ["public/brand/kayedu-logo.svg", "public/brand/kayedu-logo-on-dark.svg", "public/brand/kayedu-mark.svg"]) {
+    check(`${file} exists and is an SVG`, existsSync(join(ROOT, file)) && /<svg\b/.test(read(file)));
+  }
+  for (const [file, width, height] of [
+    ["app/icon.png", 512, 512],
+    ["app/apple-icon.png", 180, 180],
+    ["app/opengraph-image.png", 1200, 630],
+  ] as const) {
+    const size = existsSync(join(ROOT, file)) ? pngSize(file) : null;
+    check(`${file} is ${width}×${height}`, size?.width === width && size?.height === height, size ? `${size.width}×${size.height}` : "missing or not a PNG");
+  }
+  check("app/favicon.ico exists", existsSync(join(ROOT, "app/favicon.ico")));
+
+  const logo = stripComments(read("components/shared/kayedu-logo.tsx"));
+  check(
+    "KayEduLogo takes variant (full | mark), tone (light | dark) and size, and reads its alt text from next-intl",
+    /variant\?: "full" \| "mark"/.test(logo) && /tone\?: "light" \| "dark"/.test(logo) && /size\?: KayEduLogoSize/.test(logo) && /t\("logoAlt"\)/.test(logo),
+  );
+  check("The brand files are served only through KayEduLogo (no other <img> or url() of /brand/)", FILES.every((file) => file.endsWith("kayedu-logo.tsx") || !/\/brand\/kayedu/.test(stripComments(read(file)))));
+  check("ProductMark is gone", !existsSync(join(ROOT, "components/shared/product-mark.tsx")) && FILES.every((file) => !/\bProductMark\b/.test(stripComments(read(file)))));
+
+  // Where the full logo goes.
+  for (const file of [
+    "components/shared/auth-frame.tsx",
+    "components/shared/public-header.tsx",
+    "components/explore/public-shell.tsx",
+    "components/shell/hub-shell.tsx",
+    "components/shell/app-shell.tsx",
+  ]) {
+    check(`${file} draws <KayEduLogo>`, /<KayEduLogo\b/.test(stripComments(read(file))));
+  }
+  // The platform's brand (no branch) is the logo; a branch keeps its own and gets the credit.
+  const from = stripComments(read("components/shell/from-context.ts"));
+  check("PLATFORM_BRAND is the one brand marked platform", /platform: true/.test(from) && (from.match(/platform: true/g) ?? []).length === 1);
+  const appShell = stripComments(read("components/shell/app-shell.tsx"));
+  check("A branch's sidebar keeps its BrandAvatar and ends with Powered by KayEdu", /brand\.platform \?/.test(appShell) && /<BrandAvatar\b/.test(appShell) && /<PoweredByKayEdu\b/.test(appShell));
+  // Print: a credit in the footer of receipts and slips, never on the ID card.
+  for (const file of [
+    "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx",
+    "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx",
+    "components/shared/session-print-sheet.tsx",
+  ]) {
+    check(`${file} ends with <PoweredByKayEdu>`, /<PoweredByKayEdu\b/.test(stripComments(read(file))));
+  }
+  const idCard = ["app/[locale]/(print)/students/[id]/card/page.tsx", "components/center/id-card-preview.tsx"];
+  check("The ID card carries no KayEdu logo or credit (it is the branch's)", idCard.every((file) => !/KayEduLogo|PoweredByKayEdu|\/brand\//.test(stripComments(read(file)))));
+
+  // Messages, in both languages.
+  for (const lang of ["en", "ar"]) {
+    const shellMessages = (JSON.parse(read(`messages/${lang}.json`)) as { Shell?: Record<string, string> }).Shell ?? {};
+    check(`messages/${lang}.json has Shell.logoAlt and Shell.poweredBy`, Boolean(shellMessages.logoAlt) && Boolean(shellMessages.poweredBy));
+  }
+}
 
 // ── 1. One locale toggle ────────────────────────────────────────────────────
 
@@ -301,10 +433,14 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/family/join/page.tsx": "auth screen (F3, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/assistant-join/page.tsx": "auth screen (W7a, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/workspace-join/page.tsx": "auth screen (W10, guests too) — AuthCard carries the heading",
+  "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
+  "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/card/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
+  "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
+  "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
 };
 
 function checkPages() {
@@ -352,7 +488,11 @@ function checkShellBrandName() {
   const flatShell = shell.replace(/\n/g, " ");
   check("The sidebar avatar takes brand.name", /<BrandAvatar[^>]*\bname=\{brand\.name\}/.test(flatShell));
   check("The branch switcher takes brand.name", /<BranchSwitcher[^>]*\bactiveName=\{brand\.name\}/.test(flatShell));
-  check("The header's own label is brand.name", /\{brand\.name\}\s*<\/span>/.test(shell));
+  // Y23 (D-Y23): where there is no branch the label is KayEdu's logo, otherwise brand.name.
+  check(
+    "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
+    /\{brand\.platform \? <KayEduLogo size="sm" \/> : brand\.name\}\s*<\/span>/.test(shell),
+  );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the
   // generic-word rule) is what once made two screens disagree with the
@@ -437,11 +577,15 @@ function checkDetailPages() {
   }
 
   const layout = stripComments(read("components/shared/detail-layout.tsx"));
+  // Y23 (D-Y23): the split default moved from lg to xl — below it the side cards sit
+  // under the main column in a two-up grid. `lg` stays available as a prop.
   check(
-    "DetailLayout is main (2fr) + side (1fr) from lg",
-    /lg:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/.test(layout),
+    "DetailLayout is main (2fr) + side (1fr) from xl (lg when a page asks)",
+    /xl:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/.test(layout) &&
+      /lg:grid-cols-\[minmax\(0,2fr\)_minmax\(0,1fr\)\]/.test(layout) &&
+      /split = "xl"/.test(layout),
   );
-  check("DetailLayout is one column below lg", !/(^|[\s"`])grid-cols-\[/.test(layout));
+  check("DetailLayout is one column below its split", !/(^|[\s"`])grid-cols-\[/.test(layout));
 
   const header = stripComments(read("components/shared/page-header.tsx"));
   check(
@@ -618,6 +762,9 @@ const VOID_ACTION_ALLOWLIST: Record<string, string> = {
   selectCenterAction: "ends in redirect() into the chosen branch",
   selectTeacherBranchAction: "ends in redirect() back into the teacher portal (U7)",
   switchExperienceAction: "ends in redirect() into the chosen experience's landing page (W5)",
+  exitSupportAction: "ends in redirect() to the branch's admin page (Y20); the banner's Exit has nothing to report back",
+  remindYearLaterAction:
+    "sets this sign-in's cookie only (Y18, D-Y18): it writes no row and has no refusal to report; the page re-renders without the dialog, or redirects to `next`",
 };
 
 function checkActionsReturnResults() {
@@ -642,6 +789,8 @@ function checkActionsReturnResults() {
 const SILENT_CATCH_ALLOWLIST: Record<string, string> = {
   "components/center/slot-conflict-notice.tsx":
     "an advisory preview — the server's own conflict check still answers on submit",
+  "components/center/use-busy-times.ts":
+    "the time picker's busy marks are advisory (Y5) — no marks never blocks, and the server's conflict check still answers on submit",
   "app/[locale]/(center)/settings/card/card-form.tsx":
     "getBBox() throws while the card is display:none; there is nothing to measure, not a failure",
   "components/family/join-family-form.tsx":
@@ -684,6 +833,11 @@ const URL_STATE_CONTROLS = [
   "<ClassFilters",
   "<SessionFilters",
   "<TeacherSessionFilters",
+  // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
+  "<StudentFilters",
+  "<TeacherFilters",
+  // Y9 — the Approvals Teacher filter and sort (ListFilters → FilterBar).
+  "<ApprovalFilters",
   "<DiscoverFilters",
   "<ChildSelector",
   "<ParentDateFilter",
@@ -1074,6 +1228,9 @@ checkShellBrandName();
 checkInitials();
 checkDetailPages();
 checkAddDialogs();
+console.log("\nDensity (Y4)");
+checkDensity();
+checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");
 checkRouteGroupBoundaries();

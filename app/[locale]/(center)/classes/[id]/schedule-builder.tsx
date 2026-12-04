@@ -10,6 +10,7 @@ import {
   updateScheduleAction,
 } from "@/app/[locale]/(center)/classes/actions";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import { SessionSyncNotice } from "@/components/center/session-sync-notice";
 import {
   SlotConflictNotice,
@@ -19,7 +20,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { isValidTimeRange } from "@/lib/scheduling";
+import { isValidTimeRange, type BusyInterval } from "@/lib/scheduling";
 import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -32,6 +33,17 @@ export type ScheduleSlotRow = {
 };
 
 const DAY_VALUES = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/**
+ * One slot's controls (Y4, docs/04 §15). The columns come from the **card's**
+ * width (a container query on the row), not the screen's: the weekly-schedule
+ * card is two thirds of the page, and a day select, two time pickers and a Save
+ * button in one line need ~32rem — at 1024px (1280px at 125% zoom) the card is
+ * narrower than that, and the row had been cut off at its end edge. Below 36rem
+ * the day and the times take a row each, Save under them.
+ */
+const SLOT_ROW_CLASS =
+  "grid gap-3 @xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] @xl:items-start";
 
 /** Errors the conflict notice already explains — never shown twice. */
 const CONFLICT_ERRORS = new Set(["scheduleConflict", "conflictsNeedConfirmation"]);
@@ -92,11 +104,22 @@ function useSlotDraft(
 export function ScheduleBuilder({
   classGroupId,
   slots,
+  busyContext,
 }: {
   classGroupId: string;
   slots: ScheduleSlotRow[];
+  /**
+   * Y5 — what the rows' pickers check against: the class's room set, teacher
+   * and period (its own sessions excluded). Omitted = nothing is marked.
+   */
+  busyContext?: { roomIds: string[]; teacherId: string; startDate: string; endDate: string };
 }) {
   const t = useTranslations("Classes.schedule");
+  const busy = useBusyTimes(
+    busyContext && busyContext.startDate <= busyContext.endDate
+      ? { kind: "weekly", ...busyContext, excludeClassGroupId: classGroupId }
+      : null,
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -110,12 +133,12 @@ export function ScheduleBuilder({
       ) : (
         <ul className="flex flex-col gap-3">
           {slots.map((slot) => (
-            <ScheduleRow key={slot.id} classGroupId={classGroupId} slot={slot} />
+            <ScheduleRow key={slot.id} classGroupId={classGroupId} slot={slot} busyByDay={busy.byDay} />
           ))}
         </ul>
       )}
 
-      <AddSlotForm classGroupId={classGroupId} />
+      <AddSlotForm classGroupId={classGroupId} busyByDay={busy.byDay} />
     </div>
   );
 }
@@ -123,9 +146,11 @@ export function ScheduleBuilder({
 function ScheduleRow({
   classGroupId,
   slot,
+  busyByDay,
 }: {
   classGroupId: string;
   slot: ScheduleSlotRow;
+  busyByDay: BusyInterval[][];
 }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
@@ -149,14 +174,14 @@ function ScheduleRow({
   );
 
   return (
-    <li className="rounded-xl border border-border p-3">
+    <li className="@container rounded-xl border border-border p-3">
       <form action={updateAction} className="flex flex-col gap-3">
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="id" value={slot.id} />
         <input type="hidden" name="classGroupId" value={classGroupId} />
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className={SLOT_ROW_CLASS}>
+          <div className="flex min-w-0 flex-col gap-2">
             <label className="text-xs font-medium text-text-secondary">
               {t("day")}
             </label>
@@ -180,11 +205,12 @@ function ScheduleRow({
             start={draft.startTime}
             end={draft.endTime}
             onChange={({ start, end }) => setDraft({ ...draft, startTime: start, endTime: end })}
+            busy={busyByDay[Number(draft.dayOfWeek)]}
             required
-            className="min-w-0 flex-[2]"
+            className="min-w-0"
           />
 
-          <div className="flex shrink-0 gap-2">
+          <div className="flex gap-2 @xl:self-end">
             <SubmitButton variant="outline" disabled={conflicts.blocked}>
               {t("save")}
             </SubmitButton>
@@ -249,7 +275,7 @@ function ScheduleRow({
   );
 }
 
-function AddSlotForm({ classGroupId }: { classGroupId: string }) {
+function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyByDay: BusyInterval[][] }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
   const tErrors = useTranslations("Classes.errors");
@@ -277,13 +303,13 @@ function AddSlotForm({ classGroupId }: { classGroupId: string }) {
   }
 
   return (
-    <div className="rounded-xl border border-dashed border-border p-3">
+    <div className="@container rounded-xl border border-dashed border-border p-3">
       <form action={formAction} className="flex flex-col gap-3">
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="classGroupId" value={classGroupId} />
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className={SLOT_ROW_CLASS}>
+          <div className="flex min-w-0 flex-col gap-2">
             <label className="text-xs font-medium text-text-secondary">
               {t("day")}
             </label>
@@ -307,11 +333,12 @@ function AddSlotForm({ classGroupId }: { classGroupId: string }) {
             start={draft.startTime}
             end={draft.endTime}
             onChange={({ start, end }) => setDraft({ ...draft, startTime: start, endTime: end })}
+            busy={busyByDay[Number(draft.dayOfWeek)]}
             required
-            className="min-w-0 flex-[2]"
+            className="min-w-0"
           />
 
-          <div className="flex shrink-0 gap-2">
+          <div className="flex gap-2 @xl:self-end">
             <SubmitButton disabled={conflicts.blocked}>{t("addSlot")}</SubmitButton>
             <Button type="button" variant="outline" className="h-11" onClick={() => setOpen(false)}>
               {t("cancel")}

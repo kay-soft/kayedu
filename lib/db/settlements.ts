@@ -14,7 +14,14 @@ import {
 
 /**
  * Teacher settlements — the payout register (M14, spec §5 "Teacher
- * settlements", docs/01-data-model.md "Finance-adjacent layer"). This is the
+ * settlements", docs/01-data-model.md "Finance-adjacent layer").
+ *
+ * **Y12 (D-Y12): settling is per session, in one step.** The day view's Pay
+ * teacher calls `payTeacherForSession` (and "Pay all for <teacher>"
+ * `payTeacherForSessions`), which create one closed session's settlement
+ * already PAID with its claims. New period settlements are refused
+ * (`periodSettlementsRetired`); legacy DRAFT/APPROVED rows are still finished
+ * through `cancelSettlement`/`paySettlement` (D-12 unchanged for them). This is the
  * ONLY place a `Settlement` or `SettlementClaim` row is created or
  * transitioned — a pure reader/deriver of the existing frozen ledger, never a
  * writer of `Payment`'s money fields (CLAUDE.md rule 2).
@@ -218,46 +225,53 @@ async function writeSettlementWithClaims(
   return { ok: true, settlement, claimedPayments: claimable.length };
 }
 
+export type SettlementWriteError =
+  | "sessionNotFound"
+  | "sessionNotClosed"
+  | "sessionAlreadySettled"
+  | "invalidRange"
+  | "futureRange"
+  | "rangeTooLong"
+  | "overlappingSettlement"
+  | "totalTooLarge"
+  // W8c (D-W24, D-W40 item 3): a PERSONAL workspace is never settled.
+  | "workspaceNotSettled"
+  // Y12 (D-Y12): Pay teacher on a share of 0, a confirm that showed another
+  // total, and a new period settlement (retired).
+  | "nothingToPay"
+  | "amountChanged"
+  | "periodSettlementsRetired";
+
 export type CreateSettlementResult =
   | { ok: true; settlement: Settlement; claimedPayments: number }
-  | {
-      ok: false;
-      error:
-        | "sessionNotFound"
-        | "sessionNotClosed"
-        | "sessionAlreadySettled"
-        | "invalidRange"
-        | "futureRange"
-        | "rangeTooLong"
-        | "overlappingSettlement"
-        | "totalTooLarge"
-        // W8c (D-W24, D-W40 item 3): a PERSONAL workspace is never settled.
-        | "workspaceNotSettled";
-    };
+  | { ok: false; error: SettlementWriteError };
 
 /**
- * The "pay cash right after this session" shape (spec §5 "Teacher
- * settlements"): the teacher is derived from the session itself — a session
- * has exactly one teacher. It claims every unclaimed payment of the session;
- * refused (`sessionAlreadySettled`) when a live settlement of this session
- * already exists, or when every payment of it is already claimed elsewhere.
+ * One session's settlement, the shape both session writers share: the
+ * teacher is derived from the session itself (a session has exactly one
+ * teacher), and it claims every unclaimed payment of the session. Refused
+ * (`sessionAlreadySettled`) when a live settlement of this session already
+ * exists, or when every payment of it is already claimed elsewhere.
  *
  * R2: **refused unless the session is closed** (`sessionNotClosed`) — a live
  * session's payments can still be voided or refunded, so settling it would
  * freeze a number that may yet change. A session whose day has ended is
  * closed (AUTO) right here first, then settled. Since SEC-2b a CANCELLED or
  * rescheduled session closes at the end of its day too, and is settled like
- * any closed session (normally for 0 — it cannot hold active money).
+ * any closed session.
  */
-export async function createSessionSettlement(
+async function settleOneSession(
   tx: Db,
   centerId: string,
   sessionId: string,
-  createdBy: string,
-  options: { now?: Date } = {},
+  actorId: string,
+  now: Date,
+  shape:
+    | { paidNow: false }
+    | { paidNow: true; expectedTotal?: number; expectedTeacherId?: string },
 ): Promise<CreateSettlementResult> {
   if (!(await isSettleableCenter(tx, centerId))) return { ok: false, error: "workspaceNotSettled" };
-  const gate = await ensureSessionOpenOrAutoClose(tx, sessionId, centerId, options.now, {
+  const gate = await ensureSessionOpenOrAutoClose(tx, sessionId, centerId, now, {
     allowTerminal: true,
   });
   if (gate.status === "missing") return { ok: false, error: "sessionNotFound" };
@@ -268,6 +282,10 @@ export async function createSessionSettlement(
     select: { id: true, teacherId: true },
   });
   if (!session) return { ok: false, error: "sessionNotFound" };
+  // "Pay all for <teacher>": a session of another teacher is not this list's.
+  if (shape.paidNow && shape.expectedTeacherId !== undefined && shape.expectedTeacherId !== session.teacherId) {
+    return { ok: false, error: "sessionNotFound" };
+  }
 
   await lockTeacherSettlements(tx, centerId, session.teacherId);
 
@@ -285,12 +303,134 @@ export async function createSessionSettlement(
     if (claimedElsewhere > 0) return { ok: false, error: "sessionAlreadySettled" };
   }
 
+  if (!shape.paidNow) {
+    return writeSettlementWithClaims(
+      tx,
+      centerId,
+      { teacherId: session.teacherId, sessionId, createdBy: actorId },
+      claimable,
+    );
+  }
+
+  // Y12 (D-Y12): one session's frozen share, paid in cash at hand-over. A
+  // share of 0 has nothing to hand over — the day view says "Nothing to pay"
+  // and the server agrees, so no empty payout is ever printed or audited.
+  const total = claimable.reduce((sum, payment) => sum + payment.teacherShareSnapshot, 0);
+  if (total === 0) return { ok: false, error: "nothingToPay" };
+  // What the confirm showed must be what is paid (a legacy draft cancelled in
+  // between could have released claims and changed it).
+  if (shape.expectedTotal !== undefined && shape.expectedTotal !== total) {
+    return { ok: false, error: "amountChanged" };
+  }
   return writeSettlementWithClaims(
     tx,
     centerId,
-    { teacherId: session.teacherId, sessionId, createdBy },
+    {
+      teacherId: session.teacherId,
+      sessionId,
+      status: "PAID",
+      createdBy: actorId,
+      createdAt: now,
+      approvedBy: actorId,
+      approvedAt: now,
+      paidBy: actorId,
+      paidAt: now,
+    },
     claimable,
   );
+}
+
+/**
+ * **Pay teacher (Y12, D-Y12) — the one settlement writer the UI uses.** One
+ * closed session's teacher share, created **already PAID** in one step:
+ * `status` PAID with `approvedBy`/`approvedAt` and `paidBy`/`paidAt` all set
+ * to the actor and `now`, written in the caller's transaction together with
+ * its claims. SEC-2b's claim rules apply unchanged — closed sessions only,
+ * one live claim per payment (the partial unique index), BRANCH only (the
+ * `workspaceNotSettled` refusal, `claimablePayments`' BRANCH filter and the
+ * two W8c triggers). The DRAFT → APPROVED steps and D-12's "a non-owner never
+ * pays what they created" do not apply to this path: it is one session's
+ * frozen share, paid in cash at hand-over, audited (`settlement.pay`) and
+ * printed (the slip). A PAID settlement stays final.
+ *
+ * Refused with `nothingToPay` when the share is 0, and with `amountChanged`
+ * when `expectedTotal` (what the confirm showed) differs from the total now.
+ */
+export async function payTeacherForSession(
+  tx: Db,
+  centerId: string,
+  sessionId: string,
+  actorId: string,
+  options: { now?: Date; expectedTotal?: number; expectedTeacherId?: string } = {},
+): Promise<CreateSettlementResult> {
+  return settleOneSession(tx, centerId, sessionId, actorId, options.now ?? new Date(), {
+    paidNow: true,
+    expectedTotal: options.expectedTotal,
+    expectedTeacherId: options.expectedTeacherId,
+  });
+}
+
+export type PayTeacherForSessionsResult =
+  | { ok: true; settlements: { settlement: Settlement; claimedPayments: number }[]; total: number }
+  | { ok: false; error: SettlementWriteError; sessionId: string | null };
+
+/**
+ * **"Pay all for <teacher>" (Y12, D-Y12).** Pays each listed session of one
+ * teacher through `payTeacherForSession` — one PAID settlement per session,
+ * never a period — in the caller's transaction, oldest first. The first
+ * refusal stops it and is returned with its session: the caller **rolls the
+ * whole transaction back**, so a "Pay all" either pays every listed session
+ * or none. `expectedTotal` is the sum the confirm showed; a different sum is
+ * `amountChanged` (also rolled back).
+ */
+export async function payTeacherForSessions(
+  tx: Db,
+  centerId: string,
+  teacherId: string,
+  sessionIds: readonly string[],
+  actorId: string,
+  options: { now?: Date; expectedTotal?: number } = {},
+): Promise<PayTeacherForSessionsResult> {
+  const now = options.now ?? new Date();
+  const unique = [...new Set(sessionIds)];
+  if (unique.length === 0) return { ok: false, error: "nothingToPay", sessionId: null };
+  const ordered = await tx.session.findMany({
+    where: { centerId, id: { in: unique } },
+    select: { id: true },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+  });
+  if (ordered.length !== unique.length) {
+    const found = new Set(ordered.map((row) => row.id));
+    return { ok: false, error: "sessionNotFound", sessionId: unique.find((id) => !found.has(id)) ?? null };
+  }
+  const settlements: { settlement: Settlement; claimedPayments: number }[] = [];
+  let total = 0;
+  for (const { id } of ordered) {
+    const paid = await settleOneSession(tx, centerId, id, actorId, now, { paidNow: true, expectedTeacherId: teacherId });
+    if (!paid.ok) return { ok: false, error: paid.error, sessionId: id };
+    settlements.push({ settlement: paid.settlement, claimedPayments: paid.claimedPayments });
+    total += paid.settlement.totalAmount;
+  }
+  if (options.expectedTotal !== undefined && options.expectedTotal !== total) {
+    return { ok: false, error: "amountChanged", sessionId: null };
+  }
+  return { ok: true, settlements, total };
+}
+
+/**
+ * The DRAFT shape of one session's settlement (M14). **Since Y12 no screen
+ * creates a draft** (D-Y12: the day view pays in one step,
+ * `payTeacherForSession`); this stays for the gates' SEC-2b claim fixtures and
+ * for nothing else. Same rules as above, minus the payment.
+ */
+export async function createSessionSettlement(
+  tx: Db,
+  centerId: string,
+  sessionId: string,
+  createdBy: string,
+  options: { now?: Date } = {},
+): Promise<CreateSettlementResult> {
+  return settleOneSession(tx, centerId, sessionId, createdBy, options.now ?? new Date(), { paidNow: false });
 }
 
 /**
@@ -323,6 +463,14 @@ export function settlementRangeError(
  * one picks up exactly what this one left out (OD-8, resolved by D-05): it
  * claims only payments no live settlement holds; one that would claim nothing
  * over an already-settled range is refused (`overlappingSettlement`).
+ *
+ * **Retired by Y12 (D-Y12 item 5): no new period settlement is created.**
+ * Every call is refused (`periodSettlementsRetired`) — after the PERSONAL
+ * refusal, so a workspace still reads `workspaceNotSettled` — unless
+ * `legacyFixture` is set. Only the seed (the one legacy APPROVED period per
+ * Center 60 branch that the Older settlements panel finishes) and the gates'
+ * SEC-2b claim fixtures set it, the same "seed and gates only" shape as
+ * `historicalBackfill`. No screen or Server Action passes it.
  */
 export async function createPeriodSettlement(
   tx: Db,
@@ -331,9 +479,10 @@ export async function createPeriodSettlement(
   from: Date,
   to: Date,
   createdBy: string,
-  options: { now?: Date } = {},
+  options: { now?: Date; legacyFixture?: boolean } = {},
 ): Promise<CreateSettlementResult> {
   if (!(await isSettleableCenter(tx, centerId))) return { ok: false, error: "workspaceNotSettled" };
+  if (options.legacyFixture !== true) return { ok: false, error: "periodSettlementsRetired" };
   const now = options.now ?? new Date();
   const timeZone = await centerTimeZone(tx, centerId);
   const rangeError = settlementRangeError(from, to, todayInTimezone(timeZone, now));

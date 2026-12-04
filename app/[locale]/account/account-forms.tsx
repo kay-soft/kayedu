@@ -6,10 +6,12 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   changeEmailAction,
   changePasswordAction,
+  signOutOtherDevicesAction,
   updateAccountProfileAction,
   type AccountFormState,
 } from "@/app/[locale]/account/actions";
-import { Field } from "@/components/shared/field";
+import { ConfirmAction } from "@/components/shared/confirm-action";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -21,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { formatPhone } from "@/lib/phone";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { accountProfileSchema, changeEmailSchema, changePasswordSchema } from "@/lib/validation/account";
 
 const IDLE: AccountFormState = {};
 
@@ -36,43 +40,51 @@ export function AccountProfileForm({
   lastName,
   contactPhone,
   preferredLocale,
+  className,
 }: {
   firstName: string;
   lastName: string;
   contactPhone: string;
   preferredLocale: "ar" | "en";
+  className?: string;
 }) {
   const t = useTranslations("Account.profile");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(updateAccountProfileAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(updateAccountProfileAction, IDLE);
   useActionFeedback(state, { success: t("saved") });
+  // Y1 (D-Y01): client-validated with the server's schema, submitted through
+  // startTransition — a refusal keeps every field as typed.
+  const form = useKeptForm({ schema: accountProfileSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
 
   return (
-    <Card>
+    <Card className={className}>
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form action={formAction} className="flex flex-col gap-4" noValidate>
+        {/* Y4 (docs/04 §15): the four fields sit two by two — name beside name, phone
+            beside language — not one full-width row each. */}
+        <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="account-firstName" label={t("firstName")} error={errorText(state.fieldErrors?.firstName)}>
+          <FieldGrid>
+            <Field id="account-firstName" label={t("firstName")} error={errorText(form.error("firstName"))}>
               <Input id="account-firstName" name="firstName" autoComplete="given-name" defaultValue={firstName} required />
             </Field>
-            <Field id="account-lastName" label={t("lastName")} error={errorText(state.fieldErrors?.lastName)}>
+            <Field id="account-lastName" label={t("lastName")} error={errorText(form.error("lastName"))}>
               <Input id="account-lastName" name="lastName" autoComplete="family-name" defaultValue={lastName} required />
             </Field>
-          </div>
+          </FieldGrid>
 
+          <FieldGrid>
           <Field
             id="account-contactPhone"
             label={t("contactPhone")}
             optional
             hint={t("contactPhoneHint")}
-            error={errorText(state.fieldErrors?.contactPhone)}
+            error={errorText(form.error("contactPhone"))}
           >
             <Input
               id="account-contactPhone"
@@ -90,15 +102,16 @@ export function AccountProfileForm({
             id="account-preferredLocale"
             label={t("preferredLocale")}
             hint={t("preferredLocaleHint")}
-            error={errorText(state.fieldErrors?.preferredLocale)}
+            error={errorText(form.error("preferredLocale"))}
           >
             <Select id="account-preferredLocale" name="preferredLocale" defaultValue={preferredLocale}>
               <option value="ar">{t("localeAr")}</option>
               <option value="en">{t("localeEn")}</option>
             </Select>
           </Field>
+          </FieldGrid>
 
-          <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
+          <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("saving")}>
             {t("save")}
           </SubmitButton>
         </form>
@@ -125,7 +138,8 @@ export function AccountEmailForm({
   const t = useTranslations("Account.email");
   const errorText = useErrorText();
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(changeEmailAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(changeEmailAction, IDLE);
+  const form = useKeptForm({ schema: changeEmailSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
     success: (status) => (status === "emailChanged" ? t("changed") : null),
   });
@@ -136,7 +150,7 @@ export function AccountEmailForm({
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-text-secondary">{t("current")}</span>
           <span className="text-sm break-all text-text-primary">
@@ -153,14 +167,14 @@ export function AccountEmailForm({
         {mode === "off" ? (
           <FormMessage tone="info">{t("comingSoon")}</FormMessage>
         ) : (
-          <form action={formAction} className="flex flex-col gap-4" noValidate>
+          <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
             <input type="hidden" name="locale" value={locale} />
             {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
             {state.status === "emailChangeRequested" ? (
               <FormMessage tone="success">{t("requested")}</FormMessage>
             ) : null}
 
-            <Field id="account-newEmail" label={t("newEmail")} error={errorText(state.fieldErrors?.newEmail)}>
+            <Field id="account-newEmail" label={t("newEmail")} error={errorText(form.error("newEmail"))}>
               <Input
                 id="account-newEmail"
                 name="newEmail"
@@ -177,18 +191,18 @@ export function AccountEmailForm({
             <Field
               id="account-email-currentPassword"
               label={t("currentPassword")}
-              error={errorText(state.fieldErrors?.currentPassword)}
+              error={errorText(form.error("currentPassword"))}
             >
               <PasswordField
                 id="account-email-currentPassword"
                 name="currentPassword"
                 autoComplete="current-password"
                 required
-                aria-invalid={state.fieldErrors?.currentPassword ? true : undefined}
+                aria-invalid={form.error("currentPassword") ? true : undefined}
               />
             </Field>
 
-            <SubmitButton className="w-full sm:w-fit" pendingLabel={t("submitting")}>
+            <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
               {t("submit")}
             </SubmitButton>
           </form>
@@ -205,7 +219,8 @@ export function AccountPasswordForm() {
   const locale = useLocale();
   const [signOutOthers, setSignOutOthers] = useState(true);
   const formRef = useRef<HTMLFormElement>(null);
-  const [state, formAction] = useGuardedActionState(changePasswordAction, IDLE);
+  const [state, formAction, pending] = useGuardedActionState(changePasswordAction, IDLE);
+  const form = useKeptForm({ schema: changePasswordSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
     success: (status) => (status === "passwordChanged" ? t("changed") : null),
   });
@@ -221,51 +236,48 @@ export function AccountPasswordForm() {
         <CardDescription>{t("description")}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form ref={formRef} action={formAction} className="flex flex-col gap-4" noValidate>
+        <form ref={formRef} onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="signOutOthers" value={signOutOthers ? "true" : "false"} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
-          {state.status === "passwordChangedOthersKept" ? (
-            <FormMessage tone="warning">{t("changedOthersKept")}</FormMessage>
-          ) : null}
 
           <Field
             id="account-currentPassword"
             label={t("currentPassword")}
-            error={errorText(state.fieldErrors?.currentPassword)}
+            error={errorText(form.error("currentPassword"))}
           >
             <PasswordField
               id="account-currentPassword"
               name="currentPassword"
               autoComplete="current-password"
               required
-              aria-invalid={state.fieldErrors?.currentPassword ? true : undefined}
+              aria-invalid={form.error("currentPassword") ? true : undefined}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="account-newPassword" label={t("newPassword")} error={errorText(state.fieldErrors?.newPassword)}>
+          <FieldGrid>
+            <Field id="account-newPassword" label={t("newPassword")} error={errorText(form.error("newPassword"))}>
               <NewPasswordField
                 id="account-newPassword"
                 name="newPassword"
                 autoComplete="new-password"
                 required
-                aria-invalid={state.fieldErrors?.newPassword ? true : undefined}
+                aria-invalid={form.error("newPassword") ? true : undefined}
               />
             </Field>
             <Field
               id="account-confirmPassword"
               label={t("confirmPassword")}
-              error={errorText(state.fieldErrors?.confirmPassword)}
+              error={errorText(form.error("confirmPassword"))}
             >
               <PasswordField
                 id="account-confirmPassword"
                 name="confirmPassword"
                 autoComplete="new-password"
                 required
-                aria-invalid={state.fieldErrors?.confirmPassword ? true : undefined}
+                aria-invalid={form.error("confirmPassword") ? true : undefined}
               />
             </Field>
-          </div>
+          </FieldGrid>
 
           <label
             htmlFor="account-signOutOthers"
@@ -283,10 +295,47 @@ export function AccountPasswordForm() {
             </span>
           </label>
 
-          <SubmitButton className="w-full sm:w-fit" pendingLabel={t("submitting")}>
+          <SubmitButton className="w-full sm:w-fit" pending={pending} pendingLabel={t("submitting")}>
             {t("submit")}
           </SubmitButton>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * "Sign out of all other devices" (Y2, D-Y02) — asks first. Every other
+ * session of this account is signed out on its next click; this one stays.
+ */
+export function AccountSessionsCard() {
+  const t = useTranslations("Account.sessions");
+  const errorText = useErrorText();
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(signOutOtherDevicesAction, IDLE);
+  useActionFeedback(state, {
+    success: (status) => (status === "otherSessionsEnded" ? t("done") : null),
+    error: (key) => errorText(key) ?? null,
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("title")}</CardTitle>
+        <CardDescription>{t("description")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ConfirmAction
+          label={t("button")}
+          variant="outline"
+          triggerClassName="h-11 w-full px-4 sm:w-fit"
+          title={t("confirmTitle")}
+          description={t("confirmBody")}
+          confirmLabel={t("confirm")}
+          action={formAction}
+          fields={{ locale }}
+          disabled={pending}
+        />
       </CardContent>
     </Card>
   );

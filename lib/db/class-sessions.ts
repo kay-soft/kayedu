@@ -13,7 +13,7 @@ import type {
 // reason lib/db/sessions.ts and lib/db/room-sets.ts are written this way
 // (docs/02 §5). The Prisma client is injected, never imported.
 import { MAX_PRICE_PIASTRES, centerCutError, type CenterCutError } from "../money.ts";
-import { effectiveRoomIds } from "../rooms.ts";
+import { classSeatSettingsError, effectiveCapacity, effectiveRoomIds, type ClassSeatSettingsError } from "../rooms.ts";
 import {
   DEFAULT_TIMEZONE,
   classPeriodError,
@@ -112,6 +112,18 @@ const CANCELLED: SessionStatus = "CANCELLED";
 // ── Inputs and results ─────────────────────────────────────────────────────
 
 export type ClassSlot = { dayOfWeek: number; startTime: string; endTime: string };
+
+/**
+ * Y9 (D-Y09): writes a caller adds to a create's own transaction — approving
+ * a teacher's request locks and resolves the request (`before`, which may also
+ * add the requester as this branch's teacher) and marks it approved (`after`).
+ * A hook refuses by throwing; the whole transaction, the class or session
+ * included, rolls back.
+ */
+export type WriteHooks = {
+  before?: (tx: Tx) => Promise<void>;
+  after?: (tx: Tx, createdId: string) => Promise<void>;
+};
 
 /** The R3 confirmation contract, required on every write here (R4). */
 export type ClassSessionsOptions = {
@@ -754,10 +766,14 @@ export type ClassInput = {
   lateThresholdMinutes: number;
   acceptsNewStudents: boolean;
   requiresConfirmation: boolean;
-  /** F6 — omitted keeps the stored value (a new class: OFF). */
+  /** F6 — omitted keeps the stored value (a new class: INSTANT since Y6, `DEFAULT_SESSION_BOOKING_MODE`). */
   sessionBookingMode?: SessionBookingMode;
   /** F6 — null = no extra cap; omitted keeps the stored value. */
   maxBookingSeats?: number | null;
+  /** Y6 — "Allow more students than the room holds"; omitted keeps the stored value (a new class: off). */
+  overCapacityEnabled?: boolean;
+  /** Y6 — the maximum when on (0 = no limit); null when off. Omitted keeps the stored value. */
+  maxStudents?: number | null;
   startDate: Date;
   endDate: Date;
 };
@@ -766,7 +782,30 @@ export type CreateClassResult =
   | { ok: true; classGroupId: string; report: SessionSyncReport }
   | ConflictRefusal
   | ClassPeriodRefusal
-  | { ok: false; error: RoomSetError | WeeklySlotsError | ClassMoneyError };
+  | { ok: false; error: RoomSetError | WeeklySlotsError | ClassMoneyError | ClassSeatSettingsError };
+
+/**
+ * Y6 (D-Y06) — a new class takes single-session bookings Instantly unless
+ * its writer says otherwise (the column default is the same, so a writer that
+ * omits the field cannot disagree with the audit row).
+ */
+export const DEFAULT_SESSION_BOOKING_MODE: SessionBookingMode = "INSTANT";
+
+/**
+ * Y6 — the class's over-capacity settings against its room set
+ * (`lib/rooms.ts`'s `classSeatSettingsError`: on ⇒ 0 or at least the rooms'
+ * capacity). Not checked when the writer leaves the settings as they are.
+ */
+function seatSettingsError(
+  input: Pick<ClassInput, "overCapacityEnabled" | "maxStudents">,
+  rooms: readonly { capacity: number }[],
+): ClassSeatSettingsError | null {
+  if (input.overCapacityEnabled === undefined) return null;
+  return classSeatSettingsError(effectiveCapacity(rooms), {
+    overCapacityEnabled: input.overCapacityEnabled,
+    maxStudents: input.maxStudents ?? null,
+  });
+}
 
 /** A class's price/cut refused by the one money rule (lib/money.ts, D-15). */
 export type ClassMoneyError = "invalidPrice" | CenterCutError;
@@ -804,7 +843,12 @@ async function writeClassWithSessions(
   options: ClassSessionsOptions,
 ): Promise<{ ok: true; classGroupId: string; report: SessionSyncReport }> {
   const { slots, extraRoomIds, ...fields } = input;
-  const row = await tx.classGroup.create({ data: scopedData(centerId, fields) });
+  const row = await tx.classGroup.create({
+    data: scopedData(centerId, {
+      ...fields,
+      sessionBookingMode: fields.sessionBookingMode ?? DEFAULT_SESSION_BOOKING_MODE,
+    }),
+  });
   await writeClassExtraRooms(tx, centerId, row.id, extraRoomIds);
   if (slots.length > 0) {
     await tx.classSchedule.createMany({
@@ -836,8 +880,10 @@ async function writeClassWithSessions(
       extraRoomIds,
       startDate: dateKey(input.startDate),
       endDate: dateKey(input.endDate),
-      sessionBookingMode: input.sessionBookingMode ?? "OFF",
+      sessionBookingMode: input.sessionBookingMode ?? DEFAULT_SESSION_BOOKING_MODE,
       maxBookingSeats: input.maxBookingSeats ?? null,
+      overCapacityEnabled: input.overCapacityEnabled ?? false,
+      maxStudents: input.maxStudents ?? null,
       sessions: reportJson(report),
     },
   });
@@ -858,6 +904,8 @@ export async function createClassWithSessions(
   centerId: string,
   input: ClassInput & { slots: ClassSlot[] },
   options: ClassSessionsOptions,
+  /** Y9: extra writes on the SAME transaction — approving a request (`lib/db/approvals.ts`). */
+  hooks?: WriteHooks,
 ): Promise<CreateClassResult> {
   const periodError = classPeriodError(input.startDate, input.endDate);
   if (periodError) return { ok: false, error: periodError };
@@ -867,8 +915,15 @@ export async function createClassWithSessions(
   if (slotsProblem) return { ok: false, error: slotsProblem.error };
   const rooms = await resolveRoomSet(db, centerId, input.roomId, input.extraRoomIds);
   if (!rooms.ok) return { ok: false, error: rooms.error };
+  const seatError = seatSettingsError(input, rooms.set.rooms);
+  if (seatError) return { ok: false, error: seatError };
 
-  return inClassTransaction(db, (tx) => writeClassWithSessions(tx, centerId, input, rooms.set.roomIds, options));
+  return inClassTransaction(db, async (tx) => {
+    await hooks?.before?.(tx);
+    const created = await writeClassWithSessions(tx, centerId, input, rooms.set.roomIds, options);
+    await hooks?.after?.(tx, created.classGroupId);
+    return created;
+  });
 }
 
 // ── Create, with a brand-new teacher (R6) ──────────────────────────────────
@@ -909,7 +964,7 @@ export type NewTeacherClassResult =
   /** The teacher step refused (`matchFound` carries the match to confirm). */
   | { ok: false; part: "teacher"; error: TeacherRefusal | "matchFound"; match?: MatchCandidate }
   /** The class step refused — everything, the teacher included, was rolled back. */
-  | { ok: false; part: "class"; error: ClassPeriodError | RoomSetError | WeeklySlotsError | ClassMoneyError }
+  | { ok: false; part: "class"; error: ClassPeriodError | RoomSetError | WeeklySlotsError | ClassMoneyError | ClassSeatSettingsError }
   | { ok: false; part: "class"; error: ConflictRefusal["error"]; conflicts: DatedConflict[] };
 
 class TeacherStepRefusedError extends Error {
@@ -958,6 +1013,8 @@ export async function createClassWithNewTeacher(
   if (slotsProblem) return { ok: false, part: "class", error: slotsProblem.error };
   const rooms = await resolveRoomSet(db, centerId, input.class.roomId, input.class.extraRoomIds);
   if (!rooms.ok) return { ok: false, part: "class", error: rooms.error };
+  const seatError = seatSettingsError(input.class, rooms.set.rooms);
+  if (seatError) return { ok: false, part: "class", error: seatError };
 
   try {
     return await db.$transaction(async (tx) => {
@@ -1087,6 +1144,7 @@ async function repriceClassSessions(
     WHERE s."centerId" = ${centerId} AND s."classGroupId" = ${classGroupId}
       AND s."date" >= ${today} AND s."closedAt" IS NULL
       AND s."status" <> 'CANCELLED' AND s."rescheduledToId" IS NULL
+      AND s."kind" = 'REGULAR'
       AND s."priceSnapshot" <> ${price}
     ORDER BY s."id"
     FOR UPDATE OF s`;
@@ -1126,7 +1184,7 @@ export type UpdateClassResult =
   | { ok: true; report: SessionSyncReport | null; reprice: RepriceReport | null }
   | ConflictRefusal
   | ClassPeriodRefusal
-  | { ok: false; error: "notFound" | RoomSetError | ClassMoneyError };
+  | { ok: false; error: "notFound" | RoomSetError | ClassMoneyError | ClassSeatSettingsError };
 
 /**
  * Edits a class. When its period, teacher or room set changes (and the class
@@ -1142,6 +1200,8 @@ export async function updateClassWithSessions(
   classGroupId: string,
   input: ClassInput,
   options: ClassSessionsOptions,
+  /** Y10 (D-Y10): extra writes on the SAME transaction — approving an end-class request (`lib/db/approvals.ts`). */
+  hooks?: WriteHooks,
 ): Promise<UpdateClassResult> {
   const current = await loadPlan(db, centerId, classGroupId);
   if (!current) return { ok: false, error: "notFound" };
@@ -1156,6 +1216,8 @@ export async function updateClassWithSessions(
     requireActiveExcept: current.baseline.roomIds,
   });
   if (!rooms.ok) return { ok: false, error: rooms.error };
+  const seatError = seatSettingsError(input, rooms.set.rooms);
+  if (seatError) return { ok: false, error: seatError };
 
   const before = await db.classGroup.findFirstOrThrow({
     where: scopedWhere(centerId, { id: classGroupId }),
@@ -1177,6 +1239,7 @@ export async function updateClassWithSessions(
     dateKey(plan.endDate) !== dateKey(current.plan.endDate);
 
   return inClassTransaction(db, async (tx) => {
+    await hooks?.before?.(tx);
     const { extraRoomIds, ...fields } = input;
     await tx.classGroup.updateMany({ where: scopedWhere(centerId, { id: classGroupId }), data: fields });
     await writeClassExtraRooms(tx, centerId, classGroupId, extraRoomIds);
@@ -1215,10 +1278,13 @@ export async function updateClassWithSessions(
         endDate: dateKey(input.endDate),
         ...(input.sessionBookingMode !== undefined ? { sessionBookingMode: input.sessionBookingMode } : {}),
         ...(input.maxBookingSeats !== undefined ? { maxBookingSeats: input.maxBookingSeats } : {}),
+        ...(input.overCapacityEnabled !== undefined ? { overCapacityEnabled: input.overCapacityEnabled } : {}),
+        ...(input.maxStudents !== undefined ? { maxStudents: input.maxStudents } : {}),
         ...(report ? { sessions: reportJson(report) } : {}),
         ...(reprice ? { reprice } : {}),
       },
     });
+    await hooks?.after?.(tx, classGroupId);
     return { ok: true as const, report, reprice };
   });
 }
@@ -1316,14 +1382,24 @@ export async function deactivateClass(
   db: PrismaClient,
   centerId: string,
   classGroupId: string,
-  options: { actorUserId?: string | null; now?: Date } = {},
+  options: {
+    actorUserId?: string | null;
+    now?: Date;
+    /** Y10 (D-Y10): extra writes on the SAME transaction — approving an end-class request. */
+    hooks?: WriteHooks;
+  } = {},
 ): Promise<DeactivateClassResult> {
   const current = await loadPlan(db, centerId, classGroupId);
   if (!current) return { ok: false, error: "notFound" };
   if (!current.active) return { ok: false, error: "alreadyInactive" };
   const now = options.now ?? new Date();
 
-  return db.$transaction((tx) => writeDeactivation(tx, centerId, classGroupId, current, options.actorUserId, now), WRITE_TRANSACTION_OPTIONS);
+  return db.$transaction(async (tx) => {
+    await options.hooks?.before?.(tx);
+    const result = await writeDeactivation(tx, centerId, classGroupId, current, options.actorUserId, now);
+    await options.hooks?.after?.(tx, classGroupId);
+    return result;
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -1551,56 +1627,11 @@ export async function deleteClass(
 
 // ── Holidays ───────────────────────────────────────────────────────────────
 
-/**
- * A holiday added after sessions exist: every **pristine** session on that
- * date, of every active class, is deleted (a holiday means no class that
- * day); anything with records or custom changes is kept and counted, for
- * staff to cancel by hand. Runs in the caller's transaction, beside the
- * holiday insert. Removing a holiday does not bring sessions back — see
- * OD-10 (docs/00 §2.2).
- *
- * R5: a manual session — an extra session on a class, or a one-time session
- * with no class — is never deleted by a holiday (it was put on its date by
- * hand, and a holiday never blocks one); it is counted with the kept ones so
- * staff see it and can cancel it if the holiday means it too.
- */
-export async function removeSessionsOnHoliday(
-  tx: Tx,
-  centerId: string,
-  date: Date,
-  now: Date = new Date(),
-): Promise<{ deleted: number; kept: number }> {
-  const { timeZone } = await centreScheduling(tx, centerId);
-  const clock = centreClock(now, timeZone);
-  if (dateKey(date) < clock.todayKey) return { deleted: 0, kept: 0 };
-  const rows = await tx.session.findMany({
-    where: scopedWhere(centerId, { date, OR: [{ classGroupId: null }, { classGroup: { active: true } }] }),
-    select: {
-      ...SESSION_STATE_SELECT,
-      classGroup: { select: { teacherId: true, roomId: true, extraRooms: { select: { roomId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } },
-    },
-  });
-  const pristine: string[] = [];
-  let kept = 0;
-  for (const row of rows) {
-    if (hasStarted(row, clock)) continue;
-    if (!row.classGroup) {
-      if (row.status !== CANCELLED && !row.rescheduledToId) kept += 1;
-      continue;
-    }
-    const baseline = {
-      teacherId: row.classGroup.teacherId,
-      roomIds: effectiveRoomIds(row.classGroup.roomId, row.classGroup.extraRooms.map((extra) => extra.roomId)),
-    };
-    if (sessionDisqualifiers(row, sessionRoomIds(row), baseline).length === 0) pristine.push(row.id);
-    else if (row.status !== CANCELLED && !row.rescheduledToId) kept += 1;
-  }
-  const deleted =
-    pristine.length > 0
-      ? (await tx.session.deleteMany({ where: scopedWhere(centerId, { id: { in: pristine }, ...STILL_PRISTINE }) })).count
-      : 0;
-  return { deleted, kept: kept + (pristine.length - deleted) };
-}
+// Y6 (D-Y06): a holiday added after sessions exist no longer deletes that
+// day's pristine sessions here — it **cancels and tags** every not-started
+// session of the date through `cancelSession` (lib/db/holidays.ts), so
+// removing it can restore exactly those. The engine still skips holiday dates
+// whenever it creates sessions (`holidayKeys` above).
 
 // ── Reads ──────────────────────────────────────────────────────────────────
 
@@ -1740,9 +1771,35 @@ export type ManualSessionSlot = {
   endTime: string;
 };
 
-export type ManualSessionInput = ManualSessionSlot & { classGroupId: string };
+/**
+ * Y16 (D-Y16) — what makes a manual session a **revision**: an optional session
+ * anyone may book, with its own seats (null = the room set; it may exceed the
+ * room set), booking mode and booking cap (null = none). Absent = a REGULAR
+ * extra or one-time session, exactly as before.
+ */
+export type RevisionSettings = {
+  seatLimit: number | null;
+  bookingMode: SessionBookingMode;
+  maxBookingSeats: number | null;
+};
+
+/** The largest seat limit or booking cap a revision may set (the DB CHECK's bound). */
+export const MAX_REVISION_SEATS = 10000;
+
+export type ManualSessionInput = ManualSessionSlot & {
+  classGroupId: string;
+  /**
+   * Y16 — a revision on the class. `price` (piastres) is its own, instead of
+   * the class's; null = the class's price, frozen now like any extra session.
+   * Its cut is the class's unless overridden later on the session page (the
+   * existing per-session override).
+   */
+  revision?: RevisionSettings & { price: number | null };
+};
 
 export type OneOffSessionInput = ManualSessionSlot & {
+  /** Y16 — a one-time revision (its price and cut are already its own). */
+  revision?: RevisionSettings;
   title: string;
   subjectId: string | null;
   gradeId: string | null;
@@ -1754,6 +1811,8 @@ export type OneOffSessionInput = ManualSessionSlot & {
 };
 
 export type ManualSessionError =
+  | "invalidSeatLimit"
+  | "invalidBookingCap"
   | "pastDate"
   | "invalidTimeRange"
   | "classNotFound"
@@ -1776,8 +1835,10 @@ export type CreateManualSessionResult =
   | ConflictRefusal
   | { ok: false; error: ManualSessionError };
 
-type ManualSessionOptions = {
+export type ManualSessionOptions = {
   confirmConflicts: boolean;
+  /** Y9: extra writes on the SAME transaction (approving a request). */
+  hooks?: WriteHooks;
   actorUserId?: string | null;
   /** Injectable clock — the gate pins it; the app passes nothing. */
   now?: Date;
@@ -1864,6 +1925,37 @@ function isP2002(error: unknown): boolean {
   return error instanceof Object && "code" in error && (error as { code?: string }).code === "P2002";
 }
 
+/** Y16 — a revision's own numbers, or the refusal. */
+function revisionSettingsError(revision: RevisionSettings): ManualSessionError | null {
+  const bounded = (value: number | null) =>
+    value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_REVISION_SEATS);
+  if (!bounded(revision.seatLimit)) return "invalidSeatLimit";
+  if (!bounded(revision.maxBookingSeats)) return "invalidBookingCap";
+  return null;
+}
+
+/** The columns a revision writes on its session (the DB CHECK: only a REVISION carries them). */
+function revisionFields(revision: RevisionSettings | undefined) {
+  if (!revision) return {};
+  return {
+    kind: "REVISION" as const,
+    seatLimit: revision.seatLimit,
+    bookingMode: revision.bookingMode,
+    maxBookingSeats: revision.maxBookingSeats,
+  };
+}
+
+/** What a revision adds to its `session.create` audit row — numbers and the mode only. */
+function revisionAudit(revision: RevisionSettings | undefined): Prisma.InputJsonObject {
+  if (!revision) return {};
+  return {
+    revision: true,
+    seatLimit: revision.seatLimit,
+    bookingMode: revision.bookingMode,
+    maxBookingSeats: revision.maxBookingSeats,
+  };
+}
+
 /** Thrown inside the write transaction so any refusal writes nothing. */
 class ManualSessionRefusal extends Error {
   readonly result: Exclude<CreateManualSessionResult, { ok: true }>;
@@ -1891,6 +1983,8 @@ async function writeManualSession(
 ): Promise<CreateManualSessionResult> {
   try {
     return await db.$transaction(async (tx): Promise<CreateManualSessionResult> => {
+      // Y9: first, so a request's new teacher exists before the slot checks.
+      await options.hooks?.before?.(tx);
       const resolved = await data(tx);
       if (!resolved.ok) throw new ManualSessionRefusal(resolved);
       const shapeError = oneOffSessionShapeError({
@@ -1943,6 +2037,7 @@ async function writeManualSession(
           holiday,
         },
       });
+      await options.hooks?.after?.(tx, session.id);
       return { ok: true, sessionId: session.id, conflicts: options.confirmConflicts ? conflicts : [], holiday };
     }, WRITE_TRANSACTION_OPTIONS);
   } catch (error) {
@@ -1974,13 +2069,33 @@ export async function createManualSession(
     async (tx) => {
       const classGroup = await tx.classGroup.findFirst({
         where: scopedWhere(centerId, { id: input.classGroupId, active: true }),
-        select: { id: true, price: true, teacherId: true },
+        select: { id: true, price: true, teacherId: true, centerShareType: true, centerShareValue: true },
       });
       if (!classGroup) return { ok: false, error: "classNotFound" };
+      let price = classGroup.price;
+      if (input.revision) {
+        const settingsError = revisionSettingsError(input.revision);
+        if (settingsError) return { ok: false, error: settingsError };
+        // Y16: a class revision may set its own price (D-17's cap; 0 allowed, D-26).
+        if (input.revision.price !== null) {
+          const own = input.revision.price;
+          if (!Number.isInteger(own) || own < 0 || own > MAX_PRICE_PIASTRES) return { ok: false, error: "invalidPrice" };
+          price = own;
+        }
+        // D-15: the class's cut (inherited) must still fit the revision's price.
+        if (centerCutError(price, classGroup.centerShareType, classGroup.centerShareValue) === "fixedAbovePrice") {
+          return { ok: false, error: "fixedAbovePrice" };
+        }
+      }
       return {
         ok: true,
         mode: "extra",
-        audit: { classGroupId: classGroup.id, substitute: input.teacherId !== classGroup.teacherId },
+        audit: {
+          classGroupId: classGroup.id,
+          substitute: input.teacherId !== classGroup.teacherId,
+          ...revisionAudit(input.revision),
+          ...(input.revision ? { ownPrice: input.revision.price !== null } : {}),
+        },
         fields: {
           centerId,
           classGroupId: classGroup.id,
@@ -1989,7 +2104,8 @@ export async function createManualSession(
           date: input.date,
           startTime: input.startTime,
           endTime: input.endTime,
-          priceSnapshot: classGroup.price,
+          priceSnapshot: price,
+          ...revisionFields(input.revision),
         },
       };
     },
@@ -2040,10 +2156,15 @@ export async function createOneOffSession(
       if (input.subjectId && input.gradeId && !(await isPairLinked(tx, input.gradeId, input.subjectId))) {
         return { ok: false, error: "subjectNotInGrade" };
       }
+      if (input.revision) {
+        const settingsError = revisionSettingsError(input.revision);
+        if (settingsError) return { ok: false, error: settingsError };
+      }
       return {
         ok: true,
         mode: "oneOff",
         audit: {
+          ...revisionAudit(input.revision),
           zeroPrice: input.price === 0,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
@@ -2064,6 +2185,7 @@ export async function createOneOffSession(
           priceSnapshot: input.price,
           centerShareType: input.centerShareType,
           centerShareValue: value,
+          ...revisionFields(input.revision),
         },
       };
     },
@@ -2103,6 +2225,8 @@ export type ManualSessionDeleteBlocker =
   | "ratings"
   /** D-W31 — an exam or homework belongs to it. */
   | "assessments"
+  /** Y16 — an open booking (a revision): cancel it instead, bookings with it. */
+  | "bookings"
   | "shareOverride"
   | "rescheduled";
 
@@ -2127,7 +2251,7 @@ export function manualSessionDeleteBlockers(
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
     timezone?: string | null;
-    _count: { attendees: number; payments: number; settlements: number; ratings: number; assessments?: number };
+    _count: { attendees: number; payments: number; settlements: number; ratings: number; assessments?: number; bookings?: number };
   },
   now: Date,
   timeZone: string,
@@ -2142,6 +2266,7 @@ export function manualSessionDeleteBlockers(
   if (session._count.settlements > 0) blockers.push("settlement");
   if (session._count.ratings > 0) blockers.push("ratings");
   if ((session._count.assessments ?? 0) > 0) blockers.push("assessments");
+  if ((session._count.bookings ?? 0) > 0) blockers.push("bookings");
   if (session.classGroupId !== null && (session.centerShareType !== null || session.centerShareValue !== null)) {
     blockers.push("shareOverride");
   }

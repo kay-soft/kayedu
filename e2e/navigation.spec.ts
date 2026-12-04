@@ -1,9 +1,17 @@
 import type { Page } from "@playwright/test";
 
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV } from "../scripts/lib/expected-nav";
+import {
+  EXPECTED_ADMIN_NAV,
+  EXPECTED_ASSISTANT_NAV,
+  EXPECTED_CENTER_NAV,
+  EXPECTED_PARENT_NAV,
+  EXPECTED_STUDENT_NAV,
+  EXPECTED_TEACHER_NAV,
+} from "../scripts/lib/expected-nav";
 import { SEED, type AccountKey } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
+import { rateThroughPopup } from "./support/ratings";
 
 /**
  * Every role's primary path, in both locales at 1280 and 375 (SYS Part A):
@@ -24,16 +32,14 @@ type RoleCase = {
   entry?: string;
 };
 
-const STAFF_FULL = [
-  "dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers",
-  "analytics", "expenses", "refunds", "settlements", "audit", "settings",
-];
+// Y13: the centre roles' lists are the shared oracle (+ "workbooks").
+const STAFF_FULL = EXPECTED_CENTER_NAV.OWNER;
 
 const ROLES: RoleCase[] = [
   { account: "owner", nav: STAFF_FULL, home: "/dashboard", picksBranch: true },
   { account: "manager", nav: STAFF_FULL, home: "/dashboard" },
-  { account: "receptionist", nav: ["dashboard", "reception", "sessions", "students"], home: "/dashboard" },
-  { account: "accountant", nav: ["dashboard", "analytics", "expenses"], home: "/dashboard" },
+  { account: "receptionist", nav: EXPECTED_CENTER_NAV.RECEPTIONIST, home: "/dashboard" },
+  { account: "accountant", nav: EXPECTED_CENTER_NAV.ACCOUNTANT, home: "/dashboard" },
   { account: "ownerOnboarding", nav: STAFF_FULL, home: "/dashboard" },
   {
     account: "teacherDowntown",
@@ -50,10 +56,11 @@ const ROLES: RoleCase[] = [
   // No relation yet: the root shows the hub (with "Find a branch to teach at");
   // any teacher route sends them to the directory (M15) — never to Discover.
   { account: "teacherNew", nav: ["centers"], home: "/teacher/centers", entry: "/teacher/dashboard" },
-  { account: "studentDowntown", nav: ["schedule", "calendar", "assessments", "discover", "reservations"], home: "/student/schedule" },
-  { account: "parentFamily", nav: ["schedule", "calendar"], home: "/parent" },
-  // W6 (D-W35): + "premium" (Teachers).
-  { account: "admin", nav: ["centers", "platform", "catalog", "premium"], home: "/admin/centers" },
+  // Y17: the shared oracle (+ "myClasses" after Schedule).
+  { account: "studentDowntown", nav: EXPECTED_STUDENT_NAV, home: "/student/schedule" },
+  { account: "parentFamily", nav: EXPECTED_PARENT_NAV, home: "/parent" },
+  // W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): the shared oracle (+ Users, Owners, Watch).
+  { account: "admin", nav: EXPECTED_ADMIN_NAV, home: "/admin/centers" },
   // X1: an assistant-only account has one experience and lands in its shell,
   // under the teacher's id (`/assistant/<teacherUserId>`).
   { account: "assistantPremium", nav: [...EXPECTED_ASSISTANT_NAV.FULL], home: "/assistant/[^/]+" },
@@ -70,13 +77,9 @@ export async function enterAs(page: Page, locale: AppLocale, picksBranch: boolea
   }
 }
 
-/** Closes the student rating pop-up if it is open — closing persists nothing (M17). */
+/** Rates through the student rating pop-up if it is open - it is mandatory since Y1 (a 5 for every session, then Submit). */
 async function dismissRatingPopup(page: Page, locale: AppLocale) {
-  const popup = page.getByRole("dialog", { name: t(locale, "RatingPopup.title") });
-  if (await popup.isVisible().catch(() => false)) {
-    await popup.getByRole("button", { name: t(locale, "Shared.close"), exact: true }).click();
-    await expect(popup).toBeHidden();
-  }
+  await rateThroughPopup(page, t(locale, "RatingPopup.title"), t(locale, "RatingPopup.submit"));
 }
 
 for (const role of ROLES) {

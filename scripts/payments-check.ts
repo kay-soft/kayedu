@@ -23,8 +23,19 @@ import {
   consecutiveAbsenceCount,
   updateAttendanceStatus,
 } from "../lib/db/attendance.ts";
-import { recordPayment, voidPayment } from "../lib/db/payments.ts";
-import { splitShare } from "../lib/money.ts";
+import type { Prisma } from "@prisma/client";
+import {
+  recordPayment,
+  sessionReceiptLines,
+  sessionReceiptTotals,
+  voidPayment,
+  writePaymentRecordAudit,
+  type PaymentDiscountChoice,
+} from "../lib/db/payments.ts";
+import { refundPayment } from "../lib/db/refunds.ts";
+import { sessionDiscountStamp, setSessionDiscount } from "../lib/db/discounts.ts";
+import { writeAuditRow } from "../lib/db/audit-row.ts";
+import { discountedSplit, splitShare } from "../lib/money.ts";
 
 const prisma = await gatePrisma();
 
@@ -540,6 +551,382 @@ async function main() {
   );
   const paymentsInB = await prisma.payment.findMany({ where: scopedWhere(centerB.id) });
   check("A scoped payment list for Center B contains none of Center A's payments", paymentsInB.length === 0);
+
+  // Y11 — the discount block (below). Everything above is unchanged.
+  checkPureDiscounts();
+  await checkDiscounts({
+    centerId: centerA.id,
+    otherCenterId: centerB.id,
+    methodId: cashA.id,
+    teacherId: teacherA.id,
+    actorId,
+    subjectId: subjectA.id,
+    gradeId: gradeA.id,
+  });
+}
+
+// ── Y11 (D-Y11) — discounts ─────────────────────────────────────────────────
+//
+// Added by Y11; every assertion above is untouched (undiscounted payments read
+// exactly as before). Pure `discountedSplit` first, then the real writers:
+// each bearer, the refusals, the CHECKs, a refund of a discounted payment,
+// the session-wide default with a per-student override, the stamp, frozen
+// after the session discount changes, the audit rows and the receipt.
+
+function checkPureDiscounts() {
+  console.log("\nDiscounts — pure (lib/money.ts discountedSplit)");
+  // 120 EGP, 25 % cut: base centre 30 EGP, base teacher 90 EGP.
+  const none = discountedSplit(12_000, "PERCENTAGE", 25, null);
+  const base = splitShare(12_000, "PERCENTAGE", 25);
+  check(
+    "No discount is exactly splitShare on the full price",
+    none.ok && none.split.centerShare === base.centerShare && none.split.teacherShare === base.teacherShare &&
+      none.split.amount === 12_000 && none.split.discount === 0,
+    JSON.stringify(none),
+  );
+  const branch = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 10, bearer: "BRANCH" });
+  check(
+    "Branch bears 10 %: D=12, centre 30−12=18, teacher 90, collected 108 EGP",
+    branch.ok && branch.split.discount === 1_200 && branch.split.centerShare === 1_800 &&
+      branch.split.teacherShare === 9_000 && branch.split.amount === 10_800 &&
+      branch.split.centerPart === 1_200 && branch.split.teacherPart === 0,
+    JSON.stringify(branch),
+  );
+  const teacher = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 2_000, bearer: "TEACHER" });
+  check(
+    "Teacher bears 20 EGP: centre 30, teacher 70, collected 100 EGP",
+    teacher.ok && teacher.split.centerShare === 3_000 && teacher.split.teacherShare === 7_000 &&
+      teacher.split.amount === 10_000 && teacher.split.teacherPart === 2_000,
+    JSON.stringify(teacher),
+  );
+  const split = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 });
+  check(
+    "Split 30 EGP (branch 10): centre 20, teacher 70, collected 90 EGP",
+    split.ok && split.split.centerShare === 2_000 && split.split.teacherShare === 7_000 &&
+      split.split.amount === 9_000 && split.split.centerPart === 1_000 && split.split.teacherPart === 2_000,
+    JSON.stringify(split),
+  );
+  const every = [branch, teacher, split].every(
+    (r) => r.ok && r.split.centerShare + r.split.teacherShare === r.split.amount && r.split.amount === 12_000 - r.split.discount,
+  );
+  check("centerShare + teacherShare = amount = P − D for every bearer", every);
+  const exceeds = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 3_500, bearer: "BRANCH" });
+  check("A part larger than its side's base share is refused (discountExceedsShare), never clamped", !exceeds.ok && exceeds.error === "discountExceedsShare", JSON.stringify(exceeds));
+  const allTeacher = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 100, bearer: "TEACHER" });
+  check("100 % borne by the teacher alone exceeds the teacher's 90 EGP: refused", !allTeacher.ok && allTeacher.error === "discountExceedsShare");
+  const overPrice = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 12_001, bearer: "SPLIT", branchPart: 0 });
+  check("A discount above the price is refused (discountExceedsPrice)", !overPrice.ok && overPrice.error === "discountExceedsPrice");
+  const badSplit = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 4_000 });
+  check("A branch part above the discount is refused (invalidSplit)", !badSplit.ok && badSplit.error === "invalidSplit");
+  const zero = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 0, bearer: "BRANCH" });
+  const over = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 101, bearer: "BRANCH" });
+  const freeSession = discountedSplit(0, "PERCENTAGE", 25, { kind: "PERCENT", value: 10, bearer: "BRANCH" });
+  check(
+    "0 %, 101 % and a discount on a free session are refused (invalidDiscount)",
+    !zero.ok && zero.error === "invalidDiscount" && !over.ok && over.error === "invalidDiscount" &&
+      !freeSession.ok && freeSession.error === "invalidDiscount",
+  );
+  const rounded = discountedSplit(999, "PERCENTAGE", 0, { kind: "PERCENT", value: 15, bearer: "TEACHER" });
+  check("A percent discount rounds to the nearest piastre (15 % of 9.99 = 1.50)", rounded.ok && rounded.split.discount === 150, JSON.stringify(rounded));
+}
+
+type DiscountFixtures = {
+  centerId: string;
+  otherCenterId: string;
+  methodId: string;
+  teacherId: string;
+  actorId: string;
+  subjectId: string;
+  gradeId: string;
+};
+
+async function checkDiscounts(fx: DiscountFixtures) {
+  console.log("\nDiscounts — the ledger (lib/db/payments.ts, lib/db/discounts.ts)");
+  const PRICE = 12_000;
+  const discountClass = await prisma.classGroup.create({
+    data: scopedData(fx.centerId, {
+      startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
+      teacherId: fx.teacherId,
+      subjectId: fx.subjectId,
+      gradeId: fx.gradeId,
+      price: PRICE,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 25,
+    }),
+  });
+  let code = 100;
+  const attendeeIn = async (sessionId: string) => {
+    code += 1;
+    const student = await makeStudent(fx.centerId, `PD${code}`);
+    return createAttendance(prisma, {
+      centerId: fx.centerId,
+      sessionId,
+      studentProfileId: student.profile.id,
+      enrollmentId: null,
+      isDropIn: true,
+      recordedBy: fx.actorId,
+    }, { historicalBackfill: true, status: "PRESENT" });
+  };
+  const pay = (attendeeId: string, discount?: PaymentDiscountChoice) =>
+    prisma.$transaction((tx) =>
+      recordPayment(tx, fx.centerId, attendeeId, fx.methodId, fx.actorId, { historicalBackfill: true, discount }),
+    );
+
+  // ── Each bearer, through the one writer ──
+  const sessionOne = await makeSession(fx.centerId, discountClass.id, fx.teacherId, PRICE, new Date("2026-03-02T00:00:00Z"));
+  const branchPaid = await pay((await attendeeIn(sessionOne.id)).id, {
+    mode: "custom",
+    input: { kind: "PERCENT", value: 10, bearer: "BRANCH" },
+    reason: "Sibling discount",
+  });
+  check(
+    "Branch bears: price 120 frozen, collected 108, centre 18, teacher 90, parts 12/0, kind/value/source/reason as entered",
+    branchPaid.ok && branchPaid.payment.priceSnapshot === 12_000 && branchPaid.payment.amount === 10_800 &&
+      branchPaid.payment.centerShareSnapshot === 1_800 && branchPaid.payment.teacherShareSnapshot === 9_000 &&
+      branchPaid.payment.discountSnapshot === 1_200 && branchPaid.payment.discountCenterPartSnapshot === 1_200 &&
+      branchPaid.payment.discountTeacherPartSnapshot === 0 && branchPaid.payment.discountKind === "PERCENT" &&
+      branchPaid.payment.discountValue === 10 && branchPaid.payment.discountSource === "STUDENT" &&
+      branchPaid.payment.discountReason === "Sibling discount",
+    JSON.stringify(branchPaid),
+  );
+  const teacherPaid = await pay((await attendeeIn(sessionOne.id)).id, {
+    mode: "custom",
+    input: { kind: "FIXED", value: 2_000, bearer: "TEACHER" },
+    reason: "Teacher's own student",
+  });
+  check(
+    "Teacher bears 20 EGP: collected 100, centre 30, teacher 70",
+    teacherPaid.ok && teacherPaid.payment.amount === 10_000 && teacherPaid.payment.centerShareSnapshot === 3_000 &&
+      teacherPaid.payment.teacherShareSnapshot === 7_000 && teacherPaid.payment.discountTeacherPartSnapshot === 2_000 &&
+      teacherPaid.payment.discountKind === "FIXED" && teacherPaid.payment.discountValue === 2_000,
+    JSON.stringify(teacherPaid),
+  );
+  const splitPaid = await pay((await attendeeIn(sessionOne.id)).id, {
+    mode: "custom",
+    input: { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 },
+    reason: "Hardship",
+  });
+  check(
+    "Split 30 EGP, branch 10: collected 90, centre 20, teacher 70, parts 10/20",
+    splitPaid.ok && splitPaid.payment.amount === 9_000 && splitPaid.payment.centerShareSnapshot === 2_000 &&
+      splitPaid.payment.teacherShareSnapshot === 7_000 && splitPaid.payment.discountCenterPartSnapshot === 1_000 &&
+      splitPaid.payment.discountTeacherPartSnapshot === 2_000,
+    JSON.stringify(splitPaid),
+  );
+
+  // ── Refusals write nothing ──
+  const refusedAttendee = await attendeeIn(sessionOne.id);
+  const refused = await pay(refusedAttendee.id, {
+    mode: "custom",
+    input: { kind: "FIXED", value: 3_500, bearer: "BRANCH" },
+    reason: "Too much for the branch",
+  });
+  const refusedRows = await prisma.payment.count({ where: { sessionAttendeeId: refusedAttendee.id } });
+  check(
+    "A discount larger than the bearer's share is refused (discountExceedsShare) and writes no payment",
+    !refused.ok && refused.error === "discountExceedsShare" && refusedRows === 0,
+    JSON.stringify(refused),
+  );
+  const noReason = await pay(refusedAttendee.id, {
+    mode: "custom",
+    input: { kind: "PERCENT", value: 5, bearer: "BRANCH" },
+    reason: "   ",
+  });
+  check("A discount without a reason is refused", !noReason.ok && noReason.error === "invalidDiscount", JSON.stringify(noReason));
+
+  // ── The CHECKs: the database refuses an inconsistent row itself ──
+  if (!branchPaid.ok) throw new Error("branchPaid was not ok");
+  const probeSession = await makeSession(fx.centerId, discountClass.id, fx.teacherId, PRICE, new Date("2026-03-03T00:00:00Z"));
+  const probeAttendee = await attendeeIn(probeSession.id);
+  // Voided rows, so only a CHECK (never the one-active-payment index) can refuse them.
+  const probe = (data: Partial<Prisma.PaymentUncheckedCreateInput>) =>
+    prisma.payment
+      .create({
+        data: {
+          centerId: fx.centerId, sessionId: probeSession.id, teacherId: fx.teacherId,
+          sessionAttendeeId: probeAttendee.id, studentProfileId: probeAttendee.studentProfileId!,
+          paymentMethodId: fx.methodId, methodLabelSnapshot: "Cash", recordedBy: fx.actorId,
+          voided: true, voidReason: "probe", voidedAt: new Date(), voidedBy: fx.actorId,
+          amount: 10_800, priceSnapshot: 12_000, centerShareSnapshot: 1_800, teacherShareSnapshot: 9_000,
+          discountSnapshot: 1_200, discountCenterPartSnapshot: 1_200, discountTeacherPartSnapshot: 0,
+          discountKind: "PERCENT", discountValue: 10, discountSource: "STUDENT", discountReason: "probe",
+          ...data,
+        },
+      })
+      .then(() => "accepted" as const, () => "refused" as const);
+  check("Control: a consistent discounted row is accepted", (await probe({})) === "accepted");
+  check("CHECK: shares not summing to amount are refused", (await probe({ teacherShareSnapshot: 9_100 })) === "refused");
+  check("CHECK: amount other than price − discount is refused", (await probe({ amount: 12_000, teacherShareSnapshot: 10_200 })) === "refused");
+  check("CHECK: parts not summing to the discount are refused", (await probe({ discountTeacherPartSnapshot: 100 })) === "refused");
+  check(
+    "CHECK: a negative part is refused",
+    (await probe({ discountCenterPartSnapshot: 1_300, discountTeacherPartSnapshot: -100 })) === "refused",
+  );
+  check(
+    "CHECK: a discount without its kind, value, source and reason is refused",
+    (await probe({ discountReason: null })) === "refused",
+  );
+  check(
+    "CHECK: an undiscounted row carrying discount fields is refused",
+    (await probe({
+      amount: 12_000, centerShareSnapshot: 3_000, teacherShareSnapshot: 9_000,
+      discountSnapshot: 0, discountCenterPartSnapshot: 0, discountTeacherPartSnapshot: 0,
+    })) === "refused",
+  );
+
+  // ── A refund reverses exactly what was collected (P − D) ──
+  const refund = await prisma.$transaction((tx) =>
+    refundPayment(tx, fx.centerId, branchPaid.payment.id, "Left early", fx.actorId, { historicalBackfill: true }),
+  );
+  check(
+    "Refunding a discounted payment reverses amount 108, centre 18, teacher 90 — the frozen snapshots",
+    refund.ok && refund.refund.amount === 10_800 && refund.refund.centerShareReversed === 1_800 &&
+      refund.refund.teacherShareReversed === 9_000,
+    JSON.stringify(refund),
+  );
+
+  // ── The receipt reconciles from the snapshots ──
+  const receipt = await sessionReceiptTotals(prisma, fx.centerId, sessionOne.id);
+  check(
+    "Receipt: gross 360, discounts branch 22 / teacher 40, refunded 108, collected 190 — and gross − discounts − refunds = collected",
+    receipt.gross === 36_000 && receipt.discountCenter === 2_200 && receipt.discountTeacher === 4_000 &&
+      receipt.refundedAmount === 10_800 && receipt.collected === 19_000 &&
+      receipt.gross - receipt.discountCenter - receipt.discountTeacher - receipt.refundedAmount === receipt.collected &&
+      receipt.centerShare + receipt.teacherShare === receipt.collected && receipt.discountCount === 3,
+    JSON.stringify(receipt),
+  );
+  const lines = await sessionReceiptLines(prisma, fx.centerId, sessionOne.id);
+  check(
+    "Receipt lines: each discounted payment with price, discount, parts and collected (the refunded one marked)",
+    lines.discounts.length === 3 &&
+      lines.discounts.every((line) => line.price - line.discount === line.amount && line.centerPart + line.teacherPart === line.discount) &&
+      lines.discounts.filter((line) => line.refunded).length === 1,
+    JSON.stringify(lines.discounts),
+  );
+
+  // ── Session-wide discount: default, override, removal, stamp ──
+  const sessionTwo = await makeSession(fx.centerId, discountClass.id, fx.teacherId, PRICE, new Date("2026-03-09T00:00:00Z"));
+  const set = await setSessionDiscount(
+    prisma, fx.centerId, sessionTwo.id,
+    { input: { kind: "PERCENT", value: 20, bearer: "BRANCH" }, reason: "Exam week" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  check("A session-wide discount is set (20 %, branch bears)", set.ok && set.changed && set.session.discountValue === 20 && set.session.discountSetAt !== null, JSON.stringify(set));
+  if (!set.ok) throw new Error("setSessionDiscount failed");
+  const stamp = sessionDiscountStamp(set.session);
+
+  const defaultPaid = await pay((await attendeeIn(sessionTwo.id)).id);
+  check(
+    "A payment with no choice takes the session's discount: source SESSION, D 24, centre 6, teacher 90, the session's reason",
+    defaultPaid.ok && defaultPaid.payment.discountSource === "SESSION" && defaultPaid.payment.discountSnapshot === 2_400 &&
+      defaultPaid.payment.centerShareSnapshot === 600 && defaultPaid.payment.teacherShareSnapshot === 9_000 &&
+      defaultPaid.payment.discountReason === "Exam week",
+    JSON.stringify(defaultPaid),
+  );
+  const stampedPaid = await pay((await attendeeIn(sessionTwo.id)).id, { mode: "session", stamp });
+  check("A pre-filled payment with the current stamp is recorded with it", stampedPaid.ok && stampedPaid.payment.discountSnapshot === 2_400);
+  const staleAttendee = await attendeeIn(sessionTwo.id);
+  const stale = await pay(staleAttendee.id, { mode: "session", stamp: "" });
+  check(
+    "A desk that saw no discount is refused (sessionDiscountChanged), nothing written",
+    !stale.ok && stale.error === "sessionDiscountChanged" &&
+      (await prisma.payment.count({ where: { sessionAttendeeId: staleAttendee.id } })) === 0,
+    JSON.stringify(stale),
+  );
+  const overridden = await pay(staleAttendee.id, {
+    mode: "custom",
+    input: { kind: "FIXED", value: 1_000, bearer: "TEACHER" },
+    reason: "Override for one student",
+  });
+  check(
+    "Overridden for one student: their own discount, source STUDENT",
+    overridden.ok && overridden.payment.discountSource === "STUDENT" && overridden.payment.discountSnapshot === 1_000 &&
+      overridden.payment.discountTeacherPartSnapshot === 1_000,
+    JSON.stringify(overridden),
+  );
+  const removed = await pay((await attendeeIn(sessionTwo.id)).id, { mode: "none" });
+  check(
+    "Removed for one student: full price, no discount fields",
+    removed.ok && removed.payment.amount === PRICE && removed.payment.discountSnapshot === 0 &&
+      removed.payment.discountKind === null && removed.payment.discountSource === null,
+    JSON.stringify(removed),
+  );
+
+  // ── Frozen: changing or clearing the session discount touches no recorded payment ──
+  if (!defaultPaid.ok) throw new Error("defaultPaid was not ok");
+  const before = await prisma.payment.findUniqueOrThrow({ where: { id: defaultPaid.payment.id } });
+  const changed = await setSessionDiscount(
+    prisma, fx.centerId, sessionTwo.id,
+    { input: { kind: "FIXED", value: 3_000, bearer: "TEACHER" }, reason: "Changed" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  const afterChange = await prisma.payment.findUniqueOrThrow({ where: { id: defaultPaid.payment.id } });
+  const staleAfterChange = await pay((await attendeeIn(sessionTwo.id)).id, { mode: "session", stamp });
+  const cleared = await setSessionDiscount(prisma, fx.centerId, sessionTwo.id, null, fx.actorId, { historicalBackfill: true });
+  const afterClear = await prisma.payment.findUniqueOrThrow({ where: { id: defaultPaid.payment.id } });
+  const sameMoney = (a: typeof before, b: typeof before) =>
+    a.amount === b.amount && a.priceSnapshot === b.priceSnapshot && a.centerShareSnapshot === b.centerShareSnapshot &&
+    a.teacherShareSnapshot === b.teacherShareSnapshot && a.discountSnapshot === b.discountSnapshot &&
+    a.discountCenterPartSnapshot === b.discountCenterPartSnapshot && a.discountTeacherPartSnapshot === b.discountTeacherPartSnapshot;
+  check(
+    "Changing, then clearing, the session discount leaves a recorded payment's snapshots exactly as they were",
+    changed.ok && cleared.ok && cleared.changed && sameMoney(before, afterChange) && sameMoney(before, afterClear),
+  );
+  check(
+    "The old stamp is refused after a change (sessionDiscountChanged)",
+    !staleAfterChange.ok && staleAfterChange.error === "sessionDiscountChanged",
+  );
+  const afterClearPaid = await pay((await attendeeIn(sessionTwo.id)).id);
+  check("After the clear a new payment carries no discount", afterClearPaid.ok && afterClearPaid.payment.discountSnapshot === 0);
+  const sessionShape = await setSessionDiscount(
+    prisma, fx.centerId, sessionTwo.id,
+    { input: { kind: "FIXED", value: 20_000, bearer: "BRANCH" }, reason: "More than the price" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  check("A session discount above the price is refused when set", !sessionShape.ok && sessionShape.error === "discountExceedsPrice");
+  const crossCenter = await setSessionDiscount(
+    prisma, fx.otherCenterId, sessionTwo.id,
+    { input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason: "Other centre" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  check("Another centre cannot set this session's discount (notFound)", !crossCenter.ok && crossCenter.error === "notFound");
+
+  // ── Audit: ids and amounts only, never the reason ──
+  if (!splitPaid.ok) throw new Error("splitPaid was not ok");
+  await prisma.$transaction((tx) => writePaymentRecordAudit(tx, fx.centerId, fx.actorId, splitPaid.payment));
+  const discountRow = await prisma.auditLog.findFirst({
+    where: { centerId: fx.centerId, action: "payment.discount", entityId: splitPaid.payment.id },
+  });
+  const after = (discountRow?.after ?? {}) as Record<string, unknown>;
+  check(
+    "payment.discount audit row: D, both parts and the kind, no reason",
+    discountRow !== null && after.discountSnapshot === 3_000 && after.discountCenterPartSnapshot === 1_000 &&
+      after.discountTeacherPartSnapshot === 2_000 && after.discountKind === "FIXED" &&
+      !("discountReason" in after) && !("reason" in after),
+    JSON.stringify(discountRow),
+  );
+  const sessionRows = await prisma.auditLog.findMany({
+    where: { centerId: fx.centerId, entityId: sessionTwo.id, action: { startsWith: "session.discount." } },
+  });
+  check(
+    "session.discount.set (twice) and session.discount.clear, none carrying the reason",
+    sessionRows.filter((row) => row.action === "session.discount.set").length === 2 &&
+      sessionRows.filter((row) => row.action === "session.discount.clear").length === 1 &&
+      sessionRows.every((row) => !JSON.stringify(row.before ?? {}).includes("Exam week") && !JSON.stringify(row.after ?? {}).includes("Exam week")),
+    JSON.stringify(sessionRows),
+  );
+  let refusedReasonInAudit = false;
+  try {
+    await prisma.$transaction((tx) =>
+      writeAuditRow(tx, {
+        centerId: fx.centerId, actorUserId: fx.actorId, action: "payment.discount",
+        entityType: "Payment", entityId: splitPaid.payment.id, after: { discountReason: "text" },
+      }),
+    );
+  } catch {
+    refusedReasonInAudit = true;
+  }
+  check("An audit row carrying discountReason is refused (D-20)", refusedReasonInAudit);
 }
 
 main()

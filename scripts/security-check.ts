@@ -28,8 +28,18 @@ import { PrismaClient } from "@prisma/client";
 
 import { AuthMisconfiguredError, productionAuthProblems } from "../lib/auth/auth-config.ts";
 import { profileFromMetadata, resolveAppIdentity } from "../lib/auth/identity-link.ts";
-import { changeEmail, changePassword, type AccountAuthPort } from "../lib/auth/account.ts";
+import { changeEmail, changePassword, signOutOtherDevices, type AccountAuthPort } from "../lib/auth/account.ts";
+import {
+  SESSION_CUTOFF_ACTION,
+  endEverySession,
+  isSessionCutOff,
+  latestSessionEndReason,
+  readSessionClaims,
+} from "../lib/auth/session-cutoff.ts";
 import { updateAccountProfile } from "../lib/db/account.ts";
+import { banUser, setTemporaryPassword, unbanUser } from "../lib/db/admin-users.ts";
+import { accountRestriction, isRestrictionExempt, restrictedPath } from "../lib/auth/account-status.ts";
+import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { accountProfileSchema, changePasswordSchema } from "../lib/validation/account.ts";
 import { signInSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { PASSWORD_MIN_LENGTH } from "../lib/password-policy.ts";
@@ -65,6 +75,7 @@ import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { reserveOrEnroll, SELF_SERVICE_CAPS } from "../lib/db/reservations.ts";
 import { addTeacherMembership } from "../lib/db/teacher-membership.ts";
+import { acceptInvitationFor, issueStaffInvitation } from "../lib/db/staff-membership.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import { checkRateLimit, checkRateLimits, pruneRateLimitBuckets, RATE_LIMITS } from "../lib/rate-limit.ts";
 import { safeNextPath } from "../lib/routes.ts";
@@ -353,8 +364,15 @@ async function main() {
     const parentAfter = await resolveAppIdentity(prisma, parentAuth, devEnv);
     if (parentAfter.kind === "user") createdUserIds.add(parentAfter.user.id);
 
-    const invite = exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction");
-    const inviteCreate = read("app/[locale]/(center)/settings/staff/actions.ts");
+    // Y3: accepting is one writer (`acceptInvitationFor`) — the invite page's
+    // accept and a sign-up from the link both call it; creating is one writer
+    // (`issueStaffInvitation`).
+    const invite = exportedBody("lib/db/staff-membership.ts", "acceptInvitationFor");
+    const inviteCreate = exportedBody("lib/db/staff-membership.ts", "issueStaffInvitation");
+    const inviteCallers = [
+      exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction"),
+      exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction"),
+    ];
     return [
       ["sign-up with a staff-created person's email opens a PENDING claim", first.kind === "claimPending"],
       ["the person's record stays unlinked (authId null)", victimAfter.authId === null],
@@ -374,8 +392,9 @@ async function main() {
       ["approval in person links exactly that login", approved.ok && afterApproval.kind === "user" && afterApproval.user.id === victim.id],
       ["approval is audited", (await prisma.auditLog.count({ where: { action: "account.claim.approve", entityId: claimId } })) === 1],
       ["rejection detaches the email; the claimant becomes a new person", Boolean(rejected?.ok) && parentAfter.kind === "user" && parentAfter.user.id !== other.id],
-      ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: new Date\(\) \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
-      ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /requireEmailConfirmation\(\) && !user\.emailVerifiedAt/.test(invite)],
+      ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: now \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
+      ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /options\.requireEmailConfirmation && !user\.emailVerifiedAt/.test(invite) &&
+        inviteCallers.every((body) => /acceptInvitationFor\([\s\S]*requireEmailConfirmation: requireEmailConfirmation\(\)/.test(body))],
     ];
   });
 
@@ -460,9 +479,11 @@ async function main() {
     const ip = `seccheck-acct-${randomUUID()}`;
     for (const key of [self.id, second.id]) rateLimitKeys.add(`accountVerifyPerUser:${key}`);
     rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    // Y2: the request's verified session id — the one a cut-off keeps.
+    const keptSession = randomUUID();
     const callerFor = async (userId: string) => {
       const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-      return { user, authEmail: user.email, ip };
+      return { user, authEmail: user.email, ip, sessionId: keptSession };
     };
     const direct = { ALLOW_UNVERIFIED_EMAIL_CHANGE: "yes", REQUIRE_EMAIL_CONFIRMATION: "false" };
     const selfPort = port(self.authId ?? "");
@@ -502,6 +523,9 @@ async function main() {
       signOutOthers: true,
     });
     const pwAudit = await prisma.auditLog.findMany({ where: { action: "account.password.change", entityId: second.id } });
+    // Y2 (D-Y02): the box ticked also sets the cut-off, keeping this session.
+    const secondCut = await prisma.user.findUniqueOrThrow({ where: { id: second.id } });
+    const pwCutAudit = await prisma.auditLog.findMany({ where: { action: SESSION_CUTOFF_ACTION, entityId: second.id } });
     const requested = await changeEmail(
       prisma,
       secondPort,
@@ -546,6 +570,16 @@ async function main() {
         pwChanged.ok && calls.includes("signOutOthers") && pwAudit.length === 1 && pwAudit[0].centerId === null,
       ],
       [
+        "Y2: a password change with the box ticked sets the cut-off, keeps this session, and audits it (ids and an enum)",
+        pwChanged.ok &&
+          secondCut.sessionCutoffAt !== null &&
+          secondCut.sessionCutoffKeepId === keptSession &&
+          pwCutAudit.length === 1 &&
+          pwCutAudit[0].centerId === null &&
+          forbiddenAuditKey(pwCutAudit[0].after) === null &&
+          (pwCutAudit[0].after as { trigger?: string } | null)?.trigger === "passwordChanged",
+      ],
+      [
         "REQUIRE_EMAIL_CONFIRMATION: a link is requested; User.email waits for the confirmed sync",
         requested.ok && requested.status === "emailChangeRequested" && calls.includes("requestEmailChange") && secondAfter.email === second.email,
       ],
@@ -557,6 +591,150 @@ async function main() {
           profileAfter.lastName === profile.lastName,
       ],
       ["contactPhone is normalized by lib/phone.ts and User.phone is untouched", renamed.contactPhone === "+201012345678" && renamed.phone === self.phone],
+    ];
+  });
+
+  await assertSec("Y2", "the session cut-off: sessions signed in before it are refused, the kept one survives (D-Y02)", async () => {
+    // A token is three base64url parts; only the claims matter to the rule.
+    const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const token = (claims: object) => `${b64({ alg: "none" })}.${b64(claims)}.sig`;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const parsedClaims = readSessionClaims(
+      token({ session_id: "s-1", amr: [{ method: "password", timestamp: nowSec - 100 }, { method: "otp", timestamp: nowSec - 10 }] }),
+    );
+    const brokenClaims = readSessionClaims("not-a-token");
+
+    const person = await makeUser("cutoff-person", { authId: randomUUID() });
+    const ip = `seccheck-cutoff-${randomUUID()}`;
+    rateLimitKeys.add(`accountVerifyPerUser:${person.id}`);
+    rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    const kept = randomUUID();
+    const calls: string[] = [];
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const noCutoffYet = !isSessionCutOff(before, { sessionId: randomUUID(), signedInAt: 1 });
+
+    // "Sign out of all other devices": the cut-off, this session kept, then Supabase's "others".
+    const ended = await signOutOtherDevices(
+      prisma,
+      {
+        signOutOthers: async () => {
+          calls.push("signOutOthers");
+          return true;
+        },
+      },
+      { user: before, authEmail: before.email, ip, sessionId: kept },
+    );
+    const cut = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const cutSec = Math.floor((cut.sessionCutoffAt?.getTime() ?? 0) / 1000);
+    const earlier = { sessionId: randomUUID(), signedInAt: cutSec - 60 };
+    const keptOld = { sessionId: kept, signedInAt: cutSec - 3600 };
+    const later = { sessionId: randomUUID(), signedInAt: cutSec + 5 };
+    const noTime = { sessionId: randomUUID(), signedInAt: null };
+    const everywhereReason = await latestSessionEndReason(prisma, person.id);
+    const noSession = await signOutOtherDevices(
+      prisma,
+      { signOutOthers: async () => true },
+      { user: cut, authEmail: cut.email, ip, sessionId: null },
+    );
+
+    // Y19's writer: every session ends, none is kept.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await prisma.$transaction((tx) => endEverySession(tx, { userId: person.id, actorUserId: person.id }));
+    const banned = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const adminReason = await latestSessionEndReason(prisma, person.id);
+    const audits = await prisma.auditLog.findMany({ where: { action: SESSION_CUTOFF_ACTION, entityId: person.id } });
+
+    // One place on the shared auth path (static): getAppIdentity asks, nothing per page.
+    const sessionSource = read("lib/auth/session.ts");
+    const identityBody = sessionSource.slice(sessionSource.indexOf("export const getAppIdentity"));
+    const askers = [...walk("app"), ...walk("lib"), ...walk("components")]
+      .filter((file) => /\bisSessionCutOff\(/.test(read(file)))
+      .filter((file) => !file.endsWith("lib/auth/session-cutoff.ts"))
+      .sort();
+
+    return [
+      ["claims: session_id and the earliest amr timestamp are read off the token", parsedClaims.sessionId === "s-1" && parsedClaims.signedInAt === nowSec - 100],
+      ["claims: a malformed token reads as no claims", brokenClaims.sessionId === null && brokenClaims.signedInAt === null],
+      ["no cut-off, no refusal", noCutoffYet],
+      [
+        "'Sign out of all other devices' sets the cut-off and keeps this session",
+        ended.ok && ended.status === "otherSessionsEnded" && cut.sessionCutoffAt !== null && cut.sessionCutoffKeepId === kept && calls.includes("signOutOthers"),
+      ],
+      ["a session signed in before the cut-off is refused", isSessionCutOff(cut, earlier)],
+      ["the kept session survives, however old", !isSessionCutOff(cut, keptOld)],
+      ["a session signed in after the cut-off is untouched", !isSessionCutOff(cut, later)],
+      ["a token with no readable sign-in time is refused once a cut-off exists (fail closed)", isSessionCutOff(cut, noTime)],
+      ["the login notice for it is signedOutEverywhere", everywhereReason === "signedOutEverywhere"],
+      ["without a readable session id nothing is cut (this device would go too)", !noSession.ok],
+      [
+        "Y19's writer keeps no session: even the formerly kept one is refused, and the notice is removedByAdmin",
+        banned.sessionCutoffKeepId === null && isSessionCutOff(banned, keptOld) && adminReason === "removedByAdmin",
+      ],
+      [
+        "every cut-off is audited centre-less with ids and enums only",
+        audits.length === 2 && audits.every((row) => row.centerId === null && forbiddenAuditKey(row.after) === null),
+      ],
+      [
+        "the check lives in one place: getAppIdentity cuts a live session (the route re-checks; the proxy only labels one Supabase already ended), never a page",
+        /isSessionCutOff\(identity\.user, claims\)/.test(identityBody) &&
+          askers.join() === ["app/[locale]/auth/session-ended/route.ts", "lib/auth/session.ts", "lib/supabase/proxy.ts"].join(),
+      ],
+    ];
+  });
+
+  await assertSec("Y19", "a banned account reaches no page or action; a temporary password forces the change first (D-Y19)", async () => {
+    const platformAdmin = await prisma.user.create({
+      data: { email: EMAIL("y19-admin"), firstName: "Sec", lastName: "y19-admin", locale: "en", isPlatformAdmin: true },
+    });
+    const person = await makeUser("y19-person", { authId: randomUUID() });
+    const owner = await makeUser("y19-owner");
+    await prisma.membership.create({ data: { userId: owner.id, centerId: orgCenter.id, role: "OWNER" } });
+
+    // Only a platform admin bans — a centre Owner calling the writer directly gets nothing.
+    const byOwner = await banUser(prisma, { actorUserId: owner.id, userId: person.id, reason: "security-check ban" });
+    const banned = await banUser(prisma, { actorUserId: platformAdmin.id, userId: person.id, reason: "security-check ban" });
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const exempt = (path: string) => isRestrictionExempt(path, "suspended");
+    const unbanned = await unbanUser(prisma, { actorUserId: platformAdmin.id, userId: person.id });
+    const free = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+
+    // The temporary password forces the change; the forced change is the only way out.
+    const temporary = await setTemporaryPassword(prisma, { setPassword: async () => true }, { actorUserId: platformAdmin.id, userId: person.id });
+    const forcedRow = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    const ip = `${PREFIX}${randomUUID()}`;
+    rateLimitKeys.add(`accountVerifyPerUser:${person.id}`);
+    rateLimitKeys.add(`accountVerifyPerIp:${ip}`);
+    const changed = await completeForcedPasswordChange(prisma, { setPassword: async () => ({ ok: true }) }, { user: forcedRow, ip }, { newPassword: "fresh-pass-77" });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
+    await deleteAuditRows(prisma, { entityType: "User", entityId: person.id });
+
+    // Statics: the one gate on the shared path, and nothing else reads an account without it.
+    const sessionSource = read("lib/auth/session.ts");
+    const identityBody = sessionSource.slice(sessionSource.indexOf("export const getAppIdentity"), sessionSource.indexOf("const getCutOffCheckedIdentity"));
+    const ungatedReaders = [...walk("app"), ...walk("lib"), ...walk("components")]
+      .filter((file) => /\bgetRestrictedAccountUser\(/.test(read(file)))
+      .filter((file) => file !== "lib/auth/session.ts")
+      .sort();
+    const directSync = [...walk("app"), ...walk("components")].filter((file) => /\bsyncUserFromAuth\(|\bresolveAppIdentity\(/.test(read(file))).sort();
+    const signIn = exportedBody("app/[locale]/(auth)/actions.ts", "signInAction");
+    const proxySource = read("lib/supabase/proxy.ts");
+    const restrictedLayout = read("app/[locale]/(restricted)/layout.tsx");
+
+    return [
+      ["a centre Owner cannot ban (forbidden), a platform admin can", !byOwner.ok && byOwner.error === "forbidden" && banned.ok],
+      ["a ban cuts every session (none kept) and restricts the account to the suspended page", row.sessionCutoffAt !== null && row.sessionCutoffKeepId === null && accountRestriction(row) === "suspended" && restrictedPath("suspended") === "/account-suspended"],
+      ["a suspended account passes only its own page, sign-in and the auth routes", exempt("/account-suspended") && exempt("/login") && exempt("/auth/session-ended") && !exempt("/") && !exempt("/dashboard") && !exempt("/explore") && !exempt("/account") && !exempt("/change-password") && !exempt("/student/schedule")],
+      ["unban lifts the restriction", unbanned.ok && accountRestriction(free) === null],
+      ["a temporary password restricts the account to the forced change; the change lifts it", temporary.ok && accountRestriction(forcedRow) === "mustChangePassword" && changed.ok && accountRestriction(after) === null],
+      ["a ban wins over a forced change", accountRestriction({ bannedAt: new Date(), mustChangePassword: true }) === "suspended"],
+      ["getAppIdentity — every page, Server Action and route handler — redirects a restricted account", /accountRestriction\(identity\.user\)/.test(identityBody) && /restrictedPath\(restriction\)/.test(identityBody)],
+      [
+        "only the two restricted pages and the forced change's action read an account without that gate",
+        ungatedReaders.join() === ["app/[locale]/(restricted)/account-suspended/page.tsx", "app/[locale]/(restricted)/change-password/actions.ts", "app/[locale]/(restricted)/change-password/page.tsx"].join(),
+      ],
+      ["only sign-in and sign-up resolve a login directly, and sign-in sends a restricted account to its page", directSync.join() === ["app/[locale]/(auth)/actions.ts"].join() && /accountRestriction\(identity\.user\)/.test(signIn)],
+      ["the proxy sends every page request of a restricted account (public pages too) to its page, before any notice is flagged", /restrictedRedirect\(request, data\.user\.id\)/.test(proxySource) && proxySource.indexOf("restrictedRedirect(request, data.user.id)") < proxySource.indexOf("await flagAccessNotices(")],
+      ["the restricted pages' frame has no bell and its language toggle saves nothing", !/HubBell/.test(restrictedLayout) && /persist=\{false\}/.test(restrictedLayout)],
     ];
   });
 
@@ -761,8 +939,58 @@ async function main() {
     ];
   });
 
+  await assertSec("Y3", "a staff invitation is accepted once, by its own email, through the one writer (D-Y03)", async () => {
+    const owner = await makeUser("y3-owner");
+    const invited = await makeUser("y3-invited");
+    const stranger = await makeUser("y3-stranger");
+    const invitation = await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: invited.email!, role: "MANAGER", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    const asUser = (user: { id: string; email: string | null }, verified = true) => ({
+      id: user.id,
+      email: user.email,
+      emailVerifiedAt: verified ? new Date() : null,
+    });
+
+    const wrongEmail = await acceptInvitationFor(prisma, asUser(stranger), invitation.token, { requireEmailConfirmation: false });
+    const unconfirmed = await acceptInvitationFor(prisma, asUser(invited, false), invitation.token, { requireEmailConfirmation: true });
+    const pendingAfterRefusals = (await prisma.invitation.findUniqueOrThrow({ where: { id: invitation.id } })).status;
+    const accepted = await acceptInvitationFor(prisma, asUser(invited), invitation.token, { requireEmailConfirmation: true });
+    const again = await acceptInvitationFor(prisma, asUser(invited), invitation.token, { requireEmailConfirmation: true });
+    const memberships = await prisma.membership.count({ where: { userId: invited.id, centerId: orgCenter.id, role: "MANAGER" } });
+    const strangerMemberships = await prisma.membership.count({ where: { userId: stranger.id } });
+    const audited = accepted.ok
+      ? await prisma.auditLog.count({ where: { action: "membership.create", entityId: accepted.membershipId, actorUserId: invited.id } })
+      : 0;
+
+    // A second invite for the same email + role supersedes the first.
+    const first = await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: stranger.email!, role: "RECEPTIONIST", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    await prisma.$transaction(
+      (tx) => issueStaffInvitation(tx, { centerId: orgCenter.id, email: stranger.email!, role: "RECEPTIONIST", invitedBy: owner.id }),
+      WRITE_TRANSACTION_OPTIONS,
+    );
+    const superseded = await acceptInvitationFor(prisma, asUser(stranger), first.token, { requireEmailConfirmation: false });
+
+    const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
+    const invitePage = read("app/[locale]/(auth)/invite/[token]/page.tsx");
+    return [
+      ["another login's email is refused, and the invitation stays pending", !wrongEmail.ok && wrongEmail.error === "inviteEmailMismatch" && pendingAfterRefusals === "PENDING"],
+      ["an unconfirmed email is refused under REQUIRE_EMAIL_CONFIRMATION", !unconfirmed.ok && unconfirmed.error === "emailNotConfirmed"],
+      ["the invited email is accepted, with the invitation's role and branch", accepted.ok && accepted.role === "MANAGER" && accepted.centerId === orgCenter.id],
+      ["single use: a second accept is refused and makes no second membership", !again.ok && again.error === "inviteAlreadyAccepted" && memberships === 1 && strangerMemberships === 0],
+      ["the membership is audited on the accept's transaction", audited === 1],
+      ["a superseded invitation's link no longer works", !superseded.ok && superseded.error === "inviteNotFound"],
+      ["a sign-up from the link checks the invitation's email and stores no intent", /invitationProblem\(invitation\)/.test(signUp) && /invitation\.email\.toLowerCase\(\) !== email/.test(signUp) && /"signupIntent" in parsed\.data/.test(signUp)],
+      ["the invite page never accepts while rendering (only the client posts the accept)", !/acceptInvitationFor|acceptInvitationAction/.test(invitePage)],
+    ];
+  });
+
   await assertSec("SEC-42", "invitation acceptance is race-safe; revoke is OWNER-only; a departing owner's invites die", () => {
-    const accept = exportedBody("app/[locale]/(auth)/actions.ts", "acceptInvitationAction");
+    const accept = exportedBody("lib/db/staff-membership.ts", "acceptInvitationFor");
     const revoke = exportedBody("app/[locale]/(center)/settings/staff/actions.ts", "revokeInvitationAction");
     const members = read("app/[locale]/(center)/settings/staff/member-actions.ts");
     return [
@@ -1195,12 +1423,25 @@ async function main() {
     // G2 (OD-14): the one extra importer. F2's ALLOW_UNVERIFIED_EMAIL_CHANGE path
     // sets an email through the admin API; remove it together with the flag in M20.
     const extraAdminImporter = "app/[locale]/account/actions.ts";
-    const unexpectedAdminImporters = importsAdmin.filter((file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter);
+    // Y19 old -> new (decided at the Y24 final run): the platform admin's Auth
+    // calls (ban, temporary password, sign-in times — D-Y19, D-Y22) go through
+    // ONE wrapper, lib/supabase/admin-auth.ts, allowed to import the client —
+    // only while every importer of that wrapper is in the platform-admin
+    // console, and it never touches Storage.
+    const adminAuthWrapper = "lib/supabase/admin-auth.ts";
+    const unexpectedAdminImporters = importsAdmin.filter(
+      (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
+    );
+    const wrapperImporters = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin-auth["']/.test(read(file)));
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
-        `only the adapter and ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) import the service-role client (${importsAdmin.join(", ") || "none"})`,
+        `only the adapter, ${extraAdminImporter} (ALLOW_UNVERIFIED_EMAIL_CHANGE path; remove together with the flag in M20) and ${adminAuthWrapper} (the admin console's Auth calls) import the service-role client (${importsAdmin.join(", ") || "none"})`,
         importsAdmin.includes("lib/storage/supabase.ts") && unexpectedAdminImporters.length === 0,
+      ],
+      [
+        `${adminAuthWrapper} is imported only by the platform-admin console, app/[locale]/(admin)/ (${wrapperImporters.join(", ") || "none"})`,
+        wrapperImporters.every((file) => file.startsWith("app/[locale]/(admin)/")) && !/\.storage\s*\./.test(read(adminAuthWrapper)),
       ],
       ["only lib/storage/index.ts picks the adapter", importsAdapter.length === 1 && importsAdapter[0] === "lib/storage/index.ts"],
       ["the tenant-scoped API reaches the provider only through storage()", /from "@\/lib\/storage"/.test(facade) && !/supabase/i.test(facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""))],
@@ -1538,7 +1779,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
       [`6 at once into a cap-2 class: ${results.filter((r) => r.ok).length} enrolled, ${active} ACTIVE`, active === 2 && results.filter((r) => r.ok).length === 2],
       ["the other 4 are classFull", results.filter((r) => !r.ok && r.error === "classFull").length === 4],
       ["no profile was made for a student who got no seat", profiles === 2],
-      ["the staff Enrol action and the approval path take the same locked claim", /claimClassSeat\(/.test(exportedBody("app/[locale]/(center)/classes/actions.ts", "enrollStudentAction")) && /claimClassSeat\(/.test(exportedBody("lib/db/reservations.ts", "confirmReservation"))],
+      ["the staff Enrol action and the approval path take the same locked claim", /runInTransaction\(prisma, \(tx\) =>\s*enrolStudent\(tx,/.test(exportedBody("app/[locale]/(center)/classes/actions.ts", "enrollStudentAction")) && /claimClassSeat\(tx,/.test(exportedBody("lib/db/staff-add.ts", "enrolStudent")) &&/claimClassSeat\(/.test(exportedBody("lib/db/reservations.ts", "confirmReservation"))],
     ];
   });
 
@@ -1548,7 +1789,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const t6 = await member("m-teacher6", "TEACHER");
     const a = await paidPastSession(3, 2, t6.id);
     const period = (client: PrismaClient, from: Date, to: Date, options: { now?: Date } = {}) =>
-      client.$transaction((tx) => createPeriodSettlement(tx, centerId, t6.id, from, to, managerA.id, options), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
+      client.$transaction((tx) => createPeriodSettlement(tx, centerId, t6.id, from, to, managerA.id, { ...options, legacyFixture: true }), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
     const races = await Promise.all([period(deskA, daysAgo(2), daysAgo(2)), period(deskB, daysAgo(2), daysAgo(2))]);
     const live = () => prisma.settlement.findMany({ where: { centerId, teacherId: t6.id, status: { not: "CANCELLED" } } });
     const afterRace = (await live()).reduce((n, s) => n + s.totalAmount, 0);
@@ -1596,7 +1837,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const t23 = await member("m-teacher23", "TEACHER");
     const p = await paidPastSession(2, 6, t23.id);
     const make = (from: Date, to: Date) =>
-      prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t23.id, from, to, managerA.id), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
+      prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t23.id, from, to, managerA.id, { legacyFixture: true }), { ...WRITE_TRANSACTION_OPTIONS, timeout: 30_000 });
     const future = await make(daysAgo(10), dayMarker("9999-12-31"));
     const tooLong = await make(addDays(daysAgo(1), -400), daysAgo(1));
     const zod9999 = createPeriodSettlementSchema.safeParse({ locale: "en", teacherId: t23.id, from: "2026-10-01", to: "9999-12-31" });
@@ -1615,10 +1856,10 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     ];
   });
 
-  await assertSec("SEC-18", "a non-owner cannot approve or pay a settlement they created; an owner may, flagged (D-12)", async () => {
+  await assertSec("SEC-18", "a non-owner cannot approve or pay a legacy (DRAFT/APPROVED) settlement they created; an owner may, flagged (D-12; since Y12 legacy rows only — Pay teacher is one step, D-Y12)", async () => {
     const t18 = await member("m-teacher18", "TEACHER");
     await paidPastSession(1, 7, t18.id);
-    const created = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(7), daysAgo(7), managerA.id));
+    const created = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(7), daysAgo(7), managerA.id, { legacyFixture: true }));
     if (!created.ok) return [["fixture settlement", false]];
     const id = created.settlement.id;
     const selfApprove = await prisma.$transaction((tx) => approveSettlement(tx, centerId, id, { userId: managerA.id, isOwner: false }));
@@ -1626,7 +1867,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const selfPay = await prisma.$transaction((tx) => paySettlement(tx, centerId, id, { userId: managerA.id, isOwner: false }));
     const otherPay = await prisma.$transaction((tx) => paySettlement(tx, centerId, id, { userId: managerB.id, isOwner: false }));
     await paidPastSession(1, 8, t18.id);
-    const ownerMade = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(8), daysAgo(8), owner.id));
+    const ownerMade = await prisma.$transaction((tx) => createPeriodSettlement(tx, centerId, t18.id, daysAgo(8), daysAgo(8), owner.id, { legacyFixture: true }));
     const ownerSelf = ownerMade.ok ? await prisma.$transaction((tx) => approveSettlement(tx, centerId, ownerMade.settlement.id, owner1)) : null;
     const actions = read("app/[locale]/(center)/settlements/actions.ts");
     return [
@@ -2014,15 +2255,18 @@ async function sec2cAssertions() {
     const bookingCountBody = scopedSource.slice(bookingCountStart, scopedSource.indexOf("listConfirmedForSession", bookingCountStart));
     const changeRequestLists = page.match(/changeRequests\.list\(/g) ?? [];
     return [
-      ["a requester who already teaches somewhere is refused on the server (alreadyTeaching)", /roles\.includes\("TEACHER"\)/.test(action) && /alreadyTeaching/.test(action)],
+      // Y9 (D-Y09), OLD -> NEW: "teach-here refused to anyone who already teaches" -> allowed.
+      // What still holds: the branch's own rule (open, not blocked, a member uses their own forms).
+      ["a teacher who teaches elsewhere may ask (no alreadyTeaching); the branch's rule is applied on the server", !/alreadyTeaching/.test(action) && /requestRefusal\(/.test(action) && /teacherRequestStanding\(/.test(action)],
       ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in RATE_LIMITS && "teachRequestPerIp" in RATE_LIMITS],
       ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
       [
-        "each Approvals list read is capped at one page (the two change-request lists, the enrolment list; bookings are sliced to a page)",
+        // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
+        "each Approvals list read is capped at one page (the three change-request lists, the enrolment list; bookings are sliced to a page)",
         /const page = \{ take: APPROVALS_PAGE_SIZE \}/.test(page) &&
           /const oldestFirst = \{ \.\.\.page, order: "asc"/.test(page) &&
-          changeRequestLists.length === 2 &&
-          (page.match(/changeRequests\.list\([^)]*oldestFirst\)/g) ?? []).length === 2 &&
+          changeRequestLists.length === 3 &&
+          (page.match(/changeRequests\.list\([^)]*oldestFirst\)/g) ?? []).length === 3 &&
           /reservations\.listPending\(page\)/.test(page) &&
           /allBookings\.slice\(0, APPROVALS_PAGE_SIZE\)/.test(page) &&
           /options\?\.take \? \{ take: options\.take \}/.test(scopedSource),
@@ -2113,10 +2357,18 @@ async function sec2cAssertions() {
       return index;
     });
     const page = read("app/[locale]/(student)/student/discover/page.tsx");
+    // Y15 (D-Y15) moved Discover's per-branch reads into discover-data.ts; the bound moved with them.
+    const data = read("app/[locale]/(student)/student/discover/discover-data.ts");
     return [
       [`50 centres, limit 5: peak ${peak} in flight`, peak <= 5 && peak > 1],
       ["results stay in input order", order.every((value, index) => value === index)],
-      ["the Discover page fans out through it, never Promise.all over every centre", /mapWithConcurrency\(\s*centers,\s*DISCOVER_CENTER_CONCURRENCY/.test(page) && !/Promise\.all\(\s*centers\.map/.test(page)],
+      [
+        "the Discover page fans out through it, never Promise.all over every centre",
+        /mapWithConcurrency\(\s*centers,\s*DISCOVER_CENTER_CONCURRENCY/.test(data) &&
+          /const DISCOVER_CENTER_CONCURRENCY = 5;/.test(data) &&
+          !/Promise\.all\(\s*centers\.map/.test(page) &&
+          !/Promise\.all\(\s*centers\.map/.test(data),
+      ],
     ];
   });
 

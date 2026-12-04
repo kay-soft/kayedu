@@ -3,6 +3,10 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
 import { ROUTES } from "../routes.ts";
+import { YEAR_KEY_PATTERN } from "../school-year.ts";
+
+/** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
+const BILLING_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * **The one declaration of every notice kind (W1, D-W12).** For each kind:
@@ -27,17 +31,33 @@ import { ROUTES } from "../routes.ts";
  *    account: visible only while the reader holds a PENDING invitation from
  *    that live workspace (`NotificationReach.invitationCenterIds`). Accepted,
  *    declined or cancelled, it is hidden, never deleted.
+ *  - `self` (Y2, D-Y02) — a notice about the reader's own access
+ *    (`ACCESS_CHANGED`): always visible to them, above all once they no longer
+ *    reach the branch — "you no longer have access" is exactly the notice a
+ *    relation re-check would hide. It names the branch and a role, nothing else.
  *
  * W8b also lets the two session kinds reach a student through a **linked
  * workspace profile** (`NotificationReach.workspaceCenterIds`). W9 (D-W42):
  * the assessment kinds reach that profile too, through the reader's student
  * centres (`NotificationReach.studentCenterIds`) and the assessment re-check.
  */
-export type NotificationAudience = "relation" | "requester" | "invitation";
+export type NotificationAudience = "relation" | "requester" | "invitation" | "self";
+
+/**
+ * Y2 (D-Y02): what an `ACCESS_CHANGED` notice's `access` holds — the person's
+ * role at the branch now, or "removed". A closed list (the migration's CHECK
+ * holds the same one), never a name or text.
+ */
+export const ACCESS_CHANGE_VALUES = ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "removed"] as const;
+export type AccessChangeValue = (typeof ACCESS_CHANGE_VALUES)[number];
 
 type KindSpec = {
   /** The payload's keys — every value an id (a uuid). */
   ids: readonly string[];
+  /** Y2: keys whose value is one of a closed list instead of an id. */
+  values?: Readonly<Record<string, readonly string[]>>;
+  /** Y18: keys whose value matches a fixed pattern instead of an id (a four-digit year — never a name or text). */
+  patterns?: Readonly<Record<string, RegExp>>;
   audience: NotificationAudience;
   /** Locale-less deep link (ROUTES). W1's links name a page; an assessment notice names its row. */
   href: (payload: Record<string, string>) => string;
@@ -105,9 +125,109 @@ export const NOTIFICATION_KINDS = {
     audience: "invitation",
     href: () => ROUTES.selectCenter,
   },
+  // Y2 (D-Y02): written with a role change, a (de)activation, a branch grant or
+  // its revocation, and a teacher's membership ending — to the person whose
+  // access changed. Opens the hub: their experiences as they are now.
+  ACCESS_CHANGED: {
+    ids: ["centerId"],
+    values: { access: ACCESS_CHANGE_VALUES },
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
+  // Y18 (D-Y18): computed on read (`syncYearEndNotice`), one per system and
+  // year; the reader's own, about their own account grade, so `self`. The
+  // read-time re-check (`hiddenYearEndNoticeIds`) hides it once the prompt is
+  // no longer owed — decided, a grade changed, the next year reached.
+  GRADE_YEAR_END: {
+    ids: ["systemId"],
+    patterns: { yearKey: YEAR_KEY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#study-details`,
+  },
+  // Y21 (D-Y21 item 4): KayEdu billing reminders, every one computed on read
+  // (`lib/db/billing-notices.ts`) and keyed by its period's `day`. No
+  // centerId; `self` — the re-check (`hiddenBillingNoticeIds`) hides one once
+  // the period is paid, premium renewed, or the reader no longer an Owner or
+  // admin. The admin's: an organization or a premium teacher.
+  BILLING_ORG_DUE_SOON: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingOrganization(payload.organizationId),
+  },
+  BILLING_ORG_OVERDUE: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingOrganization(payload.organizationId),
+  },
+  BILLING_PREMIUM_DUE_SOON: {
+    ids: ["userId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingTeacher(payload.userId),
+  },
+  BILLING_PREMIUM_OVERDUE: {
+    ids: ["userId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: (payload) => ROUTES.adminBillingTeacher(payload.userId),
+  },
+  // An organization's Owners: the subscription is KayEdu's to collect, so the
+  // notice says to contact KayEdu; it opens the Owner's dashboard.
+  SUBSCRIPTION_DUE_SOON: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => ROUTES.centerDashboard,
+  },
+  SUBSCRIPTION_OVERDUE: {
+    ids: ["organizationId"],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => ROUTES.centerDashboard,
+  },
+  // The premium teacher: the last premium day; opens Account → Premium.
+  PREMIUM_ENDING_SOON: {
+    ids: [],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#premium`,
+  },
+  PREMIUM_ENDED: {
+    ids: [],
+    patterns: { day: BILLING_DAY_PATTERN },
+    audience: "self",
+    href: () => `${ROUTES.account}#premium`,
+  },
+  // Y22 (D-Y22): a KayEdu announcement that reaches the reader — computed on
+  // read (`lib/db/announcements.ts`), one per announcement. No centerId;
+  // `self` — the re-check (`hiddenAnnouncementNoticeIds`) hides an unread one
+  // once unpublished or no longer for the reader. Opens the inbox, where the
+  // whole text is shown.
+  PLATFORM_ANNOUNCEMENT: {
+    ids: ["announcementId"],
+    audience: "self",
+    href: () => ROUTES.notifications,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
+/** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
+export const BILLING_NOTICE_KINDS = [
+  "BILLING_ORG_DUE_SOON",
+  "BILLING_ORG_OVERDUE",
+  "BILLING_PREMIUM_DUE_SOON",
+  "BILLING_PREMIUM_OVERDUE",
+  "SUBSCRIPTION_DUE_SOON",
+  "SUBSCRIPTION_OVERDUE",
+  "PREMIUM_ENDING_SOON",
+  "PREMIUM_ENDED",
+] as const satisfies readonly NotificationKind[];
+
 export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
+
+/** Y2: the kinds about the reader's own access — always theirs to see. */
+export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");
 
 /** The kinds a reader keeps seeing while the branch is accessible, relation or not. */
 export const REQUESTER_KINDS = NOTIFICATION_KIND_LIST.filter(
@@ -175,15 +295,25 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
  * A payload is exactly the kind's ids, each a uuid — the rule the migration's
- * CHECK (`Notification_payload_ids_only_check`) backs up in the database.
+ * CHECK (`Notification_payload_ids_only_check`) backs up in the database. Y2:
+ * a kind may also declare `values` — a key whose value is one of a closed list
+ * (`ACCESS_CHANGED`'s `access`); the CHECK allows that one key for that kind.
  */
 export function isIdsOnlyPayload(kind: NotificationKind, payload: unknown): payload is Record<string, string> {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false;
-  const expected: readonly string[] = NOTIFICATION_KINDS[kind].ids;
+  const spec: KindSpec = NOTIFICATION_KINDS[kind];
+  const expected: readonly string[] = spec.ids;
+  const values = spec.values ?? {};
+  const patterns = spec.patterns ?? {};
   const entries = Object.entries(payload);
   return (
-    entries.length === expected.length &&
-    entries.every(([key, value]) => expected.includes(key) && typeof value === "string" && ID.test(value))
+    entries.length === expected.length + Object.keys(values).length + Object.keys(patterns).length &&
+    entries.every(([key, value]) => {
+      if (typeof value !== "string") return false;
+      if (expected.includes(key)) return ID.test(value);
+      if (patterns[key]) return patterns[key].test(value);
+      return values[key]?.includes(value) ?? false;
+    })
   );
 }
 
@@ -210,6 +340,21 @@ export const dedupeKeys = {
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
   // W8b: one notice per invitation row ("Invite again" writes a new row).
   workspaceInvitation: (invitationId: string) => `workspace-invitation:${invitationId}`,
+  // Y2: one notice per change — the branch, what access is now, and when.
+  accessChanged: (centerId: string, access: string, at: Date) => `access-changed:${centerId}:${access}:${at.getTime()}`,
+  // Y18: one notice per education system per school year.
+  gradeYearEnd: (systemId: string, yearKey: number) => `grade-year-end:${systemId}:${yearKey}`,
+  // Y21: one reminder per subject per period (its `day`).
+  billingOrgDueSoon: (organizationId: string, day: string) => `billing-org-due-soon:${organizationId}:${day}`,
+  billingOrgOverdue: (organizationId: string, day: string) => `billing-org-overdue:${organizationId}:${day}`,
+  billingPremiumDueSoon: (userId: string, day: string) => `billing-premium-due-soon:${userId}:${day}`,
+  billingPremiumOverdue: (userId: string, day: string) => `billing-premium-overdue:${userId}:${day}`,
+  subscriptionDueSoon: (organizationId: string, day: string) => `subscription-due-soon:${organizationId}:${day}`,
+  subscriptionOverdue: (organizationId: string, day: string) => `subscription-overdue:${organizationId}:${day}`,
+  premiumEndingSoon: (day: string) => `premium-ending-soon:${day}`,
+  premiumEnded: (day: string) => `premium-ended:${day}`,
+  // Y22: one notice per announcement per reader.
+  platformAnnouncement: (announcementId: string) => `platform-announcement:${announcementId}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

@@ -29,13 +29,13 @@ import {
   createOneOffSession,
   deactivateClass,
   deleteManualSession,
-  removeSessionsOnHoliday,
   updateClassWithSessions,
   writeClassSlot,
   type ClassInput,
   type ClassSlot,
   type ManualSessionSlot,
 } from "../lib/db/class-sessions.ts";
+import { addHoliday } from "../lib/db/holidays.ts";
 import {
   cancelSession,
   oneOffSessionShapeError,
@@ -48,7 +48,8 @@ import { loadSessionOccupancy } from "../lib/db/slot-conflicts.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
 import { recordPayment, sessionReceiptTotals } from "../lib/db/payments.ts";
 import { ensureDefaultPaymentMethods, listActivePaymentMethods } from "../lib/db/payment-methods.ts";
-import { closeSession } from "../lib/db/session-lifecycle.ts";
+import { closeSession, materializeAbsences } from "../lib/db/session-lifecycle.ts";
+import { confirmBooking, requestBooking } from "../lib/db/session-bookings.ts";
 import { studentPastAttendance, studentUpcomingSessions } from "../lib/db/student-portal.ts";
 import { studentSessionsWithTeacher, teacherSessionListWhere } from "../lib/db/teacher-portal.ts";
 import { discoverClassesForCenter } from "../lib/db/discover.ts";
@@ -715,16 +716,21 @@ async function main() {
     JSON.stringify(shrink.ok ? shrink.report && { ...shrink.report, kept: shrink.report.kept.length } : shrink),
   );
 
-  // (d) a holiday added on its date.
+  // (d) a holiday added on its date. Y6 (D-Y06, reversing R5's "a holiday
+  // never touches a manual session"): every not-started session of the day —
+  // the class's own and the extra one alike — is CANCELLED and tagged.
   const wedPristine = await prisma.session.findFirst({ where: { classGroupId: C1, isManual: false, date: day("2026-10-28") } });
-  const pruned = await prisma.$transaction(async (tx) => {
-    await tx.holiday.create({ data: scopedData(A, { date: day("2026-10-28") }) });
-    return removeSessionsOnHoliday(tx, A, day("2026-10-28"), NOW);
-  });
+  const pruned = await addHoliday(prisma, { centerId: A, date: day("2026-10-28"), name: null, actorUserId: null }, NOW);
+  const [wedAfter, e4After] = await Promise.all([
+    wedPristine ? prisma.session.findUnique({ where: { id: wedPristine.id } }) : null,
+    prisma.session.findUnique({ where: { id: E4.sessionId } }),
+  ]);
   check(
-    "(d) Holiday added later: the class's pristine session that day goes, the extra session stays (counted as kept)",
-    wedPristine !== null && !(await exists(wedPristine.id)) && (await exists(E4.sessionId)) && pruned.kept >= 1,
-    JSON.stringify(pruned),
+    "(d) Holiday added later: the class's session AND the extra session that day are cancelled and tagged, neither deleted",
+    pruned.ok && wedAfter !== null && e4After !== null &&
+      wedAfter.status === "CANCELLED" && e4After.status === "CANCELLED" &&
+      wedAfter.holidayId === pruned.holidayId && e4After.holidayId === pruned.holidayId,
+    JSON.stringify({ pruned, wed: wedAfter?.status, extra: e4After?.status }),
   );
   // V9 (FIXTURE): the approval runs on the gate's clock (`now: NOW`, like every
   // other write here). Without it the SEC-2b "no past date" rule read the real
@@ -798,6 +804,120 @@ async function main() {
   const E6 = await createManualSession(prisma, A, { classGroupId: C1, ...slot(t1.id, r1.id, "2026-11-13", "08:00", "09:00") }, { confirmConflicts: true, now: NOW });
   const extraDeleted = E6.ok ? await refuse(E6.sessionId) : null;
   check("A pristine future extra session is deleted", extraDeleted !== null && extraDeleted.ok && E6.ok && !(await exists(E6.sessionId)));
+
+  // ── 12. Revisions (Y16, D-Y16) ───────────────────────────────────────────
+  console.log("\n12. Revisions — a one-time or class session anyone can book");
+  const revisionOneOff = (date: string, revision: { seatLimit: number | null; bookingMode: "OFF" | "INSTANT" | "APPROVAL"; maxBookingSeats: number | null }) =>
+    createOneOffSession(prisma, A, { ...oneOff(slot(t5.id, r5.id, date, "13:00", "14:00")), revision }, { confirmConflicts: true, now: NOW, actorUserId: t5.id });
+
+  const RV1 = await revisionOneOff("2026-11-20", { seatLimit: 2, bookingMode: "INSTANT", maxBookingSeats: null });
+  const rv1 = RV1.ok ? await prisma.session.findUniqueOrThrow({ where: { id: RV1.sessionId } }) : null;
+  check(
+    "A one-time session may be a REVISION with its own seat limit and booking mode (its price and cut stay its own)",
+    rv1 !== null && rv1.kind === "REVISION" && rv1.classGroupId === null && rv1.seatLimit === 2 &&
+      rv1.bookingMode === "INSTANT" && rv1.maxBookingSeats === null && rv1.priceSnapshot === 20_000 &&
+      rv1.centerShareType === "FIXED" && oneOffSessionShapeError(rv1) === null,
+    JSON.stringify(RV1),
+  );
+  check(
+    "The revision's session.create audit row carries revision true and its numbers (no free text)",
+    RV1.ok &&
+      (await prisma.auditLog.count({ where: { centerId: A, action: "session.create", entityId: RV1.sessionId, after: { path: ["revision"], equals: true } } })) === 1,
+  );
+  const badSeats = await revisionOneOff("2026-11-21", { seatLimit: 0, bookingMode: "INSTANT", maxBookingSeats: null });
+  check("A seat limit below 1 is refused (invalidSeatLimit)", !badSeats.ok && badSeats.error === "invalidSeatLimit", JSON.stringify(badSeats));
+  const badCap = await revisionOneOff("2026-11-21", { seatLimit: null, bookingMode: "INSTANT", maxBookingSeats: 0 });
+  check("A booking cap below 1 is refused (invalidBookingCap)", !badCap.ok && badCap.error === "invalidBookingCap", JSON.stringify(badCap));
+  const regularWithSeats = await prisma.session
+    .update({ where: { id: O0.ok ? O0.sessionId : "" }, data: { seatLimit: 10 } })
+    .then(() => "written")
+    .catch(() => "refused");
+  check("The database refuses a seat limit on a REGULAR session (Session_revision_fields_check)", regularWithSeats === "refused");
+  const revisionWithoutMode = await prisma.session
+    .update({ where: { id: RV1.ok ? RV1.sessionId : "" }, data: { bookingMode: null } })
+    .then(() => "written")
+    .catch(() => "refused");
+  check("The database refuses a REVISION without a booking mode", revisionWithoutMode === "refused");
+
+  // One-time sessions were never bookable (F6); a REVISION with booking on is.
+  const bookRv = (sessionId: string, studentUserId: string) =>
+    prisma.$transaction((tx) => requestBooking(tx, { centerId: A, sessionId, studentUserId, now: NOW }));
+  const plainOneOff = await createOneOffSession(prisma, A, oneOff(slot(t5.id, r5.id, "2026-11-22", "13:00", "14:00")), { confirmConflicts: true, now: NOW });
+  if (!plainOneOff.ok || !RV1.ok) throw new Error("fixture revision refused");
+  const plainBooking = await bookRv(plainOneOff.sessionId, s2.user.id);
+  check("A REGULAR one-time session is still not bookable (notFound)", !plainBooking.ok && plainBooking.error === "notFound", JSON.stringify(plainBooking));
+  const rvBook1 = await bookRv(RV1.sessionId, s2.user.id);
+  const rvBook2 = await bookRv(RV1.sessionId, s3.user.id);
+  const rvBook3 = await bookRv(RV1.sessionId, s4.user.id);
+  check(
+    "An Instant one-time revision books at once up to its own seat limit, then refuses (sessionFull)",
+    rvBook1.ok && rvBook1.kind === "confirmed" && rvBook2.ok && !rvBook3.ok && rvBook3.error === "sessionFull",
+    JSON.stringify([rvBook1, rvBook2, rvBook3].map((row) => (row.ok ? row.kind : row.error))),
+  );
+  const RV2 = await revisionOneOff("2026-11-23", { seatLimit: null, bookingMode: "APPROVAL", maxBookingSeats: 1 });
+  if (!RV2.ok) throw new Error("fixture approval revision refused");
+  const pendingRv = await bookRv(RV2.sessionId, s2.user.id);
+  check("A Needs-approval revision writes a PENDING booking", pendingRv.ok && pendingRv.kind === "pending", JSON.stringify(pendingRv));
+  const confirmedRv = pendingRv.ok
+    ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv.booking.id, t5.id, { now: NOW }))
+    : null;
+  check("…and the branch confirms it (seats re-checked under the session lock)", confirmedRv !== null && confirmedRv.ok, JSON.stringify(confirmedRv));
+  const pendingRv2 = await bookRv(RV2.sessionId, s3.user.id);
+  const capRefusal = pendingRv2.ok
+    ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv2.booking.id, t5.id, { now: NOW }))
+    : null;
+  check("…its own booking cap holds at confirm (bookingSeatsFull)", capRefusal !== null && !capRefusal.ok && capRefusal.error === "bookingSeatsFull", JSON.stringify(capRefusal));
+  const teacherQueueOther = pendingRv2.ok
+    ? await prisma.$transaction((tx) => confirmBooking(tx, A, pendingRv2.booking.id, t1.id, { teacherId: t1.id, now: NOW }))
+    : null;
+  check(
+    "The teacher queue pins a revision to its own teacher (another teacher: notFound)",
+    teacherQueueOther !== null && !teacherQueueOther.ok && teacherQueueOther.error === "notFound",
+  );
+  const RV3 = await revisionOneOff("2026-11-24", { seatLimit: null, bookingMode: "OFF", maxBookingSeats: null });
+  if (!RV3.ok) throw new Error("fixture off revision refused");
+  const offBooking = await bookRv(RV3.sessionId, s2.user.id);
+  check("A revision with booking Off refuses online booking (bookingOff)", !offBooking.ok && offBooking.error === "bookingOff");
+
+  // A class revision: its own price, the class's cut, an enrolled student may book it.
+  const CR = await createManualSession(
+    prisma,
+    A,
+    {
+      classGroupId: C1,
+      ...slot(t1.id, r1.id, "2026-11-25", "08:00", "09:00"),
+      revision: { seatLimit: 50, bookingMode: "INSTANT", maxBookingSeats: null, price: 9_000 },
+    },
+    { confirmConflicts: true, now: NOW },
+  );
+  const cr = CR.ok ? await prisma.session.findUniqueOrThrow({ where: { id: CR.sessionId } }) : null;
+  check(
+    "A class revision: its own price frozen, no cut override (the class's cut applies), its own seats",
+    cr !== null && cr.kind === "REVISION" && cr.classGroupId === C1 && cr.priceSnapshot === 9_000 &&
+      cr.centerShareType === null && cr.centerShareValue === null && cr.seatLimit === 50 && cr.isManual,
+    JSON.stringify(CR),
+  );
+  const enrolledOnC1 = await prisma.enrollment.findFirst({ where: { centerId: A, classGroupId: C1, status: "ACTIVE" }, include: { studentProfile: true } });
+  if (CR.ok && enrolledOnC1) {
+    const enrolledBooking = await bookRv(CR.sessionId, enrolledOnC1.studentProfile.userId);
+    check("An enrolled student may book a revision of their own class (no alreadyEnrolled)", enrolledBooking.ok, JSON.stringify(enrolledBooking));
+  }
+  const crAbsences = CR.ok
+    ? await materializeAbsences(prisma, { id: CR.sessionId, centerId: A, classGroupId: C1, kind: "REVISION", date: day("2026-11-25") }, NOW, TZ)
+    : -1;
+  check("Closing a class revision marks nobody Absent (a revision is optional)", crAbsences === 0);
+  const blockedDelete = RV1.ok ? await deleteManualSession(prisma, A, RV1.sessionId, { now: NOW }) : null;
+  check(
+    "A revision with open bookings is never deleted (bookings) — cancel it instead",
+    blockedDelete !== null && !blockedDelete.ok && blockedDelete.error === "sessionInUse" &&
+      blockedDelete.blockers.includes("bookings") && (await exists(RV1.sessionId)),
+    JSON.stringify(blockedDelete),
+  );
+  const classSessions = readSource("lib/db/class-sessions.ts");
+  check(
+    "A class price edit never reprices a revision (repriceClassSessions selects REGULAR only)",
+    /s\."kind" = 'REGULAR'/.test(classSessions.slice(classSessions.indexOf("async function repriceClassSessions"))),
+  );
 
   // ── 11. Cross-centre isolation ───────────────────────────────────────────
   console.log("\n11. Cross-centre isolation");

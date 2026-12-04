@@ -10,11 +10,16 @@ import {
   ClipboardCheck,
   Coins,
   ConciergeBell,
+  Crown,
+  Eye,
   FileQuestion,
   GraduationCap,
   HandCoins,
   LayoutDashboard,
   Library,
+  Megaphone,
+  NotebookText,
+  ReceiptText,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -22,6 +27,7 @@ import {
   UserCog,
   UserRound,
   Users,
+  UsersRound,
   Wallet,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -52,6 +58,12 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   assistants: UserCog,
   workspaces: BriefcaseBusiness,
   earnings: Coins,
+  workbooks: NotebookText,
+  users: UsersRound,
+  owners: Crown,
+  watch: Eye,
+  billing: ReceiptText,
+  announcements: Megaphone,
 };
 
 export function ShellIcon({

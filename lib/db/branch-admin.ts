@@ -3,16 +3,7 @@ import type { BranchPause, Center, Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose — `npm run check:branches` and `check:admin`
 // exercise this module directly, outside the Next.js runtime (same reasoning
 // as lib/db/platform.ts). The client is injected.
-import {
-  addDays,
-  dateKey,
-  dayMarker,
-  findSessionConflicts,
-  todayInTimezone,
-  zonedClock,
-  type ExistingSession,
-} from "../scheduling.ts";
-import { effectiveRoomIds } from "../rooms.ts";
+import { addDays, dateKey, dayMarker, todayInTimezone, zonedClock } from "../scheduling.ts";
 import { MAX_PAUSE_DAYS, RESTORE_WINDOW_DAYS } from "../branch-setup.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
@@ -20,7 +11,7 @@ import { lockOrganizationBranches } from "./platform.ts";
 import { branchTodayKey as branchToday, livePauseWhere } from "./branch-pauses.ts";
 import { centerTimeZone, WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { cancelSession, deriveSessionDisplayStatus } from "./sessions.ts";
-import { loadSessionOccupancy } from "./slot-conflicts.ts";
+import { applyRestore, loadTaggedSessions, planRestore, restorableSessions } from "./session-restore.ts";
 
 /**
  * Branch management by a platform admin (U5, docs/00 §5.1 "Branch pause and
@@ -338,26 +329,11 @@ export async function endBranchPause(
       data: { endedEarlyAt: now, endedEarlyBy: input.actorUserId },
     });
 
-    const tagged = await tx.session.findMany({
-      where: { centerId: input.centerId, pauseId: pause.id },
-      select: {
-        id: true,
-        classGroupId: true,
-        teacherId: true,
-        roomId: true,
-        status: true,
-        date: true,
-        startTime: true,
-        endTime: true,
-        rescheduledToId: true,
-        closedAt: true,
-        timezone: true,
-        updatedAt: true,
-        extraRooms: { select: { roomId: true } },
-        classGroup: { select: { active: true } },
-      },
-      orderBy: [{ date: "asc" }, { startTime: "asc" }],
-    });
+    // Y6: the one restore path (lib/db/session-restore.ts), shared with
+    // removing a holiday. A pause has no "I understand": a clash stays
+    // cancelled whatever the conflict policy (R3 — WARN unconfirmed refuses).
+    const tag = { pauseId: pause.id };
+    const tagged = await loadTaggedSessions(tx, input.centerId, tag);
     const holidays = new Set(
       (
         await tx.holiday.findMany({
@@ -366,71 +342,15 @@ export async function endBranchPause(
         })
       ).map((holiday) => dateKey(holiday.date)),
     );
-
-    const restorable = tagged.filter(
-      (row) =>
-        row.status === "CANCELLED" &&
-        row.rescheduledToId === null &&
-        row.closedAt === null &&
-        row.updatedAt.getTime() <= pause.createdAt.getTime() &&
-        (row.classGroupId === null || row.classGroup?.active === true) &&
-        !holidays.has(dateKey(row.date)) &&
-        deriveSessionDisplayStatus({ ...row, status: "SCHEDULED" }, now, timeZone) === "SCHEDULED",
-    );
-
-    // The branch's occupancy over the range, grown as each session comes back,
-    // so two restored sessions are checked against each other too.
-    const occupancy: ExistingSession[] =
-      restorable.length === 0
-        ? []
-        : await loadSessionOccupancy(tx, input.centerId, "en", restorable[0].date, restorable[restorable.length - 1].date);
-
-    let restored = 0;
-    let keptConflicts = 0;
-    for (const row of restorable) {
-      const roomIds = effectiveRoomIds(row.roomId, row.extraRooms.map((extra) => extra.roomId));
-      const conflicts = findSessionConflicts(
-        {
-          classGroupId: row.classGroupId,
-          excludeSessionId: row.id,
-          teacherId: row.teacherId,
-          roomId: row.roomId,
-          roomIds,
-          date: row.date,
-          startTime: row.startTime,
-          endTime: row.endTime,
-        },
-        occupancy,
-      );
-      if (conflicts.length > 0) {
-        keptConflicts += 1;
-        continue;
-      }
-      // Re-asserted in the write: still this pause's, still cancelled, still untouched.
-      const updated = await tx.session.updateMany({
-        where: {
-          id: row.id,
-          centerId: input.centerId,
-          pauseId: pause.id,
-          status: "CANCELLED",
-          updatedAt: { lte: pause.createdAt },
-        },
-        data: { status: "SCHEDULED", pauseId: null },
-      });
-      if (updated.count === 0) continue;
-      restored += 1;
-      occupancy.push({
-        sessionId: row.id,
-        classGroupId: row.classGroupId,
-        teacherId: row.teacherId,
-        roomId: row.roomId,
-        roomIds,
-        date: row.date,
-        startTime: row.startTime,
-        endTime: row.endTime,
-        className: "",
-      });
-    }
+    const restorable = restorableSessions(tagged, {
+      stampedAt: pause.createdAt,
+      now,
+      timeZone,
+      excludeDate: (key) => holidays.has(key),
+    });
+    const plan = await planRestore(tx, input.centerId, restorable, { locale: "en", restoreConflicted: false });
+    const restored = (await applyRestore(tx, input.centerId, plan.clear, { tag, stampedAt: pause.createdAt })).length;
+    const keptConflicts = plan.conflicted.length;
     const keptOther = tagged.length - restored - keptConflicts;
 
     await writeAuditRow(tx, {

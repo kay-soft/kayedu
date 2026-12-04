@@ -64,6 +64,7 @@
  *
  * Writes throwaway rows under the `assistants-check` stem and cleans up.
  */
+import { readClassRequest, readSessionRequest } from "../lib/teacher-requests.ts";
 import { createHash, randomUUID } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -109,6 +110,7 @@ import { assistantNavItems } from "../lib/assistant-nav.ts";
 import { assistantFloorAt, assistantMayAt, resolveAssistantActing } from "../lib/db/assistant-acting.ts";
 import { assistantClassDetail, assistantClassList } from "../lib/db/assistant-reads.ts";
 import { fileRequestOnBehalf, listTeacherRequestsAt } from "../lib/db/assistant-requests.ts";
+import { fileScheduleRequest, withdrawChangeRequest } from "../lib/db/schedule-requests.ts";
 import { startAttempt } from "../lib/db/assessment-attempts.ts";
 import { readAssessmentResults, readAttemptResult } from "../lib/db/assessment-results.ts";
 import {
@@ -128,6 +130,7 @@ import { assistantReadFloor } from "../lib/db/visibility.ts";
 import { todayInTimezone } from "../lib/scheduling.ts";
 import { assistantCan } from "../lib/db/assistant-acting.ts";
 import { createWorkspace } from "../lib/db/workspaces.ts";
+import { setTeacherAssistantsAllowed } from "../lib/db/platform.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -557,6 +560,36 @@ function workspaceStatics(assistantSurface: string[], scopeSource: string, loade
     "The assistant's session lists are read-only (writable={false}) and link to the assistant's own session page",
     listCallers.length === 2 &&
       listCallers.every((file) => /writable=\{false\}/.test(readSource(file)) && /sessionHref=\{\(sessionId\) => ROUTES\.assistantWorkspaceSession\(/.test(readSource(file))),
+  );
+  // Y5 (D-Y05) old → new (allowed by the prompt): the General form no longer carries the switch.
+  const generalForm = stripComments(read("app/[locale]/(center)/settings/general-form.tsx"));
+  const generalSchema = read("lib/validation/settings.ts");
+  const generalSchemaBody = generalSchema.slice(generalSchema.indexOf("export const generalSettingsSchema"), generalSchema.indexOf("// ── ID-card customization"));
+  const generalAction = read("app/[locale]/(center)/settings/actions.ts");
+  const generalActionBody = generalAction.slice(generalAction.indexOf("export async function saveGeneralSettingsAction"), generalAction.indexOf("// ── ID-card customization"));
+  check(
+    "Y5: Settings → General neither shows nor posts nor writes allowTeacherAssistants",
+    !/allowTeacherAssistants/.test(generalForm) &&
+      !/allowTeacherAssistants:/.test(stripComments(generalSchemaBody)) &&
+      !/allowTeacherAssistants/.test(stripComments(generalActionBody)),
+  );
+  const adminActions = read("app/[locale]/(admin)/admin/centers/actions.ts");
+  const adminWriter = adminActions.slice(adminActions.indexOf("export async function updateBranchAssistantsSettingAction"));
+  const platformSource = read("lib/db/platform.ts");
+  const writerBody = platformSource.slice(platformSource.indexOf("export async function setTeacherAssistantsAllowed"));
+  check(
+    "Y5: the platform admin's action is the only app writer — requirePlatformAdmin, then setTeacherAssistantsAllowed (branches only, audited in its transaction)",
+    /requirePlatformAdmin\(\)[\s\S]*setTeacherAssistantsAllowed\(/.test(adminWriter) &&
+      /\.\.\.PLATFORM_CENTER/.test(writerBody.slice(0, 1500)) &&
+      /runInTransaction\(db, async \(tx\)[\s\S]*writeAuditRow\(tx,/.test(writerBody.slice(0, 1500)),
+  );
+  const settingWriters = [...walk(join(ROOT, "app")), ...walk(join(ROOT, "lib"))].filter((file) =>
+    /data:\s*\{[^}]*allowTeacherAssistants/.test(stripComments(readSource(file))),
+  );
+  check(
+    "Y5: allowTeacherAssistants is written only by lib/db/platform.ts",
+    settingWriters.every((file) => /lib[\\/]db[\\/]platform\.ts$/.test(file)),
+    settingWriters.map((file) => relative(ROOT, file)).join(", "),
   );
   check(
     "assistantCan decides workspaces too: the workspace equivalents live beside the branch table, the teacher's capability through workspaceCan",
@@ -1061,7 +1094,7 @@ async function main() {
     (await effectiveAssistantLinks(prisma, helper.id, now)).every((item) => Object.keys(item).sort().join() === "linkId,permissions,preset,since,teacherName,teacherUserId"),
   );
 
-  await checkActingOnBehalf({ centerA: center.id, now, premiumTeacher, link });
+  await checkActingOnBehalf({ centerA: center.id, now, premiumTeacher, link, adminId: admin.id });
 
   /** A premium account with no branch membership (W8d). */
   async function premiumAccount(tag: string) {
@@ -1173,6 +1206,8 @@ async function checkActingOnBehalf(input: {
   now: Date;
   premiumTeacher: (tag: string) => Promise<{ id: string; firstName: string; lastName: string; email: string | null }>;
   link: (teacherId: string, preset?: string) => Promise<{ assistant: { id: string; firstName: string; lastName: string; email: string | null }; linkId: string }>;
+  /** Y5: the platform admin who flips the branch setting. */
+  adminId: string;
 }) {
   const { now } = input;
   const org = await prisma.organization.create({ data: { name: `${ORG_NAME} W7b ${RUN}` } });
@@ -1367,23 +1402,24 @@ async function checkActingOnBehalf(input: {
   // ── 16. Requests on behalf ────────────────────────────────────────────
   console.log("\n16. Requests on behalf: stored as the teacher's, via assistant");
   const tomorrow = new Date(now.getTime() + 3 * DAY_MS).toISOString().slice(0, 10);
-  const sessionPayload = { classGroupId: c1.id, date: tomorrow, startTime: "18:00", endTime: "19:00", note: "Private note text" };
-  const classPayload = { subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null };
-  const sessionReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: sessionPayload }, now });
-  const classReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b2.id, request: { type: "NEW_CLASS", payload: classPayload }, now });
+  // Y9: the teacher's request shapes, read through the one payload reader (a pre-Y9 payload still reads).
+  const sessionPayload = readSessionRequest({ classGroupId: c1.id, date: tomorrow, startTime: "18:00", endTime: "19:00", note: "Private note text" });
+  const classPayload = readClassRequest({ subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null });
+  const sessionReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: sessionPayload }, now });
+  const classReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b2.id, request: { type: "NEW_CLASS", details: classPayload }, now });
   const stored = sessionReq.ok ? await prisma.changeRequest.findUniqueOrThrow({ where: { id: sessionReq.id } }) : null;
   check(
     "Co-teacher files a NEW_SESSION and a NEW_CLASS request; each is the teacher's (requestedBy) with viaAssistantUserId = the assistant, PENDING",
     sessionReq.ok && classReq.ok && stored?.requestedBy === t.id && stored.viaAssistantUserId === co.id && stored.status === "PENDING",
   );
   const requestRefusals = [
-    await fileRequestOnBehalf(prisma, { assistantUserId: grader.assistant.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: sessionPayload }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", payload: { ...sessionPayload, classGroupId: cU.id } }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: x.id, request: { type: "NEW_SESSION", payload: { ...sessionPayload, classGroupId: cX.id } }, now }),
-    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: u.id, centerId: b1.id, request: { type: "NEW_CLASS", payload: classPayload }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: grader.assistant.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: sessionPayload }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: { ...sessionPayload, classGroupId: cU.id } }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: x.id, request: { type: "NEW_SESSION", details: { ...sessionPayload, classGroupId: cX.id } }, now }),
+    await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: u.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }),
   ];
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: false } });
-  requestRefusals.push(await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_CLASS", payload: classPayload }, now }));
+  requestRefusals.push(await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_CLASS", details: classPayload }, now }));
   await prisma.membership.update({ where: { id: tMembership.id }, data: { isTrustedTeacher: true } });
   check(
     "Refused: a Grader, another teacher's class, another centre, a swapped teacher, the teacher not trusted",
@@ -1396,6 +1432,91 @@ async function checkActingOnBehalf(input: {
     requestAudit?.action === "changeRequest.create" && requestAudit.actorUserId === co.id && requestAudit.onBehalfOfUserId === t.id &&
       requestAudit.centerId === b1.id && forbiddenAuditKey(requestAudit.after) === null && !JSON.stringify(requestAudit.after).includes("Private note"),
   );
+
+  // ── 16b. Y10 (D-Y10): schedule requests on behalf, and withdrawing ────
+  console.log("\n16b. Y10 — schedule requests on behalf: as the teacher's, via assistant; withdraw audited");
+  const sLater = await sessionAt(b1.id, c1.id, t.id, 4);
+  const laterDay = new Date(now.getTime() + 5 * DAY_MS).toISOString().slice(0, 10);
+  const moveRequest = {
+    type: "RESCHEDULE_SESSION" as const,
+    details: { sessionId: sLater.id, date: laterDay, startTime: "18:00", endTime: "19:00", reason: "Private reason text" },
+  };
+  const moveReq = await fileScheduleRequest(prisma, {
+    centerId: b1.id,
+    teacherUserId: t.id,
+    actor: { kind: "assistant", assistantUserId: co.id },
+    request: moveRequest,
+    now,
+  });
+  const moveRow = moveReq.ok ? await prisma.changeRequest.findUniqueOrThrow({ where: { id: moveReq.id } }) : null;
+  const moveAudit = moveReq.ok
+    ? await prisma.auditLog.findFirst({ where: { entityType: "ChangeRequest", entityId: moveReq.id, action: "changeRequest.create" } })
+    : null;
+  check(
+    "requests.manage files a RESCHEDULE_SESSION as the teacher's (requestedBy) with viaAssistantUserId = the assistant, PENDING",
+    moveRow !== null && moveRow.type === "RESCHEDULE_SESSION" && moveRow.requestedBy === t.id && moveRow.viaAssistantUserId === co.id && moveRow.status === "PENDING",
+    JSON.stringify(moveReq),
+  );
+  check(
+    "…audited changeRequest.create on the same transaction: actor = the assistant, onBehalfOf = the teacher, ids only (no reason)",
+    moveAudit !== null && moveAudit.actorUserId === co.id && moveAudit.onBehalfOfUserId === t.id &&
+      forbiddenAuditKey(moveAudit.after) === null && !JSON.stringify(moveAudit.after).includes("Private reason"),
+  );
+  const scheduleRefusals = [
+    // A Grader holds no requests.manage.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: grader.assistant.id },
+      request: { type: "CANCEL_SESSION", details: { sessionId: sNext.id, reason: "x" } },
+      now,
+    }),
+    // Another teacher's class, at the same branch.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      request: { type: "END_CLASS", details: { classGroupId: cU.id, lastDate: laterDay, reason: "x" } },
+      now,
+    }),
+    // Swapped teacher: the assistant is not linked to u.
+    await fileScheduleRequest(prisma, {
+      centerId: b1.id,
+      teacherUserId: u.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      request: { type: "END_CLASS", details: { classGroupId: cU.id, lastDate: laterDay, reason: "x" } },
+      now,
+    }),
+  ];
+  check(
+    "Refused: a Grader (forbidden), another teacher's class (notFound), a swapped teacher (forbidden)",
+    scheduleRefusals.map((r) => (r.ok ? "ok" : r.error)).join() === "forbidden,notFound,forbidden",
+    scheduleRefusals.map((r) => (r.ok ? "ok" : r.error)).join(),
+  );
+  if (moveReq.ok) {
+    const graderWithdraw = await withdrawChangeRequest(prisma, {
+      centerId: b1.id,
+      requestId: moveReq.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: grader.assistant.id },
+      now,
+    });
+    check("A Grader can't withdraw the teacher's request (forbidden)", !graderWithdraw.ok && graderWithdraw.error === "forbidden");
+    const coWithdraw = await withdrawChangeRequest(prisma, {
+      centerId: b1.id,
+      requestId: moveReq.id,
+      teacherUserId: t.id,
+      actor: { kind: "assistant", assistantUserId: co.id },
+      now,
+    });
+    const withdrawnRow = await prisma.changeRequest.findUniqueOrThrow({ where: { id: moveReq.id } });
+    const withdrawAudit = await prisma.auditLog.findFirst({ where: { entityType: "ChangeRequest", entityId: moveReq.id, action: "changeRequest.withdraw" } });
+    check(
+      "requests.manage withdraws it: CANCELLED, audited changeRequest.withdraw with the assistant as actor and the teacher as onBehalfOf",
+      coWithdraw.ok && withdrawnRow.status === "CANCELLED" && withdrawAudit !== null &&
+        withdrawAudit.actorUserId === co.id && withdrawAudit.onBehalfOfUserId === t.id && forbiddenAuditKey(withdrawAudit.after) === null,
+    );
+  }
 
   // ── 17. Centre-facing reads never name the assistant ──────────────────
   console.log("\n17. Centre-facing reads: the teacher, \"via assistant\", never the assistant");
@@ -1479,6 +1600,32 @@ async function checkActingOnBehalf(input: {
     noBranches !== null && noBranches.branches.length === 0 && (await navOf(full.assistant.id)) === "home",
   );
   await prisma.centerSettings.updateMany({ where: { centerId: { in: [b1.id, b2.id] } }, data: { allowTeacherAssistants: true } });
+
+  // ── 19b. Y5 (D-Y05): the switch is the platform admin's, audited ──────
+  console.log("\n19b. Y5 — \"Allow teacher assistants\" is set by the platform admin's writer, audited in the same write");
+  const auditBefore = await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } });
+  const off = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: false, actorUserId: input.adminId });
+  const offRow = await prisma.auditLog.findFirst({
+    where: { centerId: b1.id, action: "center.settings.update", actorUserId: input.adminId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  check(
+    "Off: the column flips and one center.settings.update row records before/after, ids and the boolean only",
+    off.ok && off.changed &&
+      (await prisma.centerSettings.findUniqueOrThrow({ where: { centerId: b1.id } })).allowTeacherAssistants === false &&
+      offRow !== null &&
+      JSON.stringify(offRow.before) === JSON.stringify({ allowTeacherAssistants: true }) &&
+      JSON.stringify(offRow.after) === JSON.stringify({ allowTeacherAssistants: false }) &&
+      forbiddenAuditKey(offRow.after) === null,
+    JSON.stringify(offRow),
+  );
+  check("…and the assistant loses B1 at once (B2 unaffected)", !(await can(co.id, "assessments.manage", b1.id)) && (await can(co.id, "assessments.manage", b2.id)));
+  const again = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: false, actorUserId: input.adminId });
+  check("Saving the same value writes nothing (no second audit row)", again.ok && !again.changed && (await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } })) === auditBefore + 1);
+  const on = await setTeacherAssistantsAllowed(prisma, { centerId: b1.id, allow: true, actorUserId: input.adminId });
+  check("On again: restored, audited, and the assistant acts at B1 again", on.ok && on.changed && (await can(co.id, "assessments.manage", b1.id)) && (await prisma.auditLog.count({ where: { centerId: b1.id, action: "center.settings.update" } })) === auditBefore + 2);
+  const unknown = await setTeacherAssistantsAllowed(prisma, { centerId: randomUUID(), allow: false, actorUserId: input.adminId });
+  check("An unknown centre id is notFound", !unknown.ok && unknown.error === "notFound");
 
   // ── 20. Removal, premium and the swapped id cut access at once ────────
   console.log("\n20. Removing the link, lapsing premium or swapping the teacher cuts access immediately");

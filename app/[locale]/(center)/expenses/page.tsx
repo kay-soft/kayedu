@@ -7,6 +7,7 @@ import {
   toggleExpenseCategoryAction,
   updateExpenseCategoryAction,
 } from "@/app/[locale]/(center)/expenses/actions";
+import { ExpenseCategoriesDialog } from "@/app/[locale]/(center)/expenses/categories-dialog";
 import { ExpenseForm } from "@/app/[locale]/(center)/expenses/expense-form";
 import { ExpenseRow, type ExpenseRowData } from "@/app/[locale]/(center)/expenses/expense-row";
 import { ListHeader } from "@/components/shared/list-header";
@@ -15,13 +16,9 @@ import { DateFilter } from "@/components/shared/date-filter";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
-import { SectionHeader } from "@/components/shared/section-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
-import {
-  EntityManager,
-  type EntityRecord,
-} from "@/components/settings/entity-manager";
+import type { EntityRecord } from "@/components/settings/entity-manager";
 import type { EntityField } from "@/components/settings/entity-fields";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
@@ -30,7 +27,7 @@ import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { expenseTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
-import { scoped } from "@/lib/db/scoped";
+import { scoped, scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { fullName } from "@/lib/identity";
@@ -47,7 +44,8 @@ import { toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ResultsRegion } from "@/components/shared/results-region";
 
 /**
- * Expenses (M6, spec §4.1 item 6): category CRUD, add-expense form, and a
+ * Expenses (M6, spec §4.1 item 6): category CRUD (Y1: in the header's Categories
+ * dialog, not the page body), add-expense form, and a
  * filtered, paginated ledger — feeding directly into Analytics' "net" figure
  * (`lib/db/analytics.ts`'s `expenseTotals`, shared rather than recomputed
  * here). `expense.manage` is OWNER/MANAGER only, so a receptionist has no
@@ -133,11 +131,19 @@ export default async function ExpensesPage({
   const categoryFields: EntityField[] = [
     { name: "name", kind: "text", label: t("categories.fields.name"), required: true },
   ];
-  const categoryRecords: EntityRecord[] = categories.map((category) => ({
+  // Delete is offered only for a category no expense uses - counted however
+  // old the expense (the integrity opt-out, SEC-62), the same rule the delete
+  // action enforces. A used category can only be deactivated.
+  const integrity = scopedIgnoringVisibilityWindow(ctx, "integrity");
+  const usage = await Promise.all(
+    categories.map((category) => integrity.expenses.count({ categoryId: category.id })),
+  );
+  const categoryRecords: EntityRecord[] = categories.map((category, index) => ({
     id: category.id,
     active: category.active,
     values: { name: category.name },
     cells: [category.name],
+    deletable: usage[index] === 0,
   }));
 
   const buildHref = (targetPage: number) => {
@@ -153,7 +159,20 @@ export default async function ExpensesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("subtitle")} />
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle")}
+        action={
+          <ExpenseCategoriesDialog
+            fields={categoryFields}
+            records={categoryRecords}
+            createAction={createExpenseCategoryAction}
+            updateAction={updateExpenseCategoryAction}
+            toggleAction={toggleExpenseCategoryAction}
+            deleteAction={deleteExpenseCategoryAction}
+          />
+        }
+      />
 
       <StatGrid count={2}>
         <StatCard
@@ -218,23 +237,6 @@ export default async function ExpensesPage({
           </ResultsRegion>
         </CardContent>
       </Card>
-
-      <SectionHeader title={t("categories.title")} description={t("categories.description")} />
-      <EntityManager
-        fields={categoryFields}
-        records={categoryRecords}
-        createAction={createExpenseCategoryAction}
-        updateAction={updateExpenseCategoryAction}
-        toggleAction={toggleExpenseCategoryAction}
-        deleteAction={deleteExpenseCategoryAction}
-        labels={{
-          addTitle: t("categories.addTitle"),
-          addDescription: t("categories.addDescription"),
-          listTitle: t("categories.listTitle"),
-          listDescription: t("categories.listDescription"),
-          empty: t("categories.empty"),
-        }}
-      />
     </div>
   );
 }

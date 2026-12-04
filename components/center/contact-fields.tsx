@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { formatPhone } from "@/lib/phone";
 
@@ -32,6 +32,7 @@ export function ContactFields({
   fieldErrors,
   atLeastOneRequired,
   belowPhone,
+  afterEmail,
   ownProfile,
 }: {
   idPrefix: string;
@@ -41,6 +42,12 @@ export function ContactFields({
   atLeastOneRequired?: boolean;
   /** Full-width content directly under the phone row (the duplicate-match panel). */
   belowPhone?: ReactNode;
+  /**
+   * Y4 (docs/04 §15): a field that sits beside the email (the student's grade),
+   * so the email is not left alone at half width. Without it the email takes
+   * the whole row.
+   */
+  afterEmail?: ReactNode;
   /** See `PersonFields`: autofill only for the person's own profile. */
   ownProfile?: boolean;
 }) {
@@ -51,7 +58,7 @@ export function ContactFields({
     fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <FieldGrid>
       <Field
         id={`${idPrefix}-phone`}
         label={t("phone")}
@@ -92,13 +99,14 @@ export function ContactFields({
           aria-invalid={fieldErrors?.altPhone ? true : undefined}
         />
       </Field>
-      {belowPhone ? <div className="sm:col-span-2">{belowPhone}</div> : null}
+      {belowPhone ? <div className="col-span-full">{belowPhone}</div> : null}
 
       <Field
         id={`${idPrefix}-email`}
         label={t("email")}
         optional={!atLeastOneRequired}
         error={error("email")}
+        className={afterEmail ? undefined : "col-span-full"}
       >
         <Input
           id={`${idPrefix}-email`}
@@ -116,6 +124,7 @@ export function ContactFields({
           aria-invalid={fieldErrors?.email ? true : undefined}
         />
       </Field>
-    </div>
+      {afterEmail}
+    </FieldGrid>
   );
 }

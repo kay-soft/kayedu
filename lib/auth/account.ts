@@ -4,10 +4,12 @@ import type { Prisma, PrismaClient, User } from "@prisma/client";
 // Next with a fake `AccountAuthPort`, so the gate exercises the REAL refusal
 // order (rate limit → current password → collisions), not a copy of it.
 import { writeAuditRow } from "../db/audit-row.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import { normalizeEmail } from "../identity.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { emailChangeMode } from "./auth-config.ts";
 import { resolveAppIdentity, type AuthIdentity } from "./identity-link.ts";
+import { setSessionCutoff } from "./session-cutoff.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Env = Record<string, string | undefined>;
@@ -39,11 +41,29 @@ export type AccountCaller = {
   authEmail: string | null;
   /** For the per-IP rate-limit key only (SEC-27). */
   ip: string;
+  /**
+   * Y2 (D-Y02): this request's verified `session_id` — the session a cut-off
+   * keeps ("this device stays signed in"). Null when it cannot be read; the
+   * cut-off then keeps none, so even this device signs in again.
+   */
+  sessionId: string | null;
 };
+
+/** Runs `fn` in a transaction — or in the caller's, when `db` already is one. */
+function inTransaction<T>(db: Db, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return "$transaction" in db ? db.$transaction(fn, WRITE_TRANSACTION_OPTIONS) : fn(db);
+}
 
 /** Message keys under `Account.errors`. */
 export type AccountResult =
-  | { ok: true; status: "passwordChanged" | "passwordChangedOthersKept" | "emailChanged" | "emailChangeRequested" }
+  | {
+      ok: true;
+      status:
+        | "passwordChanged"
+        | "emailChanged"
+        | "emailChangeRequested"
+        | "otherSessionsEnded";
+    }
   | { ok: false; error?: string; fieldErrors?: Record<string, string> };
 
 /**
@@ -88,18 +108,104 @@ export async function changePassword(
   }
 
   const othersSignedOut = input.signOutOthers ? await port.signOutOthers() : false;
-  await writeAuditRow(db, {
-    centerId: null,
-    actorUserId: caller.user.id,
-    action: "account.password.change",
-    entityType: "User",
-    entityId: caller.user.id,
-    after: { signOutOthers: input.signOutOthers, othersSignedOut },
+  // Y2 (D-Y02): with the box ticked, the cut-off is what guarantees it — a
+  // session Supabase failed to revoke is still signed out on its next request.
+  // It commits with the password change's audit row; this session is kept.
+  await inTransaction(db, async (tx) => {
+    if (input.signOutOthers) {
+      await setSessionCutoff(tx, {
+        userId: caller.user.id,
+        actorUserId: caller.user.id,
+        keepSessionId: caller.sessionId,
+        reason: "passwordChanged",
+      });
+    }
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: caller.user.id,
+      action: "account.password.change",
+      entityType: "User",
+      entityId: caller.user.id,
+      after: { signOutOthers: input.signOutOthers, othersSignedOut },
+    });
   });
-  return {
-    ok: true,
-    status: input.signOutOthers && !othersSignedOut ? "passwordChangedOthersKept" : "passwordChanged",
-  };
+  // Y2: no "others kept" answer any more — the cut-off signs them out on
+  // their next request even when Supabase's revocation failed.
+  return { ok: true, status: "passwordChanged" };
+}
+
+/**
+ * **The forced change after a temporary password (Y19, D-Y19).** Only for an
+ * account whose `mustChangePassword` is set (`notRequired` otherwise); no
+ * current password is asked — setting the temporary password cut every
+ * session, so the only session that can reach here signed in with it.
+ * Rate-limited like every credential change, then Supabase sets the new
+ * password for this session's login, then — on one transaction — the flag is
+ * cleared (only if still set) and `account.password.change` is audited with
+ * `{ forced: true }`.
+ */
+export async function completeForcedPasswordChange(
+  db: Db,
+  port: Pick<AccountAuthPort, "setPassword">,
+  caller: Pick<AccountCaller, "user" | "ip">,
+  input: { newPassword: string },
+): Promise<AccountResult> {
+  if (!caller.user.mustChangePassword) return { ok: false, error: "notRequired" };
+  const allowed = await checkRateLimits([
+    { name: "accountVerifyPerUser", key: caller.user.id },
+    { name: "accountVerifyPerIp", key: caller.ip },
+  ]);
+  if (!allowed) return { ok: false, error: "rateLimited" };
+
+  const set = await port.setPassword(input.newPassword);
+  if (!set.ok) {
+    return set.code === "weakPassword"
+      ? { ok: false, fieldErrors: { newPassword: "weakPassword" } }
+      : { ok: false, error: "failed" };
+  }
+  await inTransaction(db, async (tx) => {
+    await tx.user.updateMany({ where: { id: caller.user.id, mustChangePassword: true }, data: { mustChangePassword: false } });
+    await writeAuditRow(tx, {
+      centerId: null,
+      actorUserId: caller.user.id,
+      action: "account.password.change",
+      entityType: "User",
+      entityId: caller.user.id,
+      after: { forced: true },
+    });
+  });
+  return { ok: true, status: "passwordChanged" };
+}
+
+/**
+ * Account → Sign-in & security → "Sign out of all other devices" (Y2, D-Y02).
+ * No password: it only ever takes access away, from this person's own other
+ * sessions. The cut-off (this session kept) commits first — it is the
+ * guarantee; Supabase's scope "others" then revokes the other refresh tokens
+ * as well, best effort. Rate-limited like the other account changes.
+ */
+export async function signOutOtherDevices(
+  db: Db,
+  port: Pick<AccountAuthPort, "signOutOthers">,
+  caller: AccountCaller,
+): Promise<AccountResult> {
+  const allowed = await checkRateLimits([
+    { name: "accountVerifyPerUser", key: caller.user.id },
+    { name: "accountVerifyPerIp", key: caller.ip },
+  ]);
+  if (!allowed) return { ok: false, error: "rateLimited" };
+  if (!caller.sessionId) return { ok: false, error: "failed" };
+
+  await inTransaction(db, (tx) =>
+    setSessionCutoff(tx, {
+      userId: caller.user.id,
+      actorUserId: caller.user.id,
+      keepSessionId: caller.sessionId,
+      reason: "signedOutEverywhere",
+    }),
+  );
+  await port.signOutOthers();
+  return { ok: true, status: "otherSessionsEnded" };
 }
 
 /**

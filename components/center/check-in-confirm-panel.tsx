@@ -5,15 +5,27 @@ import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
+import type { JoinChoice } from "@/app/[locale]/(center)/reception/actions";
+import { addToFutureSessionAction } from "@/app/[locale]/(center)/sessions/actions";
+import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
+import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
+import {
+  PaymentDiscountControl,
+  type PaymentDiscountSetup,
+} from "@/components/center/payment-discount-control";
 import {
   PaymentMethodSelector,
   type PaymentMethodOption,
 } from "@/components/center/payment-method-selector";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
+import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
+import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
+import type { JoinAs } from "@/lib/validation/staff-add";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 
 /** The id the confirm button carries, so a dialog can focus it on open (Enter confirms). */
@@ -39,6 +51,15 @@ export type CheckInConfirmHandle = { submit: () => void };
  * before that button (or Enter) and nothing is stored while the panel is open,
  * so Cancel, Escape, closing the dialog or leaving the page writes nothing.
  *
+ * **Y8 (D-Y08).** For a student who isn't enrolled, on a class session, the
+ * panel offers **This session only** (default) / **Enrol in the class** beside
+ * the payment method (`JoinChoiceSelector`). On a **future** session (the
+ * session page, `mode="future"`) there is no money: "This session only" books
+ * the session and "Enrol in the class" enrols, through
+ * `addToFutureSessionAction`. When the server answers `gradeMismatch`, the
+ * grade warning step replaces the body (the choice and the method stay as
+ * they were, only hidden) and its answer is sent with the same form.
+ *
  * `inline` is the reception desk's boxed panel under the scan field; `sheet`
  * is the same content filling a dialog (the session page), with the actions in
  * a footer band — the dialog itself is the full-screen sheet on a phone.
@@ -46,6 +67,19 @@ export type CheckInConfirmHandle = { submit: () => void };
  * `recordPayment: false` is for a role that may check in but not take money
  * (`payment.record` not granted): the method block disappears and only the
  * attendance is written, exactly what that role could do on the roster before.
+ *
+ * **Y11 (D-Y11).** Under the method, the discount line: the session's discount
+ * pre-filled, this student's own, or a **Discount** button
+ * (`PaymentDiscountControl`). While its dialog is open the panel's Enter and
+ * Escape belong to the dialog.
+ *
+ * **Y14 (D-Y14).** Under the discount, one "Bought <title> (EGP x)" row per
+ * workbook the session offers, with the copies (`WorkbookPurchaseRows`) — for
+ * a role holding `workbook.sell` as well as `payment.record`. The one confirm
+ * records the attendance payment and the sales on one transaction. A
+ * workbook that ran out in the meantime is reported after the check-in (the
+ * rest was recorded); a moved price or a workbook no longer offered refuses
+ * the confirm, refreshes the list and keeps everything else as chosen.
  */
 export function CheckInConfirmPanel({
   sessionId,
@@ -57,6 +91,11 @@ export function CheckInConfirmPanel({
   recordPayment = true,
   defaultMethodId,
   variant = "inline",
+  joinChoice = "hidden",
+  mode = "checkIn",
+  canBook = true,
+  discount,
+  workbooks = [],
   onSaved,
   onCancel,
   controlRef,
@@ -73,6 +112,16 @@ export function CheckInConfirmPanel({
   recordPayment?: boolean;
   defaultMethodId?: string | null;
   variant?: "inline" | "sheet";
+  /** Y8 — whether "Enrol in the class" is offered (hidden: enrolled, or a one-time session). */
+  joinChoice?: JoinChoice;
+  /** Y8 — `future`: a session that is not today's — book or enrol, no check-in and no money. */
+  mode?: "checkIn" | "future";
+  /** Y8 — on a future session, whether this role may book it (`approvals.manage`). */
+  canBook?: boolean;
+  /** Y11 — the session's discount and whether this role may enter one; absent = no discount line. */
+  discount?: PaymentDiscountSetup;
+  /** Y14 — the workbooks the session offers (absent or empty: no "Bought" rows). */
+  workbooks?: WorkbookOffer[];
   /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
   onSaved: (result: SessionActionState, methodId: string) => void;
   onCancel: () => void;
@@ -82,52 +131,106 @@ export function CheckInConfirmPanel({
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
 
+  const future = mode === "future";
+  const showChoice = !enrolled && joinChoice !== "hidden";
   const formRef = useRef<HTMLFormElement>(null);
   const confirming = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  // After a grade answer, a retry (a refusal further on) keeps it: the step is not shown twice.
+  const answered = useRef<GradeDecision | undefined>(undefined);
+  const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
+  const [error, setError] = useState<{ key: string; date?: string } | null>(null);
+  const [warning, setWarning] = useState<GradeWarning | null>(null);
+  const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | null>(null);
+  const [gradeChanged, setGradeChanged] = useState<GradeChanged | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  // Y11 — the discount dialog is open: Enter and Escape are its own.
+  const discountOpen = useRef(false);
 
   useImperativeHandle(controlRef, () => ({
-    // An Enter pressed while the panel is waiting is the confirm key.
+    // An Enter pressed while the panel is waiting is the confirm key — never an answer to the warning.
     submit: () => {
-      if (!confirming.current) formRef.current?.requestSubmit();
+      if (!confirming.current && !warning && !discountOpen.current) formRef.current?.requestSubmit();
     },
   }));
 
   // Escape abandons the panel — nothing was written.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) onCancel();
+      if (event.key === "Escape" && !event.defaultPrevented && !discountOpen.current) onCancel();
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [onCancel]);
 
-  function confirm(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (confirming.current) return;
+  function send(decision: GradeDecision | undefined) {
+    if (confirming.current || !formRef.current) return;
     confirming.current = true;
-    const formData = new FormData(event.currentTarget);
+    const formData = new FormData(formRef.current);
+    if (decision) formData.set("gradeDecision", decision);
     const methodId = String(formData.get("paymentMethodId") ?? "");
 
     startTransition(async () => {
       try {
-        const result = await checkInAction(IDLE_SESSION_STATE, formData);
+        const result = future
+          ? await addToFutureSessionAction(IDLE_SESSION_STATE, formData)
+          : await checkInAction(IDLE_SESSION_STATE, formData);
+        if (result.gradeChanged) {
+          setGradeChanged(result.gradeChanged);
+          answered.current = "continue";
+        }
+        if (result.error === "gradeMismatch" && result.gradeWarning) {
+          setWarning(result.gradeWarning);
+          setRefusal(null);
+          setError(null);
+          return;
+        }
+        if ((result.error === "gradeHasClasses" || result.error === "gradeNotOffered") && result.gradeWarning) {
+          setWarning(result.gradeWarning);
+          setRefusal(result.error);
+          return;
+        }
         if (result.error) {
-          setError(result.error);
+          setWarning(null);
+          setError({ key: result.error, date: result.errorDate });
+          // Y11 — the session's discount changed since this page loaded: fetch
+          // the current one, so the line (and its stamp) shows what applies now.
+          if (result.error === "sessionDiscountChanged") router.refresh();
+          // Y14 — a workbook's price moved or it is no longer offered: fetch the current list.
+          if (result.error.startsWith("workbook.")) router.refresh();
           return;
         }
         setError(null);
         onSaved(result, methodId);
       } catch {
-        setError("failed");
+        setWarning(null);
+        setError({ key: "failed" });
       } finally {
         confirming.current = false;
       }
     });
   }
 
+  function confirm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (discountOpen.current) return;
+    send(answered.current);
+  }
+
+  function answer(decision: GradeDecision) {
+    answered.current = decision;
+    send(decision);
+  }
+
   const sheet = variant === "sheet";
+  const enrolling = showChoice && joinAs === "enrol";
+  const submitLabel = future
+    ? enrolling
+      ? t("joinChoice.submitEnrol")
+      : t("joinChoice.submitBook")
+    : enrolling
+      ? t("joinChoice.submitEnrolCheckIn")
+      : t("submit");
 
   return (
     <form
@@ -142,7 +245,7 @@ export function CheckInConfirmPanel({
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="studentProfileId" value={student.id} />
 
-      <div className={cn("flex flex-col gap-4", sheet && "flex-1 overflow-y-auto px-4 py-4 sm:px-6")}>
+      <div className={cn("flex flex-col gap-4", sheet && "flex-1 gap-3 overflow-y-auto p-4")}>
         <StudentConfirmHeader
           name={student.name}
           code={student.code}
@@ -155,26 +258,77 @@ export function CheckInConfirmPanel({
           }
         />
 
-        {priceLabel ? (
-          <p className="flex items-baseline justify-between gap-3 rounded-lg bg-surface px-3 py-2 text-sm">
-            <span className="text-text-secondary">{t("sessionMode.price")}</span>
-            <span className="font-semibold tabular-nums text-text-primary">{priceLabel}</span>
-          </p>
+        {warning ? (
+          <GradeWarningStep
+            warning={warning}
+            refusal={refusal}
+            pending={pending}
+            onCancel={onCancel}
+            onContinue={() => answer("continue")}
+            onChange={() => answer("change")}
+          />
         ) : null}
 
-        <div className="flex flex-col gap-1.5">
-          {recordPayment ? (
-            <>
-              <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
-              <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultMethodId} />
-            </>
+        {/* Hidden, not unmounted, during the warning step: the choice and the method stay as chosen. */}
+        <div className={cn("flex flex-col gap-4", sheet && "gap-3", warning && "hidden")}>
+          {priceLabel && !future ? (
+            <p className="flex items-baseline justify-between gap-3 rounded-lg bg-surface px-3 py-2 text-sm">
+              <span className="text-text-secondary">{t("sessionMode.price")}</span>
+              <span className="font-semibold tabular-nums text-text-primary">{priceLabel}</span>
+            </p>
           ) : null}
-          <p className="text-xs text-text-muted">{t("statusAuto")}</p>
-        </div>
 
-        {error ? (
-          <FormMessage>{error === "failed" ? t("sessionMode.failed") : tErrors(error)}</FormMessage>
-        ) : null}
+          {showChoice ? (
+            <JoinChoiceSelector
+              value={joinAs}
+              onChange={setJoinAs}
+              future={future}
+              sessionDisabled={future && !canBook}
+              enrolDisabled={joinChoice === "noPermission"}
+            />
+          ) : null}
+
+          {future ? (
+            <p className="text-xs text-text-muted">{t("joinChoice.noMoneyHint")}</p>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              {recordPayment ? (
+                <>
+                  <span className="text-xs font-medium text-text-secondary">{t("methodLabel")}</span>
+                  <PaymentMethodSelector methods={paymentMethods} defaultMethodId={defaultMethodId} />
+                  {discount && priceLabel ? (
+                    <PaymentDiscountControl
+                      setup={discount}
+                      onDialogOpenChange={(open) => {
+                        // Closed: a tick later, so the Escape that closed it is not also the panel's.
+                        if (open) discountOpen.current = true;
+                        else setTimeout(() => (discountOpen.current = false), 0);
+                      }}
+                    />
+                  ) : null}
+                  {workbooks.length > 0 ? (
+                    <div className="mt-2">
+                      <WorkbookPurchaseRows offers={workbooks} idPrefix={`checkin-${student.id}`} />
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+              <p className="text-xs text-text-muted">{t("statusAuto")}</p>
+            </div>
+          )}
+
+          {gradeChanged ? <GradeChangedNote changed={gradeChanged} /> : null}
+
+          {error ? (
+            <FormMessage>
+              {error.key === "failed"
+                ? t("sessionMode.failed")
+                : error.key === "sessionFull" && error.date
+                  ? tErrors("sessionFullOn", { date: error.date })
+                  : tErrors(error.key)}
+            </FormMessage>
+          ) : null}
+        </div>
       </div>
 
       <div
@@ -182,7 +336,8 @@ export function CheckInConfirmPanel({
           "flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end",
           // The dialog's footer band: the device's safe area under the stacked buttons on a phone.
           sheet &&
-            "border-t border-border px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4",
+            "border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
+          warning && "hidden",
         )}
       >
         {/* A phone has no Enter key (docs/04 §14.5). */}
@@ -193,11 +348,11 @@ export function CheckInConfirmPanel({
         <Button
           id={CHECK_IN_CONFIRM_BUTTON_ID}
           type="submit"
-          disabled={pending}
+          disabled={pending || (future && !canBook && !enrolling)}
           className="h-11 w-full px-5 sm:w-auto"
         >
           {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-          {t("submit")}
+          {submitLabel}
         </Button>
       </div>
     </form>

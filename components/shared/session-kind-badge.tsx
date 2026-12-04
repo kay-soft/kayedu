@@ -9,13 +9,15 @@ import type { SessionKind } from "@/lib/session-label";
  * **Extra session** added by hand to a class (`neutral`). A session the
  * class's own schedule made shows nothing — that is the normal case.
  * Never a semantic status colour: those mean present/late/absent/upcoming.
+ * Y16 (D-Y16): a **Revision** (on a class or one-time) — `brand`, like a
+ * one-time session: it is open to anyone, not the class's own meeting.
  */
 export function SessionKindBadge({ kind, className }: { kind: SessionKind; className?: string }) {
   const t = useTranslations("Sessions.kind");
   if (kind === "class") return null;
   return (
-    <Badge variant={kind === "oneOff" ? "brand" : "neutral"} className={className}>
-      {kind === "oneOff" ? t("oneOff") : t("extra")}
+    <Badge variant={kind === "oneOff" || kind === "revision" ? "brand" : "neutral"} className={className}>
+      {t(kind)}
     </Badge>
   );
 }

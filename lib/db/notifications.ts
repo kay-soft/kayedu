@@ -18,6 +18,7 @@ import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
   REQUESTER_KINDS,
+  SELF_KINDS,
   assessmentSoonBounds,
   assessmentSoonNotice,
   WORKSPACE_SESSION_KINDS,
@@ -29,6 +30,7 @@ import { centreTimeZone } from "../scheduling.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 
 /**
@@ -522,6 +524,59 @@ export async function hiddenAssessmentNoticeIds(
     .map((notice) => notice.id);
 }
 
+// ── The school year's end (Y18, D-Y18) ─────────────────────────────────────
+
+const GRADE_YEAR_END: NotificationKind = "GRADE_YEAR_END";
+
+/**
+ * The year-end notice, computed on read (rule 12: no cron): when the reader is
+ * owed a prompt (`pendingYearPrompt`), one `GRADE_YEAR_END` row for that system
+ * and year — the unique `(userId, dedupeKey)` makes it one per year however
+ * often it is read. No `centerId`: the account grade is global. Returns the
+ * prompt so the caller's re-check needs no second read.
+ */
+export async function syncYearEndNotice(db: Db, userId: string, now: Date): Promise<YearPrompt | null> {
+  const prompt = await pendingYearPrompt(db, userId, now);
+  if (!prompt) return null;
+  const dedupeKey = dedupeKeys.gradeYearEnd(prompt.systemId, prompt.yearKey);
+  const existing = await db.notification.findUnique({
+    where: { userId_dedupeKey: { userId, dedupeKey } },
+    select: { id: true },
+  });
+  if (!existing) {
+    await notify(db as Prisma.TransactionClient, [
+      {
+        userId,
+        kind: "GRADE_YEAR_END",
+        centerId: null,
+        payload: { systemId: prompt.systemId, yearKey: String(prompt.yearKey) },
+        dedupeKey,
+      },
+    ]);
+  }
+  return prompt;
+}
+
+/**
+ * The year-end half of the read-time re-check: every `GRADE_YEAR_END` notice of
+ * the reader's that is not the prompt they are owed right now — decided (Move,
+ * Stay, or a grade they set themselves), a grade in another system, or a year
+ * that has rolled over. Hidden, never deleted.
+ */
+export async function hiddenYearEndNoticeIds(
+  db: Db,
+  userId: string,
+  prompt: YearPrompt | null,
+  options: { unreadOnly?: boolean } = {},
+): Promise<string[]> {
+  const notices = await db.notification.findMany({
+    where: { userId, kind: GRADE_YEAR_END, ...(options.unreadOnly ? { readAt: null } : {}) },
+    select: { id: true, dedupeKey: true },
+  });
+  const live = prompt ? dedupeKeys.gradeYearEnd(prompt.systemId, prompt.yearKey) : null;
+  return notices.filter((notice) => notice.dedupeKey !== live).map((notice) => notice.id);
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 /**
@@ -562,6 +617,8 @@ export function visibleWhere(userId: string, reach: NotificationReach): Prisma.N
       { kind: { in: REQUESTER_KINDS }, center: ACCESSIBLE_CENTER },
       { centerId: { in: reach.workspaceCenterIds ?? [] }, kind: { in: [...WORKSPACE_SESSION_KINDS] } },
       { centerId: { in: reach.invitationCenterIds ?? [] }, kind: WORKSPACE_INVITATION },
+      // Y2 (D-Y02): a notice about the reader's own access is always theirs.
+      { kind: { in: SELF_KINDS } },
     ],
   };
 }
@@ -659,6 +716,14 @@ export type NotificationSubjects = {
   assessments: Map<string, NotificationAssessment>;
   /** W8b: a workspace's teacher (its owner's local name there), for an invitation notice. */
   workspaceTeachers: Map<string, string>;
+  /** Y18: an education system's current names, for a year-end notice (global catalog rows). */
+  educationSystems: Map<string, { nameAr: string; nameEn: string }>;
+  /** Y21: an organization's current names, for a billing reminder (the admin's or its Owner's own). */
+  organizations: Map<string, { name: string; nameEn: string | null }>;
+  /** Y21: a premium teacher's platform name, for the admin's billing reminder. */
+  accounts: Map<string, { firstName: string; lastName: string }>;
+  /** Y22: an announcement's text, both languages — the reader's is picked at render. */
+  announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
 };
 
 /**
@@ -722,7 +787,27 @@ export async function loadNotificationSubjects(
   const invitationCenterIds = rows
     .filter((row) => row.kind === WORKSPACE_INVITATION && row.centerId)
     .map((row) => row.centerId as string);
-  const [branches, perCenter, workspaceTeachers] = await Promise.all([
+  const systemIds = [
+    ...new Set(
+      rows
+        .filter((row) => row.kind === GRADE_YEAR_END && isIdsOnlyPayload(row.kind, row.payload))
+        .map((row) => (row.payload as Record<string, string>).systemId),
+    ),
+  ];
+  // Y21: billing reminders name an organization or (the admin's) a premium teacher.
+  const payloadIds = (key: "organizationId" | "userId" | "announcementId") => [
+    ...new Set(
+      rows
+        .filter((row) => isIdsOnlyPayload(row.kind, row.payload))
+        .map((row) => (row.payload as Record<string, string>)[key])
+        .filter((value): value is string => typeof value === "string"),
+    ),
+  ];
+  const organizationIds = payloadIds("organizationId");
+  const accountIds = payloadIds("userId");
+  // Y22: an announcement notice names its announcement (KayEdu's own text).
+  const announcementIds = payloadIds("announcementId");
+  const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts, announcements] = await Promise.all([
     centerIds.length
       ? db.center.findMany({
           where: { id: { in: centerIds } },
@@ -766,6 +851,21 @@ export async function loadNotificationSubjects(
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds),
+    systemIds.length
+      ? db.catalogEducationSystem.findMany({ where: { id: { in: systemIds } }, select: { id: true, nameAr: true, nameEn: true } })
+      : Promise.resolve([]),
+    organizationIds.length
+      ? db.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true, nameEn: true } })
+      : Promise.resolve([]),
+    accountIds.length
+      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true } })
+      : Promise.resolve([]),
+    announcementIds.length
+      ? db.platformAnnouncement.findMany({
+          where: { id: { in: announcementIds } },
+          select: { id: true, titleAr: true, titleEn: true, bodyAr: true, bodyEn: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   return {
@@ -779,5 +879,9 @@ export async function loadNotificationSubjects(
     sessions: new Map(perCenter.flatMap((entry) => entry.sessions.map((row) => [row.id, row] as const))),
     assessments: new Map(perCenter.flatMap((entry) => entry.assessments.map((row) => [row.id, row] as const))),
     workspaceTeachers,
+    educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
+    organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
+    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName }])),
+    announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
   };
 }

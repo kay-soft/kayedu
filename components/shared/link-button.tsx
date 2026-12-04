@@ -23,9 +23,9 @@ import { cn } from "@/lib/utils";
  * (docs/02-architecture.md §14).
  */
 const SIZES = {
-  touch: "h-11 px-4",
-  sm: "h-9 px-3 text-[0.8rem]",
-  icon: "size-11 p-0",
+  touch: "h-11 px-4 md:dense:h-10",
+  sm: "relative h-9 px-3 text-[0.8rem] after:absolute after:inset-x-0 after:-inset-y-0.5",
+  icon: "size-11 p-0 md:dense:size-10",
 } as const;
 
 type LinkButtonProps = ComponentProps<typeof Link> & {

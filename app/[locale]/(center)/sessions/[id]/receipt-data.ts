@@ -7,7 +7,12 @@ import {
   type SessionReceiptTotals,
 } from "@/lib/db/payments";
 import { sessionChangeLog, sessionClosure, type ChangeLogEvent } from "@/lib/db/session-lifecycle";
-import { fullName } from "@/lib/identity";
+import {
+  sessionWorkbookSales,
+  sessionWorkbookTotals,
+  type SessionWorkbookTotals,
+} from "@/lib/db/session-workbooks";
+import { fullName, localName } from "@/lib/identity";
 
 /** One line of a student's "Changes during session" timeline (T5), names resolved for display. */
 export type ReceiptChangeEvent =
@@ -77,11 +82,50 @@ export type ReceiptRefund = {
   reason: string;
 };
 
+/** Y11 — a discounted payment, as the receipt lists it (D-Y11 item 8). */
+export type ReceiptDiscount = {
+  paymentId: string;
+  studentName: string;
+  price: number;
+  discount: number;
+  centerPart: number;
+  teacherPart: number;
+  amount: number;
+  refunded: boolean;
+};
+
 /** A PRESENT/LATE attendee with no payment (SEC-07). */
 export type ReceiptUnpaid = {
   attendeeId: string;
   studentName: string;
   status: "PRESENT" | "LATE";
+};
+
+/**
+ * Y14 (D-Y14 item 4) — a workbook sale made at the session, as the receipt's
+ * Workbooks section lists it: who bought what, the copies, the amount and the
+ * two frozen shares. A voided one is listed, marked, and outside every total.
+ */
+export type ReceiptWorkbookSale = {
+  saleId: string;
+  workbookId: string;
+  title: string;
+  /** The buying student's profile (the roster row's badge); null for a walk-in. */
+  studentProfileId: string | null;
+  /** The student's name at this branch; null for a walk-in (then `buyerName`, if one was typed). */
+  studentName: string | null;
+  buyerName: string | null;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  centerShare: number;
+  teacherShare: number;
+  voided: boolean;
+};
+
+export type ReceiptWorkbooks = {
+  lines: ReceiptWorkbookSale[];
+  totals: SessionWorkbookTotals;
 };
 
 export type SessionReceiptView = {
@@ -91,6 +135,9 @@ export type SessionReceiptView = {
   voids: ReceiptVoid[];
   refunds: ReceiptRefund[];
   unpaid: ReceiptUnpaid[];
+  discounts: ReceiptDiscount[];
+  /** Y14 — the workbooks sold at this session; apart from the attendance money. */
+  workbooks: ReceiptWorkbooks;
 };
 
 /**
@@ -112,11 +159,13 @@ export async function loadSessionReceiptView(
     closedBy: string | null;
   },
 ): Promise<SessionReceiptView> {
-  const [totals, closure, changes, lines] = await Promise.all([
+  const [totals, closure, changes, lines, workbookLines, workbookTotals] = await Promise.all([
     sessionReceiptTotals(prisma, centerId, session.id),
     sessionClosure(prisma, centerId, session),
     sessionChangeLog(prisma, centerId, session.id),
     sessionReceiptLines(prisma, centerId, session.id),
+    sessionWorkbookSales(prisma, centerId, session.id),
+    sessionWorkbookTotals(prisma, centerId, session.id),
   ]);
 
   return {
@@ -154,5 +203,23 @@ export async function loadSessionReceiptView(
       studentName: fullName(line.studentName),
       status: line.status,
     })),
+    discounts: lines.discounts.map((line) => ({ ...line, studentName: fullName(line.studentName) })),
+    workbooks: {
+      lines: workbookLines.map((line) => ({
+        saleId: line.saleId,
+        workbookId: line.workbookId,
+        title: line.title,
+        studentProfileId: line.studentProfileId,
+        studentName: line.student ? fullName(localName(line.student, line.student.user)) : null,
+        buyerName: line.buyerName,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        amount: line.amount,
+        centerShare: line.centerShare,
+        teacherShare: line.teacherShare,
+        voided: line.voided,
+      })),
+      totals: workbookTotals,
+    },
   };
 }

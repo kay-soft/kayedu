@@ -66,14 +66,18 @@
       "open": "Pick a time",
       "hours": "Hour",
       "minutes": "Minute",
-      "quickMinutes": "Quick minutes",
       "period": "AM / PM",
       "am": "AM",
       "pm": "PM",
-      "done": "Done",
       "invalid": "Enter a time like 4:30 PM or 16:30.",
       "outOfRange": "That isn't a valid time — use 1–12 with AM/PM, or 00–23.",
-      "endAfterStart": "The end time must be after the start time."
+      "endAfterStart": "The end time must be after the start time.",
+      "taken": "taken",
+      "someDates": "clashes on {count, plural, one {# date} other {# dates}}",
+      "chosenTaken": "{time} is taken",
+      "chosenSomeDates": "{time} clashes on {count, plural, one {# date} other {# dates}}",
+      "legendTaken": "Red: taken in this room or by this teacher",
+      "legendSomeDates": "Amber: clashes with single sessions on some dates"
     },
     "toast": {
       "close": "Dismiss notification",
@@ -86,10 +90,13 @@
     "errorSummary": {
       "title": "{count, plural, one {# field needs} other {# fields need}} attention.",
       "first": "Go to the first"
-    }
+    },
+    "cancel": "Cancel"
   },
   "Shell": {
     "productName": "KayEdu",
+    "logoAlt": "KayEdu logo",
+    "poweredBy": "Powered by KayEdu",
     "primaryNav": "Primary navigation",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
@@ -139,7 +146,15 @@
     "adminPlace": "The whole platform",
     "assistant": "Assistant",
     "assistantOf": "Assistant of {teacher}",
-    "assistantPlace": "Acting for this teacher"
+    "assistantPlace": "Acting for this teacher",
+    "default": "Default",
+    "setDefault": "Set as default",
+    "removeDefault": "Remove default",
+    "setDefaultFor": "Set as default: {name}",
+    "removeDefaultFor": "Remove default: {name}",
+    "defaultSet": "{name} is now your default view",
+    "defaultRemoved": "Default view removed",
+    "defaultUnavailable": "That view isn't available any more."
   },
   "NavGroups": {
     "frontDesk": "Front desk",
@@ -168,6 +183,9 @@
     "platform": "Platform",
     "catalog": "Catalog",
     "premium": "Teachers",
+    "users": "Users",
+    "owners": "Owners",
+    "watch": "Watch",
     "settings": "Settings",
     "calendar": "Calendar",
     "profile": "Profile",
@@ -176,7 +194,11 @@
     "requests": "Requests",
     "overview": "Overview",
     "workspaces": "Workspaces",
-    "earnings": "Earnings"
+    "earnings": "Earnings",
+    "workbooks": "Workbooks",
+    "myClasses": "My classes",
+    "billing": "Billing",
+    "announcements": "Announcements"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -208,6 +230,9 @@
       "firstNamePlaceholder": "e.g. Mona",
       "lastNamePlaceholder": "e.g. Kamel"
     },
+    "guest": {
+      "link": "Continue as guest"
+    },
     "login": {
       "title": "Sign in",
       "subtitle": "One KayEdu account, every branch you belong to.",
@@ -235,7 +260,10 @@
           "label": "Teacher",
           "hint": "Teach at one or more branches."
         }
-      }
+      },
+      "joining": "You're joining {branch} as {role}",
+      "inviteSubtitle": "Create your account to accept the invitation.",
+      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -280,7 +308,11 @@
       "signIn": "I already have an account",
       "signedInAs": "You are signed in as {email}.",
       "expiresAt": "This invitation expires on {date}.",
-      "goToLogin": "Go to sign in"
+      "goToLogin": "Go to sign in",
+      "accepting": "Accepting your invitation…",
+      "accepted": "Invitation accepted. Opening your branch…",
+      "acceptedToast": "You're now {role} at {branch}",
+      "signOutAndContinue": "Sign out and continue"
     },
     "errors": {
       "required": "This field is required.",
@@ -333,6 +365,27 @@
         "body": "This email address is already in use by another account.",
         "next": "Sign in with your existing account, or contact your branch for help."
       }
+    },
+    "sessionEnded": {
+      "signedOutEverywhere": "You were signed out because this account was signed out of all other devices.",
+      "passwordChanged": "You were signed out because this account's password was changed.",
+      "removedByAdmin": "You were signed out by the platform administrator."
+    },
+    "suspended": {
+      "title": "Your account is suspended",
+      "description": "You can't use KayEdu with this account right now.",
+      "reasonLabel": "Reason",
+      "contact": "Contact KayEdu if you think this is a mistake or to ask about it.",
+      "signOut": "Sign out"
+    },
+    "forcedPassword": {
+      "title": "Choose a new password",
+      "description": "You signed in with a temporary password. Choose your own password to continue.",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm new password",
+      "submit": "Save and continue",
+      "submitting": "Saving…",
+      "signOut": "Sign out"
     }
   },
   "Staff": {
@@ -408,7 +461,12 @@
       "branchRevoked": "Access to {branch} removed."
     },
     "copyFailed": "Couldn't copy. Select the link and copy it.",
-    "inviteCreatedForBranch": "Invitation created for {branch}. Share the link below — it appears in {branch}'s pending invitations."
+    "inviteCreatedForBranch": "Invitation created for {branch}. Share the link below — it appears in {branch}'s pending invitations.",
+    "remove": "Remove",
+    "removeConfirm": {
+      "title": "Remove {name} from {branch}?",
+      "body": "{name} leaves Users & roles at {branch} and every staff list. Their history stays: audit entries, payments and settlements still show their name. To bring them back, invite the same email again."
+    }
   },
   "People": {
     "fields": {
@@ -486,7 +544,25 @@
       "promotionExpired": "This promotion is past its undo period.",
       "promotionAlreadyUndone": "This promotion was already undone.",
       "tooManyStudents": "That is more students than one promotion can carry.",
-      "accountGradeNotOffered": "This branch does not offer the grade on the student's account."
+      "accountGradeNotOffered": "This branch does not offer the grade on the student's account.",
+      "promotionNoNextGrade": "That grade is the last of its education system — there is no next grade to promote to.",
+      "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again."
+    },
+    "listFilters": {
+      "open": "Filters",
+      "title": "Filter the list",
+      "done": "Done",
+      "reset": "Reset filters",
+      "status": "Status",
+      "statusActive": "Active",
+      "statusInactive": "Inactive",
+      "statusAll": "All",
+      "grade": "Grade",
+      "allGrades": "All grades",
+      "taughtSubject": "Subject taught here",
+      "taughtGrade": "Grade taught here",
+      "allSubjects": "All subjects",
+      "currentOnly": "Current classes only"
     }
   },
   "Teachers": {
@@ -579,7 +655,10 @@
     "photo": {
       "title": "Photo",
       "description": "Shown on this teacher's page, on class cards and on the public pages. The teacher can also set it from their portal."
-    }
+    },
+    "clearFilters": "Clear filters",
+    "noFilterMatches": "No teachers match these filters.",
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher."
   },
   "Students": {
     "title": "Students",
@@ -627,14 +706,12 @@
       "description": "Move students from one grade to the next. You see who moves before anything changes, you can leave students out, and you can undo it for {days} days.",
       "open": "Promote students",
       "backToStudents": "Back to students",
-      "chooseTitle": "Choose the grades",
-      "chooseDescription": "Pick the grade students are in now and the grade they move to.",
+      "chooseTitle": "Choose the grade",
+      "chooseDescription": "Pick the grade students are in now. They move to the next grade of its education system.",
       "from": "From grade",
       "to": "To grade",
       "chooseGrade": "Choose a grade",
-      "preview": "Preview",
       "needsGrades": "Add at least two grades in settings before promoting.",
-      "sameGrade": "Choose a different grade to promote to.",
       "previewTitle": "Moving from {from} to {to}",
       "previewDescription": "Every active student in the From grade is ticked. Untick anyone who stays where they are.",
       "noStudents": "No active students are in {from}.",
@@ -667,7 +744,15 @@
       "undoConfirm": "Undo promotion",
       "undoDone": "{reverted, plural, one {# student put back} other {# students put back}}. {skipped, plural, =0 {} one {# was left as it is.} other {# were left as they are.}}",
       "bannerTitle": "Promotion on {date}: {from} → {to}, {count, plural, one {# student} other {# students}}",
-      "bannerHint": "You can undo it until {date}."
+      "bannerHint": "You can undo it until {date}.",
+      "toFixedHint": "The To grade is always the next grade in the catalog's order — students move one year at a time.",
+      "lastGrade": "{from} is the last grade of its education system, so there is no next grade to promote to.",
+      "nextNotOffered": "The next grade, {to}, isn't offered at this branch, so these students can't be promoted yet. Add it in Settings → Academic catalog first.",
+      "confirmTitle": "Promote these students?",
+      "confirmSentence": "Move {count, plural, one {# student} other {# students}} from {from} to {to} at {branch}. Their enrolments stay. You can undo this for {days} days.",
+      "checkedList": "I've checked this list",
+      "confirmYes": "Promote",
+      "confirmBack": "Back to the list"
     },
     "photo": {
       "title": "Photo",
@@ -701,7 +786,7 @@
       "blocked": "blocked from this class",
       "consecutiveAbsentAlert": "{className}: absent {count} times in a row.",
       "leftByStudent": "Left {className} on {date}, by the student.",
-      "emptyHint": "Enrol them in a class from the class page and it will show here."
+      "emptyHint": "Enrol them in a class below, or from the class page, and it will show here."
     },
     "blockedBy": {
       "title": "Blocked by",
@@ -746,6 +831,17 @@
       "says": "Account says: {grade}",
       "use": "Use account grade",
       "notOffered": "This branch does not offer that grade."
+    },
+    "subtitleFilters": "{count, plural, =0 {No students match these filters.} one {# student matches these filters.} other {# students match these filters.}}",
+    "clearFilters": "Clear filters",
+    "noFilterMatches": "No students match these filters.",
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active student.",
+    "enrol": {
+      "title": "Enrol in a class",
+      "classLabel": "Class",
+      "placeholder": "Choose a class",
+      "submit": "Enrol",
+      "none": "Every active class here already has this student, or there are none."
     }
   },
   "Classes": {
@@ -819,7 +915,17 @@
       "seatLimitValue": "{count} seats",
       "seatLimitUnlimited": "No limit — a room has no capacity set",
       "seatLimitNoRoom": "Choose a room first",
-      "seatLimitHint": "From the rooms above. Enrolled students and confirmed bookings share it."
+      "seatLimitHint": "From the rooms above. Enrolled students and confirmed bookings share it.",
+      "overCapacity": "Allow more students than the room holds",
+      "overCapacityHint": "For a class that brings extra chairs or regularly runs fuller than the room. Seats past the room's capacity are flagged in amber, never refused below the maximum.",
+      "maxStudents": "Maximum students",
+      "maxStudentsHint": "At least {count} (what the rooms hold), or 0 for no limit.",
+      "maxStudentsHintNoRoom": "0 for no limit.",
+      "maxStudentsNone": "No limit",
+      "seatLimitOver": "{count} students · the rooms hold {room}",
+      "seatLimitOverUnlimited": "No limit · the rooms hold {room}",
+      "overRoomCapacity": "{enrolled} of {seats} seats — over the room's capacity",
+      "overRoomShort": "over the room's capacity"
     },
     "context": {
       "title": "Key facts",
@@ -901,15 +1007,54 @@
       "assessments": "{count, plural, one {# exam or homework} other {# exams and homework}}"
     },
     "holidays": {
-      "title": "Holiday calendar",
-      "description": "Dates no class meets on. Adding one also removes that day's untouched sessions.",
+      "button": "Holidays",
+      "title": "Holidays",
+      "description": "Dates no class meets on. Adding one cancels that day's sessions; removing it can bring them back.",
+      "close": "Close",
+      "marked": "holiday",
+      "listTitle": "Holidays",
       "empty": "No holidays added yet.",
-      "date": "Date",
-      "name": "Name",
+      "emptyHint": "Pick a date in the calendar to add one.",
+      "past": "Past",
+      "addTitle": "Add a holiday",
+      "pickDate": "Pick a date in the calendar.",
+      "alreadyHoliday": "{date} is already a holiday.",
+      "name": "Note",
       "namePlaceholder": "e.g. Eid al-Fitr",
-      "add": "Add holiday",
+      "review": "Add holiday",
       "remove": "Remove holiday",
-      "emptyHint": "A date added here is skipped by every class, and that day's untouched sessions are removed."
+      "removeLabel": "Remove the holiday on {date}",
+      "back": "Back",
+      "addConfirmTitle": "Add a holiday on {date}?",
+      "cancelsSessions": "{count, plural, =0 {No sessions are scheduled on this date.} one {This cancels # session:} other {This cancels # sessions:}}",
+      "bookingsCancelled": "{count, plural, one {# single-session booking is} other {# single-session bookings are}} cancelled with them. Enrolled students and bookers are told.",
+      "keptStarted": "{count, plural, one {# session on this date has already started — cancel it by hand if needed} other {# sessions on this date have already started — cancel them by hand if needed}}",
+      "keptReasonStarted": "Started",
+      "keptReasonRecords": "Has attendance or payments",
+      "confirmAdd": "{count, plural, =0 {Add holiday} one {Add holiday and cancel # session} other {Add holiday and cancel # sessions}}",
+      "added": "{count, plural, =0 {Holiday added.} one {Holiday added — # session cancelled.} other {Holiday added — # sessions cancelled.}}",
+      "addedKept": "{count, plural, one {# session that day was left as it was.} other {# sessions that day were left as they were.}}",
+      "restoreTitle": "{count, plural, one {Restore this session?} other {Restore these # sessions?}}",
+      "restoreDescription": "Removing the holiday on {date}. These are the sessions it cancelled that are still ahead.",
+      "clashes": "Clashes",
+      "restoreConfirm": "I understand, restore anyway",
+      "restoreDenyHint": "This branch does not allow double-booking, so the sessions that clash stay cancelled.",
+      "keptOther": "{count, plural, one {# session it cancelled can't come back — it changed since, has started, falls in a pause, or its class ended.} other {# sessions it cancelled can't come back — they changed since, have started, fall in a pause, or their class ended.}}",
+      "bookingsNotRestored": "Bookings are not restored; students can book again.",
+      "restore": "{count, plural, one {Restore # session} other {Restore # sessions}}",
+      "keepCancelled": "Keep cancelled",
+      "removeTitle": "Remove the holiday on {date}?",
+      "removePast": "It is in the past, so only the holiday is removed.",
+      "removeNothing": "None of the sessions it cancelled can come back; they stay cancelled.",
+      "removeConfirm": "Remove holiday",
+      "removed": "{count, plural, =0 {Holiday removed.} one {Holiday removed — # session restored.} other {Holiday removed — # sessions restored.}}",
+      "removedKept": "{count, plural, one {# session stays cancelled.} other {# sessions stay cancelled.}}",
+      "kind": {
+        "class": "Class session",
+        "extra": "Extra session",
+        "oneOff": "One-time session",
+        "revision": "Revision"
+      }
     },
     "roster": {
       "title": "Roster",
@@ -956,7 +1101,7 @@
       "duplicateDate": "That date is already on the holiday calendar.",
       "scheduleConflict": "This branch denies double-booked slots. Choose a different day, time or teacher.",
       "classInUse": "This class has already run or has students, so it cannot be deleted. Deactivate it instead.",
-      "classFull": "This class is full — every seat in its room is taken. Move it to a bigger room or combine another room with it.",
+      "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "alreadyEnrolled": "This student is already enrolled in this class.",
       "studentBlocked": "This student is blocked from this class or teacher.",
       "alreadyBlocked": "This student is already blocked from this class.",
@@ -979,7 +1124,21 @@
       "invalidBookingMode": "Choose how single sessions can be booked.",
       "invalidBookingSeats": "Enter a whole number from 1 to 1000, or leave it empty.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
-      "subjectNotInGrade": "This subject isn’t offered for that grade here. Pick a subject listed under the grade."
+      "subjectNotInGrade": "This subject isn’t offered for that grade here. Pick a subject listed under the grade.",
+      "maxStudentsBelowRoom": "The maximum must be at least what the rooms hold, or 0 for no limit.",
+      "invalidMaxStudents": "Enter a whole number from 0 to 10,000.",
+      "gradeMismatch": "Check the student's grade first.",
+      "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
+      "gradeNotOffered": "That grade isn't offered at this branch.",
+      "notPending": "This request was already decided.",
+      "alreadyTeacher": "They already teach at this branch.",
+      "matchGone": "That account no longer exists.",
+      "matchFound": "That account no longer exists.",
+      "contactConflict": "That contact belongs to someone else.",
+      "contactInUse": "That contact belongs to someone else.",
+      "staffMember": "They hold another role at this branch.",
+      "privilegedPerson": "That account can't be added as a teacher.",
+      "rateLimited": "Too many attempts. Try again later."
     },
     "emptyHint": "A class pairs a teacher, a subject, a period and a weekly schedule. Add the first one and its sessions are created for the whole period.",
     "noMatchesHint": "Clear a filter to see the rest of this branch's classes.",
@@ -990,11 +1149,13 @@
     "sections": {
       "basics": "Basics",
       "teacher": "Teacher",
+      "teacherRooms": "Teacher & rooms",
       "rooms": "Room(s)",
       "schedule": "Weekly schedule",
       "scheduleHint": "Each row creates a session every week of the class period. A clash with the teacher or a room shows right here.",
       "pricing": "Pricing & branch cut",
       "attendance": "Attendance",
+      "attendanceJoining": "Attendance & joining",
       "joining": "Joining",
       "joiningHint": "How students join this class online: enrolling in the whole class, or attending one session. Walk-ins at the desk are not affected."
     },
@@ -1017,6 +1178,13 @@
       "showingCover": "The card shows this cover.",
       "showingTeacher": "No cover — the card shows the teacher's photo at this branch.",
       "showingGenerated": "No cover and no teacher photo — the card keeps its usual look."
+    },
+    "request": {
+      "title": "Approve class request",
+      "description": "Edit anything the teacher proposed, then save — this creates the class and approves the request.",
+      "submit": "Create class and approve",
+      "teacherMember": "Teaches at this branch",
+      "teacherNew": "New to this branch — saving also adds them here as a trusted teacher."
     }
   },
   "RoomSets": {
@@ -1034,16 +1202,17 @@
       "warnTitle": "This double-books a room or a teacher",
       "denyTitle": "This branch does not allow double-booking",
       "denyHint": "Choose another day, time, room or teacher.",
-      "roomOnDate": "{room} is already booked by {className}, {time} on {date}",
-      "roomWeekly": "{room} is already booked by {className}, {time} every {day}",
-      "roomPlain": "{room} is already booked by {className}",
-      "teacherOnDate": "{teacher} is already teaching {className}, {time} on {date}",
-      "teacherWeekly": "{teacher} is already teaching {className}, {time} every {day}",
-      "teacherPlain": "{teacher} is already teaching {className}",
+      "roomOnDate": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} on {date}",
+      "roomWeekly": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} every {day}",
+      "roomPlain": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}",
+      "teacherOnDate": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}, {time} on {date}",
+      "teacherWeekly": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}, {time} every {day}",
+      "teacherPlain": "{teacher} is already teaching <link>{className}</link>{withRoom, select, yes { in {bookedRoom}} other {}}",
       "unknownRoom": "A room",
       "unknownTeacher": "The teacher",
       "confirm": "I understand, create anyway",
-      "confirmHint": "The double-booking is saved and recorded in the audit log."
+      "confirmHint": "The double-booking is saved and recorded in the audit log.",
+      "opensInNewTab": "(opens in a new tab)"
     }
   },
   "Sessions": {
@@ -1126,7 +1295,8 @@
       "booked": "Booked",
       "voidHelp": "Cancels a payment that shouldn't exist (wrong student, wrong amount, entered twice). No money is given back.",
       "refundHelp": "Records that the student was paid back. Shows on the Refunds page.",
-      "reversalResets": "The student goes back to Not arrived and can check in again."
+      "reversalResets": "The student goes back to Not arrived and can check in again.",
+      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too."
     },
     "addAttendee": {
       "title": "Add a student",
@@ -1137,7 +1307,10 @@
       "registerNew": "Register a new student",
       "add": "Add to session",
       "cancel": "Cancel",
-      "linkAsStudent": "Link this person and add to the session"
+      "linkAsStudent": "Link this person and add to the session",
+      "futureHint": "This session hasn't happened yet: book this one session for a student, or enrol them in the class.",
+      "oneOffFuture": "Students are added to a one-time session on its day, at check-in.",
+      "revisionFuture": "A revision is open to anyone: before its day you can book a student into it (no money is taken); on the day, anyone can be checked in."
     },
     "context": {
       "title": "Session"
@@ -1217,11 +1390,31 @@
       "voidsTitle": "Voided payments",
       "voidMeta": "Voided {time} by {name}",
       "refundsTitle": "Refunds",
-      "refundMeta": "Refunded {time} by {name}"
+      "refundMeta": "Refunded {time} by {name}",
+      "gross": "Gross (full prices)",
+      "discountsBranch": "Discounts borne by the branch",
+      "discountsTeacher": "Discounts borne by the teacher",
+      "discountsYouBore": "Discounts you bore",
+      "discountsTitle": "Discounts",
+      "discountLine": "Price {price} · discount {discount} · collected {collected}",
+      "discountBorneBranch": "Borne by the branch",
+      "discountBorneTeacher": "Borne by the teacher",
+      "discountBorneSplit": "Split: branch {branch}, teacher {teacher}",
+      "discountRefunded": "refunded since",
+      "workbooksTitle": "Workbooks",
+      "workbooksApart": "Sold at this session. Separate from the attendance money above.",
+      "workbookWalkIn": "Walk-in",
+      "workbookLine": "{title} × {quantity} at {price}",
+      "workbookVoided": "Voided — not counted",
+      "workbooksCollected": "Workbooks collected ({copies, plural, one {# copy} other {# copies}})",
+      "workbooksBranchShare": "Workbooks — branch share",
+      "workbooksTeacherShare": "Workbooks — teacher share",
+      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})"
     },
     "settlement": {
-      "status": "Settlement: {status}",
-      "notClosedHint": "The teacher's share can be settled once the session is ended."
+      "notClosedHint": "The teacher's share can be settled once the session is ended.",
+      "paid": "Teacher paid {amount} on {date}.",
+      "notSettled": "The teacher's share, {amount}, hasn't been paid yet."
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",
@@ -1289,7 +1482,48 @@
       "zeroPriceNeedsConfirmation": "This session is free (0 EGP). Tick the box to confirm that is intended.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — pick another time.",
       "subjectNotInGrade": "This subject isn’t offered for that grade here. Pick a subject listed under the grade.",
-      "branchPaused": "This branch is paused — no check-ins or new sessions until the pause ends. Contact KayEdu to change it."
+      "branchPaused": "This branch is paused — no check-ins or new sessions until the pause ends. Contact KayEdu to change it.",
+      "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
+      "sessionFullOn": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
+      "sessionFull": "This session is full — every seat is taken.",
+      "bookingSeatsFull": "Every single-session seat of this session is taken.",
+      "alreadyEnrolled": "This student is already enrolled in this class.",
+      "alreadyBooked": "This student already has a booking or a request for this session.",
+      "alreadyCheckedIn": "This student is already checked in to this session.",
+      "classInactive": "This class is deactivated. Reactivate it before enrolling students.",
+      "sessionUnavailable": "This session has started, ended or been cancelled, so it can't be booked any more.",
+      "studentInactive": "This student is deactivated at this branch.",
+      "noClass": "A one-time session has no class to enrol in.",
+      "oneOffNotToday": "Students are added to a one-time session on its day, at check-in.",
+      "gradeMismatch": "Check the student's grade first.",
+      "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
+      "gradeNotOffered": "That grade isn't offered at this branch.",
+      "notPending": "This request was already decided.",
+      "alreadyTeacher": "They already teach at this branch.",
+      "oneOffRequired": "Fill in the one-time session's title and price.",
+      "matchFound": "That account no longer exists.",
+      "staffMember": "They hold another role at this branch.",
+      "privilegedPerson": "That account can't be added as a teacher.",
+      "invalidDiscount": "Enter a whole percent from 1 to 100, or an amount above 0.",
+      "discountExceedsPrice": "The discount is more than the price.",
+      "invalidSplit": "The branch's part must be an amount from 0 up to the discount.",
+      "discountExceedsShare": "That side's share is smaller than its part of the discount. Choose another bearer or a smaller discount.",
+      "sessionDiscountChanged": "This session's discount just changed. The form now shows the current one — check it and confirm again.",
+      "discountReasonRequired": "Give a reason for the discount.",
+      "workbook": {
+        "priceChanged": "A workbook's price changed while this was open. Its row now shows the new price: check it and confirm again. Nothing was recorded.",
+        "invalidQuantity": "Enter a whole number of copies, at least 1, for each ticked workbook.",
+        "amountTooLarge": "That workbook sale is too large to record in one go.",
+        "tooMany": "Tick at most 10 workbooks at once.",
+        "outOfStock": "That workbook is out of stock.",
+        "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
+        "methodRequired": "Choose a payment method to sell a workbook."
+      },
+      "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
+      "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
+      "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
+      "invalidBookingMode": "Pick how online booking works.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1311,7 +1545,8 @@
     },
     "kind": {
       "oneOff": "One-time",
-      "extra": "Extra session"
+      "extra": "Extra session",
+      "revision": "Revision"
     },
     "newSession": {
       "button": "New session",
@@ -1339,11 +1574,38 @@
         "session": "Session",
         "teacher": "Teacher",
         "when": "Date & time",
+        "whenWhere": "Date, time & rooms",
         "rooms": "Room(s)",
-        "money": "Price & branch cut"
+        "money": "Price & branch cut",
+        "revision": "Revision"
       },
       "zeroPriceConfirm": "I understand this session is free",
-      "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free."
+      "zeroPriceHint": "Nobody can be charged for it. The session and its receipt are marked as free.",
+      "request": {
+        "title": "Approve session request",
+        "description": "Edit anything the teacher proposed, then save — this creates the session and approves the request.",
+        "submit": "Create session and approve",
+        "extraOn": "Extra session on {class}",
+        "oneOff": "One-time session"
+      },
+      "revision": {
+        "label": "This is a revision",
+        "hint": "An optional session anyone can book online — enrolled students aren't expected and nobody is marked absent.",
+        "seatLimit": "Seats",
+        "seatLimitHint": "Leave blank to use what the rooms hold. Can be more than the rooms (a hall).",
+        "bookingMode": "Online booking",
+        "modes": {
+          "INSTANT": "Instant",
+          "APPROVAL": "Needs approval",
+          "OFF": "Off"
+        },
+        "cap": "Most bookings online",
+        "capHint": "Optional — leave blank for no limit beyond the seats.",
+        "price": "Price for this revision (EGP)",
+        "priceHint": "Leave blank to charge the class's price.",
+        "classNote": "The branch's cut is the class's; change it for this session on its page after saving.",
+        "oneOffNote": "Its price and branch cut are set under Price below."
+      }
     },
     "deleteSession": {
       "button": "Delete session",
@@ -1375,7 +1637,17 @@
     },
     "movedFrom": "Moved from {date}, {time}",
     "movedTo": "Moved to {date}, {time}",
-    "slot": "{date}, {time}"
+    "slot": "{date}, {time}",
+    "workbooks": {
+      "title": "Workbooks",
+      "description": "What this session sells. Students can buy one when they check in."
+    },
+    "revisionInfo": {
+      "seats": "{count, plural, one {# seat} other {# seats}}",
+      "seatsRooms": "Seats: what the rooms hold",
+      "booking": "Online booking: {mode}",
+      "cap": "at most {count} booked online"
+    }
   },
   "Reception": {
     "title": "Reception Desk",
@@ -1424,7 +1696,9 @@
       "startAttending": "Start attending",
       "attending": "Attending now",
       "viewReceipt": "View receipt",
-      "endNotStarted": "You can end this session once it has started."
+      "endNotStarted": "You can end this session once it has started.",
+      "seats": "Seats",
+      "overRoomCapacity": "{count} of {seats} seats — over the room's capacity"
     },
     "scan": {
       "notFound": "No student found for that code. Search by name, or register them.",
@@ -1469,6 +1743,36 @@
       "print": "Print",
       "close": "Close",
       "opensInNewTab": "(opens in a new tab)"
+    },
+    "joinChoice": {
+      "label": "How they join",
+      "session": "This session only",
+      "enrol": "Enrol in the class",
+      "sessionHint": "Checked in as a drop-in for today only.",
+      "sessionFutureHint": "Books this one session for them — no payment now; they pay at the desk on the day.",
+      "enrolHint": "Enrols them in the class from today, then checks them in.",
+      "enrolFutureHint": "Enrols them in the class — every session of it is theirs from now on.",
+      "enrolNoPermission": "Enrolling needs the Manage classes permission.",
+      "sessionNoPermission": "Booking a single session needs the Approvals permission.",
+      "noMoneyHint": "Nothing is paid now — the session's price is paid at the desk on the day.",
+      "submitEnrolCheckIn": "Enrol and check in",
+      "submitBook": "Book this session",
+      "submitEnrol": "Enrol",
+      "doneEnrolledCheckedIn": "{name} enrolled in the class and checked in — {status}.",
+      "doneBooked": "{name} is booked for this session.",
+      "doneEnrolled": "{name} enrolled in the class."
+    },
+    "gradeWarning": {
+      "title": "Is this the right student?",
+      "body": "{hasBranch, select, yes {{name} is in {branch} here} other {{name} has no grade on file here}} ({hasAccount, select, yes {their account says {account}} other {no grade on their account}}). This {kind, select, class {class} other {session}} is {target}. Is this the right student?",
+      "cancel": "Cancel",
+      "continue": "Continue anyway",
+      "change": "Change their grade here to {grade} and continue",
+      "hasClasses": "{name}'s grade can't be changed here while they are enrolled in classes of their current grade:",
+      "hasClassesHint": "Remove them from those classes first, or continue without changing their grade.",
+      "notOffered": "{grade} isn't offered at this branch, so the grade can't be changed to it. Continue without changing it, or cancel.",
+      "changed": "{name}'s grade here was changed.",
+      "changedAskAccount": "{name}'s grade here was changed. Ask {name} to update their own grade in Account → Study details."
     }
   },
   "Analytics": {
@@ -1487,7 +1791,8 @@
       "net": "Net",
       "avgPerPayment": "Average per payment",
       "avgPerDay": "Average per day",
-      "branchWide": "Branch-wide — expenses are not split by teacher."
+      "branchWide": "Branch-wide — expenses are not split by teacher.",
+      "netWithWorkbooks": "Includes the branch share of workbook sales."
     },
     "users": {
       "title": "People",
@@ -1528,7 +1833,27 @@
       "badge": "Whole Management — {organization}"
     },
     "zeroHint": "No activity in this range",
-    "auditLink": "Audit trail"
+    "auditLink": "Audit trail",
+    "discounts": {
+      "title": "Discounts",
+      "description": "{count, plural, one {# discounted payment} other {# discounted payments}} in this period. Collected and the shares above are already net of them.",
+      "total": "Discounts given",
+      "gross": "At full price: {amount}",
+      "branch": "Borne by the branch",
+      "teacher": "Borne by teachers",
+      "byStaffTitle": "By who gave them",
+      "byStaffHint": "The staff member who recorded each discounted payment.",
+      "unknownStaff": "Former staff member",
+      "staffCount": "{count, plural, one {# payment} other {# payments}}",
+      "staffParts": "Branch bore {branch} · teachers bore {teacher}"
+    },
+    "workbooks": {
+      "title": "Workbooks",
+      "description": "{count, plural, one {# copy} other {# copies}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
+      "total": "Workbook sales",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share"
+    }
   },
   "Expenses": {
     "title": "Expenses",
@@ -1565,8 +1890,11 @@
       "addTitle": "Add a category",
       "addDescription": "Categories group expenses for reporting.",
       "listTitle": "Categories",
-      "listDescription": "Deactivate a category still referenced by expenses instead of deleting it.",
+      "listDescription": "Rename a category, or deactivate it to take it out of the expense form. Only a category no expense uses can be deleted.",
       "empty": "No categories yet.",
+      "button": "Categories",
+      "close": "Close",
+      "rename": "Rename",
       "fields": {
         "name": "Name"
       }
@@ -1581,7 +1909,8 @@
       "tooLong": "This value is too long.",
       "alreadyVoided": "This expense was already voided.",
       "futureDate": "An expense can't be dated in the future.",
-      "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first."
+      "beforeWindow": "That date is older than this branch can see. Ask the owner to widen the visibility window first.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
     "emptyHint": "Record what the branch spends and it is subtracted from the centre's share in Analytics.",
     "clearFilters": "Clear filters",
@@ -1602,7 +1931,8 @@
       "sessionRequests": "Session requests",
       "enrolments": "Enrolments",
       "bookings": "Session bookings",
-      "accountClaims": "Account claims"
+      "accountClaims": "Account claims",
+      "scheduleChanges": "Schedule changes"
     },
     "pageCapped": "Showing {shown} of {total}. Resolve some to see the rest.",
     "title": "Approvals",
@@ -1635,7 +1965,8 @@
         "date": "Date"
       },
       "emptyHint": "When a teacher asks for an extra session on a class they already teach, it appears here.",
-      "headline": "Wants an extra session"
+      "headline": "Wants an extra session",
+      "revisionMark": "Revision"
     },
     "reservations": {
       "title": "Class reservations",
@@ -1652,9 +1983,9 @@
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
       "notFound": "That request no longer exists.",
-      "notPending": "That request has already been resolved.",
+      "notPending": "This request was already decided.",
       "studentBlocked": "This student cannot be enrolled in this class.",
-      "classFull": "This class is full — every seat in its room is taken. Move it to a bigger room or combine another room with it.",
+      "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "classNotFound": "The class this request was for no longer exists or has been deactivated.",
       "conflict": "That time double-books a room or the teacher, and this branch does not allow double-booking.",
       "duplicateSlot": "This class already has a session at that exact date and time.",
@@ -1665,7 +1996,18 @@
       "invalidDate": "The requested date isn't a valid date.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — decline the request, or ask for another time.",
-      "branchPaused": "This branch is paused on that date. Contact KayEdu to change the pause."
+      "branchPaused": "This branch is paused on that date. Contact KayEdu to change the pause.",
+      "memberNotBlockable": "They teach here — turn off their trusted switch on their page instead.",
+      "needsClass": "Approve it by creating the class.",
+      "hasPayments": "This session has payments. Void or refund them first, then approve.",
+      "alreadyCancelled": "This session is already cancelled.",
+      "alreadyRescheduled": "This session has already moved.",
+      "sessionClosed": "This session has closed and can't be changed.",
+      "classInactive": "This class is inactive.",
+      "notBeforeEnd": "The class already ends on or before that day.",
+      "endClassConflict": "What remains of the class clashes with other bookings. Change the class's period from its page instead.",
+      "noPrimary": "This class has no room. Set its rooms on its page first.",
+      "failed": "Something went wrong. Try again."
     },
     "emptyHint": "Class requests, session requests and student reservations all land here. Nothing needs a decision right now.",
     "kinds": {
@@ -1674,11 +2016,15 @@
       "reservation": "Joining a class",
       "onboarding": "New teacher",
       "accountClaim": "Account claim",
-      "booking": "One session"
+      "booking": "One session",
+      "oneOff": "One-time session",
+      "RESCHEDULE_SESSION": "Reschedule",
+      "CANCEL_SESSION": "Cancel session",
+      "END_CLASS": "End class"
     },
     "onboarding": {
       "headline": "Wants to teach at this branch",
-      "hint": "This teacher has no record at this branch yet. Approving is a decision about the class, not about hiring — create their teacher record at Teachers."
+      "hint": "Not a teacher here yet. Approving creates the class or session and adds them as this branch's teacher (trusted), in one step."
     },
     "accountClaims": {
       "title": "Account claims",
@@ -1726,7 +2072,78 @@
         "failed": "Something went wrong. Try again."
       }
     },
-    "viaAssistant": "via assistant"
+    "viaAssistant": "via assistant",
+    "teacherRequests": {
+      "aboutTeacher": "About the teacher",
+      "email": "Email",
+      "phone": "Phone",
+      "here": "At this branch",
+      "memberTrusted": "Teaches here · trusted",
+      "memberNotTrusted": "Teaches here · not trusted",
+      "notMember": "Not a teacher here",
+      "rating": "Rating",
+      "noRating": "No ratings yet",
+      "classesHere": "Classes here",
+      "weekly": "Weekly",
+      "period": "Class period",
+      "proposedPrice": "Proposed price",
+      "enrolment": "Enrolment",
+      "enrolmentInstant": "Instant",
+      "enrolmentApproval": "Needs approval",
+      "bookingMode": "Single sessions online",
+      "booking": {
+        "OFF": "Off",
+        "INSTANT": "Instant",
+        "APPROVAL": "Needs approval"
+      },
+      "seatCap": "{count, plural, one {# seat} other {# seats}} per session",
+      "preferredRoom": "Preferred room",
+      "oneOffHeadline": "Requests a one-time session",
+      "emptyFiltered": "No requests from this teacher here",
+      "needsPermission": "Approving needs Manage classes (or Manage sessions) — and Manage teachers for someone new to this branch.",
+      "blockLabel": "Block requests from this teacher",
+      "blockHint": "They can't send this branch requests until you remove the block in Settings → General."
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filters",
+      "done": "Done",
+      "reset": "Reset filters",
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "sort": "Sort",
+      "oldest": "Oldest first",
+      "newest": "Newest first"
+    },
+    "scheduleRequests": {
+      "title": "Schedule changes",
+      "description": "Teachers asking to move or cancel a session, or to end a class. Approving makes the change with the usual checks.",
+      "empty": "No schedule changes waiting",
+      "emptyHint": "When a teacher asks to move or cancel a session, or end a class, it appears here.",
+      "headline": {
+        "RESCHEDULE_SESSION": "Move a session",
+        "CANCEL_SESSION": "Cancel a session",
+        "END_CLASS": "End a class"
+      },
+      "currentSlot": "Session",
+      "proposedSlot": "Proposed",
+      "lastDate": "Last day",
+      "targetGone": "No longer here",
+      "hasPaymentsHint": "This session has payments. Void or refund them first — approving is refused until then.",
+      "approved": "Approved",
+      "rescheduleDialogTitle": "Approve reschedule request",
+      "rescheduleDialogBody": "{session}. The teacher's proposed day and time are filled in — change anything before saving.",
+      "rescheduleSubmit": "Reschedule and approve",
+      "cancelConfirmTitle": "Cancel this session?",
+      "cancelConfirmBody": "{session} will be cancelled. Its students and bookers are told, and its open bookings are cancelled.",
+      "cancelSubmit": "Cancel session and approve",
+      "cancelDone": "Session cancelled — request approved.",
+      "endConfirmTitle": "End this class?",
+      "endConfirmBody": "{klass} stops after {date}. Later sessions with nothing recorded are removed; any with attendance, payments or bookings are kept for you to cancel by hand.",
+      "endSubmit": "End class and approve",
+      "endDone": "Class ended — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {kept, plural, =0 {none kept} other {# kept}}.",
+      "endDeactivated": "The class hadn't started, so it was deactivated — {deleted, plural, =0 {no sessions removed} one {# session removed} other {# sessions removed}}, {cancelled, plural, =0 {none cancelled} other {# cancelled}}."
+    }
   },
   "Refunds": {
     "title": "Refunds",
@@ -1739,27 +2156,12 @@
   },
   "Settlements": {
     "title": "Settlements",
-    "subtitle": "A teacher's payout register — a single session's share, or a period roll-up. Every total is derived from frozen payment snapshots and never recomputed.",
-    "createPeriodTitle": "Create a period settlement",
-    "createPeriodDescription": "Sum one teacher's frozen teacher-share snapshots over a date range into a new DRAFT settlement.",
-    "createPeriod": "Create settlement",
-    "created": "Settlement created.",
-    "noTeachers": "No active teachers at this branch yet.",
-    "registerTitle": "Settlements",
-    "registerDescription": "Every settlement at this branch — approve, then mark paid, in order.",
-    "empty": "No settlements yet.",
+    "subtitle": "Pay each teacher for a closed session in one step, then print the slip. Every amount comes from the frozen payments. Attendance money only: workbook money is paid from Workbooks.",
     "unknownTeacher": "Former teacher",
     "approve": "Approve",
     "markPaid": "Mark paid",
-    "settleThisSession": "Settle this session's teacher share",
-    "sessionSettled": "This session's teacher share has been settled.",
     "scopeSession": "{class} · {date}",
     "scopePeriod": "{from} – {to}",
-    "fields": {
-      "teacher": "Teacher",
-      "from": "From",
-      "to": "To"
-    },
     "status": {
       "DRAFT": "Draft",
       "APPROVED": "Approved",
@@ -1767,8 +2169,8 @@
       "CANCELLED": "Cancelled"
     },
     "teacherTitle": "My settlements",
-    "teacherSubtitle": "What you've been paid, and what's outstanding — across every branch you teach at.",
-    "teacherEmpty": "No settlements recorded for you yet.",
+    "teacherSubtitle": "What each branch has paid you per session, and what it is still holding.",
+    "teacherEmpty": "No closed sessions with a share in this period.",
     "errors": {
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
@@ -1786,11 +2188,15 @@
       "rangeTooLong": "A settlement can cover at most 366 days.",
       "totalTooLarge": "That total is too large to record in one settlement — split the period.",
       "workspaceNotSettled": "A teacher's private workspace is never settled — its payments are already the teacher's.",
-      "required": "This field is required."
+      "required": "This field is required.",
+      "nothingToPay": "This session's teacher share is 0 — there is nothing to pay.",
+      "amountChanged": "The amount changed since this page loaded. Check the row and pay again.",
+      "periodSettlementsRetired": "Period settlements are no longer made. Pay each session from the Settlements day view.",
+      "listChanged": "This teacher's list changed since it loaded, so nothing was paid. Check it and try again.",
+      "tooManySessions": "That's too many sessions for one payment. Pick a shorter period.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
     },
-    "emptyHint": "A settlement rolls up what a teacher has earned across a period. Create the first one below.",
-    "teacherEmptyHint": "When the branch settles your earnings, each settlement appears here with its status.",
-    "periodClosedOnlyHint": "Only sessions that are already closed count. A session still running today is left out — a later settlement over the same days picks it up once it has ended (each payment is settled once).",
+    "teacherEmptyHint": "When a branch pays you for a session, it shows here with the day it was paid.",
     "cancelDraft": "Cancel draft",
     "ownSettlementHint": "You created this settlement, so the owner or another manager approves and pays it.",
     "confirm": {
@@ -1800,6 +2206,106 @@
       "approveBody": "Its total is the sum of the payments it claims. Once approved it can be marked paid; it cannot go back to a draft.",
       "payTitle": "Mark this settlement as paid?",
       "payBody": "Paid is final — there is no partly-paid or unpaid state. Only mark it once the teacher has the money."
+    },
+    "presets": {
+      "day": "Today",
+      "yesterday": "Yesterday",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "filters": {
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "heldOnly": "Not settled only"
+    },
+    "invalidPeriod": "That period couldn't be read (a range can be at most 92 days), so the default is shown.",
+    "clamped": "Days before {date} are outside this branch's data window, so they aren't listed.",
+    "stats": {
+      "closed": "Closed sessions",
+      "paid": "Paid to teachers",
+      "held": "Not settled yet"
+    },
+    "columns": {
+      "session": "Session",
+      "attended": "Attended",
+      "collected": "Collected",
+      "discounts": "Discounts",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "status": "Status"
+    },
+    "noDiscounts": "—",
+    "discountBranch": "Branch {amount}",
+    "discountTeacher": "Teacher {amount}",
+    "state": {
+      "notClosed": "Not closed yet",
+      "notSettled": "Not settled",
+      "nothingToPay": "Nothing to pay",
+      "settled": "Settled",
+      "olderPending": "In an older settlement"
+    },
+    "settledInPeriod": "Period {from} – {to}",
+    "settledBy": "{name} · {date}",
+    "unknownPerson": "Someone",
+    "olderPendingHint": "Finish it under Older settlements below.",
+    "offSchedule": "Cancelled or moved — the money it took stays here.",
+    "payTeacher": "Pay teacher",
+    "payConfirmTitle": "Pay {teacher} {amount}?",
+    "payConfirmBody": "This records the session's teacher share as paid, now, by you. Paid is final. Hand over the cash, then print the slip for the teacher to sign.",
+    "payConfirm": "Pay {amount}",
+    "printSlip": "Print slip",
+    "paidToast": "Paid {amount}. Print the slip from the row.",
+    "paidAllToast": "Paid {count, plural, one {# session} other {# sessions}} · {amount}.",
+    "emptyDay": "No sessions in this period.",
+    "emptyDayHint": "Pick another day, or switch on Not settled only to see what's still owed.",
+    "dayCount": "{count, plural, one {# session} other {# sessions}}",
+    "held": {
+      "empty": "Nothing is held for teachers in this period.",
+      "emptyHint": "Every closed session with a teacher share has been paid.",
+      "teacherTotal": "{count, plural, one {# session} other {# sessions}} · {amount} held",
+      "payAll": "Pay all for {teacher}",
+      "payAllTitle": "Pay {teacher} {amount} for {count, plural, one {# session} other {# sessions}}?",
+      "payAllBody": "Each session gets its own paid settlement and slip. If anything in this list changed since it loaded, nothing is paid and you can check it again.",
+      "payAllConfirm": "Pay {amount}"
+    },
+    "older": {
+      "title": "Older settlements",
+      "description": "Settlements made before per-session pay. Finish the drafts and approved ones here; paid period settlements stay for the record.",
+      "toFinish": "To finish",
+      "paidPeriods": "Paid period settlements ({count})",
+      "paidOn": "paid {date}"
+    },
+    "slip": {
+      "title": "Teacher payment slip",
+      "hint": "One page per session — the teacher signs it when the cash is handed over.",
+      "print": "Print slip",
+      "back": "Settlements",
+      "printedOn": "Printed {date}",
+      "branch": "Branch",
+      "teacher": "Teacher",
+      "session": "Session",
+      "date": "Date",
+      "time": "Time",
+      "attended": "Attended",
+      "collected": "Collected",
+      "discountsBranch": "Discounts the branch bore",
+      "discountsTeacher": "Discounts the teacher bore",
+      "branchShare": "Branch share",
+      "teacherSharePaid": "Teacher share paid",
+      "paidBy": "Paid by",
+      "paidAt": "Paid at",
+      "periodLabel": "Settled in",
+      "period": "the period settlement {from} – {to}",
+      "signatureTeacher": "Teacher's signature",
+      "signatureStaff": "Paid by (signature)",
+      "attendanceOnly": "Attendance money only. Workbook money is paid from Workbooks."
+    },
+    "teacher": {
+      "invalidPeriod": "That period couldn't be read, so the last 30 days are shown.",
+      "branchTotals": "Settled {settled} · Held by the branch {held}",
+      "settled": "Settled",
+      "held": "Held by the branch",
+      "paidOn": "Paid {date}"
     }
   },
   "Settings": {
@@ -1872,7 +2378,11 @@
       "teacherViaTeachersPage": "Teachers are added and managed from the Teachers page.",
       "invitationGone": "That invitation was already accepted, revoked or has expired.",
       "branchNotGrantable": "This role works at one branch only, so it can't be given another.",
-      "invalidBranch": "Choose one of this center's branches."
+      "invalidBranch": "Choose one of this center's branches.",
+      "removeActive": "Deactivate this member first, then remove them.",
+      "addressTooLong": "Keep the address to 200 characters.",
+      "mapUrlInvalid": "Enter a full link that starts with https://.",
+      "mapUrlHost": "Use a Google Maps link (maps.google.com, google.com/maps, maps.app.goo.gl or goo.gl/maps)."
     },
     "general": {
       "title": "General",
@@ -1913,16 +2423,33 @@
       "visibilityHint": "A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly. Settlements and the activity log are never limited. A platform admin can also override these.",
       "schedulingTitle": "Scheduling conflicts",
       "schedulingDescription": "What happens when a class's sessions, or a single session, would double-book a teacher or a room.",
-      "denyConflictsLabel": "Deny double-booked slots and sessions",
-      "denyConflictsDescription": "Off by default: a double-booked room or teacher can be saved only after staff tick “I understand, create anyway”, and the confirmation is recorded in the audit log. On: the conflicting slot or session is refused, with no override.",
       "publicListingTitle": "Public listing",
       "publicListingDescription": "Whether people without an account can find this branch on Explore — its name, logo, classes open to new students, their prices and teachers. Contact details and students are never shown.",
       "publicListingLabel": "List this branch on Explore",
       "publicListingHint": "On by default. Turn it off and the branch's public pages disappear at once; signed-in students can still find its classes in Discover.",
-      "assistantsTitle": "Teacher assistants",
-      "assistantsDescription": "A premium teacher can give an assistant access to their exams, homework, classes and requests here, on the teacher's behalf. Everything an assistant does is recorded as the teacher's, marked \"via assistant\".",
-      "assistantsLabel": "Allow teacher assistants",
-      "assistantsHint": "On by default. Turn it off and assistants lose this branch at once; the teachers themselves are not affected."
+      "conflictPolicyLabel": "When there is a clash",
+      "policyWarn": "Warn",
+      "policyBlock": "Block",
+      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved.",
+      "teacherRequestsTitle": "Teacher requests",
+      "teacherRequestsDescription": "Who can ask this branch for a new class or session.",
+      "teacherRequestsLabel": "Any teacher can send class and session requests",
+      "teacherRequestsHint": "On: any teacher account can ask, including teachers who don't work here yet. Off: only your trusted teachers can.",
+      "requestBlocks": {
+        "title": "Blocked from sending requests",
+        "description": "Teachers you blocked when declining a request. Remove one to let them ask again.",
+        "empty": "No one is blocked.",
+        "since": "Blocked on {date}",
+        "remove": "Remove",
+        "removeTitle": "Let {name} send requests again?",
+        "removeBody": "They can ask this branch for classes and sessions again while it takes requests."
+      },
+      "locationTitle": "Location",
+      "locationDescription": "Where students find this branch. Shown on the branch's page in Discover, and on Explore while the branch is listed.",
+      "addressLabel": "Address",
+      "addressHint": "One line, up to {max} characters. Leave it empty to hide it.",
+      "mapUrlLabel": "Map link",
+      "mapUrlHint": "A Google Maps link that starts with https:// — from Share in Google Maps (maps.app.goo.gl) or the address bar (google.com/maps)."
     },
     "catalog": {
       "title": "Academic catalog",
@@ -2124,7 +2651,13 @@
         "assessment_manage_own": "Manage own exams and homework",
         "audit_view": "View audit log",
         "parent_link_manage": "Manage parent links",
-        "session_close": "End sessions"
+        "session_close": "End sessions",
+        "payment_discount": "Give a discount on a payment",
+        "session_discount": "Set a session-wide discount",
+        "workbook_view": "View workbooks",
+        "workbook_manage": "Manage workbooks (stock, teacher payments)",
+        "workbook_sell": "Sell workbooks",
+        "workbook_own_view": "View own workbooks"
       },
       "notGrantable": "Never grantable to this role — a platform safeguard, not a branch setting.",
       "cellLabel": "{action} — {role}",
@@ -2244,7 +2777,9 @@
       "net": "Collected after refunds",
       "paidOut": "Paid out to you",
       "notPaidOut": "Not yet paid out",
-      "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled."
+      "paidOutHint": "Paid out = settlements the branch has paid you for this period's sessions. Branch money only — workspaces are never settled.",
+      "discountsYouBore": "Discounts you bore (already out of your share)",
+      "discountsTeacherBore": "Discounts the teacher bore (already out of the share)"
     },
     "workspaces": {
       "title": "Workspaces",
@@ -2302,7 +2837,7 @@
     },
     "request": {
       "title": "Request a new session",
-      "description": "A one-off session on one of your classes at this branch. A branch manager reviews it before it's added to the calendar.",
+      "description": "An extra session on one of your classes, or a one-time session. The branch reviews it before it's added to the calendar.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
       "noClasses": "You do not teach any class at this branch yet.",
@@ -2688,11 +3223,18 @@
     }
   },
   "TeacherClass": {
-    "backToAssessments": "Exams & homework",
-    "backToSessions": "Sessions",
     "inactive": "Inactive",
     "schedule": "Schedule",
-    "period": "Period"
+    "period": "Period",
+    "backToClasses": "Classes",
+    "ended": "Ended",
+    "nextSessions": "Next sessions",
+    "nextSessionsHint": "Your upcoming sessions of this class.",
+    "nextSessionsHintRequest": "Your upcoming sessions. Ask the branch to move or cancel one — it decides.",
+    "noNextSessions": "No upcoming sessions",
+    "rosterTitle": "Students ({count})",
+    "rosterHint": "Names only.",
+    "rosterEmpty": "No students enrolled yet"
   },
   "TeacherStudents": {
     "title": "My students",
@@ -2733,19 +3275,20 @@
     "subtitleAll": "{count, plural, =0 {You have not taught any students yet.} one {# student you have taught, across your branches.} other {# students you have taught, across your branches.}}"
   },
   "TeacherClasses": {
-    "title": "My classes",
+    "title": "Classes",
     "subtitle": "Request a new class at {center}.",
     "listTitle": "Your requests",
-    "listDescription": "Requests you have sent to this branch. A branch manager reviews and confirms them.",
-    "empty": "You have not requested a class yet.",
+    "listDescription": "Class requests and schedule changes you sent. The branch reviews each one; withdraw one it hasn't decided yet.",
+    "empty": "You haven't sent a request yet.",
     "status": {
       "PENDING": "Pending review",
       "APPROVED": "Approved",
-      "DECLINED": "Declined"
+      "DECLINED": "Declined",
+      "CANCELLED": "Withdrawn"
     },
     "request": {
       "title": "Request a new class",
-      "description": "Subject, grade, timing and attendance settings — a branch manager reviews this before it becomes a real class.",
+      "description": "Everything you'd set for the class — the branch reviews it, sets the rooms and price, and can change anything before it becomes a real class.",
       "subject": "Subject",
       "grade": "Grade",
       "none": "Not set",
@@ -2770,8 +3313,31 @@
       "notFound": "That option is no longer available.",
       "subjectNotInGrade": "This subject isn’t taught in that grade. Pick a subject listed under the grade."
     },
-    "emptyHint": "Classes a branch assigns to you appear here. You can also request a new one below.",
-    "subtitleAll": "Request a new class at one of your branches."
+    "emptyHint": "Ask for a new class above, or ask to move or cancel a session from the class or session page.",
+    "subtitleAll": "Request a new class at one of your branches.",
+    "tabs": {
+      "classes": "My classes",
+      "requests": "My requests",
+      "label": "Classes",
+      "selectLabel": "Show"
+    },
+    "classesSubtitle": "The classes you teach at {center}.",
+    "classesSubtitleAll": "The classes you teach at your branches.",
+    "classesEmpty": "No classes yet",
+    "classesEmptyHint": "Classes a branch assigns to you appear here.",
+    "classStatus": {
+      "running": "Running",
+      "upcoming": "Not started",
+      "ended": "Ended",
+      "inactive": "Inactive"
+    },
+    "fields": {
+      "period": "Period",
+      "students": "Students",
+      "nextSession": "Next session"
+    },
+    "noNextSession": "None scheduled",
+    "noWeeklySlots": "No weekly times"
   },
   "TeacherApprovals": {
     "tabsLabel": "Request types",
@@ -2795,7 +3361,7 @@
       "notFound": "That request no longer exists, or is not for one of your classes.",
       "notPending": "That request has already been resolved.",
       "studentBlocked": "This student cannot be enrolled in this class.",
-      "classFull": "This class is full — every seat in its room is taken. Move it to a bigger room or combine another room with it.",
+      "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet."
     },
     "emptyHint": "When a student asks to join one of your classes, the request appears here with their name and the class.",
@@ -2817,40 +3383,34 @@
     "title": "Find a centre to teach at",
     "subtitle": "You are not connected to any centre yet. Browse active centres and request to teach a class at one — the centre reviews your request.",
     "empty": "No active centres yet.",
-    "request": {
-      "title": "Request to teach at {center}",
-      "description": "Subject, grade, timing and attendance settings — this centre reviews the request before it becomes a real class.",
-      "subject": "Subject",
-      "grade": "Grade",
-      "none": "Not set",
-      "day": "Day",
-      "start": "Start",
-      "end": "End",
-      "lateThreshold": "Late threshold (minutes)",
-      "note": "Note to the centre",
-      "notePlaceholder": "Anything else the centre should know",
-      "submit": "Send request",
-      "submitted": "Request sent — the centre will review it.",
-      "cancel": "Cancel"
-    },
-    "requestButton": "Request to teach here",
-    "errors": {
-      "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
-      "alreadyTeaching": "You already teach at a branch. Ask for new classes from your Classes screen.",
-      "rateLimited": "Too many requests. Try again later.",
-      "forbidden": "You need to sign in to do this.",
-      "notFound": "That centre is no longer available.",
-      "required": "This field is required.",
-      "tooLong": "This value is too long.",
-      "invalidDay": "Choose a day of the week.",
-      "invalidTime": "Enter a valid time.",
-      "invalidTimeRange": "The end time must be after the start time.",
-      "invalidNumber": "Enter a whole number.",
-      "subjectNotInGrade": "This subject isn’t taught in that grade. Pick a subject listed under the grade."
-    },
     "emptyHint": "No branch on the platform is open to new teachers right now.",
     "workspacesHint": "You have premium: you can also run classes of your own in a private workspace.",
-    "workspacesLink": "Open Workspaces"
+    "workspacesLink": "Open Workspaces",
+    "subtitleMember": "Every active branch. Ask any branch that takes requests for a class or a session; the branches you teach at are marked.",
+    "memberBadge": "You teach here",
+    "memberHint": "Ask for classes and sessions here from your Classes and Sessions pages.",
+    "notTrusted": "This branch has switched off your requests.",
+    "closed": "This branch isn't taking requests right now.",
+    "requestHint": "Ask for a class or a one-time session. If the branch approves, you become a teacher there.",
+    "requestClass": "Request a class",
+    "requestSession": "Request a session",
+    "classTitle": "Request a class at {center}",
+    "sessionTitle": "Request a session at {center}",
+    "ownRequests": {
+      "title": "Your requests to other branches",
+      "description": "Requests you sent to branches you don't teach at, newest first.",
+      "none": "You haven't sent a request to another branch yet.",
+      "type": {
+        "NEW_CLASS": "Class",
+        "NEW_SESSION": "Session"
+      },
+      "status": {
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "DECLINED": "Declined",
+        "CANCELLED": "Withdrawn"
+      }
+    }
   },
   "StudentActions": {
     "leave": {
@@ -2893,7 +3453,10 @@
       "when": "Session",
       "noCharge": "Nothing is charged now — you pay at the desk at each session.",
       "confirm": "Confirm",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "clashTitle": "This overlaps your schedule",
+      "clashNote": "You can still go ahead — nothing stops you joining both.",
+      "continueAnyway": "Continue anyway"
     }
   },
   "StudentSchedule": {
@@ -2912,6 +3475,63 @@
     "pastEmptyHint": "Your attendance shows up here after a session is marked.",
     "showMoreUpcoming": "{count, plural, one {Show # more upcoming session} other {Show # more upcoming sessions}}"
   },
+  "StudentClasses": {
+    "title": "My classes",
+    "subtitle": "Every class you're in, at every branch, with what's coming up in each.",
+    "empty": "You're not in any class yet",
+    "emptyHint": "Find a class on Discover. Once you're enrolled it shows here with its next session.",
+    "findClass": "Find a class",
+    "privateClass": "Private class",
+    "teacherLine": "Teacher: {name}",
+    "schedule": "Weekly schedule",
+    "nextSession": "Next session",
+    "noNextSession": "No session scheduled yet",
+    "open": "Open class",
+    "untitled": "Class",
+    "back": "My classes",
+    "period": "Runs",
+    "periodValue": "{from} to {to}",
+    "placeLine": "{place} · {teacher}",
+    "privateWith": "Private class · {name}",
+    "attendanceTitle": "Your attendance in this class",
+    "present": "Present",
+    "late": "Late",
+    "absent": "Absent",
+    "upcomingSessions": "Upcoming sessions",
+    "upcomingSessionsHint": "The next 3. As one passes, the next appears.",
+    "noSessions": "No upcoming session",
+    "upcomingExams": "Upcoming exams",
+    "upcomingExamsHint": "Published and not closed yet.",
+    "noExams": "No exam coming up",
+    "upcomingHomework": "Upcoming homework",
+    "upcomingHomeworkHint": "Still open, with its deadline.",
+    "noHomework": "No homework due",
+    "examWindow": "Opens {start} · closes {end}",
+    "parentTitle": "Classes",
+    "parentSubtitle": "Your child's classes at their branch, with what's coming up in each.",
+    "parentNoChild": "Link a child who studies at a branch to see their classes.",
+    "parentBack": "Go to the parent portal",
+    "parentEmpty": "Not in any class yet",
+    "parentEmptyHint": "When your child joins a class at this branch, it shows here.",
+    "parentPlaceLine": "{child} · {place} · {teacher}",
+    "clash": {
+      "weekdaysPlural": [
+        "Sundays",
+        "Mondays",
+        "Tuesdays",
+        "Wednesdays",
+        "Thursdays",
+        "Fridays",
+        "Saturdays"
+      ],
+      "untitled": "a class",
+      "class": "This overlaps {label} at {place} on {when}.",
+      "privateClass": "This overlaps {label}, your private class with {teacher}, on {when}.",
+      "booking": "This overlaps your booked session {label} at {place} on {when}.",
+      "leaveLink": "Leave that class",
+      "cancelLink": "Cancel that booking"
+    }
+  },
   "StudentDiscover": {
     "title": "Discover",
     "subtitle": "{count, plural, one {# class found} other {# classes found}}.",
@@ -2920,7 +3540,8 @@
       "subject": "Subject",
       "grade": "Grade",
       "day": "Day",
-      "all": "All"
+      "all": "All",
+      "branch": "Branch"
     },
     "status": {
       "open": "Open",
@@ -2979,6 +3600,21 @@
         "bookingSeatsFull": "All the seats this class keeps for single-session bookings are taken for this session.",
         "failed": "Something went wrong. Try again."
       }
+    },
+    "pageSubtitle": "Browse branches and the classes open to new students.",
+    "viewsLabel": "Browse by",
+    "views": {
+      "classes": "Classes",
+      "branches": "Branches",
+      "revisions": "Revisions"
+    },
+    "branches": {
+      "empty": "No branches to show yet.",
+      "emptyHint": "Branches appear here once they open.",
+      "openClasses": "{count, plural, =0 {No open classes right now} one {# open class} other {# open classes}}"
+    },
+    "branchPage": {
+      "subtitle": "Classes you can join at this branch, and the teachers who teach them."
     }
   },
   "StudentProfile": {
@@ -3031,12 +3667,15 @@
     }
   },
   "RatingPopup": {
-    "title": "Rate your sessions",
-    "description": "Your rating is anonymous — the teacher only ever sees their average, never who rated them or how many ratings they have. Skipping costs nothing.",
+    "title": "Rate your recent sessions to continue",
+    "description": "Your rating is anonymous — the teacher only ever sees their average, never who rated them or how many ratings they have. Rate every session below to carry on.",
     "session": "Session",
     "meta": "{teacher} · {center} · {date}",
     "scoreLabel": "Rate {score} out of 5",
-    "skip": "Skip",
+    "progress": "{done} of {total} rated",
+    "submit": "Submit ratings",
+    "submitting": "Submitting…",
+    "groupLabel": "Rating for {session}",
     "errors": {
       "forbidden": "You need to sign in to rate a session.",
       "notFound": "Something went wrong. Try again.",
@@ -3194,7 +3833,13 @@
       "auditDescription": "Every visit to this page — and every tenant-management action taken here — writes an audit row (privileged support access, spec §4.4).",
       "auditEmpty": "No activity recorded yet.",
       "unknownActor": "Unknown",
-      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here."
+      "auditEmptyHint": "Lifecycle changes and window edits for this centre will be listed here.",
+      "settingsTitle": "Settings",
+      "settingsDescription": "Branch settings only a platform admin changes.",
+      "assistantsLabel": "Allow teacher assistants",
+      "assistantsHint": "A premium teacher can give an assistant access to their exams, homework, classes and requests at this branch, on the teacher's behalf. On by default. Turn it off and assistants lose this branch at once; the teachers themselves are not affected.",
+      "saveSettings": "Save settings",
+      "settingsSaved": "Settings saved."
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",
@@ -3216,7 +3861,38 @@
       "invalidLimit": "Enter a whole number of branches, from 1 to 500.",
       "sourceNotFound": "Choose a branch of this center to copy from."
     },
-    "organizationsLink": "Centers & branch limits"
+    "organizationsLink": "Centers & branch limits",
+    "health": {
+      "description": "A branch is flagged when nothing has happened for {days} days or its setup isn't finished.",
+      "filterLabel": "Show branches",
+      "all": "All ({count})",
+      "attention": "Needs attention ({count})",
+      "noneNeedAttention": "No branch needs attention.",
+      "needsAttention": "Needs attention",
+      "never": "Never",
+      "unknown": "Unknown",
+      "flags": {
+        "noRecentSessions": "No session held in {days} days",
+        "noRecentStaffSignIn": "No staff sign-in in {days} days",
+        "setupIncomplete": "Setup isn't finished"
+      },
+      "figures": {
+        "lastSession": "Last session held",
+        "lastSignIn": "Last staff sign-in",
+        "activeStudents": "Active students",
+        "sessionsThisWeek": "Sessions this week"
+      },
+      "checklist": {
+        "title": "Setup: {done} of {total}",
+        "rooms": "Rooms",
+        "classes": "Classes",
+        "teachers": "Teachers",
+        "paymentMethods": "Payment methods",
+        "firstSession": "First session held",
+        "done": "done",
+        "open": "not yet"
+      }
+    }
   },
   "AdminCatalog": {
     "title": "Academic catalog",
@@ -3234,7 +3910,7 @@
       },
       "grade": {
         "title": "Grades",
-        "description": "Year groups, optionally under an education system.",
+        "description": "Year groups under an education system, in order — the order Promote students follows, one grade to the next.",
         "empty": "No grades yet."
       },
       "subject": {
@@ -3295,7 +3971,10 @@
       "defaultShare": "Default centre cut (EGP)",
       "defaultShareHint": "The amount a new class starts from when its cut is a fixed amount. It is a starting point only: changing it never moves an existing class or a recorded payment.",
       "grades": "Grades",
-      "gradesHint": "Tick every grade that teaches this subject. A grade still taught by an active class can’t be unticked."
+      "gradesHint": "Tick every grade that teaches this subject. A grade still taught by an active class can’t be unticked.",
+      "yearEndMonth": "School year ends — month",
+      "yearEndDay": "Day",
+      "yearEndHint": "From this day each year, students in this system are asked once whether to move to the next grade. Leave both empty to never ask."
     },
     "placeholders": {
       "educationSystem": {
@@ -3326,26 +4005,181 @@
       "invalidShare": "Enter a valid amount in EGP.",
       "invalidAmount": "Enter a valid amount in EGP.",
       "linkInUse": "Nothing was saved. These grades are still taught by active classes, so they stay linked:",
-      "gradeNotFound": "One of the chosen grades no longer exists."
+      "gradeNotFound": "One of the chosen grades no longer exists.",
+      "orderMismatch": "The grades changed while you were reordering. Reload the page and try again.",
+      "cannotMove": "That grade can't move any further.",
+      "invalidYearEnd": "Choose both a month and a day that exists in that month, or leave both empty."
     },
     "gradeFilter": "Filter subjects by grade",
     "allGrades": "All grades",
     "noGrades": "Not linked to any grade yet",
     "noGradesYet": "There are no grades in the catalog yet.",
-    "linkInUseRow": "{grade}: {count, plural, one {# active class} other {# active classes}}"
+    "linkInUseRow": "{grade}: {count, plural, one {# active class} other {# active classes}}",
+    "order": {
+      "label": "Order of {name}",
+      "position": "{position} of {total}",
+      "up": "Move {name} up",
+      "down": "Move {name} down"
+    },
+    "yearEndValue": "School year ends {date}",
+    "noYearEnd": "Not set"
   },
   "AdminPlatform": {
-    "title": "Platform",
-    "subtitle": "Adoption and usage across every branch on KayEdu.",
-    "activeCenters": "Active branches",
-    "suspendedHint": "{count} suspended or archived",
-    "totalTeachers": "Total teachers",
-    "totalStudents": "Total students",
-    "totalSessions": "Total sessions",
+    "title": "Platform dashboard",
+    "subtitle": "How KayEdu is doing: money, people and activity across every branch.",
+    "money": {
+      "title": "KayEdu's money",
+      "description": "Plans and premium payments recorded on Billing.",
+      "collected": "Collected in {month}",
+      "collectedHint": "Payments recorded: {count}",
+      "expected": "Expected per month",
+      "expectedHint": "Active plans: {plans} · premium accounts: {premium}",
+      "expectedHintNoPrice": "Active plans: {plans} · premium accounts: {premium} (no premium price set)",
+      "overdue": "Overdue",
+      "overdueHint": "Centers overdue: {count}",
+      "byMonth": "Collected by month",
+      "openBilling": "Open billing"
+    },
+    "people": {
+      "title": "Who is on KayEdu",
+      "description": "Branches only — teachers' personal workspaces are not counted.",
+      "branches": "Branches in use",
+      "branchesHint": "{count} suspended or archived",
+      "teachers": "Teachers",
+      "teachersHint": "{count} premium",
+      "students": "Students",
+      "studentsHint": "Active student records at branches",
+      "parents": "Parents",
+      "organizations": "Centers by state ({count})",
+      "signups": "New sign-ups per week",
+      "weekOf": "Week of {date}"
+    },
+    "organizationStates": {
+      "ACTIVE": "Active",
+      "GRACE": "Grace",
+      "ONBOARDING": "Onboarding",
+      "SUSPENDED": "Suspended",
+      "ARCHIVED": "Archived",
+      "NO_BRANCHES": "No branches"
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "Sessions held and payments recorded at branches, per month.",
+      "columns": {
+        "month": "Month",
+        "sessions": "Sessions held",
+        "payments": "Payments",
+        "total": "Payments total"
+      }
+    },
+    "mostActive": {
+      "title": "Most active branches",
+      "description": "The branches that held the most sessions in the last 30 days.",
+      "empty": "No sessions held in the last 30 days.",
+      "figures": "Sessions held: {sessions} · payments: {payments}"
+    },
     "adoption": {
       "title": "Adoption trend",
       "description": "Branches created per month, most recent six months.",
       "newCenters": "{count} new"
+    }
+  },
+  "AdminAnnouncements": {
+    "title": "Announcements",
+    "subtitle": "Tell people things inside KayEdu. An announcement appears in the bell of everyone it is for.",
+    "empty": {
+      "title": "No announcements yet",
+      "description": "Publish one for owners, staff, teachers, students, parents, everyone or one center."
+    },
+    "status": {
+      "published": "Published",
+      "unpublished": "Unpublished"
+    },
+    "audienceOrganization": "Everyone at {name}",
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "publishedBy": "Published {date} by {name}",
+    "unpublishedBy": "Unpublished {date} by {name}",
+    "unknown": "Unknown",
+    "audiences": {
+      "EVERYONE": "Everyone",
+      "OWNERS": "All owners",
+      "STAFF": "All staff",
+      "TEACHERS": "All teachers",
+      "STUDENTS": "All students",
+      "PARENTS": "All parents",
+      "ORGANIZATION": "One center"
+    },
+    "form": {
+      "open": "New announcement",
+      "dialogTitle": "New announcement",
+      "description": "It appears in the bell of everyone it is for. People who sign up later don't get it.",
+      "audience": "Who is it for",
+      "audienceHint": {
+        "EVERYONE": "Every account on KayEdu.",
+        "OWNERS": "The owners of every branch.",
+        "STAFF": "Owners, managers, receptionists and accountants at every branch.",
+        "TEACHERS": "Every teacher, personal workspaces included.",
+        "STUDENTS": "Every student.",
+        "PARENTS": "Every parent with a linked child.",
+        "ORGANIZATION": "Staff, teachers and students at one center's branches."
+      },
+      "organization": "Center",
+      "organizationPlaceholder": "Choose a center",
+      "languagesHint": "Write it in Arabic, English or both. Each person sees their own language when it's there, otherwise the other one.",
+      "languageAr": "Arabic",
+      "languageEn": "English",
+      "title": "Title",
+      "body": "Message",
+      "bodyHint": "Up to {max} characters.",
+      "publish": "Publish",
+      "published": "Announcement published."
+    },
+    "unpublish": {
+      "open": "Unpublish",
+      "title": "Unpublish “{title}”?",
+      "description": "People who haven't opened it yet won't see it anymore. Anyone who already read it keeps it.",
+      "confirm": "Unpublish",
+      "done": "Announcement unpublished."
+    },
+    "errors": {
+      "required": "Required.",
+      "tooLong": "Too long.",
+      "notFound": "Not found.",
+      "organizationRequired": "Choose a center.",
+      "organizationNotFound": "That center no longer exists.",
+      "titleRequired": "Add a title in this language.",
+      "bodyRequired": "Add a message in this language.",
+      "missingLanguage": "Write the announcement in at least one language.",
+      "incompleteLanguage": "Each language needs a title and a message.",
+      "announcementNotFound": "That announcement no longer exists.",
+      "alreadyUnpublished": "It was already unpublished.",
+      "forbidden": "Only KayEdu admins can do this.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "AdminNotes": {
+    "title": "Internal notes",
+    "description": {
+      "organization": "KayEdu's own notes. This center never sees them.",
+      "user": "KayEdu's own notes. This person never sees them."
+    },
+    "label": "New note",
+    "hint": "Up to {max} characters. A note can't be edited or deleted.",
+    "add": "Add note",
+    "added": "Note added.",
+    "empty": "No notes yet.",
+    "byline": "{author} · {when}",
+    "errors": {
+      "required": "Write the note first.",
+      "tooLong": "Too long.",
+      "invalidNote": "Write a note of up to 2,000 characters.",
+      "notFound": "Not found.",
+      "subjectNotFound": "Not found.",
+      "forbidden": "Only KayEdu admins can do this.",
+      "failed": "Something went wrong. Try again."
     }
   },
   "SessionPrint": {
@@ -3431,13 +4265,18 @@
       "ONBOARDING": "Onboarding",
       "GRACE": "Grace period",
       "SUSPENDED": "Suspended",
-      "ARCHIVED": "Archived"
+      "ARCHIVED": "Archived",
+      "PERCENT": "Percent",
+      "BRANCH": "Branch",
+      "TEACHER": "Teacher",
+      "SPLIT": "Split"
     },
     "actions": {
       "payment": {
         "void": "Payment voided",
         "refund": "Payment refunded",
-        "record": "Payment recorded"
+        "record": "Payment recorded",
+        "discount": "Payment discounted"
       },
       "attendance": {
         "correct": "Attendance changed"
@@ -3474,6 +4313,14 @@
         "reschedule": "Session rescheduled",
         "rooms": {
           "update": "Session rooms changed"
+        },
+        "discount": {
+          "set": "Session discount set",
+          "clear": "Session discount removed"
+        },
+        "workbook": {
+          "attach": "Workbook attached to a session",
+          "detach": "Workbook removed from a session"
         }
       },
       "center": {
@@ -3569,6 +4416,31 @@
         "create": "Term added",
         "delete": "Term deleted",
         "update": "Term changed"
+      },
+      "workbook": {
+        "create": "Workbook added",
+        "update": "Workbook edited",
+        "stock": {
+          "received": "Workbook copies received",
+          "returned": "Workbook copies returned",
+          "adjustment": "Workbook stock adjusted"
+        },
+        "sold": "Workbook sold",
+        "sale": {
+          "void": "Workbook sale voided"
+        },
+        "teacher": {
+          "pay": "Workbook teacher paid"
+        }
+      },
+      "room": {
+        "create": "Room added",
+        "update": "Room changed",
+        "activate": "Room activated",
+        "deactivate": "Room deactivated",
+        "delete": "Room deleted",
+        "link": "Rooms linked",
+        "unlink": "Rooms unlinked"
       }
     },
     "fields": {
@@ -3582,7 +4454,13 @@
       "status": "Status",
       "attendanceStatus": "Attendance",
       "totalAmount": "Total",
-      "timezone": "Timezone"
+      "timezone": "Timezone",
+      "discountKind": "Discount as",
+      "discountBearer": "Borne by",
+      "discountSnapshot": "Discount",
+      "discountCenterPartSnapshot": "Branch's part",
+      "discountTeacherPartSnapshot": "Teacher's part",
+      "capacity": "Capacity"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -3620,7 +4498,8 @@
     "assistantRemoved": "Assistant removed.",
     "assistantPermissionsSaved": "Permissions saved.",
     "assistantPermissionsUnchanged": "Nothing changed.",
-    "assistantLeft": "You're no longer this teacher's assistant."
+    "assistantLeft": "You're no longer this teacher's assistant.",
+    "memberRemoved": "Removed from Users & roles."
   },
   "Account": {
     "title": "Account settings",
@@ -3674,8 +4553,7 @@
       "signOutOthersHint": "This device stays signed in.",
       "submit": "Change password",
       "submitting": "Changing…",
-      "changed": "Your password is changed.",
-      "changedOthersKept": "Your password is changed, but other devices could not be signed out. Try again later."
+      "changed": "Your password is changed."
     },
     "errors": {
       "required": "This field is required.",
@@ -3696,7 +4574,9 @@
       "rateLimited": "Too many attempts — wait a few minutes, then try again.",
       "failed": "Something went wrong. Try again.",
       "invalidNumber": "Enter a whole number in the allowed range.",
-      "forbidden": "This setting is only for teachers."
+      "forbidden": "This setting is only for teachers.",
+      "classesRunning": "Finish or leave the classes of your current grade first.",
+      "notRequired": "Your password doesn't need to be changed."
     },
     "study": {
       "title": "Study details",
@@ -3768,6 +4648,21 @@
       "joinTitle": "Join a private class",
       "joinDescription": "Have a code from a teacher? You'll see who it's from before anything is linked.",
       "open": "Enter a code"
+    },
+    "sessions": {
+      "title": "Other devices",
+      "description": "Signed in on a phone or computer you no longer use? End every other session. This device stays signed in.",
+      "button": "Sign out of all other devices",
+      "confirmTitle": "Sign out of all other devices?",
+      "confirmBody": "Every other browser or device signed in to this account is signed out on its next click. This device stays signed in.",
+      "confirm": "Sign out other devices",
+      "done": "Your other devices are signed out."
+    },
+    "defaultView": {
+      "label": "Default view:",
+      "none": "Not set",
+      "hint": "Where you land after signing in.",
+      "change": "Change"
     }
   },
   "AdminOrganizations": {
@@ -3958,7 +4853,8 @@
     "viewsLabel": "Browse by",
     "views": {
       "branches": "Branches",
-      "classes": "Classes"
+      "classes": "Classes",
+      "revisions": "Revisions"
     },
     "branchCardHint": "See classes and teachers",
     "branchesEmpty": "No branches to show yet.",
@@ -3974,7 +4870,10 @@
       "classesTitle": "Classes",
       "classesEmpty": "This branch has no classes open to new students right now.",
       "teachersTitle": "Teachers",
-      "teachersEmpty": "No teachers to show yet."
+      "teachersEmpty": "No teachers to show yet.",
+      "addressLabel": "Address",
+      "openInMaps": "Open in Maps",
+      "opensInNewTab": "(opens in a new tab)"
     },
     "teacher": {
       "subtitle": "Teaches at {branch}",
@@ -3993,7 +4892,8 @@
       "price": "Price",
       "status": "Status",
       "joinInstant": "You're enrolled as soon as you confirm. You pay for each session at the branch.",
-      "joinApproval": "The branch reviews each request before you're enrolled. You pay for each session at the branch."
+      "joinApproval": "The branch reviews each request before you're enrolled. You pay for each session at the branch.",
+      "system": "Education system"
     },
     "card": {
       "rating": "★ {value}",
@@ -4226,7 +5126,30 @@
     "classesDescription": "Add a cover to a class. Without one, the card shows your photo at that branch.",
     "classesEmpty": "You have no active classes yet.",
     "classesEmptyHint": "Once a branch adds you to a class, it appears here.",
-    "classActive": "Active"
+    "classActive": "Active",
+    "public": {
+      "title": "Public profile",
+      "description": "What students see when they open your profile: your name, this photo, your bio, what you teach and your open classes and revisions at each branch. Never your phone or email.",
+      "visible": "Show my public profile",
+      "visibleHint": "Off: links to you open your page at each branch instead.",
+      "bio": "Short bio",
+      "bioCount": "{count} / {max}",
+      "bioPlaceholder": "A sentence or two about how you teach.",
+      "photo": "Profile photo",
+      "photoHint": "Pick one of your branch photos. Most recent uses the photo you set last.",
+      "photoNone": "Set a photo for a branch above first — until then your initials show.",
+      "photoLatest": "Most recent",
+      "save": "Save public profile",
+      "view": "View public profile",
+      "saved": "Public profile saved.",
+      "errors": {
+        "bioTooLong": "Keep the bio to 300 characters.",
+        "tooLong": "Keep the bio to 300 characters.",
+        "photoNotFound": "That photo isn't one of yours any more — pick another.",
+        "notFound": "That photo isn't one of yours any more — pick another.",
+        "forbidden": "You can't change this profile."
+      }
+    }
   },
   "Notifications": {
     "title": "Notifications",
@@ -4258,7 +5181,18 @@
       "ASSESSMENT_EXTENDED": "{type, select, EXAM {More time on the exam “{title}” for {className} at {branch}. It now closes {end}.} other {More time on the homework “{title}” for {className} at {branch}. It is now due {end}.}}",
       "ASSESSMENT_OPENS_SOON": "The exam “{title}” for {className} at {branch} opens soon: {start}. It closes {end}.",
       "ASSESSMENT_DUE_SOON": "The homework “{title}” for {className} at {branch} is due soon: {end}.",
-      "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel."
+      "WORKSPACE_INVITATION": "{teacher} invited you to their private classes in “{workspace}”. Open your hub to confirm or cancel.",
+      "ACCESS_CHANGED": "{access, select, role {Your role at {branch} is now {role}.} other {You no longer have access to {branch}.}}",
+      "GRADE_YEAR_END": "The {year} school year has ended for {system}. Choose whether to move to the next grade in Account → Study details.",
+      "BILLING_ORG_DUE_SOON": "{organization}'s KayEdu subscription {when, select, past {was due on {date}} other {is due on {date}}}.",
+      "BILLING_ORG_OVERDUE": "{organization}'s KayEdu subscription is overdue — it was due on {date}.",
+      "BILLING_PREMIUM_DUE_SOON": "{teacher}'s premium {when, select, past {ended on {date}} other {ends on {date}}}.",
+      "BILLING_PREMIUM_OVERDUE": "{teacher}'s premium ended on {date} and hasn't been renewed.",
+      "SUBSCRIPTION_DUE_SOON": "Your KayEdu subscription for {organization} {when, select, past {was due on {date}} other {is due on {date}}}. Contact KayEdu to pay.",
+      "SUBSCRIPTION_OVERDUE": "Your KayEdu subscription for {organization} is overdue — it was due on {date}. Contact KayEdu to pay.",
+      "PREMIUM_ENDING_SOON": "Premium ends on {date}. Contact KayEdu to renew.",
+      "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew.",
+      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}"
     }
   },
   "StudentAssessments": {
@@ -4371,7 +5305,7 @@
     "subtitle": "Grant, extend or end premium for one account, found by its exact email. Premium belongs to the person, not to a branch.",
     "lookup": {
       "title": "Find an account",
-      "description": "Type the account's full email address. Nothing is listed, and part of an email finds nothing.",
+      "description": "Type the account's full email address. Part of an email finds nothing here — to browse or search accounts, use Users.",
       "label": "Email",
       "hint": "The exact email the person signs in with.",
       "submit": "Find",
@@ -4414,6 +5348,238 @@
       "invalidDate": "Choose a valid date.",
       "dateInPast": "Choose today or a later date.",
       "dateTooFar": "Choose a date no later than {max}."
+    }
+  },
+  "AdminUsers": {
+    "title": "Users",
+    "subtitle": "Every account on KayEdu, newest first. Search by name, email or phone in any format.",
+    "search": {
+      "label": "Search accounts",
+      "placeholder": "Name, email or phone",
+      "submit": "Search"
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter accounts",
+      "done": "Done",
+      "reset": "Reset filters",
+      "kind": "Kind",
+      "anyKind": "Any kind",
+      "kinds": {
+        "staff": "Staff",
+        "teacher": "Teacher",
+        "student": "Student",
+        "parent": "Parent",
+        "admin": "Admin",
+        "none": "None"
+      },
+      "banned": "Banned",
+      "anyBan": "Banned or not",
+      "bans": {
+        "banned": "Banned",
+        "notBanned": "Not banned"
+      },
+      "premium": "Premium",
+      "anyPremium": "Any",
+      "premiums": {
+        "active": "Premium now",
+        "endingSoon": "Ending within 15 days",
+        "expired": "Expired",
+        "never": "Never premium"
+      },
+      "createdFrom": "Created from",
+      "createdTo": "Created to"
+    },
+    "count": "{count, plural, one {{formatted} account} other {{formatted} accounts}}",
+    "noMatches": "No accounts match",
+    "noMatchesHint": "Try a different search, or clear the filters.",
+    "clear": "Clear search and filters",
+    "empty": "No accounts yet",
+    "columns": {
+      "name": "Name",
+      "contact": "Email and phone",
+      "kind": "Kind",
+      "status": "Status",
+      "created": "Created"
+    },
+    "banned": "Banned",
+    "ban": {
+      "open": "Ban",
+      "title": "Ban {name}?",
+      "description": "They are signed out everywhere at once. Until you unban them, every page shows \"Your account is suspended\" with the reason below.",
+      "reason": "Reason (they will see this)",
+      "reasonHint": "Up to {max} characters.",
+      "confirm": "Ban account",
+      "done": "{name} is banned and signed out everywhere."
+    },
+    "unban": {
+      "open": "Unban",
+      "title": "Unban {name}?",
+      "description": "They can use KayEdu again the next time they sign in.",
+      "confirm": "Unban",
+      "done": "{name} is unbanned."
+    },
+    "signOut": {
+      "open": "Sign out everywhere",
+      "title": "Sign {name} out everywhere?",
+      "description": "Every browser signed in to this account is signed out on its next click. They can sign in again.",
+      "confirm": "Sign out everywhere",
+      "done": "Signed out everywhere."
+    },
+    "temporaryPassword": {
+      "open": "Set a temporary password",
+      "title": "Set a temporary password for {name}?",
+      "description": "Their current password stops working and they are signed out everywhere. You'll see the new password once — give it to them. They must choose their own password when they next sign in.",
+      "confirm": "Set temporary password",
+      "label": "Temporary password",
+      "hint": "Shown once only. Copy it now — leaving this page loses it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Couldn't copy. Select the password and copy it."
+    },
+    "edit": {
+      "open": "Edit details",
+      "title": "Edit account details",
+      "description": "The platform name, contact phone and language. Each branch keeps its own record of the person.",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "contactPhone": "Contact phone",
+      "contactPhoneHint": "Optional. Any Egyptian mobile format.",
+      "language": "Language",
+      "languages": {
+        "en": "English",
+        "ar": "العربية"
+      },
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Account details saved.",
+      "unchanged": "Nothing changed."
+    },
+    "grade": {
+      "open": "Change account grade",
+      "title": "Account grade",
+      "description": "The grade the student says they're in. It never changes a branch's record.",
+      "label": "Grade",
+      "none": "No grade",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Account grade saved."
+    },
+    "errors": {
+      "forbidden": "Only a KayEdu platform admin can do this.",
+      "accountNotFound": "This account no longer exists.",
+      "selfBan": "You can't ban yourself.",
+      "adminTarget": "A platform admin can't be banned or given a temporary password.",
+      "alreadyBanned": "This account is already banned.",
+      "notBanned": "This account isn't banned.",
+      "reasonRequired": "Write the reason the person will see.",
+      "reasonTooLong": "Keep the reason to 500 characters or fewer.",
+      "stale": "This account just changed. Reload the page and try again.",
+      "self": "Use your own Account page for this.",
+      "noLogin": "This person has never signed in, so there is no password to set.",
+      "failed": "That didn't work. Try again.",
+      "classesRunning": "Classes of the current grade are still running. They must finish or be left first:",
+      "notFound": "Choose a grade from the list.",
+      "required": "Required.",
+      "tooLong": "Too long.",
+      "invalidPhone": "Enter a valid Egyptian mobile number."
+    },
+    "detail": {
+      "metaTitle": "Account",
+      "subtitle": "One account across KayEdu.",
+      "back": "Users",
+      "bannedBadge": "Banned",
+      "mustChangeBadge": "Must change password",
+      "bannedSince": "Banned on {date} by {admin}.",
+      "bannedReason": "Reason shown to them",
+      "sections": {
+        "account": "Account",
+        "belongs": "What they belong to",
+        "audit": "Recent platform activity",
+        "support": "Account support",
+        "ban": "Ban"
+      },
+      "email": "Email",
+      "phone": "Phone (staff-entered)",
+      "contactPhone": "Contact phone (their own)",
+      "created": "Created",
+      "lastSignIn": "Last sign-in",
+      "language": "Language",
+      "grade": "Account grade",
+      "premium": "Premium",
+      "languages": {
+        "en": "English",
+        "ar": "Arabic"
+      },
+      "none": "—",
+      "unknown": "Unknown",
+      "noLogin": "Never signed in",
+      "noSystem": "Other grades",
+      "inactive": "Inactive",
+      "staffBranches": "Staff at",
+      "teacherBranches": "Teaches at",
+      "studentBranches": "Student at",
+      "children": "Children",
+      "assistants": "Assistant links",
+      "workspaces": "{count, plural, =0 {No personal workspaces} one {# personal workspace} other {# personal workspaces}}",
+      "noneYet": "None",
+      "openAccount": "Open account",
+      "theirAssistant": "Their assistant",
+      "assistsTeacher": "Assists this teacher",
+      "auditHint": "Bans, support actions, premium and session sign-outs about this account.",
+      "auditEmpty": "Nothing yet.",
+      "auditBy": "{name} · {date}",
+      "selfHint": "This is your own account. Ban, sign-out and temporary passwords are for other accounts.",
+      "noLoginHint": "This person has never signed in, so there is no password to set.",
+      "banHint": "Blocks every page and action until you unban them.",
+      "unbanHint": "They see \"Your account is suspended\" until you unban them."
+    },
+    "audit": {
+      "platform_user_ban": "Banned",
+      "platform_user_unban": "Unbanned",
+      "platform_user_update": "Account details changed",
+      "platform_user_signOut": "Signed out everywhere",
+      "platform_user_temporaryPassword": "Temporary password set",
+      "platform_premium_grant": "Premium granted",
+      "platform_premium_extend": "Premium extended",
+      "platform_premium_revoke": "Premium revoked",
+      "user_sessions_cutoff": "Sessions ended"
+    }
+  },
+  "AdminOwners": {
+    "title": "Owners",
+    "subtitle": "Every owner with their center and its branches.",
+    "empty": "No owners yet",
+    "banned": "Banned"
+  },
+  "AdminWatch": {
+    "title": "Watch",
+    "subtitle": "Accounts with the most self-service activity in the last {days} days. Counts only.",
+    "empty": "No self-service activity in this period.",
+    "columns": {
+      "account": "Account",
+      "reservations": "Class requests",
+      "bookings": "Session bookings",
+      "teachRequests": "Teacher requests",
+      "rateLimited": "Recent attempts",
+      "total": "Total",
+      "actions": "Actions"
+    },
+    "triple": "{made} made · {cancelled} cancelled · {rejected} rejected",
+    "banned": "Banned",
+    "open": "Open",
+    "legend": "Class requests and session bookings: made · cancelled by them · rejected by a branch. Teacher requests: new class or session requests filed. Recent attempts: what the rate limiter counts for this account in its current window.",
+    "caps": {
+      "title": "Self-service limits",
+      "description": "The limits every account already has, for reference.",
+      "openReservations": "Open class requests per account",
+      "activeEnrollments": "Active enrolments when joining instantly",
+      "openBookings": "Open session bookings per account",
+      "selfServicePerUser": "Self-service actions per account, per hour",
+      "selfServicePerIp": "Self-service actions per network, per hour",
+      "teachRequestPerUser": "Teacher requests per account, per day",
+      "teachRequestPerIp": "Teacher requests per network, per day",
+      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
     }
   },
   "Assistants": {
@@ -5022,6 +6188,928 @@
       "alreadyInWorkspace": "You already have a record in this workspace, so this code can't be used. Ask the teacher.",
       "alreadyLinked": "This record is already linked to an account. Ask the teacher.",
       "required": "Enter the code."
+    }
+  },
+  "TeacherRequests": {
+    "notMemberTag": "you don't teach here yet",
+    "cancel": "Cancel",
+    "class": {
+      "sectionWhat": "What",
+      "sectionWhen": "When",
+      "sectionWhenHint": "The weekly times and the class period — the branch can change any of it.",
+      "sectionTerms": "Price and attendance",
+      "sectionJoining": "Joining",
+      "none": "Not set",
+      "proposedPrice": "Proposed price per session (EGP)",
+      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "lateThreshold": "Late threshold (minutes)",
+      "enrolment": "Enrolment",
+      "enrolmentInstant": "Instant",
+      "enrolmentApproval": "Needs approval",
+      "bookingMode": "Single sessions online",
+      "bookingInstant": "Instant",
+      "bookingApproval": "Needs approval",
+      "bookingOff": "Off",
+      "maxBookingSeats": "Single-session seats per session",
+      "maxBookingSeatsHint": "Empty = as many as the rooms allow.",
+      "note": "Note to the branch",
+      "notePlaceholder": "Anything else the branch should know",
+      "branchDecides": "The branch chooses the rooms and its share, and can change anything before it creates the class.",
+      "submit": "Send request",
+      "submitted": "Request sent.",
+      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there."
+    },
+    "session": {
+      "modeLabel": "What kind of session",
+      "modeClass": "One of my classes",
+      "modeOneOff": "One-time session",
+      "modeClassHint": "An extra session on one of your classes at this branch.",
+      "modeOneOffHint": "A session that belongs to no class — its own title, grade and subject.",
+      "modeOneOffTeachHereHint": "You don't teach here yet, so you can ask for a one-time session.",
+      "class": "Class",
+      "classPlaceholder": "Choose a class",
+      "titleField": "Title",
+      "none": "Not set",
+      "proposedPrice": "Proposed price (EGP)",
+      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "date": "Date",
+      "start": "Start",
+      "end": "End",
+      "preferredRoom": "Preferred room",
+      "preferredRoomHint": "A wish — the branch picks the rooms.",
+      "preferredRoomNone": "No preference",
+      "note": "Note to the branch",
+      "notePlaceholder": "Anything else the branch should know",
+      "submit": "Send request",
+      "submitted": "Request sent.",
+      "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there.",
+      "revision": "This is a revision",
+      "revisionHint": "An optional session anyone can book. The branch decides its seats, booking and price."
+    },
+    "contact": {
+      "title": "Your contact details",
+      "description": "The branch sees these with your request. Your name and email come from your account.",
+      "name": "Name",
+      "email": "Email",
+      "phone": "Phone",
+      "phoneHint": "A number the branch can call you on."
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "notFound": "That option is no longer available.",
+      "required": "This field is required.",
+      "tooLong": "This value is too long.",
+      "invalidDay": "Choose a day of the week.",
+      "invalidTime": "Enter a valid time.",
+      "invalidTimeRange": "The end time must be after the start time.",
+      "invalidNumber": "Enter a whole number.",
+      "invalidAmount": "Enter an amount in EGP, like 150 or 150.50.",
+      "invalidPhone": "Enter an Egyptian mobile number, like 010 1234 5678.",
+      "invalidDate": "Enter a valid date.",
+      "endBeforeStart": "The end date must be on or after the start date.",
+      "periodTooLong": "A class period can be at most a year long.",
+      "invalidBookingMode": "Choose how single sessions are booked.",
+      "invalidBookingSeats": "Enter a whole number from 1, or leave it empty.",
+      "slotsRequired": "Add at least one weekly time.",
+      "slotOverlap": "Two times on the same day overlap.",
+      "tooManySlots": "That is too many weekly times.",
+      "notTrusted": "This branch has switched off your requests. Ask the branch to mark you as a trusted teacher.",
+      "closed": "This branch isn't taking requests right now.",
+      "blocked": "This branch isn't taking requests right now.",
+      "subjectNotInGrade": "This subject isn't taught in that grade. Pick a subject listed under the grade.",
+      "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
+      "rateLimited": "Too many requests. Try again later.",
+      "branchPaused": "The branch is paused on that date. Choose another date."
+    }
+  },
+  "ScheduleRequests": {
+    "type": {
+      "NEW_CLASS": "New class",
+      "NEW_SESSION": "New session",
+      "RESCHEDULE_SESSION": "Reschedule",
+      "CANCEL_SESSION": "Cancel session",
+      "END_CLASS": "End class"
+    },
+    "viaAssistant": "Via assistant",
+    "targetGone": "No longer available",
+    "proposedLine": "Move to {slot}",
+    "lastDateLine": "Last day {date}",
+    "waiting": "Waiting for the branch",
+    "branchDecides": "The branch decides — it owns the rooms and the students. Nothing changes until it approves.",
+    "askTitle": "Ask the branch",
+    "reschedulePendingLine": "You asked to move it to {slot}.",
+    "cancelPendingLine": "You asked the branch to cancel it.",
+    "endPendingLine": "You asked the branch to end this class after {date}.",
+    "send": "Send request",
+    "sent": "Request sent — the branch will decide.",
+    "reason": "Reason",
+    "reasonOptional": "Reason (optional)",
+    "reschedule": {
+      "trigger": "Ask to reschedule",
+      "title": "Ask to reschedule this session",
+      "date": "New day",
+      "startTime": "Start",
+      "endTime": "End",
+      "reasonPlaceholder": "Why it should move, if it helps the branch"
+    },
+    "cancel": {
+      "trigger": "Ask to cancel",
+      "title": "Ask to cancel this session",
+      "reasonPlaceholder": "Why it should be cancelled"
+    },
+    "endClass": {
+      "trigger": "Ask to end the class",
+      "title": "Ask to end this class",
+      "lastDate": "Last day of the class",
+      "lastDateHint": "It now runs until {end}. It stops after the day you pick.",
+      "reasonPlaceholder": "Why the class should end"
+    },
+    "withdraw": {
+      "label": "Withdraw",
+      "title": "Withdraw this request?",
+      "body": "The branch will no longer see it. You can send a new one later.",
+      "done": "Withdrawn"
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "notTrusted": "This branch has not marked you as a trusted teacher, so you cannot send it requests.",
+      "notFound": "That session or class is no longer available.",
+      "sessionUnavailable": "This session can't be changed any more — it was cancelled, moved, closed or has passed.",
+      "classInactive": "This class is inactive.",
+      "pastDate": "Pick today or a later day.",
+      "invalidDate": "Pick a valid day.",
+      "invalidTime": "Enter a valid time.",
+      "invalidTimeRange": "The end time must be after the start time.",
+      "sameSlot": "That's the session's current day and time — pick another.",
+      "notBeforeEnd": "Pick a day before the class's current last day.",
+      "alreadyRequested": "A request for this is already waiting for the branch.",
+      "notPending": "The branch has already decided this request.",
+      "required": "This field is required.",
+      "tooLong": "This is too long.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "Discounts": {
+    "button": "Discount",
+    "badge": "Discount",
+    "badgeLabel": "Discount: {amount}",
+    "sessionBadge": "Session discount · {value}",
+    "sessionBadgeLabel": "Session discount: {value}",
+    "sessionButton": "Discount for this session",
+    "sessionButtonEdit": "Edit session discount",
+    "bearerShort": {
+      "BRANCH": "the branch bears it",
+      "TEACHER": "the teacher bears it",
+      "SPLIT": "split between branch and teacher"
+    },
+    "control": {
+      "custom": "{amount} off · {bearer}",
+      "session": "Session discount {value} · {bearer}",
+      "removed": "The session discount is removed for this student.",
+      "change": "Change",
+      "remove": "Remove",
+      "restore": "Use session discount",
+      "edit": "Edit"
+    },
+    "dialog": {
+      "paymentTitle": "Discount on this payment",
+      "paymentDescription": "Taken off this student's price for this session only. No balance, no credit: nothing carries over.",
+      "sessionTitle": "Discount for this session",
+      "sessionDescription": "Every payment recorded in this session from now on starts with this discount. Payments already recorded don't change.",
+      "kind": "Discount as",
+      "percent": "Percent",
+      "amount": "Amount",
+      "valuePercent": "Percent off (1–100)",
+      "valueAmount": "Amount off (EGP)",
+      "bearer": "Who bears it",
+      "bearerBranch": "Branch",
+      "bearerTeacher": "Teacher",
+      "bearerSplit": "Split",
+      "bearerHint": {
+        "BRANCH": "Taken off the branch's share. The teacher's share stays as it is.",
+        "TEACHER": "Taken off the teacher's share. The branch's share stays as it is.",
+        "SPLIT": "Type the branch's part. The teacher bears the rest."
+      },
+      "branchPart": "Branch's part (EGP)",
+      "branchPartHint": "The teacher bears the rest of the discount.",
+      "reason": "Reason",
+      "reasonPlaceholder": "Why this discount?",
+      "preview": "Preview",
+      "price": "Price",
+      "discount": "Discount",
+      "collected": "Collected",
+      "branchBears": "Branch bears",
+      "teacherBears": "Teacher bears",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "previewIdle": "Enter a value to see what is collected and who bears it.",
+      "previewFailed": "The preview couldn't load. Check your connection and try again.",
+      "cancel": "Cancel",
+      "apply": "Apply discount",
+      "save": "Save discount",
+      "remove": "Remove discount"
+    },
+    "toast": {
+      "set": "Session discount saved. New payments here start with it.",
+      "cleared": "Session discount removed. Payments already recorded keep theirs."
+    }
+  },
+  "Workbooks": {
+    "title": "Workbooks",
+    "subtitle": "Workbooks teachers hand over: stock, sales at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
+    "add": "New workbook",
+    "edit": "Edit",
+    "back": "Workbooks",
+    "unknownTeacher": "Former teacher",
+    "unknownActor": "Former staff",
+    "noClass": "No class",
+    "active": "Active",
+    "inactive": "Inactive",
+    "by": "by {name}",
+    "paidBy": "paid by {name}",
+    "windowNote": "Sales before {date} are outside this branch's data window and aren't listed. The totals above count every sale.",
+    "listCapped": "Only the latest sales are listed. The totals above count every sale.",
+    "empty": "No workbooks yet",
+    "emptyHint": "When a manager adds a teacher's workbook, it shows here.",
+    "emptyHintManage": "Add a teacher's workbook, then receive the copies they hand over.",
+    "emptyFiltered": "No workbooks match these filters",
+    "emptyFilteredHint": "Change the teacher, class or status.",
+    "filters": {
+      "teacher": "Teacher",
+      "allTeachers": "All teachers",
+      "class": "Class",
+      "allClasses": "All classes",
+      "status": "Status",
+      "active": "Active",
+      "inactive": "Inactive",
+      "all": "All"
+    },
+    "stats": {
+      "onHand": "Copies on hand",
+      "sales": "Sales",
+      "copiesSold": "{count, plural, one {# copy sold} other {# copies sold}}",
+      "owed": "Owed to teachers",
+      "owedHint": "Teacher shares of sales not paid out yet.",
+      "received": "{received} received · {out} returned or adjusted",
+      "branchShare": "Branch share",
+      "teacherShare": "Teacher share",
+      "paid": "{amount} paid to the teacher"
+    },
+    "columns": {
+      "title": "Workbook",
+      "teacher": "Teacher",
+      "price": "Price",
+      "cut": "Branch cut",
+      "onHand": "On hand",
+      "sold": "Sold",
+      "position": "Teacher"
+    },
+    "details": {
+      "title": "Details",
+      "teacher": "Teacher",
+      "class": "Class",
+      "price": "Price per copy",
+      "cut": "Branch cut",
+      "status": "Status",
+      "created": "Added"
+    },
+    "stock": {
+      "title": "Stock",
+      "description": "Copies the teacher handed over, returned to them, or lost or damaged. Sold copies come off on their own.",
+      "empty": "No copies received yet",
+      "emptyHint": "Receive the copies the teacher hands over.",
+      "kind": {
+        "RECEIVED": "Received",
+        "RETURNED": "Returned",
+        "ADJUSTMENT": "Adjusted"
+      }
+    },
+    "stockDialog": {
+      "button": {
+        "RECEIVED": "Receive copies",
+        "RETURNED": "Return to teacher",
+        "ADJUSTMENT": "Adjust"
+      },
+      "title": {
+        "RECEIVED": "Receive copies",
+        "RETURNED": "Return copies to the teacher",
+        "ADJUSTMENT": "Adjust for lost or damaged copies"
+      },
+      "description": {
+        "RECEIVED": "Copies the teacher handed to the branch. {onHand} on hand now.",
+        "RETURNED": "Copies the branch hands back to the teacher. {onHand} on hand.",
+        "ADJUSTMENT": "Copies lost or damaged. They leave the stock with your reason. {onHand} on hand."
+      },
+      "confirm": {
+        "RECEIVED": "Receive",
+        "RETURNED": "Return",
+        "ADJUSTMENT": "Adjust"
+      },
+      "cancel": "Cancel",
+      "quantity": "Copies",
+      "reason": "Reason",
+      "reasonHint": "Lost, damaged… It stays on the record.",
+      "note": "Note"
+    },
+    "sell": {
+      "button": "Sell",
+      "inactive": "Inactive: no sales.",
+      "noStock": "No copies on hand.",
+      "title": "Sell “{title}”",
+      "description": "{price} a copy · {onHand} on hand. Paid in full now.",
+      "cancel": "Cancel",
+      "confirm": "Sell · {total}",
+      "confirmPlain": "Sell",
+      "quantity": "Copies",
+      "total": "Total {total}",
+      "method": "Payment method",
+      "buyer": "Buyer",
+      "buyerStudent": "Student",
+      "buyerWalkIn": "Walk-in",
+      "studentSearch": "Find the student",
+      "studentSearchPlaceholder": "Name, code or phone",
+      "studentSearchHint": "Type at least 2 characters, then pick the student.",
+      "studentNone": "No student of this branch matches.",
+      "changeStudent": "Change",
+      "walkInName": "Name",
+      "walkInHint": "Kept on the sale and its receipt only.",
+      "doneTitle": "Sale recorded",
+      "doneBody": "“{title}” is sold. Print the receipt for the buyer.",
+      "printReceipt": "Print receipt",
+      "done": "Done",
+      "titleSession": "Sell a workbook",
+      "workbook": "Workbook",
+      "workbookOption": "{title} · {price}"
+    },
+    "sales": {
+      "title": "Sales",
+      "description": "Every sale freezes its price and both shares. A returned copy is a void, which puts it back in stock.",
+      "empty": "No sales yet",
+      "emptyHint": "Sell a copy from the button at the top.",
+      "walkIn": "Walk-in",
+      "line": "{count, plural, one {# copy} other {# copies}} × {price}",
+      "voided": "Voided",
+      "receipt": "Receipt",
+      "voidedMeta": "Voided by {name} · {time}",
+      "voidReason": "Reason: {reason}"
+    },
+    "void": {
+      "button": "Void",
+      "title": "Void this sale?",
+      "description": "The sale stays on the list, struck through, and leaves every total. Its copies go back in stock.",
+      "cancel": "Keep it",
+      "confirm": "Void sale",
+      "reason": "Reason"
+    },
+    "payments": {
+      "title": "Teacher payments",
+      "description": "What the branch paid the teacher for this workbook: advances before copies sell, payouts for copies sold.",
+      "summary": "Earned {earned} · Advances {advances} · Payouts {payouts}",
+      "empty": "No payments to the teacher yet.",
+      "kind": {
+        "ADVANCE": "Advance",
+        "PAYOUT": "Payout"
+      }
+    },
+    "pay": {
+      "button": "Pay teacher",
+      "title": "Pay {teacher}",
+      "descriptionOwed": "{owed} is owed for copies sold.",
+      "descriptionNothing": "Nothing is owed right now. An advance is paid ahead of sales.",
+      "cancel": "Cancel",
+      "confirm": "Record payment",
+      "kind": "Payment",
+      "kindPayout": "Payout",
+      "kindAdvance": "Advance",
+      "kindPayoutHint": "For copies sold, up to what is owed.",
+      "kindAdvanceHint": "Paid before copies sell. Nothing recovers it automatically.",
+      "amount": "Amount (EGP)",
+      "note": "Note"
+    },
+    "position": {
+      "owed": "Owed {amount}",
+      "owedToYou": "Owed to you {amount}",
+      "paidAhead": "Paid ahead {amount}",
+      "paidAheadToYou": "Paid ahead {amount}",
+      "settled": "Settled"
+    },
+    "cut": {
+      "percent": "{value}%",
+      "fixed": "{amount} a copy"
+    },
+    "form": {
+      "addTitle": "New workbook",
+      "editTitle": "Edit workbook",
+      "addDescription": "A teacher's workbook the branch will keep and sell. Receive the copies after adding it.",
+      "editDescription": "A new price or cut applies to later sales only. Every recorded sale keeps its own.",
+      "cancel": "Cancel",
+      "save": "Save",
+      "create": "Add workbook",
+      "title": "Title",
+      "teacher": "Teacher",
+      "teacherFixed": "The teacher can't change: their sales and payments carry it.",
+      "teacherPick": "Pick a teacher",
+      "class": "Class",
+      "noClass": "No class",
+      "price": "Price per copy (EGP)",
+      "priceHint": "What a buyer pays for one copy.",
+      "cutPercent": "Branch cut (%)",
+      "cutFixed": "Branch cut per copy (EGP)",
+      "cutPercentHint": "Of each copy's price, rounded to the piastre.",
+      "cutFixedHint": "Taken from each copy, never more than the price.",
+      "cutType": "Branch cut",
+      "cutTypePercent": "Percentage",
+      "cutTypeFixed": "Fixed per copy",
+      "cutTypeHint": "The same rule as a class's cut, applied to each copy.",
+      "active": "Active",
+      "activeHint": "An inactive workbook takes no new copies or sales."
+    },
+    "toasts": {
+      "created": "Workbook added",
+      "saved": "Workbook saved",
+      "stock": {
+        "RECEIVED": "Copies received",
+        "RETURNED": "Copies returned",
+        "ADJUSTMENT": "Stock adjusted"
+      },
+      "sold": "Sale recorded",
+      "voided": "Sale voided",
+      "paid": "Payment recorded"
+    },
+    "receipt": {
+      "title": "Workbook receipt",
+      "hint": "A small receipt for the buyer.",
+      "print": "Print receipt",
+      "back": "Workbook",
+      "workbook": "Workbook",
+      "quantity": "Copies",
+      "unitPrice": "Price per copy",
+      "method": "Method",
+      "buyer": "Buyer",
+      "recordedBy": "Recorded by",
+      "time": "Time",
+      "total": "Total",
+      "walkIn": "Walk-in",
+      "voided": "Voided"
+    },
+    "teacher": {
+      "title": "Workbooks",
+      "subtitle": "Your workbooks at each branch: copies on hand and sold, what you earned, what the branch paid you, and what is owed.",
+      "empty": "No workbooks",
+      "emptyHint": "When a branch adds a workbook of yours, it shows here.",
+      "branchTotals": "Earned {earned} · Paid {paid}",
+      "noClass": "No class",
+      "price": "{price} a copy",
+      "inactive": "Inactive",
+      "onHand": "On hand",
+      "sold": "Sold",
+      "earned": "Earned",
+      "paid": "Paid to you"
+    },
+    "errors": {
+      "forbidden": "You are not allowed to do this.",
+      "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
+      "notFound": "That workbook or sale could not be found at this branch.",
+      "teacherNotFound": "Pick an active teacher of this branch.",
+      "classNotFound": "Pick one of this teacher's classes, or no class.",
+      "invalidPrice": "Enter a price from EGP 0.01 up to EGP 100,000.",
+      "invalidPercent": "Enter a whole percent from 0 to 100.",
+      "invalidAmount": "Enter a valid amount.",
+      "fixedAbovePrice": "The branch's cut per copy can't be more than the price.",
+      "invalidShareType": "Choose how the branch's cut is set.",
+      "required": "This field is required.",
+      "tooLong": "This is too long.",
+      "invalidQuantity": "Enter a whole number of copies, at least 1.",
+      "reasonRequired": "Say why copies are adjusted (lost, damaged…).",
+      "notEnoughStock": "Only {onHand} on hand.",
+      "inactive": "This workbook is inactive. Make it active to receive or sell copies.",
+      "invalidMethod": "Choose an active payment method.",
+      "methodRequired": "Choose a payment method.",
+      "studentNotFound": "That student isn't at this branch.",
+      "studentRequired": "Pick the student, or choose Walk-in.",
+      "sessionNotFound": "That session isn't at this branch.",
+      "priceChanged": "The price changed while this was open. Close it and sell again at the new price.",
+      "amountTooLarge": "That sale is too large to record in one go.",
+      "alreadyVoided": "This sale was already voided.",
+      "payoutExceedsOwed": "A payout can be at most what is owed ({owed}). Record the rest as an advance.",
+      "nothingOwed": "Nothing is owed right now. Record an advance instead.",
+      "workspaceNotAllowed": "Workspaces don't keep workbooks.",
+      "failed": "Something went wrong. Try again.",
+      "notOffered": "This session doesn't offer that workbook.",
+      "sessionNotToday": "Workbooks are sold at a session on its own day.",
+      "sessionClosed": "This session is closed. Sell from the workbook's page instead.",
+      "sessionCancelled": "This session was cancelled.",
+      "sessionRescheduled": "This session was moved. Use the new session.",
+      "alreadyOffered": "This session already offers that workbook.",
+      "notAttached": "That workbook isn't attached to this session.",
+      "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
+      "supportReadOnlyMoney": "Money is read-only in support mode."
+    },
+    "checkIn": {
+      "legend": "Workbooks",
+      "bought": "Bought {title} ({price})",
+      "onHand": "{onHand} on hand",
+      "outOfStock": "Out of stock",
+      "copies": "Copies",
+      "total": "Workbooks total",
+      "separateRecord": "A workbook sale is its own record: voiding the attendance payment doesn't void it.",
+      "soldLine": "Bought: {list}.",
+      "soldItem": "{title} × {quantity}",
+      "listSeparator": ", ",
+      "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
+      "badge": "Workbook",
+      "badgeLabel": "Bought here: {titles}",
+      "rosterLine": "{title} × {quantity} · {amount}"
+    },
+    "sessionCard": {
+      "sell": "Sell workbook",
+      "sellHint": "For a student or a walk-in buying without attending.",
+      "nothingToSell": "No workbook here has copies on hand.",
+      "empty": "This session offers no workbook.",
+      "emptyManage": "No workbook yet. Attach one for this session, or link a workbook to the class.",
+      "meta": "{price} a copy · {onHand} on hand",
+      "fromClass": "From the class",
+      "thisSession": "This session only",
+      "inactive": "Inactive",
+      "attachLabel": "Attach a workbook to this session",
+      "attach": "Attach",
+      "attachHint": "For a one-time or revision session. The class's own workbooks are offered already.",
+      "attached": "Workbook attached to this session.",
+      "detached": "Workbook removed from this session.",
+      "remove": "Remove"
+    }
+  },
+  "Revisions": {
+    "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",
+    "empty": "No upcoming revisions match",
+    "emptyHint": "Try another branch, grade or day — or clear the filters.",
+    "book": "Book",
+    "signInToBook": "Sign in to book",
+    "bookingOffNote": "No online booking — come to the branch on the day.",
+    "backToRevisions": "Revisions",
+    "branchTitle": "Upcoming revisions",
+    "card": {
+      "revision": "Revision",
+      "teacher": "Teacher",
+      "price": "{price}"
+    },
+    "filters": {
+      "branch": "Branch",
+      "grade": "Grade",
+      "subject": "Subject",
+      "date": "Day",
+      "anyDate": "Any day"
+    },
+    "detail": {
+      "detailsTitle": "About this revision",
+      "when": "When",
+      "branch": "Branch",
+      "teacher": "Teacher",
+      "subject": "Subject",
+      "grade": "Grade",
+      "bookTitle": "Book a seat",
+      "price": "Price",
+      "seats": "Seats",
+      "mode": {
+        "INSTANT": "Your seat is booked at once. You pay at the branch on the day.",
+        "APPROVAL": "The branch confirms your booking. You pay at the branch on the day.",
+        "OFF": "There is no online booking — come to the branch on the day."
+      }
+    }
+  },
+  "TeacherPublicProfile": {
+    "subtitle": "Teacher profile",
+    "about": "About",
+    "teaches": "Teaches",
+    "grades": "Grades",
+    "classesTitle": "Open classes",
+    "revisionsTitle": "Upcoming revisions",
+    "backToExplore": "Explore",
+    "backToDiscover": "Discover",
+    "fullProfile": "Full profile"
+  },
+  "YearEnd": {
+    "title": "The {year} school year has ended.",
+    "question": "Move to {grade}?",
+    "accountOnly": "This changes only the grade on your account (now {grade}). Each branch keeps its own record of your grade.",
+    "move": "Move to {grade}",
+    "stay": "Stay in {grade}",
+    "later": "Remind me later",
+    "done": "Done",
+    "moved": {
+      "title": "You're now in {grade}.",
+      "body": "Discover now suggests classes for {grade}. Your branches keep their own record until they update it."
+    },
+    "stayed": {
+      "title": "You're staying in {grade}.",
+      "body": "You can change your grade any time in Account → Study details."
+    },
+    "errors": {
+      "notPending": "This has already been answered, or the school year changed. Refresh the page.",
+      "classesRunning": "Finish or leave these classes first.",
+      "failed": "Something went wrong. Try again."
+    },
+    "blockers": {
+      "title": "Finish or leave these classes first.",
+      "body": "These classes are for your current grade and are still running. Your grade can change once you've finished or left them.",
+      "leave": "Leave class"
+    },
+    "decided": {
+      "MOVED": "{year} school year: you moved up to the next grade on {date}.",
+      "STAYED": "{year} school year: you chose to stay in your grade on {date}.",
+      "CHANGED": "{year} school year: you set your grade yourself on {date}."
+    }
+  },
+  "AdminSupport": {
+    "open": {
+      "button": "Open as support",
+      "title": "Open {branch} as support",
+      "description": "Work in this branch's own screens for {minutes} minutes, to fix a problem.",
+      "rules": {
+        "owner": "You act as the branch's Owner, at this branch only.",
+        "money": "Money is read-only: no payments, voids, refunds, discounts, settlements, expenses, workbook sales or teacher payments.",
+        "audit": "Everything you change is audited as KayEdu support. The branch's own Audit trail does not show it.",
+        "ends": "It ends when you press Exit, when you sign out, or after {minutes} minutes."
+      },
+      "reason": "Reason",
+      "reasonHint": "Why you are opening this branch — kept with the session for KayEdu's audit. Up to {max} characters.",
+      "confirm": "Open as support",
+      "cancel": "Cancel"
+    },
+    "errors": {
+      "generic": "Couldn't open support mode. Try again.",
+      "reasonRequired": "Enter the reason.",
+      "reasonTooLong": "The reason is too long.",
+      "forbidden": "Only a platform administrator can do this.",
+      "notFound": "This branch no longer exists.",
+      "supportBranchUnavailable": "Support mode opens only a branch that is onboarding, active or in grace."
+    },
+    "section": {
+      "title": "Support mode",
+      "description": "Open this branch's own screens as its Owner for {minutes} minutes. Money stays read-only and everything is audited for KayEdu.",
+      "liveHere": "You are in support mode here until {time}.",
+      "unavailable": "Support mode opens only a branch that is onboarding, active or in grace.",
+      "continue": "Go to the branch"
+    },
+    "exit": "Exit",
+    "banner": "Support mode — {branch} — ends {time}",
+    "bannerMoney": "Money is read-only.",
+    "audit": {
+      "viewAll": "View all activity",
+      "supportBadge": "KayEdu support",
+      "platformTitle": "Audit",
+      "platformSubtitle": "Every platform action and everything done in support mode, newest first.",
+      "branchTitle": "Branch activity",
+      "branchSubtitle": "Everything audited at {branch}, including KayEdu support, newest first.",
+      "backToBranch": "Back to the branch",
+      "count": "{count, plural, one {{formatted} entry} other {{formatted} entries}}",
+      "noMatches": "Nothing matches these filters",
+      "noMatchesHint": "Try another admin, action or date.",
+      "clear": "Clear filters",
+      "empty": "Nothing has been audited yet.",
+      "columns": {
+        "when": "When",
+        "action": "Action",
+        "branch": "Branch",
+        "who": "Who",
+        "record": "Record"
+      },
+      "noBranch": "No branch",
+      "system": "System",
+      "supportSession": "Support session opened {start} — “{reason}”",
+      "details": "Details"
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter activity",
+      "done": "Done",
+      "reset": "Reset filters",
+      "admin": "Who",
+      "anyone": "Anyone",
+      "branch": "Branch",
+      "anyBranch": "Any branch",
+      "action": "Action",
+      "actionPlaceholder": "e.g. platform.support",
+      "from": "From",
+      "to": "To"
+    }
+  },
+  "AdminBilling": {
+    "title": "Billing",
+    "subtitle": "What each center and each premium teacher pays KayEdu, and who is due. Owners and teachers are reminded in the app; nothing is suspended automatically.",
+    "back": "Back to billing",
+    "planLine": "{price}/month · {cycle}",
+    "noPlan": "No plan",
+    "branches": "{count, plural, one {# branch} other {# branches}}",
+    "dueToday": "Due today",
+    "dueIn": "{count, plural, one {in # day} other {in # days}}",
+    "dueAgo": "{count, plural, one {# day ago} other {# days ago}}",
+    "noMatches": "Nothing with this status.",
+    "nothingPaid": "Nothing paid yet",
+    "monthsCount": "{count, plural, one {# month} other {# months}}",
+    "daysCount": "{count, plural, one {# day} other {# days}}",
+    "collected": {
+      "title": "Collected in {month}",
+      "description": "Payments received that month, voided ones left out.",
+      "previous": "Previous month",
+      "next": "Next month",
+      "thisMonth": "This month",
+      "total": "Collected",
+      "count": "{count, plural, =0 {No payments} one {# payment} other {# payments}}",
+      "none": "Nothing recorded this month",
+      "organizations": "From centers",
+      "premium": "From premium"
+    },
+    "premiumPrice": {
+      "label": "Premium price per month",
+      "notSet": "No premium price set — Record premium payment asks for the amount.",
+      "value": "{price} a month",
+      "set": "Set price",
+      "edit": "Edit price",
+      "title": "Premium price per month",
+      "description": "Pre-fills Record premium payment (months × this price); the amount stays editable. Changing it changes no recorded payment.",
+      "hint": "In EGP. Leave blank to clear it.",
+      "save": "Save price",
+      "saved": "Premium price saved."
+    },
+    "filters": {
+      "open": "Filters",
+      "title": "Filter billing",
+      "done": "Done",
+      "reset": "Reset filters",
+      "status": "Status",
+      "anyStatus": "Any status"
+    },
+    "status": {
+      "PAID_UP": "Paid up",
+      "DUE_SOON": "Due soon",
+      "DUE": "Due",
+      "OVERDUE": "Overdue",
+      "NO_PLAN": "No plan"
+    },
+    "cycles": {
+      "MONTHLY": "Monthly",
+      "QUARTERLY": "Quarterly",
+      "YEARLY": "Yearly",
+      "CUSTOM": "Custom"
+    },
+    "methods": {
+      "CASH": "Cash",
+      "BANK_TRANSFER": "Bank transfer",
+      "INSTAPAY": "InstaPay",
+      "MOBILE_WALLET": "Mobile wallet",
+      "CHEQUE": "Cheque",
+      "OTHER": "Other"
+    },
+    "organizations": {
+      "title": "Centers",
+      "description": "Each center's plan, what it has paid and when the next payment is due. A center without a plan gets no reminders.",
+      "empty": "No centers yet."
+    },
+    "teachers": {
+      "title": "Premium teachers",
+      "description": "Everyone with premium or a premium payment on record.",
+      "empty": "No premium teachers yet.",
+      "notPremium": "Not premium",
+      "noPayment": "No payment yet",
+      "addHint": "Anyone given premium on Teachers, or with a premium payment, appears here. Open someone in Users to see their account."
+    },
+    "columns": {
+      "organization": "Center",
+      "teacher": "Teacher",
+      "paidThrough": "Paid through",
+      "nextDue": "Next due",
+      "status": "Status",
+      "actions": "Actions",
+      "premiumUntil": "Premium until"
+    },
+    "plan": {
+      "set": "Set plan",
+      "edit": "Edit plan",
+      "setTitle": "Set a plan for {name}",
+      "editTitle": "Edit {name}'s plan",
+      "description": "For invoicing and reminders only — a plan switches nothing on or off for the center.",
+      "monthlyPrice": "Price per month (EGP)",
+      "cycle": "Billed",
+      "customMonths": "Months per period",
+      "monthsHint": "1 to {max}.",
+      "billingDay": "Billing day",
+      "billingDayHint": "The day of the month a payment falls due (1–28).",
+      "startDate": "Start date",
+      "upfrontMonths": "Months paid upfront",
+      "upfrontHint": "Covered from the start without a payment on record.",
+      "graceDays": "Grace days",
+      "graceHint": "Days after the due date before it counts as overdue.",
+      "notes": "Internal notes",
+      "notesHint": "KayEdu only — never shown to the center.",
+      "save": "Save plan",
+      "saved": "Plan saved for {name}."
+    },
+    "payment": {
+      "record": "Record payment",
+      "organizationTitle": "Record a payment from {name}",
+      "organizationDescription": "The plan's next period: {months, plural, one {# month} other {# months}}, {from} – {to}, {amount}. Change anything that differs.",
+      "periodFrom": "Covers from",
+      "periodTo": "Covers to",
+      "amount": "Amount (EGP)",
+      "paidAt": "Paid on",
+      "method": "Method",
+      "reference": "Reference",
+      "referenceHint": "A transfer number or receipt — KayEdu only.",
+      "submit": "Record payment",
+      "recorded": "Payment recorded for {name}."
+    },
+    "premiumPayment": {
+      "record": "Record premium payment",
+      "title": "Record a premium payment from {name}",
+      "description": "{price} a month. The amount follows the months until you change it.",
+      "descriptionNoPrice": "No premium price is set — type the amount.",
+      "months": "Months",
+      "monthsOption": "{count, plural, one {# month} other {# months}}",
+      "previewGrant": "Covers {from} – {to}. Premium starts now and runs to the end of {to}.",
+      "previewExtend": "Covers {from} – {to}. Premium is extended to the end of {to}.",
+      "submit": "Record payment",
+      "recorded": "Premium payment recorded for {name}; premium extended."
+    },
+    "void": {
+      "open": "Void",
+      "title": "Void this {amount} payment?",
+      "description": "It stops counting toward paid through at once. It stays in the history, marked void, with your reason.",
+      "descriptionPremium": "It stays in the history, marked void. Premium itself is not changed — end or shorten it on Teachers if needed.",
+      "reason": "Reason",
+      "reasonHint": "Kept with the payment, KayEdu only. Up to {max} characters.",
+      "confirm": "Void payment",
+      "done": "Payment voided."
+    },
+    "suspend": {
+      "open": "Suspend",
+      "title": "Suspend {name}?",
+      "description": "Every branch below that can be suspended is suspended now: its people can't sign in there until you move it back to Active on the branch's page. Nothing is deleted.",
+      "willSuspend": "Will be suspended",
+      "staysAsIs": "Stays as it is",
+      "confirm": "Suspend",
+      "done": "{count, plural, =0 {No branch needed suspending.} one {# branch suspended.} other {# branches suspended.}}",
+      "noneSuspendable": "Every branch is already suspended or archived."
+    },
+    "history": {
+      "title": "Payments",
+      "description": "Every payment recorded, newest period first. Voided ones stay, marked.",
+      "descriptionPremium": "Every premium payment, newest period first. Voided ones stay, marked.",
+      "empty": "No payments recorded yet.",
+      "period": "Period",
+      "amount": "Amount",
+      "method": "Method",
+      "recorded": "Paid",
+      "periodValue": "{from} – {to}",
+      "voided": "Void",
+      "voidedBy": "Voided by {name} · {date}",
+      "paidOn": "Paid {date}",
+      "recordedBy": "Recorded by {name}"
+    },
+    "organizationPage": {
+      "description": "Plan, standing and every payment.",
+      "standing": "Standing",
+      "plan": "Plan",
+      "noPlan": "No plan yet — set one to track payments and send reminders.",
+      "noAutoSuspend": "Nothing here suspends a branch by itself.",
+      "planOnly": "A plan is for invoicing and reminders only; it switches no feature on or off.",
+      "branches": "Branches",
+      "openOrganization": "Branches and limit"
+    },
+    "teacherPage": {
+      "description": "Premium standing and every premium payment.",
+      "standing": "Standing",
+      "premium": "Premium",
+      "openUser": "Open in Users",
+      "changeOnTeachers": "To change premium without a payment, use Teachers."
+    },
+    "errors": {
+      "failed": "Something went wrong. Try again.",
+      "forbidden": "Only a KayEdu platform admin can do this.",
+      "required": "Fill this in.",
+      "invalidAmount": "Enter an amount above zero, like 1500 or 1500.50.",
+      "invalidNumber": "Enter a whole number in the allowed range.",
+      "invalidDate": "Choose a valid date.",
+      "endBeforeStart": "The end must be on or after the start.",
+      "tooLong": "This is too long.",
+      "notFound": "Not found. Reload the page.",
+      "organizationNotFound": "This center no longer exists. Reload the page.",
+      "accountNotFound": "This account no longer exists. Reload the page.",
+      "paymentNotFound": "This payment no longer exists. Reload the page.",
+      "noPlan": "Set a plan before recording a payment.",
+      "invalidPlan": "Check the plan's values.",
+      "paidInFuture": "The day paid can't be in the future.",
+      "periodBeforeStart": "The period can't start before the plan's start date.",
+      "periodTooLong": "One payment covers at most 36 months.",
+      "periodOverlap": "This period overlaps a payment already recorded. Void that one first, or change the dates.",
+      "alreadyVoided": "This payment is already void.",
+      "invalidReason": "Give a reason (up to 500 characters).",
+      "stale": "Something changed meanwhile. Reload and try again.",
+      "alreadyPremium": "This account just became premium. Reload and try again.",
+      "notPremium": "This account's premium just ended. Reload and try again.",
+      "notLater": "Premium already runs past this period. Reload and try again.",
+      "dateInPast": "Choose today or a later date.",
+      "dateTooFar": "Premium can be paid at most 400 days ahead — choose fewer months."
     }
   }
 }

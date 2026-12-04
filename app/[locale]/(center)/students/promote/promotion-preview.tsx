@@ -5,9 +5,9 @@ import { ArrowUpRight, Search } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { confirmPromotionAction } from "@/app/[locale]/(center)/students/actions";
+import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
-import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -29,9 +29,13 @@ export type PreviewStudent = {
  * Steps 2 and 3 — the preview and the confirm (docs/04 §11.23). Every active
  * student at this branch in the From grade, all ticked; untick to leave
  * someone out; search narrows the list, and Select all / none act on what the
- * search shows. Nothing is written until the one confirm button, which posts
- * exactly the ticked ids — the server then re-checks each is still active and
- * still in the From grade.
+ * search shows. Nothing is written until the confirmation dialog's Promote
+ * (Y7, D-Y07): it repeats what will happen — "Move 34 students from Grade 9
+ * to Grade 10 at Downtown. Their enrolments stay. You can undo this for 14
+ * days." — and Promote stays disabled until "I've checked this list" is
+ * ticked. It posts exactly the ticked ids; the server then re-checks each is
+ * still active and still in the From grade, and that To is still From's next
+ * grade.
  *
  * It states what promotion never touches. The rows say enrolments are kept
  * because they are: only this branch's grade on file moves.
@@ -42,17 +46,26 @@ export function PromotionPreview({
   toId,
   fromLabel,
   toLabel,
+  branchName,
 }: {
   students: PreviewStudent[];
   fromId: string;
   toId: string;
   fromLabel: string;
   toLabel: string;
+  /** This branch's name, for the confirmation's sentence. */
+  branchName: string;
 }) {
   const t = useTranslations("Students.promote");
   const tErrors = useTranslations("People.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(confirmPromotionAction, IDLE_PEOPLE_STATE);
+  const [state, formAction, pending] = useGuardedActionState(confirmPromotionAction, IDLE_PEOPLE_STATE);
+  // The action state the dialog was opened on: a finished confirm (success or
+  // refusal) produces a new state, which closes the dialog by itself; its
+  // message shows above the list.
+  const [openedOn, setOpenedOn] = useState<typeof state | null>(null);
+  const confirming = openedOn !== null && openedOn === state;
+  const [checkedList, setCheckedList] = useState(false);
   // Unticked rather than ticked: a fresh preview is "everyone", and a row that
   // vanishes after a promotion simply stops mattering.
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
@@ -80,13 +93,7 @@ export function PromotionPreview({
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
-      <input type="hidden" name="locale" value={locale} />
-      <input type="hidden" name="fromGradeId" value={fromId} />
-      <input type="hidden" name="toGradeId" value={toId} />
-      {ticked.map((student) => (
-        <input key={student.id} type="hidden" name="studentIds" value={student.id} />
-      ))}
+    <div className="flex flex-col gap-4">
 
       {state.error ? <FormMessage>{tErrors.has(state.error) ? tErrors(state.error) : tErrors("generic")}</FormMessage> : null}
       {state.status === "saved" ? (
@@ -187,13 +194,51 @@ export function PromotionPreview({
 
           <div className="flex flex-col gap-3 border-t border-border pt-4">
             <p className="text-xs text-text-secondary">{t("confirmNote", { days: PROMOTION_UNDO_DAYS })}</p>
-            <SubmitButton className="w-full sm:w-fit" disabled={ticked.length === 0}>
+            <Button
+              type="button"
+              className="h-11 w-full sm:w-fit"
+              disabled={ticked.length === 0}
+              onClick={() => {
+                setCheckedList(false);
+                setOpenedOn(state);
+              }}
+            >
               <ArrowUpRight className="size-4" aria-hidden />
               {t("confirm", { count: ticked.length, from: fromLabel, to: toLabel })}
-            </SubmitButton>
+            </Button>
           </div>
+
+          <DialogShell
+            open={confirming}
+            onOpenChange={(next) => setOpenedOn(next ? state : null)}
+            size="narrow"
+            title={t("confirmTitle")}
+            description={t("confirmSentence", {
+              count: ticked.length,
+              from: fromLabel,
+              to: toLabel,
+              branch: branchName,
+              days: PROMOTION_UNDO_DAYS,
+            })}
+            formProps={{ action: formAction, noValidate: true }}
+            cancelLabel={t("confirmBack")}
+            submitLabel={t("confirmYes")}
+            submitPending={pending}
+            submitDisabled={!checkedList || ticked.length === 0}
+          >
+            <input type="hidden" name="locale" value={locale} />
+            <input type="hidden" name="fromGradeId" value={fromId} />
+            <input type="hidden" name="toGradeId" value={toId} />
+            {ticked.map((student) => (
+              <input key={student.id} type="hidden" name="studentIds" value={student.id} />
+            ))}
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-text-primary">
+              <Checkbox checked={checkedList} onCheckedChange={(next) => setCheckedList(next === true)} />
+              {t("checkedList")}
+            </label>
+          </DialogShell>
         </>
       )}
-    </form>
+    </div>
   );
 }

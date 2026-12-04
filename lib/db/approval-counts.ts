@@ -15,6 +15,8 @@ import { scopedWith, type ScopeContext } from "./scoped.ts";
 export type PendingApprovalCounts = {
   classRequests: number;
   sessionRequests: number;
+  /** Y10 (D-Y10): reschedule, cancel and end-class requests (a withdrawn one is CANCELLED and not counted). */
+  scheduleChanges: number;
   enrolments: number;
   bookings: number;
   accountClaims: number;
@@ -37,10 +39,11 @@ export async function pendingApprovalCounts(
   return {
     classRequests: byType.newClass,
     sessionRequests: byType.newSession,
+    scheduleChanges: byType.scheduleChanges,
     enrolments,
     bookings,
     accountClaims,
-    total: byType.newClass + byType.newSession + enrolments + bookings + accountClaims,
+    total: byType.newClass + byType.newSession + byType.scheduleChanges + enrolments + bookings + accountClaims,
   };
 }
 

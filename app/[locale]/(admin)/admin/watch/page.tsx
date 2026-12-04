@@ -1,0 +1,141 @@
+import type { Metadata } from "next";
+import { Eye } from "lucide-react";
+import { getLocale, getTranslations } from "next-intl/server";
+
+import { BanUserButton } from "@/app/[locale]/(admin)/admin/users/user-support";
+import { EmptyState } from "@/components/shared/empty-state";
+import { LinkButton } from "@/components/shared/link-button";
+import { ListHeader } from "@/components/shared/list-header";
+import { Ltr } from "@/components/shared/ltr";
+import { PageHeader } from "@/components/shared/page-header";
+import { PageSection } from "@/components/shared/page-section";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { platformAbuseWatch, WATCH_DAYS, WATCH_REFERENCE_CAPS, type WatchRow } from "@/lib/db/admin-users";
+import { prisma } from "@/lib/db/client";
+import { formatNumber } from "@/lib/format";
+import { fullName } from "@/lib/identity";
+import { Link } from "@/lib/i18n/navigation";
+import { ROUTES } from "@/lib/routes";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("AdminWatch");
+  return { title: t("title") };
+}
+
+const COLUMNS = [
+  ["reservations", ["reservationsMade", "reservationsCancelled", "reservationsRejected"]],
+  ["bookings", ["bookingsMade", "bookingsCancelled", "bookingsRejected"]],
+] as const;
+
+/**
+ * Watch (Y19, D-Y19): the accounts with the most self-service activity over
+ * the last 7 days — counts only, ranked — each linking its user page and its
+ * Ban. D-18's caps are shown for reference. Platform admin only.
+ */
+export default async function AdminWatchPage() {
+  const admin = await requirePlatformAdmin();
+  const locale = await getLocale();
+  const t = await getTranslations("AdminWatch");
+  const found = await platformAbuseWatch(prisma, { actorUserId: admin.id });
+  const rows = found.ok ? found.rows : [];
+  const n = (value: number) => formatNumber(value, locale);
+  const triple = (row: WatchRow, fields: readonly (keyof WatchRow)[]) =>
+    t("triple", { made: n(row[fields[0]] as number), cancelled: n(row[fields[1]] as number), rejected: n(row[fields[2]] as number) });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title={t("title")} description={t("subtitle", { days: n(WATCH_DAYS) })} />
+
+      <Card>
+        <CardContent className="flex flex-col gap-4">
+          {rows.length === 0 ? (
+            <EmptyState icon={<Eye />} tone="success" title={t("empty")} />
+          ) : (
+            <ul className="flex flex-col gap-3 md:gap-0">
+              <ListHeader>
+                <span className="min-w-0 flex-[1.4]">{t("columns.account")}</span>
+                <span className="w-36 shrink-0">{t("columns.reservations")}</span>
+                <span className="w-36 shrink-0">{t("columns.bookings")}</span>
+                <span className="w-24 shrink-0">{t("columns.teachRequests")}</span>
+                <span className="w-24 shrink-0">{t("columns.rateLimited")}</span>
+                <span className="w-20 shrink-0">{t("columns.total")}</span>
+                <span className="w-48 shrink-0 text-end">{t("columns.actions")}</span>
+              </ListHeader>
+              {rows.map((row) => (
+                <li
+                  key={row.userId}
+                  className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-border p-3 md:flex md:items-center md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
+                >
+                  <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.4]">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <Link href={ROUTES.adminUser(row.userId)} className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium">
+                        {fullName(row)}
+                      </Link>
+                      {row.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}
+                    </span>
+                    {row.email ? (
+                      <span className="truncate text-sm text-text-secondary">
+                        <Ltr>{row.email}</Ltr>
+                      </span>
+                    ) : null}
+                  </div>
+                  {COLUMNS.map(([column, fields]) => (
+                    <div key={column} className="flex min-w-0 flex-col md:w-36 md:shrink-0">
+                      <span className="text-xs text-text-secondary md:sr-only">{t(`columns.${column}`)}</span>
+                      <span className="text-sm text-text-primary tabular-nums">{triple(row, fields)}</span>
+                    </div>
+                  ))}
+                  <div className="flex min-w-0 flex-col md:w-24 md:shrink-0">
+                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.teachRequests")}</span>
+                    <span className="text-sm text-text-primary tabular-nums">{n(row.teachRequests)}</span>
+                  </div>
+                  <div className="flex min-w-0 flex-col md:w-24 md:shrink-0">
+                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.rateLimited")}</span>
+                    <span className="text-sm text-text-primary tabular-nums">{n(row.rateLimited)}</span>
+                  </div>
+                  <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:w-20 md:shrink-0">
+                    <span className="text-xs text-text-secondary md:sr-only">{t("columns.total")}</span>
+                    <span className="text-sm font-semibold text-text-primary tabular-nums">{n(row.total)}</span>
+                  </div>
+                  <div className="col-span-2 flex flex-col gap-2 md:col-span-1 md:w-48 md:shrink-0 md:flex-row md:justify-end">
+                    <LinkButton href={ROUTES.adminUser(row.userId)} variant="outline" className="h-11 w-full md:h-10 md:w-auto">
+                      {t("open")}
+                    </LinkButton>
+                    {row.bannedAt || row.isPlatformAdmin || row.userId === admin.id ? null : (
+                      <BanUserButton userId={row.userId} name={fullName(row)} compact />
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-text-muted">{t("legend")}</p>
+        </CardContent>
+      </Card>
+
+      <PageSection title={t("caps.title")} description={t("caps.description")}>
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              ["openReservations", WATCH_REFERENCE_CAPS.openReservations],
+              ["activeEnrollments", WATCH_REFERENCE_CAPS.activeEnrollments],
+              ["openBookings", WATCH_REFERENCE_CAPS.openBookings],
+              ["selfServicePerUser", WATCH_REFERENCE_CAPS.selfServicePerUser],
+              ["selfServicePerIp", WATCH_REFERENCE_CAPS.selfServicePerIp],
+              ["teachRequestPerUser", WATCH_REFERENCE_CAPS.teachRequestPerUser],
+              ["teachRequestPerIp", WATCH_REFERENCE_CAPS.teachRequestPerIp],
+            ] as const
+          ).map(([key, value]) => (
+            <div key={key} className="flex flex-col gap-0.5">
+              <dt className="text-xs font-medium text-text-secondary">{t(`caps.${key}`)}</dt>
+              <dd className="text-sm font-semibold text-text-primary tabular-nums">{n(value)}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-3 text-xs text-text-muted">{t("caps.noIp")}</p>
+      </PageSection>
+    </div>
+  );
+}

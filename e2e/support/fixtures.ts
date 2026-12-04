@@ -5,6 +5,7 @@ import { E2E_USER_PREFIX, removeE2eUsers } from "../../scripts/lib/e2e-users";
 
 import { ACCOUNTS, passwordFor, storageStatePath, uniqueTag, type AccountKey } from "./accounts";
 import { namespaces, t, type AppLocale } from "./i18n";
+import { handleYearEndDialog } from "./year-end";
 
 export type TestOptions = { appLocale: AppLocale };
 
@@ -69,7 +70,7 @@ export const test = base.extend<TestOptions & Fixtures>({
     }
   },
 
-  as: async ({ browser, problems }, provide, testInfo) => {
+  as: async ({ browser, problems, appLocale }, provide, testInfo) => {
     const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
     await provide(async (account: AccountKey) => {
       const context = await browser.newContext({
@@ -79,6 +80,8 @@ export const test = base.extend<TestOptions & Fixtures>({
       contexts.push(context);
       const page = await context.newPage();
       watch(page, problems);
+      // Y18 (D-Y18): a student owed the year-end prompt answers "Remind me later" (writes nothing).
+      await handleYearEndDialog(page, appLocale);
       return page;
     });
     // On failure, keep what each signed-in page showed (the default `page` is unused).

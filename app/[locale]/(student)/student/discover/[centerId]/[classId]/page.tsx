@@ -4,16 +4,19 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { DiscoverAction } from "@/app/[locale]/(student)/student/discover/discover-action";
 import { DISCOVER_STATUS_BADGE, discoverCardStatus } from "@/app/[locale]/(student)/student/discover/card-status";
 import { UpcomingSessions } from "@/app/[locale]/(student)/student/discover/upcoming-sessions";
+import { joinClashes } from "@/app/[locale]/(student)/student/classes/clashes";
 import { ClassDetail } from "@/components/explore/class-detail";
 import { PageHeader } from "@/components/shared/page-header";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { enrollmentCap, isAtCapacity } from "@/lib/capacity";
+import { isAtCapacity } from "@/lib/capacity";
+import { classSeatLimit } from "@/lib/rooms";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
 import { discoverCenter, discoverClassById, teacherDisplayNames, teacherPhotoKeys } from "@/lib/db/discover";
 import { teacherRatingAverage } from "@/lib/db/ratings";
+import { hiddenTeacherProfiles } from "@/lib/db/teacher-profiles";
 import { buildJoinSummary } from "@/lib/join-summary";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { studentBookingsBySession, upcomingBookableSessions } from "@/lib/db/session-bookings";
@@ -58,6 +61,8 @@ export default async function StudentDiscoverClassPage({
     // U8 — the request's own cancel, on the class page.
     studentPendingReservationId(prisma, center.id, session.user.id, row.id),
   ]);
+  // Y16 (D-Y16): the teacher's name links to their profile unless they hid it.
+  const hiddenProfile = (await hiddenTeacherProfiles(prisma, [row.teacherId])).has(row.teacherId);
   const myBookings = await studentBookingsBySession(
     prisma,
     center.id,
@@ -76,7 +81,7 @@ export default async function StudentDiscoverClassPage({
   const status = discoverCardStatus({
     isEnrolled,
     reservationStatus: reservationByClass.get(row.id),
-    isFull: !isEnrolled && isAtCapacity(row._count.enrollments, enrollmentCap(classRoomSetFrom(row).capacity)),
+    isFull: !isEnrolled && isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row)),
     requiresConfirmation: row.requiresConfirmation,
   });
   const name = branchName(locale, center);
@@ -96,6 +101,18 @@ export default async function StudentDiscoverClassPage({
     startDate: row.startDate,
     endDate: row.endDate,
   });
+  // Y17 (D-Y17 item 3): Enrol / Request to join warns about the student's own schedule.
+  const classClashes =
+    status === "enrolled" || status === "pending" || status === "full"
+      ? []
+      : await joinClashes({
+          kind: "class",
+          centerId: center.id,
+          classGroupId: row.id,
+          slots: row.schedules,
+          startDate: row.startDate,
+          endDate: row.endDate,
+        });
 
   return (
     <div className="flex flex-col gap-6">
@@ -108,8 +125,13 @@ export default async function StudentDiscoverClassPage({
       <ClassDetail
         imageUrl={classImageSrc(center.id, row.id, { coverKey: row.coverKey, teacherPhotoKey: photoKeys.get(row.teacherId) })}
         gradeName={catalogLabelWithSelection(locale, row.grade)}
-        branch={{ name, logoUrl: centerLogoSrc(center), themeColor: center.themeColor, pausedUntil: pause?.endDate ?? null }}
-        teacher={{ name: names.get(row.teacherId) ?? "—", rating: rating.average }}
+        systemName={catalogLabelWithSelection(locale, row.grade?.educationSystem)}
+        branch={{ name, href: ROUTES.studentDiscoverBranch(center.id), logoUrl: centerLogoSrc(center), themeColor: center.themeColor, pausedUntil: pause?.endDate ?? null }}
+        teacher={{
+          name: names.get(row.teacherId) ?? "—",
+          rating: rating.average,
+          href: hiddenProfile ? undefined : ROUTES.studentDiscoverTeacher(row.teacherId),
+        }}
         schedules={row.schedules}
         startDate={row.startDate}
         endDate={row.endDate}
@@ -123,7 +145,7 @@ export default async function StudentDiscoverClassPage({
             classGroupId={row.id}
             requiresConfirmation={row.requiresConfirmation}
             labels={{ enrolled: t("card.enrolled"), pending: t("card.pending"), full: t("card.full") }}
-            summary={summary}
+            summary={{ ...summary, clashes: classClashes }}
             canLeave={isEnrolled}
             pendingReservationId={pendingReservationId}
           />
@@ -132,6 +154,7 @@ export default async function StudentDiscoverClassPage({
 
       <UpcomingSessions
         centerId={center.id}
+        classGroupId={row.id}
         sessions={upcoming}
         mode={row.sessionBookingMode}
         enrolled={isEnrolled}

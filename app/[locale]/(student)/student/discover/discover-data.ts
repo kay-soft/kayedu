@@ -1,0 +1,394 @@
+import type { SessionBookingMode, SessionBookingStatus } from "@prisma/client";
+
+import type { DiscoverCardStatus } from "@/app/[locale]/(student)/student/discover/card-status";
+import { discoverCardStatus } from "@/app/[locale]/(student)/student/discover/card-status";
+import { branchName } from "@/lib/branch-name";
+import { isAtCapacity, type SeatStatus } from "@/lib/capacity";
+import { catalogLabelWithSelection } from "@/lib/catalog";
+import { mapWithConcurrency } from "@/lib/concurrency";
+import { currentBranchPause } from "@/lib/db/branch-pauses";
+import { prisma } from "@/lib/db/client";
+import {
+  discoverCenterLocation,
+  discoverClassesForCenter,
+  teacherDisplayNames,
+  teacherPhotoKeys,
+  type DiscoverClassRow,
+} from "@/lib/db/discover";
+import { ACCESSIBLE_CENTER, listAccessibleCenters } from "@/lib/db/platform";
+import { teacherRatingAverage, teacherRatingAverages } from "@/lib/db/ratings";
+import { branchTimeZone, revisionBlocked, upcomingRevisionsAt } from "@/lib/db/revisions";
+import { studentBookingsBySession } from "@/lib/db/session-bookings";
+import {
+  hiddenTeacherProfiles,
+  pickProfilePhoto,
+  teacherAccountName,
+  teacherBranchIds,
+  teacherMembershipAt,
+  teacherProfileSettings,
+} from "@/lib/db/teacher-profiles";
+import { classRoomSetFrom } from "@/lib/db/room-sets";
+import {
+  studentActiveEnrollmentClassIds,
+  studentBlockedRefsByCenter,
+  studentReservationStatusByClass,
+} from "@/lib/db/student-portal";
+import { cleanAddress, safeMapUrl } from "@/lib/map-url";
+import { classSeatLimit } from "@/lib/rooms";
+import { ROUTES } from "@/lib/routes";
+import { sessionDisplayName } from "@/lib/session-label";
+import { centerLogoSrc, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
+
+/**
+ * Discover's one read (M8, F5; Y15 split it out so the Classes tab, the
+ * Branches tab and a Discover branch page share it): every accessible branch
+ * (`listAccessibleCenters` — `ACCESSIBLE_CENTER`, so `BRANCH_ONLY`, never a
+ * PERSONAL workspace), each read on its own through the `centerId`-scoped
+ * helpers in lib/db/discover.ts and unioned here in memory (rule 1), with the
+ * student's blocks, enrolments and requests applied. Names are each branch's
+ * own (lib/catalog.ts, the active locale); filters stay on the global ids.
+ */
+
+export type DiscoverCard = {
+  centerId: string;
+  centerName: string;
+  classGroupId: string;
+  subjectName: string | null;
+  gradeName: string | null;
+  /** Y15 — the branch's own name for the grade's education system. */
+  systemName: string | null;
+  teacherUserId: string;
+  teacherName: string;
+  /** Y16 — the teacher's profile, or null when they hid it. */
+  teacherHref: string | null;
+  imageUrl: string | null;
+  /** Average out of 5, platform-wide (M17) — never a count. */
+  teacherRating: number | null;
+  price: number;
+  requiresConfirmation: boolean;
+  schedules: DiscoverClassRow["schedules"];
+  /** U8 — the class period, for the join confirmation. */
+  startDate: Date;
+  endDate: Date;
+  status: DiscoverCardStatus;
+  /** U5 — a platform admin's pause covers the branch's today (enrolment stays open). */
+  pausedUntil: Date | null;
+};
+
+export type DiscoverBranch = {
+  id: string;
+  /** In the active locale (`branchName`). */
+  name: string;
+  logoUrl: string | null;
+  themeColor: string;
+  pausedUntil: Date | null;
+  address: string | null;
+  mapUrl: string | null;
+  /** The classes this student would see there (open to new students, not blocked). */
+  openClasses: number;
+};
+
+/** Centres whose classes load in parallel on one Discover page load (SEC-32). */
+const DISCOVER_CENTER_CONCURRENCY = 5;
+
+export async function loadDiscover({
+  userId,
+  locale,
+  subjectId,
+  gradeId,
+  centerId,
+}: {
+  userId: string;
+  locale: string;
+  subjectId?: string;
+  gradeId?: string;
+  /** Y15 — one branch only (the Branch filter, or a Discover branch page). */
+  centerId?: string;
+}): Promise<{ cards: DiscoverCard[]; branches: DiscoverBranch[]; allBranches: { id: string; name: string }[] }> {
+  const [allCenters, blockedByCenter, reservationByClass, enrolledClassIds] = await Promise.all([
+    listAccessibleCenters(prisma),
+    studentBlockedRefsByCenter(prisma, userId),
+    studentReservationStatusByClass(prisma, userId),
+    studentActiveEnrollmentClassIds(prisma, userId),
+  ]);
+  const centers = centerId ? allCenters.filter((center) => center.id === centerId) : allCenters;
+
+  // SEC-32: at most DISCOVER_CENTER_CONCURRENCY centres in flight at once.
+  const perCenter = await mapWithConcurrency(centers, DISCOVER_CENTER_CONCURRENCY, async (center) => {
+    const classes = await discoverClassesForCenter(prisma, center.id, { subjectId, gradeId });
+    const teacherIds = [...new Set(classes.map((row) => row.teacherId))];
+    const [teacherNames, photoKeys, pause, location] = await Promise.all([
+      teacherDisplayNames(prisma, center.id, teacherIds),
+      teacherPhotoKeys(prisma, center.id, teacherIds),
+      currentBranchPause(prisma, center.id),
+      discoverCenterLocation(prisma, center.id),
+    ]);
+    return { center, classes, teacherNames, photoKeys, pausedUntil: pause?.endDate ?? null, location };
+  });
+
+  // Ratings are platform-wide by teacherId (M17) — one batched lookup.
+  const allTeacherIds = [...new Set(perCenter.flatMap(({ classes }) => classes.map((row) => row.teacherId)))];
+  const [teacherRatings, hiddenProfiles] = await Promise.all([
+    teacherRatingAverages(prisma, allTeacherIds),
+    // Y16 (D-Y16): a teacher who hid their profile is not linked.
+    hiddenTeacherProfiles(prisma, allTeacherIds),
+  ]);
+
+  const cards: DiscoverCard[] = [];
+  const branches: DiscoverBranch[] = [];
+
+  for (const { center, classes, teacherNames, photoKeys, pausedUntil, location } of perCenter) {
+    const blocked = blockedByCenter.get(center.id);
+    const name = branchName(locale, center);
+    let openClasses = 0;
+    for (const row of classes) {
+      if (blocked?.teacherIds.has(row.teacherId)) continue;
+      if (blocked?.classGroupIds.has(row.id)) continue;
+      openClasses += 1;
+
+      const isEnrolled = enrolledClassIds.has(row.id);
+      const isFull =
+        !isEnrolled &&
+        !row.requiresConfirmation &&
+        isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row));
+
+      cards.push({
+        pausedUntil,
+        centerId: center.id,
+        centerName: name,
+        classGroupId: row.id,
+        subjectName: catalogLabelWithSelection(locale, row.subject),
+        gradeName: catalogLabelWithSelection(locale, row.grade),
+        systemName: catalogLabelWithSelection(locale, row.grade?.educationSystem),
+        teacherUserId: row.teacherId,
+        teacherName: teacherNames.get(row.teacherId) ?? "—",
+        teacherHref: hiddenProfiles.has(row.teacherId) ? null : ROUTES.studentDiscoverTeacher(row.teacherId),
+        // U9 — cover, else the teacher's photo at this branch, else null (generated look).
+        imageUrl: classImageSrc(center.id, row.id, {
+          coverKey: row.coverKey,
+          teacherPhotoKey: photoKeys.get(row.teacherId),
+        }),
+        teacherRating: teacherRatings.get(row.teacherId) ?? null,
+        price: row.price,
+        requiresConfirmation: row.requiresConfirmation,
+        schedules: row.schedules,
+        startDate: row.startDate,
+        endDate: row.endDate,
+        status: discoverCardStatus({
+          isEnrolled,
+          reservationStatus: reservationByClass.get(row.id),
+          isFull,
+          requiresConfirmation: row.requiresConfirmation,
+        }),
+      });
+    }
+    branches.push({
+      id: center.id,
+      name,
+      logoUrl: centerLogoSrc(center),
+      themeColor: center.themeColor,
+      pausedUntil,
+      address: cleanAddress(location.address),
+      mapUrl: safeMapUrl(location.mapUrl),
+      openClasses,
+    });
+  }
+
+  return {
+    cards,
+    branches,
+    allBranches: allCenters
+      .map((center) => ({ id: center.id, name: branchName(locale, center) }))
+      .sort((a, b) => a.name.localeCompare(b.name, locale)),
+  };
+}
+
+// ── Revisions (Y16, D-Y16) ──────────────────────────────────────────────────
+
+export type DiscoverRevision = {
+  /** The session id. */
+  id: string;
+  centerId: string;
+  centerName: string;
+  /** Y17: a class revision's class (null: one-time) — the clash check skips the student's own class. */
+  classGroupId: string | null;
+  date: Date;
+  startTime: string;
+  endTime: string;
+  /** A one-time revision's title, else its subject · grade (the branch's own names). */
+  name: string;
+  subjectName: string | null;
+  gradeName: string | null;
+  teacherUserId: string;
+  /** The branch's own name for the teacher (rule 4). */
+  teacherName: string;
+  /** Their profile, or null when they hid it (Discover has no per-branch teacher page). */
+  teacherHref: string | null;
+  /** Piastres — the revision's own price. */
+  price: number;
+  bookingMode: SessionBookingMode;
+  seats: SeatStatus;
+  /** This student's own open booking on it, if any. */
+  myBooking: { id: string; status: SessionBookingStatus } | null;
+  pausedUntil: Date | null;
+};
+
+/**
+ * Discover's revisions (Y16): every accessible branch (`ACCESSIBLE_CENTER`, so
+ * `BRANCH_ONLY`) — or one — each read on its own (`upcomingRevisionsAt`,
+ * centre-scoped) and unioned in memory, soonest first, with the student's
+ * blocks applied and their own bookings attached.
+ */
+export async function loadDiscoverRevisions({
+  userId,
+  locale,
+  centerId,
+  subjectId,
+  gradeId,
+  date,
+  teacherId,
+  sessionId,
+}: {
+  userId: string;
+  locale: string;
+  centerId?: string;
+  subjectId?: string;
+  gradeId?: string;
+  date?: Date;
+  teacherId?: string;
+  sessionId?: string;
+}): Promise<DiscoverRevision[]> {
+  const now = new Date();
+  const [allCenters, blockedByCenter] = await Promise.all([
+    listAccessibleCenters(prisma),
+    studentBlockedRefsByCenter(prisma, userId),
+  ]);
+  const centers = centerId ? allCenters.filter((center) => center.id === centerId) : allCenters;
+
+  const perCenter = await mapWithConcurrency(centers, DISCOVER_CENTER_CONCURRENCY, async (center) => {
+    const timeZone = await branchTimeZone(prisma, center.id);
+    const blocked = blockedByCenter.get(center.id);
+    const rows = (
+      await upcomingRevisionsAt(prisma, center.id, timeZone, now, { subjectId, gradeId, date, teacherId, sessionId })
+    ).filter((row) => !revisionBlocked(row, blocked));
+    const [names, mine, pause] = await Promise.all([
+      teacherDisplayNames(prisma, center.id, [...new Set(rows.map((row) => row.teacherUserId))]),
+      studentBookingsBySession(
+        prisma,
+        center.id,
+        userId,
+        rows.map((row) => row.id),
+      ),
+      currentBranchPause(prisma, center.id),
+    ]);
+    return { center, rows, names, mine, pausedUntil: pause?.endDate ?? null };
+  });
+
+  const hidden = await hiddenTeacherProfiles(prisma, [
+    ...new Set(perCenter.flatMap(({ rows }) => rows.map((row) => row.teacherUserId))),
+  ]);
+
+  return perCenter
+    .flatMap(({ center, rows, names, mine, pausedUntil }) =>
+      rows.map((row): DiscoverRevision => {
+        const subjectName = catalogLabelWithSelection(locale, row.subject);
+        const gradeName = catalogLabelWithSelection(locale, row.grade);
+        const booking = mine.get(row.id);
+        return {
+          id: row.id,
+          centerId: center.id,
+          centerName: branchName(locale, center),
+          classGroupId: row.classGroupId,
+          date: row.date,
+          startTime: row.startTime,
+          endTime: row.endTime,
+          name: sessionDisplayName(locale, { title: row.title, subject: row.subject, grade: row.grade }),
+          subjectName,
+          gradeName,
+          teacherUserId: row.teacherUserId,
+          teacherName: names.get(row.teacherUserId) ?? "—",
+          teacherHref: hidden.has(row.teacherUserId) ? null : ROUTES.studentDiscoverTeacher(row.teacherUserId),
+          price: row.price,
+          bookingMode: row.bookingMode,
+          seats: row.seats,
+          myBooking:
+            booking && (booking.status === "PENDING" || booking.status === "CONFIRMED") ? booking : null,
+          pausedUntil,
+        };
+      }),
+    )
+    .sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
+}
+
+// ── A teacher's profile (Y16, D-Y16) ────────────────────────────────────────
+
+export type DiscoverTeacherProfile = {
+  teacherUserId: string;
+  /** The account's own name (the platform-wide default the teacher set). */
+  name: string;
+  bio: string | null;
+  photoUrl: string | null;
+  /** Average out of 5 — never a count. */
+  rating: number | null;
+  branches: { id: string; name: string; cards: DiscoverCard[]; revisions: DiscoverRevision[] }[];
+};
+
+/**
+ * A teacher's profile on Discover: every accessible branch (`BRANCH_ONLY`)
+ * where they teach and this student can see an open class or an upcoming
+ * revision of theirs — the same cards and revisions the rest of Discover
+ * shows, blocks applied. `null` when the teacher hid it or nothing is shown.
+ */
+export async function loadDiscoverTeacherProfile({
+  userId,
+  locale,
+  teacherUserId,
+}: {
+  userId: string;
+  locale: string;
+  teacherUserId: string;
+}): Promise<DiscoverTeacherProfile | null> {
+  if (!teacherUserId || teacherUserId.length > 64) return null;
+  const settings = await teacherProfileSettings(prisma, teacherUserId);
+  if (!settings.visible) return null;
+  const centerIds = await teacherBranchIds(prisma, teacherUserId, ACCESSIBLE_CENTER);
+  if (centerIds.length === 0) return null;
+
+  const perBranch = await mapWithConcurrency(centerIds, DISCOVER_CENTER_CONCURRENCY, async (centerId) => {
+    const [discover, revisions, membership] = await Promise.all([
+      loadDiscover({ userId, locale, centerId }),
+      loadDiscoverRevisions({ userId, locale, centerId, teacherId: teacherUserId }),
+      teacherMembershipAt(prisma, centerId, teacherUserId),
+    ]);
+    const branch = discover.branches[0];
+    const cards = discover.cards.filter((card) => card.teacherUserId === teacherUserId);
+    return branch ? { id: branch.id, name: branch.name, cards, revisions, membership } : null;
+  });
+  const branches = perBranch
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .filter((entry) => entry.cards.length > 0 || entry.revisions.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name, locale));
+  if (branches.length === 0) return null;
+
+  const photo = pickProfilePhoto(
+    branches.flatMap((entry) =>
+      entry.membership
+        ? [{ centerId: entry.id, membershipId: entry.membership.id, photoKey: entry.membership.photoKey }]
+        : [],
+    ),
+    settings.photoMembershipId,
+  );
+  const [name, rating] = await Promise.all([
+    teacherAccountName(prisma, teacherUserId),
+    teacherRatingAverage(prisma, teacherUserId),
+  ]);
+  if (!name) return null;
+  return {
+    teacherUserId,
+    name,
+    bio: settings.bio,
+    photoUrl: photo ? teacherPhotoSrc(photo.centerId, teacherUserId, photo.photoKey) : null,
+    rating: rating.average,
+    branches: branches.map(({ id, name: branchLabel, cards, revisions }) => ({ id, name: branchLabel, cards, revisions })),
+  };
+}

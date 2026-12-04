@@ -5,6 +5,7 @@ import { z } from "zod";
 import { email, localeSchema, password, personName } from "./auth.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { MAX_TEACHER_HISTORY_DAYS } from "../db/visibility.ts";
+import type { GradeBlockerView } from "./school-year.ts";
 
 /**
  * Account settings (F2). Message keys resolve under `Account.errors`, which
@@ -69,6 +70,8 @@ export type StudyDetailsState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "saved";
+  /** Y18 (D-Y18): set with `error: "classesRunning"` — the running classes of the current grade, each with Leave class. */
+  blockers?: GradeBlockerView[];
 };
 
 export const IDLE_STUDY_STATE: StudyDetailsState = {};
@@ -101,3 +104,24 @@ export type TeacherHistoryState = {
 };
 
 export const IDLE_TEACHER_HISTORY_STATE: TeacherHistoryState = {};
+
+/**
+ * The forced change after a temporary password (Y19, D-Y19): a new password
+ * under the policy, typed twice. No current password — see
+ * `completeForcedPasswordChange` (lib/auth/account.ts).
+ */
+export const forcedPasswordSchema = z
+  .object({
+    newPassword: password,
+    confirmPassword: z.string().max(72, "tooLong"),
+    locale: localeSchema,
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "passwordMismatch",
+  });
+
+/** Keys under `Account.errors`. A success redirects, so there is no status. */
+export type ForcedPasswordState = { error?: string; fieldErrors?: Record<string, string> };
+
+export const IDLE_FORCED_PASSWORD_STATE: ForcedPasswordState = {};

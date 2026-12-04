@@ -231,6 +231,34 @@ function staticChecks() {
     "Branch code and revoke actions are gated on parent.link.manage",
     /ctxCan\(ctx, "parent\.link\.manage"\)/.test(studentsActions) && /parentAccessContext\(\)/.test(exportedBody("app/[locale]/(center)/students/actions.ts", "revokeParentLinkAction")),
   );
+  // Y17 (D-Y17 item 4): My classes for the selected child — the student's list
+  // and class page, read-only, through the same reads, against the child the
+  // parent's own list resolves; no Leave, no exam or homework (D-W11), no
+  // private class (backlog 57).
+  const classesFiles = parentFiles.filter((file) => /parent.classes./.test(file.replace(/\\/g, "/")));
+  check("Y17: the parent has a My classes list and a class page", classesFiles.length === 2, classesFiles.join(", "));
+  const classesSource = classesFiles.map((file) => stripComments(readSource(file))).join(" ");
+  check(
+    "Y17: the parent's My classes picks the child from requireParentUser()'s own options (selectedChild), never trusting ?child=",
+    /requireParentUser\(\)/.test(classesSource) &&
+      (classesSource.match(/selectedChild\(session\.children,/g) ?? []).length === 2 &&
+      /options\.find\(\(child\) => child\.studentProfileId === requested/.test(read("app/[locale]/(parent)/parent/child-heading.tsx")),
+  );
+  check(
+    "Y17: the parent's My classes reads the student's own reads (myClassesAt / myClassDetailAt) for the selected child's branch profile, never a private class",
+    /myClassesAt\(/.test(classesSource) && /myClassDetailAt\(/.test(classesSource) &&
+      /studentProfileId: selected\.studentProfileId/.test(classesSource) && (classesSource.match(/privateClass: false/g) ?? []).length === 2 &&
+      !/getStudentScheduleContexts|studentBranches|studentWorkspaceProfiles/.test(classesSource),
+  );
+  check(
+    "Y17: the parent's My classes has no Leave and no write (no action import, no form)",
+    !/LeaveClassButton|leaveClass|actions"|<form/.test(classesSource),
+  );
+  check(
+    "Y17: the parent's My classes reads no exam or homework (D-W11, backlog 39), and the shared reads it uses read none",
+    !/assessment/i.test(classesSource) && !/assessment/i.test(stripComments(read("lib/my-classes.ts"))) &&
+      !/assessment/i.test(stripComments(read("lib/db/student-classes.ts"))) && !/assessment/i.test(stripComments(read("components/student/my-classes.tsx"))),
+  );
   const joinForm = read("components/family/join-family-form.tsx");
   check(
     "The join page reads the code from the URL fragment and never builds a ?code= query",

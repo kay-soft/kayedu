@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { Link } from "@/lib/i18n/navigation";
 import { LinkButton } from "@/components/shared/link-button";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
-import { ProductMark } from "@/components/shared/product-mark";
+import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -23,7 +23,7 @@ export async function PublicShell({ signedIn, children }: { signedIn: boolean; c
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
           <Link href={ROUTES.explore} className="flex min-h-11 items-center rounded-lg focus-ring" aria-label={t("home")}>
-            <ProductMark />
+            <KayEduLogo size="md" />
           </Link>
 
           <LocaleToggle className="sm:order-last" />

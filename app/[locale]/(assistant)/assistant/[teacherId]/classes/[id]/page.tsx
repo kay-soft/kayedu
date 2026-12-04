@@ -2,7 +2,16 @@ import { notFound } from "next/navigation";
 import { CalendarDays, Plus, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import {
+  assistantFileScheduleRequestAction,
+  assistantWithdrawRequestAction,
+} from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
 import { EmptyState } from "@/components/shared/empty-state";
+import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
+import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
+import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { readEndClassRequest, readRescheduleRequest } from "@/lib/teacher-requests";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +41,9 @@ const STATUS_BADGE = {
  * teacher's class, or one at a branch with assistants off, is a 404. With
  * `assessments.manage` there it also offers New exam and, per session, Add
  * homework — links into the assessment builder, which re-checks everything.
+ * Y10 (D-Y10): with `requests.manage` there, the teacher's schedule requests —
+ * **Ask to end the class**, and **Reschedule** / **Cancel** on each upcoming
+ * session — filed as the teacher's (D-W37), and a waiting one's **Withdraw**.
  */
 export default async function AssistantClassPage({ params }: { params: Promise<{ teacherId: string; id: string }> }) {
   const { teacherId, id } = await params;
@@ -54,6 +66,17 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const now = new Date();
   const canManage = scopeCan(scope, "assessments.manage", branch.centerId);
   const routes = assessmentRoutes({ kind: "assistant", teacherId });
+  const canRequest = scopeCan(scope, "requests.manage", branch.centerId);
+  const tRequests = await getTranslations("ScheduleRequests");
+  const todayIso = dateKey(todayInTimezone(branch.zone, now));
+  const pending = canRequest ? await pendingScheduleRequestsFor(prisma, { centerId: branch.centerId, teacherUserId: teacherId }) : [];
+  const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
+  const pendingEnd = pending.find((row) => row.type === "END_CLASS" && row.target.classGroupId === classGroup.id);
+  const className = sessionDisplayName(locale, { classGroup });
+  const ended = dateKey(classGroup.endDate) < todayIso;
+  const canEnd = canRequest && classGroup.active && !ended && !pendingEnd;
+  const slotOf = (date: string, start: string, end: string) =>
+    `${formatDay(new Date(`${date}T00:00:00.000Z`), locale)} · ${formatTimeRange(start, end, locale)}`;
 
   return (
     <div className="flex flex-col gap-6">
@@ -63,14 +86,46 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
         back={{ href: ROUTES.assistantClasses(teacherId), label: t("back") }}
         meta={classGroup.active ? null : <Badge variant="neutral">{t("inactive")}</Badge>}
         action={
-          canManage && classGroup.active ? (
-            <LinkButton href={`${routes.newBase}?type=EXAM&class=${encodeURIComponent(classGroup.id)}`}>
-              <Plus className="size-4" aria-hidden />
-              {tAssess("newExam")}
-            </LinkButton>
+          (canManage && classGroup.active) || canEnd ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {canEnd ? (
+                <ScheduleRequestDialog
+                  target={{ kind: "endClass", classGroupId: classGroup.id, endDateLabel: formatDay(classGroup.endDate, locale) }}
+                  centerId={branch.centerId}
+                  teacherId={teacherId}
+                  todayIso={todayIso}
+                  context={className}
+                  action={assistantFileScheduleRequestAction}
+                />
+              ) : null}
+              {canManage && classGroup.active ? (
+                <LinkButton href={`${routes.newBase}?type=EXAM&class=${encodeURIComponent(classGroup.id)}`}>
+                  <Plus className="size-4" aria-hidden />
+                  {tAssess("newExam")}
+                </LinkButton>
+              ) : null}
+            </div>
           ) : undefined
         }
       />
+      {pendingEnd ? (
+        <Card>
+          <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
+              <Badge variant="warning">{tRequests("waiting")}</Badge>
+              {tRequests("endPendingLine", {
+                date: formatDay(new Date(`${readEndClassRequest(pendingEnd.payload).lastDate}T00:00:00.000Z`), locale),
+              })}
+            </p>
+            <WithdrawRequestButton
+              id={pendingEnd.id}
+              centerId={branch.centerId}
+              teacherId={teacherId}
+              action={assistantWithdrawRequestAction}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
         <Card>
           <CardHeader>
@@ -85,6 +140,14 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                 {sessions.map((session) => {
                   const display = deriveSessionDisplayStatus(session, now, branch.zone);
                   const open = display !== "CANCELLED" && display !== "RESCHEDULED";
+                  const waiting = pendingBySession.get(session.id);
+                  const requestable =
+                    canRequest &&
+                    !waiting &&
+                    !session.closedAt &&
+                    (display === "SCHEDULED" || display === "LIVE") &&
+                    dateKey(session.date) >= todayIso;
+                  const context = `${className} — ${slotOf(dateKey(session.date), session.startTime, session.endTime)}`;
                   return (
                     <li
                       key={session.id}
@@ -95,9 +158,61 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                         <p className="text-xs text-text-muted" dir="ltr">
                           {formatTimeRange(session.startTime, session.endTime, locale)}
                         </p>
+                        {waiting ? (
+                          <p className="mt-1 text-xs text-text-secondary">
+                            {waiting.type === "RESCHEDULE_SESSION"
+                              ? tRequests("reschedulePendingLine", {
+                                  slot: (() => {
+                                    const next = readRescheduleRequest(waiting.payload);
+                                    return slotOf(next.date, next.startTime, next.endTime);
+                                  })(),
+                                })
+                              : tRequests("cancelPendingLine")}
+                          </p>
+                        ) : null}
                       </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Badge variant={STATUS_BADGE[display]}>{tStatus(display)}</Badge>
+                      <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                        {waiting ? (
+                          <>
+                            <Badge variant="warning">{tRequests("waiting")}</Badge>
+                            <WithdrawRequestButton
+                              id={waiting.id}
+                              centerId={branch.centerId}
+                              teacherId={teacherId}
+                              action={assistantWithdrawRequestAction}
+                            />
+                          </>
+                        ) : (
+                          <Badge variant={STATUS_BADGE[display]}>{tStatus(display)}</Badge>
+                        )}
+                        {requestable ? (
+                          <>
+                            <ScheduleRequestDialog
+                              compact
+                              target={{
+                                kind: "reschedule",
+                                sessionId: session.id,
+                                date: dateKey(session.date),
+                                startTime: session.startTime,
+                                endTime: session.endTime,
+                              }}
+                              centerId={branch.centerId}
+                              teacherId={teacherId}
+                              todayIso={todayIso}
+                              context={context}
+                              action={assistantFileScheduleRequestAction}
+                            />
+                            <ScheduleRequestDialog
+                              compact
+                              target={{ kind: "cancel", sessionId: session.id }}
+                              centerId={branch.centerId}
+                              teacherId={teacherId}
+                              todayIso={todayIso}
+                              context={context}
+                              action={assistantFileScheduleRequestAction}
+                            />
+                          </>
+                        ) : null}
                         {canManage && open && classGroup.active ? (
                           <LinkButton href={`${routes.newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`}>
                             <Plus className="size-4" aria-hidden />

@@ -1,24 +1,57 @@
 import { notFound } from "next/navigation";
+import { CalendarDays, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
+import {
+  fileScheduleRequestAction,
+  withdrawRequestAction,
+} from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
+import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { assistantClassDetail } from "@/lib/db/assistant-reads";
+import { prisma } from "@/lib/db/client";
+import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { scoped } from "@/lib/db/scoped";
-import { formatDayRange, formatTimeRange } from "@/lib/format";
+import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { formatDay, formatDayRange, formatNumber, formatTimeRange } from "@/lib/format";
+import { fullName } from "@/lib/identity";
+import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
+import { readEndClassRequest, readRescheduleRequest } from "@/lib/teacher-requests";
+
+const STATUS_BADGE = {
+  SCHEDULED: "info",
+  LIVE: "success",
+  COMPLETED: "neutral",
+  CANCELLED: "danger",
+  RESCHEDULED: "warning",
+} as const;
+
+/** How many upcoming sessions the page lists — the next few weeks, never a wall. */
+const SHOWN_SESSIONS = 12;
 
 /**
- * One class the teacher teaches (W2): its name, branch, weekly slots and
- * period, and its exams with "New exam" (docs/04 §11.33). The class is found
- * by the same scoped lookup at each branch in view (`findInBranches`, U7) and
- * must be this teacher's own (`teacherId`) — another teacher's class, or one
- * from a branch outside the scope, is a 404 exactly like a foreign id. Owning
- * the row is the authority (U9); the assessments card adds its own gate.
+ * One class the teacher teaches (W2; Y10, D-Y10): its name, branch, weekly
+ * slots and period, its **next sessions** and its **roster names** (no phones
+ * — backlog 52), its exams with "New exam" (docs/04 §11.33), and its
+ * requests: **Ask to end the class** and, on each upcoming session,
+ * **Reschedule** / **Cancel** requests — where the branch grants
+ * `changeRequest.create` and trusts the teacher. A request already waiting
+ * shows instead, with **Withdraw**.
+ *
+ * The class is found by the same scoped lookup at each branch in view
+ * (`findInBranches`, U7) and must be this teacher's own (`teacherId`) —
+ * another teacher's class, or one from a branch outside the scope, is a 404
+ * exactly like a foreign id. Owning the row is the authority (U9).
  */
 export default async function TeacherClassPage({ params }: { params: Promise<{ id: string }> }) {
   const scope = await getTeacherScope();
@@ -32,44 +65,193 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
   const { ctx, found: classGroup } = hit!;
 
   const t = await getTranslations("TeacherClass");
+  const tRequests = await getTranslations("ScheduleRequests");
+  const tStatus = await getTranslations("Sessions.status");
   const tDays = await getTranslations("Classes");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
-  const canManage = ctxCan(ctx, "assessment.manage.own");
+  const canRequest = ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher ?? false);
+
+  const zone = centreTimeZone(ctx.settings);
+  const now = new Date();
+  const today = todayInTimezone(zone, now);
+  const todayIso = dateKey(today);
+  const [detail, pending] = await Promise.all([
+    // The next sessions start today: the names-only reads the assistant's class page uses.
+    assistantClassDetail(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id, classGroupId: classGroup.id, floor: today }),
+    canRequest ? pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : [],
+  ]);
+  const sessions = (detail?.sessions ?? []).slice(0, SHOWN_SESSIONS);
+  const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: fullName(student) })).sort((a, b) => a.name.localeCompare(b.name));
+  const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
+  const pendingEnd = pending.find((row) => row.type === "END_CLASS" && row.target.classGroupId === classGroup.id);
+  const className = sessionDisplayName(locale, { classGroup });
+  const ended = dateKey(classGroup.endDate) < todayIso;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={sessionDisplayName(locale, { classGroup })}
+        title={className}
         description={showsBranches(scope) ? ctx.center.name : undefined}
-        back={canManage ? { href: ROUTES.teacherAssessments, label: t("backToAssessments") } : { href: ROUTES.teacherSessions, label: t("backToSessions") }}
-        meta={classGroup.active ? null : <Badge variant="neutral">{t("inactive")}</Badge>}
+        back={{ href: ROUTES.teacherClasses, label: t("backToClasses") }}
+        meta={classGroup.active ? (ended ? <Badge variant="neutral">{t("ended")}</Badge> : null) : <Badge variant="neutral">{t("inactive")}</Badge>}
+        action={
+          canRequest && classGroup.active && !ended && !pendingEnd ? (
+            <ScheduleRequestDialog
+              target={{ kind: "endClass", classGroupId: classGroup.id, endDateLabel: formatDay(classGroup.endDate, locale) }}
+              centerId={ctx.center.id}
+              todayIso={todayIso}
+              context={className}
+              action={fileScheduleRequestAction}
+            />
+          ) : undefined
+        }
       />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <div className="flex min-w-0 flex-col gap-6">
-          <LinkedAssessments ctx={ctx} kind="class" classGroupId={classGroup.id} canCreate={classGroup.active} />
-        </div>
+
+      {pendingEnd ? (
         <Card>
-          <CardHeader>
-            <CardTitle>{t("schedule")}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 text-sm">
-            {classGroup.schedules.map((slot) => (
-              <div key={slot.id} className="flex justify-between gap-3">
-                <span className="text-text-secondary">{dayNames[slot.dayOfWeek]}</span>
-                <span className="font-medium tabular-nums text-text-primary">
-                  {formatTimeRange(slot.startTime, slot.endTime, locale)}
-                </span>
-              </div>
-            ))}
-            <div className="flex justify-between gap-3">
-              <span className="text-text-secondary">{t("period")}</span>
-              <span className="min-w-0 text-end font-medium text-text-primary">
-                {formatDayRange(classGroup.startDate, classGroup.endDate, locale)}
-              </span>
+          <CardContent className="flex flex-col gap-3 pt-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 text-sm">
+              <p className="flex flex-wrap items-center gap-2 font-medium text-text-primary">
+                <Badge variant="warning">{tRequests("waiting")}</Badge>
+                {tRequests("endPendingLine", { date: formatDay(new Date(`${readEndClassRequest(pendingEnd.payload).lastDate}T00:00:00.000Z`), locale) })}
+              </p>
+              <p className="mt-1 text-xs text-text-secondary">{tRequests("branchDecides")}</p>
             </div>
+            <WithdrawRequestButton id={pendingEnd.id} centerId={ctx.center.id} action={withdrawRequestAction} />
           </CardContent>
         </Card>
+      ) : null}
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">{t("nextSessions")}</CardTitle>
+              <CardDescription>{canRequest ? t("nextSessionsHintRequest") : t("nextSessionsHint")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {sessions.length === 0 ? (
+                <EmptyState compact icon={<CalendarDays />} title={t("noNextSessions")} />
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {sessions.map((session) => {
+                    const display = deriveSessionDisplayStatus(session, now, zone);
+                    const open = display === "SCHEDULED" || display === "LIVE";
+                    const waiting = pendingBySession.get(session.id);
+                    const slot = `${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
+                    return (
+                      <li key={session.id} className="flex flex-col gap-3 rounded-xl border border-border p-3 md:flex-row md:items-center md:justify-between">
+                        <div className="min-w-0 text-sm">
+                          <Link
+                            href={ROUTES.teacherSession(session.id)}
+                            className="font-medium text-text-primary underline-offset-4 hover:underline focus-ring"
+                          >
+                            {formatDay(session.date, locale)}
+                          </Link>
+                          <p className="text-xs text-text-muted" dir="ltr">
+                            {formatTimeRange(session.startTime, session.endTime, locale)}
+                          </p>
+                          {waiting ? (
+                            <p className="mt-1 text-xs text-text-secondary">
+                              {waiting.type === "RESCHEDULE_SESSION"
+                                ? tRequests("reschedulePendingLine", {
+                                    slot: (() => {
+                                      const next = readRescheduleRequest(waiting.payload);
+                                      return `${formatDay(new Date(`${next.date}T00:00:00.000Z`), locale)} · ${formatTimeRange(next.startTime, next.endTime, locale)}`;
+                                    })(),
+                                  })
+                                : tRequests("cancelPendingLine")}
+                            </p>
+                          ) : null}
+                        </div>
+                        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                          {waiting ? (
+                            <>
+                              <Badge variant="warning">{tRequests("waiting")}</Badge>
+                              <WithdrawRequestButton id={waiting.id} centerId={ctx.center.id} action={withdrawRequestAction} />
+                            </>
+                          ) : (
+                            <Badge variant={STATUS_BADGE[display]}>{tStatus(display)}</Badge>
+                          )}
+                          {canRequest && open && !waiting && !session.closedAt ? (
+                            <>
+                              <ScheduleRequestDialog
+                                compact
+                                target={{
+                                  kind: "reschedule",
+                                  sessionId: session.id,
+                                  date: dateKey(session.date),
+                                  startTime: session.startTime,
+                                  endTime: session.endTime,
+                                }}
+                                centerId={ctx.center.id}
+                                todayIso={todayIso}
+                                context={`${className} — ${slot}`}
+                                action={fileScheduleRequestAction}
+                              />
+                              <ScheduleRequestDialog
+                                compact
+                                target={{ kind: "cancel", sessionId: session.id }}
+                                centerId={ctx.center.id}
+                                todayIso={todayIso}
+                                context={`${className} — ${slot}`}
+                                action={fileScheduleRequestAction}
+                              />
+                            </>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+          <LinkedAssessments ctx={ctx} kind="class" classGroupId={classGroup.id} canCreate={classGroup.active} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">{t("schedule")}</CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-2 text-sm">
+              {classGroup.schedules.map((slot) => (
+                <div key={slot.id} className="flex justify-between gap-3">
+                  <span className="text-text-secondary">{dayNames[slot.dayOfWeek]}</span>
+                  <span className="font-medium tabular-nums text-text-primary" dir="ltr">
+                    {formatTimeRange(slot.startTime, slot.endTime, locale)}
+                  </span>
+                </div>
+              ))}
+              <div className="flex justify-between gap-3">
+                <span className="text-text-secondary">{t("period")}</span>
+                <span className="min-w-0 text-end font-medium text-text-primary">
+                  {formatDayRange(classGroup.startDate, classGroup.endDate, locale)}
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle as="h2">{t("rosterTitle", { count: formatNumber(roster.length, locale) })}</CardTitle>
+              <CardDescription>{t("rosterHint")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {roster.length === 0 ? (
+                <EmptyState compact icon={<Users />} title={t("rosterEmpty")} />
+              ) : (
+                <ul className="flex flex-col divide-y divide-border">
+                  {roster.map((student) => (
+                    <li key={student.id} dir="auto" className="flex min-h-11 items-center text-sm text-text-primary">
+                      {student.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );

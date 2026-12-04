@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   BookOpen,
   CalendarCheck,
+  CalendarClock,
   CalendarPlus,
   GraduationCap,
   UserRoundPlus,
@@ -37,7 +38,9 @@ export type RequestKind =
   | "reservation"
   /** F6 — a student asking to attend one session without enrolling. */
   | "booking"
-  | "onboarding";
+  | "onboarding"
+  /** Y10 — a teacher asking to reschedule or cancel a session, or end a class. */
+  | "schedule";
 
 const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   class: BookOpen,
@@ -45,6 +48,7 @@ const KIND_ICONS: Record<RequestKind, typeof BookOpen> = {
   reservation: GraduationCap,
   booking: CalendarCheck,
   onboarding: UserRoundPlus,
+  schedule: CalendarClock,
 };
 
 export type RequestDetail = {
@@ -64,6 +68,8 @@ export function RequestCard({
   note,
   actions,
   viaAssistantLabel,
+  requester,
+  requesterTitle,
 }: {
   kind: RequestKind;
   kindLabel: string;
@@ -80,6 +86,14 @@ export function RequestCard({
    * The requester stays the teacher; the assistant is never named here.
    */
   viaAssistantLabel?: string | null;
+  /**
+   * Y9 (D-Y09): who asked — a teacher's contact and standing at this branch
+   * (email, phone, member or not, trusted, rating average, classes here),
+   * drawn as its own small grid under the request's details.
+   */
+  requester?: RequestDetail[];
+  /** The accessible name of the `requester` grid ("About the teacher"). */
+  requesterTitle?: string;
 }) {
   const Icon = KIND_ICONS[kind];
   const [first, last] = splitName(requesterName);
@@ -120,6 +134,22 @@ export function RequestCard({
                     className="truncate text-sm text-text-primary"
                     dir={detail.ltr ? "ltr" : undefined}
                   >
+                    {detail.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+
+          {requester && requester.length > 0 ? (
+            <dl
+              aria-label={requesterTitle}
+              className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border border-border px-3 py-2 sm:grid-cols-3"
+            >
+              {requester.map((detail) => (
+                <div key={detail.label} className="min-w-0">
+                  <dt className="truncate text-[11px] font-medium text-text-muted">{detail.label}</dt>
+                  <dd className="truncate text-sm text-text-secondary" dir={detail.ltr ? "ltr" : undefined}>
                     {detail.value}
                   </dd>
                 </div>

@@ -139,3 +139,48 @@ export function backfillLegacyName(legacyName: string | null): CatalogNameOverri
     ? { displayNameAr: trimmed, displayNameEn: null }
     : { displayNameAr: null, displayNameEn: trimmed };
 }
+
+// ── Y7 (D-Y07) — the order of grades inside an education system ─────────────
+
+/** What a grade's place in its system is read from. */
+export type GradeOrderKey = {
+  id: string;
+  educationSystemId: string | null;
+  sortOrder: number;
+  createdAt: Date;
+};
+
+/**
+ * The one ordering of catalog grades: by education system (the systemless
+ * grades are one group of their own), then `sortOrder` ascending, then
+ * `createdAt`, then `id` — so two grades that share a `sortOrder` (a grade a
+ * gate created directly, with the column default) still have one stable
+ * order. Every ordered grade read and `nextGrade` use this; nothing sorts
+ * grades by name (that put "Grade 10" before "Grade 2" — backlog entry 27).
+ */
+export function compareGradeOrder(a: GradeOrderKey, b: GradeOrderKey): number {
+  if (a.educationSystemId !== b.educationSystemId) {
+    return (a.educationSystemId ?? "").localeCompare(b.educationSystemId ?? "");
+  }
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+  const created = a.createdAt.getTime() - b.createdAt.getTime();
+  if (created !== 0) return created;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * The grade right after `gradeId` among `grades` (any order; only the rows
+ * of `gradeId`'s own system count) — or null for the last grade of its
+ * system, or when `gradeId` is not among them.
+ * Pure: `nextGrade` in lib/db/catalog.ts reads the rows and calls this.
+ * A deactivated grade is **not skipped**: the year after Grade 9 is Grade 10
+ * even when Grade 10 is switched off, and promotion then refuses rather than
+ * moving students two years.
+ */
+export function nextInGradeOrder<T extends GradeOrderKey>(grades: readonly T[], gradeId: string): T | null {
+  const self = grades.find((grade) => grade.id === gradeId);
+  if (!self) return null;
+  // Never across systems: the last grade of one system has no next grade.
+  const sorted = grades.filter((grade) => grade.educationSystemId === self.educationSystemId).sort(compareGradeOrder);
+  return sorted[sorted.findIndex((grade) => grade.id === gradeId) + 1] ?? null;
+}

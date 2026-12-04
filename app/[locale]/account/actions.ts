@@ -3,8 +3,14 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@supabase/supabase-js";
 
-import { changeEmail, changePassword, type AccountAuthPort, type AccountResult } from "@/lib/auth/account";
-import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
+import {
+  changeEmail,
+  changePassword,
+  signOutOtherDevices,
+  type AccountAuthPort,
+  type AccountResult,
+} from "@/lib/auth/account";
+import { getAuthUser, getCurrentUser, getSessionClaims } from "@/lib/auth/session";
 import { clientIp } from "@/lib/auth/request-ip";
 import { updateAccountProfile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
@@ -82,12 +88,13 @@ async function supabasePort(authId: string, locale: "ar" | "en"): Promise<Accoun
 
 /** The signed-in caller, or a redirect to sign-in. */
 async function caller(locale: "ar" | "en") {
-  const [authUser, user] = await Promise.all([getAuthUser(), getCurrentUser()]);
+  const [authUser, user, claims] = await Promise.all([getAuthUser(), getCurrentUser(), getSessionClaims()]);
   if (!authUser || !user) {
     redirect({ href: ROUTES.login, locale });
     throw new Error("unreachable");
   }
-  return { authUser, user, ip: await clientIp() };
+  // Y2: the verified session's id — the one a cut-off keeps.
+  return { authUser, user, ip: await clientIp(), sessionId: claims.sessionId };
 }
 
 function revalidateAccount(locale: "ar" | "en") {
@@ -124,12 +131,12 @@ export async function changePasswordAction(
   const locale = readLocale(formData);
   const parsed = changePasswordSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { authUser, user, ip } = await caller(locale);
+  const { authUser, user, ip, sessionId } = await caller(locale);
 
   const result = await changePassword(
     prisma,
     await supabasePort(authUser.id, locale),
-    { user, authEmail: authUser.email ?? null, ip },
+    { user, authEmail: authUser.email ?? null, ip, sessionId },
     {
       currentPassword: parsed.data.currentPassword,
       newPassword: parsed.data.newPassword,
@@ -146,15 +153,34 @@ export async function changeEmailAction(
   const locale = readLocale(formData);
   const parsed = changeEmailSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { authUser, user, ip } = await caller(locale);
+  const { authUser, user, ip, sessionId } = await caller(locale);
 
   const result = await changeEmail(
     prisma,
     await supabasePort(authUser.id, locale),
-    { user, authEmail: authUser.email ?? null, ip },
+    { user, authEmail: authUser.email ?? null, ip, sessionId },
     { newEmail: parsed.data.newEmail, currentPassword: parsed.data.currentPassword },
   );
   if (!result.ok) return { error: result.error, fieldErrors: result.fieldErrors };
   revalidateAccount(locale);
   return { status: result.status };
+}
+
+/**
+ * Account → Sign-in & security → "Sign out of all other devices" (Y2, D-Y02):
+ * the cut-off, keeping this session, then Supabase's scope "others". The rule
+ * is `lib/auth/account.ts`'s; this only performs it.
+ */
+export async function signOutOtherDevicesAction(
+  _prev: AccountFormState,
+  formData: FormData,
+): Promise<AccountFormState> {
+  const locale = readLocale(formData);
+  const { authUser, user, ip, sessionId } = await caller(locale);
+  const result = await signOutOtherDevices(
+    prisma,
+    await supabasePort(authUser.id, locale),
+    { user, authEmail: authUser.email ?? null, ip, sessionId },
+  );
+  return result.ok ? { status: result.status } : { error: result.error };
 }

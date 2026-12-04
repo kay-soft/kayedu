@@ -1,9 +1,9 @@
 "use server";
 
 import { prisma } from "@/lib/db/client";
-import { writeAuditLog } from "@/lib/db/audit";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
+import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
@@ -28,14 +28,16 @@ import {
   primaryRole,
   singleExperienceHome,
 } from "@/lib/auth/tenant";
-import { isAccessibleCenter } from "@/lib/db/platform";
+import { invitationByToken } from "@/lib/db/platform";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES, authConfirmUrl, homePathForRole, safeNextPath } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   acceptInvitationSchema,
+  inviteSignUpSchema,
   localeSchema,
+  setDefaultExperienceSchema,
   resendConfirmationSchema,
   selectCenterSchema,
   selectTeacherBranchSchema,
@@ -43,8 +45,11 @@ import {
   signUpSchema,
   switchExperienceSchema,
 } from "@/lib/validation/auth";
-import type { User } from "@prisma/client";
+import type { Role, User } from "@prisma/client";
 import { logBestEffort } from "@/lib/log";
+import { endSupportSession } from "@/lib/db/support-sessions";
+import { acceptInvitationFor, invitationProblem, type AcceptInvitationResult } from "@/lib/db/staff-membership";
+import { clearStaleDefaultExperience, resolveDefaultExperience } from "@/lib/auth/default-experience";
 
 export type AuthFormState = {
   /** Message key under `Auth.errors`. */
@@ -60,6 +65,12 @@ export type AuthFormState = {
   status?: "emailConfirmationRequired" | "resent";
   /** Echoed back for the "check your email" state's resend form. */
   email?: string;
+  /**
+   * Y3 (D-Y03): a staff invitation was just accepted. The client says "You're
+   * now <role> at <branch>" and goes to `href` — a toast survives the client
+   * navigation, so the sentence is shown where the person lands.
+   */
+  accepted?: { href: string; role: Role; branch: string };
 };
 
 /** `User.locale` when it is a locale this app speaks, else the form's (F2). */
@@ -83,6 +94,19 @@ function readLocale(formData: FormData): "ar" | "en" {
 async function resolveLandingPath(user: User): Promise<string> {
   // Every sign-in starts the teacher portal in All branches.
   await setTeacherBranchId(null);
+  // Y3 (D-Y03): the default view, while it still resolves through the list —
+  // selected exactly as the switcher selects it. A key that no longer resolves
+  // is ignored and cleared, and today's landing rules decide.
+  if (user.defaultExperienceKey) {
+    const entry = resolveDefaultExperience(user.defaultExperienceKey, await listExperiences(user.id));
+    if (entry) {
+      const selection = entry.centerId ?? (entry.kind === "rollup" ? entry.organizationId : undefined);
+      if (selection) await setActiveCenterId(selection);
+      await setLastExperienceCookie(lastExperienceOf(entry));
+      return entry.href;
+    }
+    await clearStaleDefaultExperience(prisma, user.id, user.defaultExperienceKey);
+  }
   const home = await singleExperienceHome(user);
   if (!home) return ROUTES.selectCenter;
   if (home.centerId) await setActiveCenterId(home.centerId);
@@ -132,6 +156,14 @@ export async function signInAction(
       : { error: "invalidCredentials" };
   }
 
+  // Y19 (D-Y19): a banned account's sign-in succeeds only to show "Your
+  // account is suspended"; a temporary password lands on the forced change.
+  const restriction = accountRestriction(identity.user);
+  if (restriction) {
+    redirect({ href: restrictedPath(restriction), locale: preferredLocale(identity.user, locale) });
+    return {};
+  }
+
   const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
 
   // F2: a signed-in person lands in their preferred language (User.locale,
@@ -144,11 +176,27 @@ export async function signUpAction(
   _prevState: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const parsed = signUpSchema.safeParse(Object.fromEntries(formData));
+  // Y3 (D-Y03): a sign-up from an invitation link carries the token and no
+  // "I'm joining as" — the invitation says what they are joining as.
+  const fields = Object.fromEntries(formData);
+  const fromInvite = typeof fields.invite === "string" && fields.invite.length > 0;
+  const parsed = fromInvite ? inviteSignUpSchema.safeParse(fields) : signUpSchema.safeParse(fields);
   if (!parsed.success) {
     return { fieldErrors: fieldErrorsFrom(parsed.error) };
   }
-  const { firstName, lastName, email, password, locale, next, signupIntent } = parsed.data;
+  const { firstName, lastName, email, password, locale, next } = parsed.data;
+  const invite = "invite" in parsed.data ? parsed.data.invite : null;
+  const signupIntent = "signupIntent" in parsed.data ? parsed.data.signupIntent : undefined;
+
+  if (invite) {
+    // The invitation is bound to its email (D-01): the field is read-only on
+    // the page, and refused here when it was changed anyway. An invitation
+    // that stopped working since the page loaded says why.
+    const invitation = await invitationByToken(prisma, invite);
+    const problem = invitationProblem(invitation);
+    if (!invitation || problem) return { error: problem ?? "inviteNotFound" };
+    if (invitation.email.toLowerCase() !== email) return { fieldErrors: { email: "inviteEmailMismatch" } };
+  }
 
   const allowed = await checkRateLimits([
     { name: "signUpPerIp", key: await clientIp() },
@@ -164,7 +212,9 @@ export async function signUpAction(
     email,
     password,
     options: {
-      emailRedirectTo: authConfirmUrl(locale),
+      // From an invitation, the confirmation link comes back to it, signed in:
+      // the invite page then accepts it on load (Y3).
+      emailRedirectTo: authConfirmUrl(locale, invite ? ROUTES.invite(invite) : undefined),
       // `signup_intent` (F4) rides in the metadata so it survives the
       // confirm-email round trip; `resolveAppIdentity` stores it on the new
       // User. It routes onboarding and authorises nothing.
@@ -198,10 +248,32 @@ export async function signUpAction(
   // F3 (OD-6 decided): a sign-up never originates parent access — a parent
   // links with a one-time code at `/family/join` (lib/db/parents.ts).
 
+  // Y3 (D-Y03): the invitation is accepted in the same flow, through the one
+  // accept path (email-bound, single use). A refusal goes to the invite page,
+  // which says why; the account itself stands.
+  if (invite) {
+    const result = await acceptInvitationFor(prisma, identity.user, invite, {
+      requireEmailConfirmation: requireEmailConfirmation(),
+    });
+    if (result.ok) return landInAcceptedBranch(result);
+    redirect({ href: ROUTES.invite(invite), locale });
+    return {};
+  }
+
   const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
 
   redirect({ href: target, locale });
   return {};
+}
+
+/**
+ * After an accepted invitation (Y3): the branch is made active, the hub's
+ * "Last used" names it, and the client is told where to go and what to say.
+ */
+async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>): Promise<AuthFormState> {
+  await setActiveCenterId(result.centerId);
+  await setLastExperienceCookie({ key: staffExperienceKey(result.centerId), centerId: result.centerId });
+  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: result.centerName } };
 }
 
 /**
@@ -234,12 +306,24 @@ export async function resendConfirmationAction(
 export async function signOutAction(formData: FormData): Promise<void> {
   const locale = readLocale(formData);
 
+  // Y20 (D-Y20): signing out ends a platform admin's support session — before
+  // the session goes, while the account is still known. Best effort: a
+  // failure never keeps anyone signed in (the session runs out at its end).
+  const user = await getCurrentUser();
+  if (user?.isPlatformAdmin) {
+    await endSupportSession(prisma, { actorUserId: user.id, reason: "SIGN_OUT" }).catch(logBestEffort("support.end.signOut"));
+  }
+
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
   await clearActiveCenterId();
   await setTeacherBranchId(null);
 
-  redirect({ href: ROUTES.login, locale });
+  // Y3: "Sign out and continue" on an invitation signed in as another email
+  // comes back to it after the next sign-in (a same-origin path only).
+  const raw = formData.get("next");
+  const next = typeof raw === "string" ? safeNextPath(raw) : null;
+  redirect({ href: next ? `${ROUTES.login}?next=${encodeURIComponent(next)}` : ROUTES.login, locale });
 }
 
 /** Teacher pages a switch may land back on — a detail page's row may not be in the new scope. */
@@ -394,8 +478,13 @@ export async function forgetStaleExperienceAction(): Promise<{ cleared: boolean 
   return { cleared: stale };
 }
 
-class InvitationNoLongerPending extends Error {}
-
+/**
+ * The invite page's accept (Y3, D-Y03): posted by the page **from the client,
+ * once it has loaded** — never a side effect of rendering the GET, so a link
+ * scanner or a prefetch accepts nothing. The rules (email-bound, single use,
+ * claimed before the membership, audited) are `acceptInvitationFor`'s, the
+ * same path a sign-up from the link takes.
+ */
 export async function acceptInvitationAction(
   _prevState: AuthFormState,
   formData: FormData,
@@ -415,96 +504,37 @@ export async function acceptInvitationAction(
     return {};
   }
 
-  const invitation = await prisma.invitation.findUnique({
-    where: { token },
-    include: { center: true },
+  const result = await acceptInvitationFor(prisma, user, token, {
+    requireEmailConfirmation: requireEmailConfirmation(),
   });
+  if (!result.ok) return { error: result.error };
+  return landInAcceptedBranch(result);
+}
 
-  if (!invitation || invitation.status === "REVOKED") {
-    return { error: "inviteNotFound" };
-  }
-  if (invitation.status === "ACCEPTED") {
-    return { error: "inviteAlreadyAccepted" };
-  }
-  if (!isAccessibleCenter(invitation.center)) {
-    return { error: "centerInactive" };
-  }
-  if (invitation.status === "EXPIRED" || invitation.expiresAt < new Date()) {
-    await prisma.invitation.update({
-      where: { id: invitation.id },
-      data: { status: "EXPIRED" },
-    });
-    return { error: "inviteExpired" };
-  }
-  // The token is bound to the invited email (D-01): only the login holding
-  // that email may use it — and, under REQUIRE_EMAIL_CONFIRMATION, only once
-  // Supabase has confirmed that the login controls it.
-  if (
-    !user.email ||
-    user.email.toLowerCase() !== invitation.email.toLowerCase()
-  ) {
-    return { error: "inviteEmailMismatch" };
-  }
-  if (requireEmailConfirmation() && !user.emailVerifiedAt) {
-    return { error: "emailNotConfirmed" };
-  }
+// ── The default view (Y3, D-Y03) ─────────────────────────────────────────────
 
-  // Membership creation is a permission change — it is audited (CLAUDE.md §7).
-  // SEC-42: the invitation is claimed first, conditionally, inside the same
-  // transaction — a revoke or a second accept landing between the checks
-  // above and this write leaves no membership behind.
-  let membership;
-  try {
-    membership = await prisma.$transaction(async (tx) => {
-      const claimed = await tx.invitation.updateMany({
-        where: { id: invitation.id, status: "PENDING", expiresAt: { gt: new Date() } },
-        data: { status: "ACCEPTED" },
-      });
-      if (claimed.count !== 1) throw new InvitationNoLongerPending();
+export type DefaultExperienceState = { ok?: boolean; defaultKey?: string | null; error?: "notFound" };
 
-      const existing = await tx.membership.findFirst({
-        where: {
-          userId: user.id,
-          centerId: invitation.centerId,
-          role: invitation.role,
-        },
-      });
+/**
+ * "Set as default" / "Remove default" in the role switcher. The key is looked
+ * up in the person's **current** list before it is stored, so only an
+ * experience they hold can become their default; it is their own preference,
+ * on their own row, and grants nothing (no audit, no permission). Removing
+ * needs no lookup.
+ */
+export async function setDefaultExperienceAction(formData: FormData): Promise<DefaultExperienceState> {
+  const parsed = setDefaultExperienceSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+  const user = await getCurrentUser();
+  if (!user) return { error: "notFound" };
 
-      return existing
-        ? tx.membership.update({
-            where: { id: existing.id },
-            data: { active: true, joinedAt: new Date() },
-          })
-        : tx.membership.create({
-            data: {
-              userId: user.id,
-              centerId: invitation.centerId,
-              role: invitation.role,
-              joinedAt: new Date(),
-            },
-          });
-    });
-  } catch (error) {
-    if (error instanceof InvitationNoLongerPending) return { error: "inviteNotFound" };
-    throw error;
+  const choice = parsed.data;
+  if (choice.intent === "clear") {
+    await prisma.user.update({ where: { id: user.id }, data: { defaultExperienceKey: null } });
+    return { ok: true, defaultKey: null };
   }
-
-  await writeAuditLog({
-    centerId: invitation.centerId,
-    actorUserId: user.id,
-    action: "membership.create",
-    entityType: "Membership",
-    entityId: membership.id,
-    after: {
-      userId: user.id,
-      role: invitation.role,
-      via: "invitation",
-      invitationId: invitation.id,
-    },
-  });
-
-  await setActiveCenterId(invitation.centerId);
-
-  redirect({ href: homePathForRole(invitation.role), locale });
-  return {};
+  const entry = (await listExperiences(user.id)).find((item) => item.key === choice.key);
+  if (!entry) return { error: "notFound" };
+  await prisma.user.update({ where: { id: user.id }, data: { defaultExperienceKey: entry.key } });
+  return { ok: true, defaultKey: entry.key };
 }

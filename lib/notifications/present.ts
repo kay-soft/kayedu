@@ -5,7 +5,13 @@ import { branchName } from "@/lib/branch-name";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
-import { isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { billingToday } from "@/lib/billing";
+import { fullName } from "@/lib/identity";
+import { dayMarker } from "@/lib/scheduling";
+import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
+import { announcementTextFor } from "@/lib/announcements";
+import { catalogLabel } from "@/lib/catalog";
+import { schoolYearLabel } from "@/lib/school-year";
 import { sessionDisplayName } from "@/lib/session-label";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
@@ -13,12 +19,22 @@ export type PresentedNotification = {
   id: string;
   kind: NotificationKind;
   text: string;
+  /**
+   * Y22: a second paragraph under the sentence — an announcement's body, in
+   * the language its title was picked in (`lang`), shown whole in the inbox
+   * and clamped in the bell's panel.
+   */
+  detail?: { text: string; lang: "ar" | "en" };
   /** "5 minutes ago" / a date from a week on. */
   time: string;
   /** ISO, for `<time dateTime>`. */
   createdAt: string;
   unread: boolean;
 };
+
+type AccessRole = Exclude<(typeof ACCESS_CHANGE_VALUES)[number], "removed">;
+const isAccessRole = (value: string): value is AccessRole =>
+  value !== "removed" && (ACCESS_CHANGE_VALUES as readonly string[]).includes(value);
 
 /** A teacher's title in a sentence of the other script: isolated, so it cannot reorder what surrounds it. */
 const isolate = (text: string) => `${String.fromCodePoint(0x2068)}${text}${String.fromCodePoint(0x2069)}`;
@@ -36,12 +52,15 @@ export async function presentNotifications(
   now: Date = new Date(),
 ): Promise<PresentedNotification[]> {
   if (rows.length === 0) return [];
-  const [t, subjects] = await Promise.all([
+  const [t, tRoles, subjects] = await Promise.all([
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
+    getTranslations({ locale, namespace: "Roles" }),
     loadNotificationSubjects(prisma, rows),
   ]);
   const fallback = t("fallback");
+  const today = billingToday(now);
+  const billingDate = (day: string | undefined) => (day ? formatDay(dayMarker(day), locale) : fallback);
 
   const sessionParts = (session: NotificationSession | undefined) =>
     session
@@ -57,6 +76,7 @@ export async function presentNotifications(
     const branchRow = row.centerId ? subjects.branches.get(row.centerId) : undefined;
     const branch = branchRow ? branchName(locale, branchRow) : fallback;
     let text: string;
+    let detail: PresentedNotification["detail"];
     switch (row.kind) {
       case "ENROLLMENT_APPROVED":
       case "ENROLLMENT_DECLINED": {
@@ -113,11 +133,77 @@ export async function presentNotifications(
         });
         break;
       }
+      // Y2 (D-Y02): "You no longer have access to <branch>" or "Your role at
+      // <branch> is now <role>" — the same sentence the toast shows.
+      case "ACCESS_CHANGED": {
+        const access = payload.access;
+        const role = access && isAccessRole(access) ? access : null;
+        text = t("kinds.ACCESS_CHANGED", {
+          access: role ? "role" : "removed",
+          branch,
+          role: role ? tRoles(role) : fallback,
+        });
+        break;
+      }
+      // Y18 (D-Y18): "The 2025/26 school year (Egyptian National) has ended…" —
+      // the system's current name; the grades are named by the dialog and Study details.
+      case "GRADE_YEAR_END": {
+        const system = payload.systemId ? subjects.educationSystems.get(payload.systemId) : undefined;
+        const yearKey = Number(payload.yearKey);
+        text = t("kinds.GRADE_YEAR_END", {
+          year: Number.isInteger(yearKey) && yearKey > 0 ? schoolYearLabel(yearKey) : fallback,
+          system: system ? catalogLabel(locale, system) : fallback,
+        });
+        break;
+      }
+      // Y21 (D-Y21): billing reminders — the organization's current name (or
+      // the teacher's), and the period's day; "is due" / "was due" by today.
+      case "BILLING_ORG_DUE_SOON":
+      case "BILLING_ORG_OVERDUE":
+      case "SUBSCRIPTION_DUE_SOON":
+      case "SUBSCRIPTION_OVERDUE": {
+        const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
+        text = t(`kinds.${row.kind}`, {
+          organization: organization ? isolate(branchName(locale, organization)) : fallback,
+          date: billingDate(payload.day),
+          when: payload.day && payload.day < today ? "past" : "future",
+        });
+        break;
+      }
+      case "BILLING_PREMIUM_DUE_SOON":
+      case "BILLING_PREMIUM_OVERDUE": {
+        const account = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
+        text = t(`kinds.${row.kind}`, {
+          teacher: account ? isolate(fullName(account)) : fallback,
+          date: billingDate(payload.day),
+          when: payload.day && payload.day < today ? "past" : "future",
+        });
+        break;
+      }
+      case "PREMIUM_ENDING_SOON":
+      case "PREMIUM_ENDED": {
+        text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
+        break;
+      }
+      // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
+      // language when the announcement has it, else the other one (isolated).
+      case "PLATFORM_ANNOUNCEMENT": {
+        const announcement = payload.announcementId ? subjects.announcements.get(payload.announcementId) : undefined;
+        if (!announcement) {
+          text = t("kinds.PLATFORM_ANNOUNCEMENT", { title: fallback });
+          break;
+        }
+        const picked = announcementTextFor(locale, announcement);
+        text = t("kinds.PLATFORM_ANNOUNCEMENT", { title: picked.lang === locale ? picked.title : isolate(picked.title) });
+        detail = { text: picked.body, lang: picked.lang };
+        break;
+      }
     }
     return {
       id: row.id,
       kind: row.kind,
       text,
+      ...(detail ? { detail } : {}),
       time: formatRelativeTime(row.createdAt, now, locale),
       createdAt: row.createdAt.toISOString(),
       unread: row.readAt === null,

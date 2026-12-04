@@ -13,7 +13,11 @@
  * primitives (`lib/db/tenant-scope.ts`) — against two throwaway centers that
  * share one teacher. Needs a reachable database and cleans up after itself.
  */
+import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
+import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
+import { ROUTES } from "../lib/routes.ts";
+import { classRequestSchema, sessionRequestSchema } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -32,6 +36,7 @@ import {
   teacherStudentProfileIds,
 } from "../lib/db/teacher-portal.ts";
 import { can } from "../lib/auth/permissions.ts";
+import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
 import { startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
@@ -127,7 +132,125 @@ async function payFor(
   return { attendee, payment: result.payment };
 }
 
+/**
+ * Y9 (D-Y09) — the centre directory and the request forms, static (no
+ * database). OLD -> NEW: "the directory lists only for zero-centre teachers"
+ * -> every teacher; the forms list every branch the rule lets them ask.
+ */
+/**
+ * Y10 (D-Y10) — the Classes page's two tabs and the schedule requests, static
+ * (no database): My classes is for every teacher (no page permission; the nav
+ * item carries none), read one branch at a time; My requests only where a
+ * branch grants `changeRequest.create`; the class and session pages file the
+ * three request types through the teacher's own action, which re-resolves the
+ * branch and checks the cell and the trusted flag there.
+ */
+function checkClassesTabsAndScheduleRequests(): void {
+  console.log("\nY10 — Classes tabs, schedule requests (static)");
+  const page = readFileSync("app/[locale]/(teacher)/teacher/classes/page.tsx", "utf8");
+  const classPage = readFileSync("app/[locale]/(teacher)/teacher/classes/[id]/page.tsx", "utf8");
+  const sessionPage = readFileSync("app/[locale]/(teacher)/teacher/sessions/[id]/page.tsx", "utf8");
+  const actions = readFileSync("app/[locale]/(teacher)/teacher/classes/schedule-request-actions.ts", "utf8");
+  const classesItem = TEACHER_NAV.find((item) => item.href === ROUTES.teacherClasses);
+  check(
+    "Y10: the Classes page asserts no permission (My classes is every teacher's) and its nav item carries none",
+    !/requirePermission\(/.test(page) && classesItem !== undefined && !classesItem.permission,
+  );
+  check(
+    "Y10: My classes reads one branch at a time (teacherClassOverview per branch in view) with a Branch filter",
+    /listed\.map\(async \(ctx\)/.test(page) && /teacherClassOverview\(prisma, \{ centerId: ctx\.center\.id/.test(page) && /<BranchFilter/.test(page),
+  );
+  check(
+    "Y10: the My requests tab shows only where a branch in view grants changeRequest.create",
+    /ctxCan\(branch, "changeRequest\.create"\)/.test(page) && /granting\.length > 0 && rawParams\.tab === "requests"/.test(page),
+  );
+  check(
+    "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag",
+    /ctxCan\(ctx, "changeRequest\.create"\) && \(ctx\.membership\?\.isTrustedTeacher/.test(classPage) &&
+      /kind: "endClass"/.test(classPage) && /kind: "reschedule"/.test(classPage) && /kind: "cancel"/.test(classPage),
+  );
+  check(
+    "Y10: the session page offers Reschedule / Cancel requests under the same gates",
+    /ctxCan\(ctx, "changeRequest\.create"\)/.test(sessionPage) && /isTrustedTeacher/.test(sessionPage) && /fileScheduleRequestAction/.test(sessionPage),
+  );
+  check(
+    "Y10: the filing action re-resolves the branch, then checks changeRequest.create and the trusted flag there",
+    /teacherBranchContext\(centerId\)/.test(actions) && /ctxCan\(ctx, "changeRequest\.create"\)/.test(actions) && /isTrustedTeacher/.test(actions),
+  );
+  check(
+    "Y10: the teacher never cancels or reschedules directly — no writer is imported by the teacher's actions",
+    !/rescheduleSession|cancelSession|updateClassWithSessions|deactivateClass/.test(actions),
+  );
+}
+
+function checkRequestDirectoryAndForms(): void {
+  console.log("\nY9 — the directory for every teacher; the full request forms");
+  const read = (path: string) => readFileSync(path, "utf8");
+  const directory = read("app/[locale]/(teacher)/teacher/centers/page.tsx");
+  check(
+    "The directory no longer redirects a teacher who has a branch; it lists every accessible branch for the account",
+    !/redirect\(ROUTES\.teacherDashboard\)/.test(directory) && /listRequestBranches\(prisma, session\.user\.id\)/.test(directory),
+  );
+  const centersItem = TEACHER_NAV.find((item) => item.href === ROUTES.teacherCenters);
+  check(
+    "The full teacher nav carries the directory, with no permission (a non-member has no cell there); the workspace-only nav keeps it",
+    centersItem !== undefined && centersItem.permission === undefined &&
+      TEACHER_WORKSPACE_ONLY_NAV.some((item) => item.href === ROUTES.teacherCenters),
+  );
+  const classesPage = read("app/[locale]/(teacher)/teacher/classes/page.tsx");
+  const sessionsPage = read("app/[locale]/(teacher)/teacher/sessions/page.tsx");
+  check(
+    "The Classes and Sessions request forms add every other branch open to requests (listRequestBranches, canRequest, not a member)",
+    [classesPage, sessionsPage].every((page) => /listRequestBranches\(/.test(page) && /branch\.canRequest && !branch\.member/.test(page)),
+  );
+  const classForm = read("app/[locale]/(teacher)/teacher/classes/class-request-form.tsx");
+  const sessionForm = read("app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx");
+  check(
+    "The class form proposes rows, a period, a price, joining options and a note — never a room set or a centre cut",
+    /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /name="proposedPrice"/.test(classForm) &&
+      /name="requiresConfirmation"/.test(classForm) && /name="sessionBookingMode"/.test(classForm) && /name="maxBookingSeats"/.test(classForm) &&
+      ![classForm, sessionForm].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
+  );
+  check(
+    "A non-member's form shows their contact (name and email read-only, an editable phone)",
+    /RequestContactFields/.test(classForm) && /RequestContactFields/.test(sessionForm) &&
+      /readOnly/.test(read("components/teacher/request-contact-fields.tsx")) && /name="contactPhone"/.test(read("components/teacher/request-contact-fields.tsx")),
+  );
+  const full = classRequestSchema.safeParse({
+    locale: "en",
+    centerId: "c",
+    slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }, { dayOfWeek: 1, startTime: "16:00", endTime: "18:00" }]),
+    startDate: "2027-01-02",
+    endDate: "2027-03-01",
+    proposedPrice: "150",
+    requiresConfirmation: "true",
+    sessionBookingMode: "APPROVAL",
+    maxBookingSeats: "4",
+    contactPhone: "01012345678",
+    roomId: "r",
+    centerShareValue: "50",
+  });
+  check(
+    "classRequestSchema carries the full proposal (price in piastres, phone normalised) and drops a posted room or cut",
+    full.success && full.data.details.slots.length === 2 && full.data.details.proposedPrice === 15_000 &&
+      full.data.details.requiresConfirmation === true && full.data.details.sessionBookingMode === "APPROVAL" &&
+      full.data.details.contactPhone === "+201012345678" && !("roomId" in full.data.details) && !("centerShareValue" in full.data.details),
+    full.success ? JSON.stringify(full.data) : JSON.stringify(full.error.issues),
+  );
+  const halfPeriod = classRequestSchema.safeParse({ locale: "en", centerId: "c", slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }]), startDate: "2027-01-02" });
+  check("A period is never half given (endDate required once startDate is)", !halfPeriod.success);
+  const oneOff = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", mode: "oneOff", title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00", proposedPrice: "90" });
+  const classSession = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", date: "2027-01-05", startTime: "10:00", endTime: "11:00", classGroupId: "g" });
+  check(
+    "sessionRequestSchema: a one-time session (title, price) or — a pre-Y9 post with no mode — a session on a class",
+    oneOff.success && oneOff.data.details.classGroupId === null && oneOff.data.details.proposedPrice === 9_000 &&
+      classSession.success && classSession.data.mode === "class" && classSession.data.details.classGroupId === "g",
+  );
+}
+
 async function main() {
+  checkRequestDirectoryAndForms();
+  checkClassesTabsAndScheduleRequests();
   await cleanup();
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry
@@ -471,6 +594,33 @@ async function main() {
     teacherCalendarTone({ status: "SCHEDULED", closedAt: new Date() }) === "held" &&
       teacherCalendarTone({ status: "CANCELLED", closedAt: null }) === "cancelled" &&
       teacherCalendarTone({ status: "SCHEDULED", closedAt: null }) === "upcoming",
+  );
+
+  // Y10 (D-Y10): "My classes" — one read per branch, each scoped to its own
+  // classes, unioned in memory under All branches (rule 1).
+  console.log("\nY10 — My classes: branch-scoped per branch, unioned under All branches");
+  const overviewA = await teacherClassOverview(prisma, { centerId: centerA.id, teacherUserId: teacher.id, today });
+  const overviewB = await teacherClassOverview(prisma, { centerId: centerB.id, teacherUserId: teacher.id, today });
+  check(
+    "Y10: Center A's My classes read lists only Center A's class; Center B's only Center B's",
+    overviewA.length === 1 && overviewA[0].id === classA.id && overviewB.length === 1 && overviewB[0].id === classB.id,
+    JSON.stringify({ a: overviewA.map((row) => row.id), b: overviewB.map((row) => row.id) }),
+  );
+  const union = [...overviewA, ...overviewB];
+  check(
+    "Y10: under All branches the union holds both classes once each",
+    union.length === 2 && new Set(union.map((row) => row.id)).size === 2,
+  );
+  check(
+    "Y10: each class's next session is one of its own (never another class's or branch's)",
+    union.every((row) => row.nextSession === null || row.nextSession.classGroupId === row.id),
+    JSON.stringify(union.map((row) => ({ id: row.id, next: row.nextSession }))),
+  );
+  const strangerOverview = await teacherClassOverview(prisma, { centerId: centerA.id, teacherUserId: studentA1.user.id, today });
+  check("Y10: another user's My classes at Center A is empty (the class is pinned to its teacher)", strangerOverview.length === 0);
+  check(
+    "Y10: the My classes rows carry names, schedule, period, a student count and the next session — no phone or email key",
+    union.every((row) => !("phone" in row) && !("email" in row) && "_count" in row && "schedules" in row && "nextSession" in row),
   );
 }
 

@@ -4,6 +4,7 @@ import type {
   PrismaClient,
   Session,
   SessionCloseMode,
+  SessionKind,
   SessionStatus,
   ShareType,
 } from "@prisma/client";
@@ -194,6 +195,8 @@ export type GateSession = {
   centerId: string;
   /** Null for a one-time session (R5) — every `class*` column below is then null too. */
   classGroupId: string | null;
+  /** Y16 (D-Y16) — a REVISION writes no Absent at close. */
+  kind: SessionKind;
   teacherId: string;
   date: Date;
   startTime: string;
@@ -214,7 +217,7 @@ export type GateSession = {
   defaultLateThreshold: number | null;
 };
 
-const GATE_COLUMNS = Prisma.sql`s."id", s."centerId", s."classGroupId", s."teacherId", s."date",
+const GATE_COLUMNS = Prisma.sql`s."id", s."centerId", s."classGroupId", s."kind", s."teacherId", s."date",
   s."startTime", s."endTime", s."status", s."rescheduledToId", s."closedAt", s."closedBy",
   s."closeMode", s."priceSnapshot", s."centerShareType", s."centerShareValue",
   cg."lateThresholdMinutes" AS "classLateThresholdMinutes",
@@ -472,11 +475,14 @@ export async function ensureSessionOpenOrAutoClose(
  */
 export async function materializeAbsences(
   tx: Db,
-  session: { id: string; centerId: string; classGroupId: string | null; date: Date },
+  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date },
   recordedAt: Date,
   timeZone: string,
 ): Promise<number> {
   if (session.classGroupId === null) return 0;
+  // Y16 (D-Y16): a revision is optional — enrolled students are not expected,
+  // so nobody is marked Absent from one (and it never feeds an absence streak).
+  if (session.kind === "REVISION") return 0;
   const enrollments = await tx.enrollment.findMany({
     where: {
       centerId: session.centerId,

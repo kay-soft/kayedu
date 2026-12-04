@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 
+import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
+import { isPairLinked } from "@/lib/db/catalog";
+import { sessionRequestPayload } from "@/lib/teacher-requests";
+
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, teacherActionScope, teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { branchPauseRefusal } from "@/lib/db/branch-pauses";
@@ -127,40 +131,60 @@ const REQUEST_NOT_FOUND: TeacherActionState = { error: "notFound" };
 
 /**
  * "Request new session" (spec §4.2 item 2): writes a `ChangeRequest` (type
- * `NEW_SESSION`, M10, closing the gap flagged since M7) for a one-off session
- * on one of the teacher's own classes at one branch — free room/time is a
- * center manager's call at `/approvals`, same as the class request form.
- * Gated on `Membership.isTrustedTeacher` exactly like `createClassRequestAction`.
+ * `NEW_SESSION`, M10) at one branch — an extra session on one of the teacher's
+ * own classes there, or (Y9) a one-time session with its own title, catalog
+ * pick and proposed price — with an optional preferred room. Gated on
+ * `Membership.isTrustedTeacher` exactly like `createClassRequestAction`.
  * U7: the form's Branch is re-resolved here; its grant and trust are that
- * branch's own.
+ * branch's own. Y9 (D-Y09): a branch where the teacher is not a member is the
+ * teach-here path (`requestToTeachAction`, one-time sessions only).
  */
 export async function createSessionRequestAction(
-  _state: TeacherActionState,
+  state: TeacherActionState,
   formData: FormData,
 ): Promise<TeacherActionState> {
   const parsed = sessionRequestSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, centerId, classGroupId, date, startTime, endTime, note } = parsed.data;
+  const { locale, centerId, mode, details } = parsed.data;
 
   const ctx = await teacherBranchContext(centerId);
-  if (!ctx) return { error: "forbidden" };
+  if (!ctx) return requestToTeachAction(state, formData);
   if (!ctxCan(ctx, "changeRequest.create")) return FORBIDDEN;
   if (!(ctx.membership?.isTrustedTeacher ?? false)) return NOT_TRUSTED;
   const db = scoped(ctx);
 
-  // Only a class this teacher actually teaches at this center — never a
-  // client-trusted classGroupId (docs/02 §7).
-  const classGroup = await db.classGroups.findById(classGroupId);
-  if (!classGroup || classGroup.teacherId !== ctx.user.id) return REQUEST_NOT_FOUND;
+  if (mode === "class") {
+    // Only a class this teacher actually teaches at this center — never a
+    // client-trusted classGroupId (docs/02 §7).
+    const classGroup = details.classGroupId ? await db.classGroups.findById(details.classGroupId) : null;
+    if (!classGroup || classGroup.teacherId !== ctx.user.id) return REQUEST_NOT_FOUND;
+  } else {
+    // A one-time session names only this branch's offered catalog entries (R8, U3).
+    if (details.subjectId) {
+      const subject = await db.subjects.findById(details.subjectId);
+      if (!subject || !subject.active || !subject.catalogActive) return { fieldErrors: { subjectId: "notFound" } };
+    }
+    if (details.gradeId) {
+      const grade = await db.grades.findById(details.gradeId);
+      if (!grade || !grade.active || !grade.catalogActive) return { fieldErrors: { gradeId: "notFound" } };
+    }
+    if (details.subjectId && details.gradeId && !(await isPairLinked(prisma, details.gradeId, details.subjectId))) {
+      return { fieldErrors: { subjectId: "subjectNotInGrade" } };
+    }
+  }
+  if (details.preferredRoomId) {
+    const room = await db.rooms.findById(details.preferredRoomId);
+    if (!room || !room.active) return { fieldErrors: { preferredRoomId: "notFound" } };
+  }
   // U5: never a request for a date inside a branch pause (approval re-checks).
-  if (await branchPauseRefusal(prisma, ctx.center.id, { date: dayMarker(date) })) {
+  if (await branchPauseRefusal(prisma, ctx.center.id, { date: dayMarker(details.date) })) {
     return { error: "branchPaused" };
   }
 
   await db.changeRequests.create({
     type: "NEW_SESSION",
     requestedBy: ctx.user.id,
-    payload: { classGroupId, date, startTime, endTime, note },
+    payload: sessionRequestPayload({ ...details, contactPhone: null }) as never,
   });
 
   revalidatePath(`/${locale}${ROUTES.teacherSessions}`);

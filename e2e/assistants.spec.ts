@@ -440,13 +440,19 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     await expect(managerPage.getByText(person.last)).toHaveCount(0);
 
     // ── The branch switch: off, and the assistant loses Downtown ─────────
+    // Y5 (D-Y05) old → new: the switch left Settings → General (the manager no
+    // longer sees it); the platform admin turns it off on the branch's admin page.
     await managerPage.goto(`/${appLocale}/settings`);
     await expectHealthy(managerPage, appLocale);
-    const toggle = managerPage.getByRole("switch", { name: new RegExp(escapeRegExp(msg("Settings.general.assistantsLabel"))) });
+    await expect(managerPage.getByRole("switch", { name: new RegExp(escapeRegExp(msg("AdminCenters.detail.assistantsLabel"))) })).toHaveCount(0);
+    const adminPage = await as("admin");
+    await adminPage.goto(`/${appLocale}/admin/centers/${downtown.id}`);
+    await expectHealthy(adminPage, appLocale);
+    const toggle = adminPage.getByRole("switch", { name: new RegExp(escapeRegExp(msg("AdminCenters.detail.assistantsLabel"))) });
     await expect(toggle).toBeChecked();
     await toggle.click();
-    await managerPage.getByRole("button", { name: msg("Settings.common.save"), exact: true }).click();
-    await expect(managerPage.getByText(msg("Settings.common.saved")).first()).toBeVisible();
+    await adminPage.getByRole("button", { name: msg("AdminCenters.detail.saveSettings"), exact: true }).click();
+    await expect(adminPage.getByText(msg("AdminCenters.detail.settingsSaved")).first()).toBeVisible();
     expect((await db.centerSettings.findUniqueOrThrow({ where: { centerId: downtown.id } })).allowTeacherAssistants).toBe(false);
 
     await assistantPage.goto(`/${appLocale}/assistant/${teacher.id}`);
@@ -468,6 +474,8 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     await deleteAuditRows(db, { actorUserId: teacher.id, action: { startsWith: "assistant." }, createdAt: { gte: startedAt } });
     await deleteAuditRows(db, { action: { startsWith: "platform.premium." }, entityId: teacher.id, createdAt: { gte: startedAt } });
     await deleteAuditRows(db, { actorUserId: manager.id, action: "center.settings.update", centerId: downtown.id, createdAt: { gte: startedAt } });
+    // Y5: the admin writer's row for this run's switch-off.
+    await deleteAuditRows(db, { action: "center.settings.update", centerId: downtown.id, createdAt: { gte: startedAt }, actor: { isPlatformAdmin: true } });
     await removeE2eUsers(db, e2eTag);
     await resetJoinLimits(db);
     for (const authId of authIds) {

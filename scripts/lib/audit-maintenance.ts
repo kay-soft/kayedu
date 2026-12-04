@@ -17,3 +17,19 @@ export async function deleteAuditRows(
   ]);
   return deleted.count;
 }
+
+/**
+ * Y21 (D-Y21): `PlatformPayment` is append-only too (trigger
+ * `PlatformPayment_void_only` refuses a DELETE outside the same opted-in
+ * maintenance transaction). Only a gate's own fixture payments go this way.
+ */
+export async function deletePlatformPayments(
+  prisma: PrismaClient,
+  where: Prisma.PlatformPaymentWhereInput,
+): Promise<number> {
+  const [, deleted] = await prisma.$transaction([
+    prisma.$executeRaw`SELECT set_config('kayedu.audit_maintenance', 'on', true)`,
+    prisma.platformPayment.deleteMany({ where }),
+  ]);
+  return deleted.count;
+}

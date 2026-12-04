@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
-import { PausedNote } from "@/components/explore/paused-note";
 import { getLocale, getTranslations } from "next-intl/server";
-import { Building2, SearchX } from "lucide-react";
+import { Building2, CalendarSearch, SearchX } from "lucide-react";
 
 import { DiscoverFilters } from "@/app/[locale]/(student)/student/discover/discover-filters";
 import { Pagination } from "@/components/center/pagination";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EnrolAction, seatBadge } from "@/components/explore/enrol-action";
-import { BrandAvatar } from "@/components/shared/brand-avatar";
+import { BranchCard, BranchCardGrid } from "@/components/explore/branch-card";
+import { exploreTeacherHref, ExploreRevisionGrid } from "@/components/explore/explore-revisions";
+import { RevisionFilters } from "@/components/explore/revision-filters";
+import { ViewTabs } from "@/components/explore/view-tabs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
-import { SoftLink } from "@/components/shared/soft-link";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
@@ -19,14 +20,22 @@ import { prisma } from "@/lib/db/client";
 import {
   EXPLORE_BRANCH_PAGE_SIZE,
   EXPLORE_CLASS_PAGE_SIZE,
+  hiddenPublicProfiles,
   listPublicBranches,
+  publicBranchOptions,
   publicFilterOptions,
   searchPublicClasses,
+  searchPublicRevisions,
 } from "@/lib/db/public-catalog";
-import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { cn } from "@/lib/utils";
-import { EXPLORE_VIEWS, parseExploreFilters, parseExploreView, type ExploreView } from "@/lib/validation/explore";
+import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
+import {
+  EXPLORE_VIEWS,
+  parseExploreFilters,
+  parseExploreView,
+  parseRevisionFilters,
+  type ExploreView,
+} from "@/lib/validation/explore";
 import { parsePageParam } from "@/lib/validation/people";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -60,26 +69,20 @@ export default async function ExplorePage({
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle")} />
 
-      <nav aria-label={t("viewsLabel")} className="flex flex-wrap gap-2">
-        {EXPLORE_VIEWS.map((kind) => (
-          <SoftLink
-            key={kind}
-            href={viewHref(kind)}
-            aria-current={kind === view ? "page" : undefined}
-            className={cn(
-              "inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-medium transition-ui-fast",
-              kind === view
-                ? "border-brand bg-brand text-brand-foreground"
-                : "border-border bg-surface text-text-secondary hover:border-brand hover:text-text-primary",
-            )}
-          >
-            {t(`views.${kind}`)}
-          </SoftLink>
-        ))}
-      </nav>
+      <ViewTabs
+        label={t("viewsLabel")}
+        tabs={EXPLORE_VIEWS.map((kind) => ({
+          key: kind,
+          href: viewHref(kind),
+          label: t(`views.${kind}`),
+          current: kind === view,
+        }))}
+      />
 
       {view === "branches" ? (
         <BranchesView page={page} />
+      ) : view === "revisions" ? (
+        <RevisionsView page={page} raw={raw} allLabel={tFilters("all")} locale={locale} />
       ) : (
         <ClassesView
           page={page}
@@ -106,29 +109,21 @@ async function BranchesView({ page }: { page: number }) {
       {branches.length === 0 ? (
         <EmptyState icon={<Building2 />} title={t("branchesEmpty")} description={t("branchesEmptyHint")} />
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {branches.map((branch) => {
-            const name = branchName(locale, branch);
-            return (
-              <li key={branch.slug}>
-                <Link
-                  href={ROUTES.exploreBranch(branch.slug)}
-                  className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-surface p-4 shadow-card transition-ui focus-ring hover:border-border-strong hover:shadow-card-hover"
-                >
-                  <BrandAvatar name={name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="lg" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-semibold text-text-primary">{name}</span>
-                    {branch.pausedUntil ? (
-                      <PausedNote until={branch.pausedUntil} />
-                    ) : (
-                      <span className="block truncate text-sm text-text-muted">{t("branchCardHint")}</span>
-                    )}
-                  </span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <BranchCardGrid>
+          {branches.map((branch) => (
+            <li key={branch.slug} className="min-w-0">
+              <BranchCard
+                href={ROUTES.exploreBranch(branch.slug)}
+                name={branchName(locale, branch)}
+                logoUrl={branch.logoUrl}
+                themeColor={branch.themeColor}
+                address={branch.address}
+                pausedUntil={branch.pausedUntil}
+                hint={t("branchCardHint")}
+              />
+            </li>
+          ))}
+        </BranchCardGrid>
       )}
       <Pagination page={page} pageSize={EXPLORE_BRANCH_PAGE_SIZE} total={total} buildHref={buildHref} />
     </ResultsRegion>
@@ -150,11 +145,15 @@ async function ClassesView({
 }) {
   const t = await getTranslations("Explore");
   const now = new Date();
-  const [classes, options, user] = await Promise.all([
+  const [classes, options, branchOptions, user] = await Promise.all([
     searchPublicClasses(prisma, now, filters),
     publicFilterOptions(prisma),
+    // Y15 — the Branch filter: every listed branch.
+    publicBranchOptions(prisma),
     getCurrentUser(),
   ]);
+  // Y16 (D-Y16): each teacher's name links to their profile, unless they hid it.
+  const hidden = await hiddenPublicProfiles(prisma, [...new Set(classes.map((item) => item.teacherUserId))]);
 
   const total = classes.length;
   const pageEntries = classes.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);
@@ -168,6 +167,7 @@ async function ClassesView({
 
   const buildHref = (target: number) => {
     const params = new URLSearchParams({ view: "classes" });
+    if (filters.branch) params.set("branch", filters.branch);
     if (filters.subjectId) params.set("subject", filters.subjectId);
     if (filters.gradeId) params.set("grade", filters.gradeId);
     if (filters.day !== undefined) params.set("day", String(filters.day));
@@ -178,6 +178,10 @@ async function ClassesView({
   return (
     <>
       <DiscoverFilters
+        branch={filters.branch ?? ""}
+        branches={branchOptions
+          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .sort((a, b) => a.label.localeCompare(b.label, locale))}
         subject={filters.subjectId ?? ""}
         grade={filters.gradeId ?? ""}
         day={filters.day !== undefined ? String(filters.day) : ""}
@@ -204,9 +208,11 @@ async function ClassesView({
                     branchName={branchName(locale, item.branch)}
                     pausedUntil={item.branch.pausedUntil}
                     teacherName={item.teacherName}
+                    teacherHref={exploreTeacherHref(item.branch.slug, item.teacherUserId, hidden)}
                     imageUrl={item.imageUrl}
                     teacherRating={item.teacherRating}
                     gradeName={catalogLabelWithSelection(locale, item.grade)}
+                    systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
                     schedules={item.schedules}
                     price={item.price}
                     badge={await seatBadge(item.seats)}
@@ -229,6 +235,83 @@ async function ClassesView({
           </ClassCardGrid>
         )}
         <Pagination page={page} pageSize={EXPLORE_CLASS_PAGE_SIZE} total={total} buildHref={buildHref} />
+      </ResultsRegion>
+    </>
+  );
+}
+
+/**
+ * Y16 (D-Y16) — the Revisions tab: every listed branch's upcoming revisions
+ * (date, time, subject and grade in the branch's names, teacher, branch,
+ * price, seats as a status), filtered by branch, grade, subject and day. A
+ * card opens the revision's page; Book goes to the signed-in page.
+ */
+async function RevisionsView({
+  page,
+  raw,
+  allLabel,
+  locale,
+}: {
+  page: number;
+  raw: Record<string, string | undefined>;
+  allLabel: string;
+  locale: string;
+}) {
+  const t = await getTranslations("Revisions");
+  const filters = parseRevisionFilters(raw);
+  const now = new Date();
+  const [revisions, options, branchOptions, user] = await Promise.all([
+    searchPublicRevisions(prisma, now, {
+      branch: filters.branchSlug,
+      subjectId: filters.subjectId,
+      gradeId: filters.gradeId,
+      date: filters.date ? dayMarker(filters.date) : undefined,
+    }),
+    publicFilterOptions(prisma),
+    publicBranchOptions(prisma),
+    getCurrentUser(),
+  ]);
+  const hidden = await hiddenPublicProfiles(prisma, [...new Set(revisions.map((item) => item.teacherUserId))]);
+
+  const pageEntries = revisions.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);
+  const buildHref = (target: number) => {
+    const params = new URLSearchParams({ view: "revisions" });
+    if (filters.branchSlug) params.set("branch", filters.branchSlug);
+    if (filters.subjectId) params.set("subject", filters.subjectId);
+    if (filters.gradeId) params.set("grade", filters.gradeId);
+    if (filters.date) params.set("date", filters.date);
+    if (target > 1) params.set("page", String(target));
+    return `${ROUTES.explore}?${params.toString()}`;
+  };
+
+  return (
+    <>
+      <RevisionFilters
+        branch={filters.branchSlug ?? ""}
+        branches={branchOptions
+          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .sort((a, b) => a.label.localeCompare(b.label, locale))}
+        grade={filters.gradeId ?? ""}
+        subject={filters.subjectId ?? ""}
+        date={filters.date ?? ""}
+        grades={options.grades
+          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry) }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        subjects={options.subjects
+          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry), gradeIds: entry.gradeIds }))
+          .sort((a, b) => a.label.localeCompare(b.label))}
+        allLabel={allLabel}
+        todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
+      />
+
+      <ResultsRegion className="flex flex-col gap-6">
+        <p className="text-sm text-text-muted">{t("found", { count: revisions.length })}</p>
+        {pageEntries.length === 0 ? (
+          <EmptyState icon={<CalendarSearch />} title={t("empty")} description={t("emptyHint")} />
+        ) : (
+          <ExploreRevisionGrid revisions={pageEntries} hidden={hidden} signedIn={Boolean(user)} />
+        )}
+        <Pagination page={page} pageSize={EXPLORE_CLASS_PAGE_SIZE} total={revisions.length} buildHref={buildHref} />
       </ResultsRegion>
     </>
   );

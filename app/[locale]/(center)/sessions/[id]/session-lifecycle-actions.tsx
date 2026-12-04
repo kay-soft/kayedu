@@ -15,14 +15,15 @@ import {
   useSlotConflicts,
 } from "@/components/center/slot-conflict-notice";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
+import { useBusyTimes } from "@/components/center/use-busy-times";
 import { ActionBarButton } from "@/components/shared/action-bar";
-import { DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { DialogShell } from "@/components/shared/dialog-shell";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import type { RoomLinkPair } from "@/lib/rooms";
+import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -73,6 +74,8 @@ export function SessionLifecycleActions({
   canCancel,
   canReschedule,
   roomSet,
+  teacherId,
+  classGroupId,
 }: {
   sessionId: string;
   date: string;
@@ -82,6 +85,10 @@ export function SessionLifecycleActions({
   canCancel: boolean;
   canReschedule: boolean;
   roomSet: RoomSetProps;
+  /** Y5 — whose time the reschedule picker checks (with the room set). */
+  teacherId: string;
+  /** Y5 — the session's class, whose own sessions never clash with it (null: a one-time session). */
+  classGroupId: string | null;
 }) {
   const t = useTranslations("Sessions.lifecycle");
   const tErrors = useTranslations("Sessions.errors");
@@ -153,6 +160,8 @@ export function SessionLifecycleActions({
             startTime={startTime}
             endTime={endTime}
             roomSet={roomSet}
+            teacherId={teacherId}
+            classGroupId={classGroupId}
           />
           <SessionRoomsDialog
             key={`rooms-${generation}`}
@@ -175,7 +184,14 @@ function FormErrors({ state }: { state: SessionActionState }) {
   return null;
 }
 
-function RescheduleDialog({
+/**
+ * The staff Reschedule dialog. Y10 (D-Y10): also the **approve-with-edit**
+ * dialog for a teacher's reschedule request — with `request`, it opens on the
+ * proposed date and time, says so, and posts to the Approvals action, which
+ * moves the session and approves the request in one transaction. The fields,
+ * the live conflict notice and the busy times are the same either way.
+ */
+export function RescheduleDialog({
   open,
   onOpenChange,
   sessionId,
@@ -183,6 +199,9 @@ function RescheduleDialog({
   startTime,
   endTime,
   roomSet,
+  teacherId,
+  classGroupId,
+  request,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -191,12 +210,22 @@ function RescheduleDialog({
   startTime: string;
   endTime: string;
   roomSet: RoomSetProps;
+  teacherId: string;
+  classGroupId: string | null;
+  /** Y10: approving a teacher's request — its id, the Approvals action and the dialog's own wording. */
+  request?: {
+    id: string;
+    action: (state: SessionActionState, formData: FormData) => Promise<SessionActionState>;
+    title: string;
+    description: string;
+    submitLabel: string;
+  };
 }) {
   const t = useTranslations("Sessions.lifecycle");
   const tErrors = useTranslations("Sessions.errors");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(rescheduleSessionAction, IDLE_SESSION_STATE);
+  const [state, formAction, pending] = useGuardedActionState(request?.action ?? rescheduleSessionAction, IDLE_SESSION_STATE);
 
   const [draft, setDraft] = useState({
     date,
@@ -223,23 +252,37 @@ function RescheduleDialog({
   );
   const fieldError = (name: string) =>
     state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
+  // Y5: the target date's bookings of this teacher and the chosen rooms (this session excluded).
+  const busy = useBusyTimes(
+    /^\d{4}-\d{2}-\d{2}$/.test(draft.date)
+      ? {
+          kind: "date",
+          date: draft.date,
+          roomIds: effectiveRoomIds(draft.roomId, draft.extraRoomIds),
+          teacherId,
+          excludeClassGroupId: classGroupId,
+          excludeSessionId: sessionId,
+        }
+      : null,
+  );
 
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      title={t("rescheduleTitle")}
-      description={t("rescheduleDescription")}
+      title={request?.title ?? t("rescheduleTitle")}
+      description={request?.description ?? t("rescheduleDescription")}
       formProps={{ action: formAction, noValidate: true }}
       cancelLabel={tCommon("cancel")}
-      submitLabel={t("save")}
+      submitLabel={request?.submitLabel ?? t("save")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || (request !== undefined && state.status === "rescheduled")}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
+      {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <FormErrors state={state} />
         {state.status === "rescheduled" ? (
           <div className="flex flex-col gap-2">
@@ -261,8 +304,9 @@ function RescheduleDialog({
           </div>
         ) : null}
 
-        <DialogSections>
-          <FormSection title={t("sections.when")} icon={<CalendarClock />}>
+        {/* Y4 (docs/04 §15): no cards — the date and the two times share one row,
+            the rooms follow; a card of two fields is not a card. */}
+        <FieldGrid cols={3}>
             <Field id="reschedule-date" label={t("fields.date")} error={fieldError("date")}>
               <DatePicker
                 id="reschedule-date"
@@ -280,11 +324,12 @@ function RescheduleDialog({
               end={draft.endTime}
               onChange={({ start, end }) => setDraft((current) => ({ ...current, startTime: start, endTime: end }))}
               error={fieldError("startTime") ?? fieldError("endTime")}
+              busy={busy.intervals}
               required
+              className="@lg:col-span-2"
             />
-          </FormSection>
-
-          <FormSection title={t("sections.rooms")} icon={<DoorOpen />}>
+        </FieldGrid>
+        <div>
             <RoomSetPicker
               idPrefix="reschedule"
               rooms={roomSet.rooms}
@@ -296,8 +341,7 @@ function RescheduleDialog({
               extraError={fieldError("extraRoomIds")}
               onChange={(next) => setDraft((current) => ({ ...current, ...next }))}
             />
-          </FormSection>
-        </DialogSections>
+        </div>
 
         <SlotConflictNotice
           idPrefix="reschedule"
@@ -339,6 +383,7 @@ function SessionRoomsDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
+      size="narrow"
       title={t("roomsTitle")}
       description={t("roomsHint")}
       formProps={{ action: formAction, noValidate: true }}
@@ -350,7 +395,7 @@ function SessionRoomsDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="sessionId" value={sessionId} />
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         <FormErrors state={state} />
         {state.status === "roomsUpdated" ? (
           <FormMessage tone={state.conflicts && state.conflicts.length > 0 ? "warning" : "success"}>
@@ -360,8 +405,7 @@ function SessionRoomsDialog({
           </FormMessage>
         ) : null}
 
-        <DialogSections>
-          <FormSection title={t("sections.rooms")} icon={<DoorOpen />} wide>
+        <div>
             <RoomSetPicker
               idPrefix="session-rooms"
               rooms={roomSet.rooms}
@@ -373,8 +417,7 @@ function SessionRoomsDialog({
               extraError={fieldError("extraRoomIds")}
               onChange={setDraft}
             />
-          </FormSection>
-        </DialogSections>
+        </div>
 
         <SlotConflictNotice
           idPrefix="session-rooms"

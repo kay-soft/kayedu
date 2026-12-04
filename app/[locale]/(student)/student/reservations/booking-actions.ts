@@ -21,6 +21,8 @@ function revalidateStudent(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.studentReservations}`);
   revalidatePath(`/${locale}${ROUTES.studentDiscover}`, "layout");
   revalidatePath(`/${locale}${ROUTES.studentSchedule}`);
+  // Y17: a booking is part of the clash check My classes' pages and Discover read.
+  revalidatePath(`/${locale}${ROUTES.studentClasses}`, "layout");
 }
 
 /**

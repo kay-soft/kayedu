@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import type { SessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { DetailRow } from "@/components/shared/field";
+import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { Ltr } from "@/components/shared/ltr";
 import { formatDate, formatNumber, formatTimeRange } from "@/lib/format";
 import { todayInTimezone } from "@/lib/scheduling";
@@ -35,6 +36,7 @@ export async function SessionPrintSheet({
   roster,
   locale,
   timeZone,
+  teacherView = false,
 }: {
   centerName: string;
   className: string;
@@ -45,6 +47,8 @@ export async function SessionPrintSheet({
   roster: PrintRosterRow[];
   locale: string;
   timeZone: string;
+  /** Y11 — the teacher's own sheet: "Discounts you bore". */
+  teacherView?: boolean;
 }) {
   const t = await getTranslations("SessionPrint");
   const tAttendance = await getTranslations("Sessions.attendance");
@@ -92,6 +96,11 @@ export async function SessionPrintSheet({
           voids={receipt.voids}
           refunds={receipt.refunds}
           unpaid={receipt.unpaid}
+          discounts={receipt.discounts}
+          // Y14 — the centre's sheet lists the workbooks sold here; the
+          // teacher's sheet leaves them to their own Workbooks page.
+          workbooks={teacherView ? undefined : receipt.workbooks}
+          teacherView={teacherView}
         />
       </section>
 
@@ -136,6 +145,12 @@ export async function SessionPrintSheet({
           </table>
         )}
       </section>
+
+      {/* Y23 (D-Y23): the small credit in the footer of every printed sheet
+          that carries a receipt (the centre's and the teacher's). */}
+      <footer className="mt-8 flex justify-center border-t border-border-subtle pt-3">
+        <PoweredByKayEdu />
+      </footer>
     </div>
   );
 }

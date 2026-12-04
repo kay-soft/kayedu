@@ -7,13 +7,20 @@ import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { previewClassSessions, previewManualSession, previewNewClassSessions } from "@/lib/db/class-sessions";
 import { prisma } from "@/lib/db/client";
 import { resolveRoomSet } from "@/lib/db/room-sets";
-import { describeConflicts, loadSessionOccupancy } from "@/lib/db/slot-conflicts";
+import { describeConflicts, loadBusySessions, loadSessionOccupancy } from "@/lib/db/slot-conflicts";
 import { scoped } from "@/lib/db/scoped";
 import { effectiveRoomIds } from "@/lib/rooms";
 import {
+  addDays,
+  busyByWeekday,
+  busyOnDate,
+  centreTimeZone,
   dateKey,
   dayMarker,
   findSessionConflicts,
+  MAX_CLASS_PERIOD_DAYS,
+  todayInTimezone,
+  type BusyInterval,
   isValidTime,
   isValidTimeRange,
   type ScheduleConflict,
@@ -239,4 +246,86 @@ export async function checkSlotConflictsAction(
     conflicts: await describeConflicts(prisma, centerId, conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
     policy,
   };
+}
+
+// ── Busy times (Y5, docs/02 §11 "Busy times") ──────────────────────────────
+
+const busyInputSchema = z.discriminatedUnion("kind", [
+  // A session form: one date (New session, Reschedule).
+  z.object({
+    kind: z.literal("date"),
+    date: day,
+    roomIds,
+    teacherId: id.nullable(),
+    /** Reschedule: a class session's own class never clashes with it. */
+    excludeClassGroupId: id.nullable().optional(),
+    /** Reschedule: the session being moved. */
+    excludeSessionId: id.nullable().optional(),
+  }),
+  // A class row: every weekday across a period (New class rows, the schedule builder).
+  z.object({
+    kind: z.literal("weekly"),
+    startDate: day,
+    endDate: day,
+    roomIds,
+    teacherId: id.nullable(),
+    /** The schedule builder: the class's own sessions never clash with it. */
+    excludeClassGroupId: id.nullable().optional(),
+  }),
+]);
+
+export type BusyTimesInput = z.input<typeof busyInputSchema>;
+
+/** `date`: the windows on that date. `weekly`: seven lists, index = weekday (0 = Sunday). */
+export type BusyTimesResult = { intervals: BusyInterval[]; byDay: BusyInterval[][] };
+
+const NO_BUSY: BusyTimesResult = { intervals: [], byDay: [] };
+
+/**
+ * `checkBusyTimesAction` (Y5) — the time picker's twin of
+ * `checkSlotConflictsAction`: **read-only and advisory**, gated by the same
+ * permission as the write it serves (`session.manage` for a date,
+ * `class.manage` for a class row), scoped to the active branch's `centerId`
+ * (never another branch — backlog entry 2 stays deferred), and returning
+ * only time windows — no class, teacher or room name. Picking a marked time
+ * is still allowed: the conflict notice and the server's WARN/DENY decision
+ * are unchanged.
+ */
+export async function checkBusyTimesAction(input: BusyTimesInput): Promise<BusyTimesResult> {
+  const parsed = busyInputSchema.safeParse(input);
+  if (!parsed.success) return NO_BUSY;
+  const value = parsed.data;
+
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx)) return NO_BUSY;
+  if (!ctxCan(ctx, value.kind === "date" ? "session.manage" : "class.manage")) return NO_BUSY;
+  const centerId = ctx.center.id;
+
+  if (value.kind === "date") {
+    const date = dayMarker(value.date);
+    const sessions = await loadBusySessions(prisma, centerId, {
+      from: date,
+      to: date,
+      roomIds: value.roomIds,
+      teacherId: value.teacherId,
+      excludeClassGroupId: value.excludeClassGroupId ?? null,
+      excludeSessionId: value.excludeSessionId ?? null,
+    });
+    return { intervals: busyOnDate(sessions), byDay: [] };
+  }
+
+  // The sessions a save would create start today at the earliest (the engine's own floor).
+  const today = todayInTimezone(centreTimeZone(ctx.settings));
+  const start = dayMarker(value.startDate);
+  const from = start > today ? start : today;
+  const end = dayMarker(value.endDate);
+  const cap = addDays(from, MAX_CLASS_PERIOD_DAYS);
+  const sessions = await loadBusySessions(prisma, centerId, {
+    from,
+    to: end < cap ? end : cap,
+    roomIds: value.roomIds,
+    teacherId: value.teacherId,
+    excludeClassGroupId: value.excludeClassGroupId ?? null,
+  });
+  return { intervals: [], byDay: busyByWeekday(sessions) };
 }

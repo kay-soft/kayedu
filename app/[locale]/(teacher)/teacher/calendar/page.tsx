@@ -67,6 +67,7 @@ export default async function TeacherCalendarPage({
   const t = await getTranslations("Calendar");
   const tAssessments = await getTranslations("TeacherAssessments");
   const tCommon = await getTranslations("Settings.common");
+  const tKind = await getTranslations("Sessions.kind");
   const locale = await getLocale();
   const now = new Date();
 
@@ -188,6 +189,8 @@ export default async function TeacherCalendarPage({
       room: row.room?.name ?? null,
       href: ROUTES.teacherSession(row.id),
       counts: counts.get(row.id),
+      // Y16 (D-Y16): revisions are marked.
+      revisionLabel: row.kind === "REVISION" ? tKind("revision") : undefined,
     })),
     ...assessments.map(({ row, zone, placement }) => {
       const attempts = attemptCounts.get(row.id) ?? { started: 0, submitted: 0 };

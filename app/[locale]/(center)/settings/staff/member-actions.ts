@@ -6,17 +6,21 @@ import type { Role } from "@prisma/client";
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
 import { isBranchGrantableRole } from "@/lib/auth/permissions";
+import { withAccessNotices } from "@/lib/db/access-notices";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { organizationBranches } from "@/lib/db/organizations";
+import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { grantMembershipBranch, revokeMembershipBranch } from "@/lib/db/permissions";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
+import { removeStaffMembership, setStaffMembershipActive } from "@/lib/db/staff-membership";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
 import {
   memberActiveSchema,
   membershipBranchGrantSchema,
+  memberRemoveSchema,
   memberRoleSchema,
 } from "@/lib/validation/settings";
 
@@ -26,6 +30,11 @@ import {
  *
  * Every change here is a **permission change**, so every one of them writes an
  * AuditLog row (CLAUDE.md rule 7).
+ *
+ * Y2 (D-Y02): each one also tells the person whose access changed — an
+ * `ACCESS_CHANGED` notice per branch where what they reach is different
+ * (`withAccessNotices`), committed with the change and its audit row. A
+ * removed membership (`removedAt`) is "not found" to every action here.
  */
 
 const FORBIDDEN: ActionState = { error: "forbidden" };
@@ -139,7 +148,7 @@ export async function changeMemberRoleAction(
 
   // Scoped lookup: an id from another center never resolves.
   const membership = await scope.db.memberships.findById(membershipId);
-  if (!membership) return NOT_FOUND;
+  if (!membership || membership.removedAt) return NOT_FOUND;
   if (membership.role === "TEACHER") return TEACHER_ELSEWHERE;
   if (membership.role === role) return { status: "saved" };
 
@@ -156,18 +165,26 @@ export async function changeMemberRoleAction(
   });
   if (existing.length > 0) return { error: "alreadyMember" };
 
-  await scope.db.memberships.update(membership.id, { role });
+  const centerId = scope.ctx.center.id;
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, membership.userId, async () => {
+      await tx.membership.updateMany({ where: scopedWhere(centerId, { id: membership.id }), data: { role } });
+      await writeAuditLog(
+        {
+          centerId,
+          actorUserId: scope.ctx.user.id,
+          action: "membership.role.change",
+          entityType: "Membership",
+          entityId: membership.id,
+          before: { role: membership.role },
+          after: { role },
+        },
+        tx,
+      );
+    }),
+    WRITE_TRANSACTION_OPTIONS,
+  );
   if (membership.role === "OWNER") await revokeInvitationsBy(scope.ctx, membership.userId);
-
-  await writeAuditLog({
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    action: "membership.role.change",
-    entityType: "Membership",
-    entityId: membership.id,
-    before: { role: membership.role },
-    after: { role },
-  });
 
   revalidatePath(staffPath(locale));
   return { status: "saved" };
@@ -187,7 +204,7 @@ export async function setMemberActiveAction(
   const { membershipId, active, locale } = parsed.data;
 
   const membership = await scope.db.memberships.findById(membershipId);
-  if (!membership) return NOT_FOUND;
+  if (!membership || membership.removedAt) return NOT_FOUND;
   if (membership.role === "TEACHER") return TEACHER_ELSEWHERE;
   if (membership.active === active) return { status: "saved" };
   if (membership.userId === scope.ctx.user.id) return { error: "selfEdit" };
@@ -200,24 +217,18 @@ export async function setMemberActiveAction(
   const guard = await ownerGuard(scope, membership, membership.role, active);
   if (guard) return guard;
 
-  await scope.db.memberships.update(membership.id, {
-    active,
-    // Re-activating someone who never accepted still counts as joining now.
-    ...(active && !membership.joinedAt ? { joinedAt: new Date() } : {}),
-  });
+  await prisma.$transaction((tx) =>
+    setStaffMembershipActive(tx, {
+      centerId: scope.ctx.center.id,
+      membership,
+      active,
+      actorUserId: scope.ctx.user.id,
+    }),
+    WRITE_TRANSACTION_OPTIONS,
+  );
   if (!active && membership.role === "OWNER") {
     await revokeInvitationsBy(scope.ctx, membership.userId);
   }
-
-  await writeAuditLog({
-    centerId: scope.ctx.center.id,
-    actorUserId: scope.ctx.user.id,
-    action: active ? "membership.activate" : "membership.deactivate",
-    entityType: "Membership",
-    entityId: membership.id,
-    before: { active: membership.active },
-    after: { active },
-  });
 
   revalidatePath(staffPath(locale));
   return { status: "saved" };
@@ -244,7 +255,7 @@ export async function grantMembershipBranchAction(
 
   const db = scoped(ctx);
   const membership = await db.memberships.findById(membershipId);
-  if (!membership) return NOT_FOUND;
+  if (!membership || membership.removedAt) return NOT_FOUND;
   if (!isBranchGrantableRole(membership.role)) return { error: "branchNotGrantable" };
 
   // The target must be a real sibling branch under this organization — never
@@ -253,16 +264,23 @@ export async function grantMembershipBranchAction(
   const target = siblings.find((branch) => branch.id === targetCenterId);
   if (!target || target.id === ctx.center.id) return { error: "invalidBranch" };
 
-  await grantMembershipBranch(prisma, membership.id, target.id, ctx.user.id);
-
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "membership.branch.grant",
-    entityType: "Membership",
-    entityId: membership.id,
-    after: { centerId: target.id },
-  });
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, membership.userId, async () => {
+      await grantMembershipBranch(tx, membership.id, target.id, ctx.user.id);
+      await writeAuditLog(
+        {
+          centerId: ctx.center.id,
+          actorUserId: ctx.user.id,
+          action: "membership.branch.grant",
+          entityType: "Membership",
+          entityId: membership.id,
+          after: { centerId: target.id },
+        },
+        tx,
+      );
+    }),
+    WRITE_TRANSACTION_OPTIONS,
+  );
 
   revalidatePath(staffPath(locale));
   return { status: "saved" };
@@ -282,18 +300,55 @@ export async function revokeMembershipBranchAction(
 
   const db = scoped(ctx);
   const membership = await db.memberships.findById(membershipId);
-  if (!membership) return NOT_FOUND;
+  if (!membership || membership.removedAt) return NOT_FOUND;
 
-  await revokeMembershipBranch(prisma, membership.id, targetCenterId);
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, membership.userId, async () => {
+      await revokeMembershipBranch(tx, membership.id, targetCenterId);
+      await writeAuditLog(
+        {
+          centerId: ctx.center.id,
+          actorUserId: ctx.user.id,
+          action: "membership.branch.revoke",
+          entityType: "Membership",
+          entityId: membership.id,
+          before: { centerId: targetCenterId },
+        },
+        tx,
+      );
+    }),
+    WRITE_TRANSACTION_OPTIONS,
+  );
 
-  await writeAuditLog({
-    centerId: ctx.center.id,
-    actorUserId: ctx.user.id,
-    action: "membership.branch.revoke",
-    entityType: "Membership",
-    entityId: membership.id,
-    before: { centerId: targetCenterId },
+  revalidatePath(staffPath(locale));
+  return { status: "deleted" };
+}
+
+/**
+ * Y2 (D-Y02): Remove a deactivated staff member from Users & Roles — OWNER
+ * only (`membership.role.assign`). The rules and the audited write are
+ * `removeStaffMembership`'s (lib/db/staff-membership.ts); this resolves the
+ * branch and passes the actor's own permission check through.
+ */
+export async function removeMemberAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const scope = await staffScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = memberRemoveSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+  const { membershipId, locale } = parsed.data;
+
+  const result = await removeStaffMembership(prisma, {
+    centerId: scope.ctx.center.id,
+    membershipId,
+    actorUserId: scope.ctx.user.id,
+    can: (permission) => ctxCan(scope.ctx, permission),
   });
+  if (!result.ok) return { error: result.error };
 
   revalidatePath(staffPath(locale));
   return { status: "deleted" };

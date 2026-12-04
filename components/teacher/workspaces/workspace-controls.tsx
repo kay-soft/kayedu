@@ -72,7 +72,7 @@ function NewWorkspaceDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       formProps={{ action: formAction }}
     >
       <input type="hidden" name="locale" value={locale} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error, state.errorValues)}</FormMessage> : null}
         <Field id="workspace-name" label={t("name")} hint={t("nameHint")} error={message(state.fieldErrors?.name)}>
           <Input id="workspace-name" name="name" required maxLength={WORKSPACE_NAME_MAX_LENGTH} autoComplete="off" />

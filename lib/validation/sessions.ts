@@ -16,6 +16,8 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
+import { gradeDecisionField, joinAsField } from "./staff-add.ts";
+import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 
 /**
  * Session, attendance, payment and Reception Desk schemas (M5). Every Server
@@ -150,6 +152,8 @@ export const addNewAttendeeSchema = z.object({
   status: noClientStatus,
   /** Present only after the duplicate-match panel has been confirmed. */
   linkUserId: optionalRef,
+  /** Y8 — "This session only" (default) or "Enrol in the class" (a class session only). */
+  joinAs: joinAsField,
 });
 
 // ── Payment ──────────────────────────────────────────────────────────────
@@ -258,14 +262,99 @@ const newSessionSlotFields = {
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
 
-/** "For a class" — price and cut are the class's, so neither is posted. */
+const checkbox = z
+  .string()
+  .optional()
+  .transform((value) => value === "on" || value === "true");
+
+/** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
+const optionalSeats = (message: string) =>
+  z
+    .string()
+    .trim()
+    .max(8, message)
+    .optional()
+    .transform((value, ctx) => {
+      if (!value) return null;
+      const seats = Number(value);
+      if (!Number.isInteger(seats) || seats < 1 || seats > 10000) {
+        ctx.addIssue({ code: "custom", message });
+        return z.NEVER;
+      }
+      return seats;
+    });
+
+/**
+ * Y16 (D-Y16) — "Revision" in New session (and on a teacher's session request
+ * approval): its own seat limit (blank = the room set), booking mode (Instant
+ * by default) and an optional booking cap. Unticked, nothing here is used.
+ */
+const revisionFields = {
+  revision: checkbox,
+  seatLimit: optionalSeats("invalidSeatLimit"),
+  bookingMode: z.enum(["OFF", "INSTANT", "APPROVAL"], { error: "invalidBookingMode" }).default("INSTANT"),
+  maxBookingSeats: optionalSeats("invalidBookingCap"),
+};
+
+export type RevisionInput = {
+  seatLimit: number | null;
+  bookingMode: "OFF" | "INSTANT" | "APPROVAL";
+  maxBookingSeats: number | null;
+};
+
+function revisionFrom(value: {
+  revision: boolean;
+  seatLimit: number | null;
+  bookingMode: RevisionInput["bookingMode"];
+  maxBookingSeats: number | null;
+}): RevisionInput | undefined {
+  if (!value.revision) return undefined;
+  return { seatLimit: value.seatLimit, bookingMode: value.bookingMode, maxBookingSeats: value.maxBookingSeats };
+}
+
+/**
+ * "For a class" — price and cut are the class's, so neither is posted; a
+ * **revision** on the class (Y16) may post its own `revisionPrice` (blank = the
+ * class's price; 0 only with `confirmZeroPrice`, D-26).
+ */
 export const newClassSessionSchema = z
   .object({
     ...newSessionSlotFields,
+    ...revisionFields,
     mode: z.literal("class"),
     classGroupId: z.string().trim().min(1, "classRequired").max(64, "notFound"),
+    revisionPrice: z.string().trim().max(20, "invalidAmount").optional(),
+    confirmZeroPrice: checkbox,
   })
-  .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" });
+  .refine(timeOrder, { path: ["endTime"], message: "invalidTimeRange" })
+  .transform((value, ctx) => {
+    const revision = revisionFrom(value);
+    let price: number | null = null;
+    if (revision && value.revisionPrice) {
+      price = parseEgpToPiastres(value.revisionPrice, MAX_PRICE_PIASTRES);
+      if (price === null) {
+        ctx.addIssue({ code: "custom", path: ["revisionPrice"], message: "invalidAmount" });
+        return z.NEVER;
+      }
+      if (price === 0 && !value.confirmZeroPrice) {
+        ctx.addIssue({ code: "custom", path: ["revisionPrice"], message: "zeroPriceNeedsConfirmation" });
+        return z.NEVER;
+      }
+    }
+    return {
+      locale: value.locale,
+      mode: value.mode,
+      classGroupId: value.classGroupId,
+      teacherId: value.teacherId,
+      roomId: value.roomId,
+      extraRoomIds: value.extraRoomIds,
+      date: value.date,
+      startTime: value.startTime,
+      endTime: value.endTime,
+      confirmConflicts: value.confirmConflicts,
+      revision: revision ? { ...revision, price } : undefined,
+    };
+  });
 
 /**
  * "One-time session" — no class: its own title (≤ 80), optional catalog
@@ -279,6 +368,7 @@ export const newClassSessionSchema = z
 export const newOneOffSessionSchema = z
   .object({
     ...newSessionSlotFields,
+    ...revisionFields,
     mode: z.literal("oneOff"),
     title: z.string().trim().min(1, "titleRequired").max(80, "tooLong"),
     subjectId: optionalRef,
@@ -320,6 +410,7 @@ export const newOneOffSessionSchema = z
       centerShareType: value.centerShareType,
       centerShareValue,
       confirmConflicts: value.confirmConflicts,
+      revision: revisionFrom(value),
     };
   });
 
@@ -407,6 +498,23 @@ export const receptionCheckInSchema = z.object({
   status: noClientStatus,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
+  /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */
+  joinAs: joinAsField,
+  /** Y8 — the answer to the grade warning, once staff have seen it. */
+  gradeDecision: gradeDecisionField,
+});
+
+/**
+ * Y8 — adding a student who isn't enrolled to a **future** session from the
+ * session page: "This session only" is a staff-made CONFIRMED booking; "Enrol
+ * in the class" is the enrolment alone. No money either way.
+ */
+export const futureSessionAddSchema = z.object({
+  ...base,
+  sessionId: recordId,
+  studentProfileId: recordId,
+  joinAs: joinAsField,
+  gradeDecision: gradeDecisionField,
 });
 
 // ── Action state ────────────────────────────────────────────────────────────
@@ -442,7 +550,10 @@ export type SessionActionState = SlotConflictState & {
     | "rescheduled"
     | "shareUpdated"
     | "roomsUpdated"
-    | "closed";
+    | "closed"
+    // Y11 (D-Y11) — the session-wide discount was set / cleared.
+    | "discountSet"
+    | "discountCleared";
   match?: SessionMatchCandidate;
   /** The replacement session a reschedule created (M15) — for a link to it. */
   newSessionId?: string;
@@ -450,6 +561,18 @@ export type SessionActionState = SlotConflictState & {
   attendanceStatus?: "PRESENT" | "LATE" | "ABSENT";
   /** Reception check-in (R7): the roster row already existed, so no new attendance was written. */
   alreadyCheckedIn?: boolean;
+  /** Y8 — a formatted date for `error` ("sessionFull": the first full session). */
+  errorDate?: string;
+  /** Y8 — what the add did: checked in (as before), enrolled (and checked in), or booked one session. */
+  added?: "checkedIn" | "enrolled" | "enrolledCheckedIn" | "booked";
+  /** Y8 — the grade warning step (error "gradeMismatch", or a refused change: "gradeHasClasses"). */
+  gradeWarning?: GradeWarning;
+  /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
+  gradeChanged?: GradeChanged;
+  /** Y14 (D-Y14) — workbooks sold with this check-in or payment, on its transaction. */
+  workbooksSold?: { title: string; quantity: number }[];
+  /** Y14 — ticked workbooks that had run out: nothing was sold for them; the rest was recorded. */
+  workbooksOutOfStock?: { title: string; onHand: number }[];
 };
 
 export const IDLE_SESSION_STATE: SessionActionState = {};

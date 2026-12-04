@@ -56,11 +56,23 @@ export function discoverClassSelect(centerId: string) {
         nameAr: true,
         nameEn: true,
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+        // Y15 (D-Y15) — the grade's education system, with this centre's own name for it.
+        educationSystem: {
+          select: {
+            id: true,
+            nameAr: true,
+            nameEn: true,
+            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+          },
+        },
       },
     },
     // A card's "full" state is hard-capped by the class's room set (M15,
     // revised R3 — the summed capacity of primary + extra rooms,
-    // `lib/db/room-sets.ts`'s `classRoomSetFrom`).
+    // `lib/db/room-sets.ts`'s `classRoomSetFrom`) — or, Y6, the class's own
+    // maximum when it accepts more than the room holds (`classSeatLimit`).
+    overCapacityEnabled: true,
+    maxStudents: true,
     roomId: true,
     room: { select: { id: true, name: true, capacity: true } },
     extraRooms: {
@@ -184,10 +196,38 @@ export function discoverClassById(
   });
 }
 
-/** A centre Discover may show (the same lifecycle rule as `listAccessibleCenters`), or null. */
+/**
+ * A centre Discover may show (the same lifecycle rule as `listAccessibleCenters`,
+ * so `BRANCH_ONLY` — never a PERSONAL workspace), or null. Y15 (D-Y15): with
+ * its address and map link for the Discover branch page — a signed-in student
+ * sees them at every accessible branch, listed on Explore or not.
+ */
 export function discoverCenter(db: PrismaClient, centerId: string) {
   return db.center.findFirst({
     where: { id: centerId, ...ACCESSIBLE_CENTER },
-    select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true },
+    select: {
+      id: true,
+      name: true,
+      nameEn: true,
+      logoPath: true,
+      themeColor: true,
+      settings: { select: { address: true, mapUrl: true } },
+    },
   });
+}
+
+/**
+ * Y15 — one accessible centre's address and map link, for Discover's Branches
+ * tab. Per centre (the caller loops, rule 1 — never a read spanning centres),
+ * and the accessible-centre rule is repeated so nothing else is read through it.
+ */
+export async function discoverCenterLocation(
+  db: PrismaClient,
+  centerId: string,
+): Promise<{ address: string | null; mapUrl: string | null }> {
+  const row = await db.centerSettings.findFirst({
+    where: { centerId, center: ACCESSIBLE_CENTER },
+    select: { address: true, mapUrl: true },
+  });
+  return { address: row?.address ?? null, mapUrl: row?.mapUrl ?? null };
 }

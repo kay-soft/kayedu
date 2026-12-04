@@ -45,7 +45,8 @@ function DialogContent({
       <DialogPrimitive.Popup
         className={cn(
           // Mobile: a full-screen sheet — no floating card on a 375px phone.
-          "fixed inset-0 z-50 flex flex-col overflow-y-auto bg-surface outline-none",
+          // `dense` (docs/04 §15): controls inside a dialog may be 40px from md.
+          "dense fixed inset-0 z-50 flex flex-col overflow-y-auto bg-surface outline-none",
           // Opacity + scale only (DES, docs/04 §14.1a) — it had been
           // `transition-all`, which also animated the insets on a resize.
           "transition-[opacity,scale] duration-(--motion-slow) ease-(--ease-out)",
@@ -83,7 +84,8 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-1 border-b border-border px-4 py-4 pe-14 sm:px-6",
+        // Y4 (docs/04 §15): a 16px gutter at every width, a 12px band above and below.
+        "flex flex-col gap-1 border-b border-border px-4 py-3 pe-14",
         className,
       )}
       {...props}
@@ -94,7 +96,10 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("flex-1 px-4 py-4 sm:px-6", className)}
+      // `@container`: what is inside a dialog body lays itself out by the body's own
+      // width (docs/04 §15), not the viewport's — a 42rem dialog on a 1440px screen
+      // is still a 42rem dialog.
+      className={cn("@container flex-1 p-4", className)}
       {...props}
     />
   );
@@ -105,7 +110,7 @@ function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     <div
       className={cn(
         // The device's safe area under the stacked buttons on a phone (DES).
-        "flex flex-col gap-2 border-t border-border px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end sm:px-6 sm:pb-4",
+        "flex flex-col gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end",
         className,
       )}
       {...props}
@@ -119,7 +124,7 @@ function DialogTitle({
 }: React.ComponentProps<typeof DialogPrimitive.Title>) {
   return (
     <DialogPrimitive.Title
-      className={cn("text-lg font-semibold text-text-primary", className)}
+      className={cn("text-base font-semibold text-text-primary", className)}
       {...props}
     />
   );

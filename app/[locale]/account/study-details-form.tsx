@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { GradeBlockers } from "@/components/student/grade-blockers";
 import { GradePicker } from "@/components/student/grade-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import type { GradePickerData } from "@/lib/student-grade-options";
@@ -31,9 +32,14 @@ export function StudyDetailsForm({
     key ? (tErrors.has(key) ? tErrors(key) : tErrors("failed")) : undefined;
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
+    <form action={formAction} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="locale" value={locale} />
-      {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+      {/* Y18 (D-Y18): a change refused while classes of the current grade are running — each with Leave class. */}
+      {state.error === "classesRunning" && state.blockers ? (
+        <GradeBlockers blockers={state.blockers} />
+      ) : state.error ? (
+        <FormMessage>{errorText(state.error)}</FormMessage>
+      ) : null}
 
       <GradePicker
         data={data}

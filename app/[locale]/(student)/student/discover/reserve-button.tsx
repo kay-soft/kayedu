@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { reserveClassAction } from "@/app/[locale]/(student)/student/discover/actions";
 import { DialogShell } from "@/components/shared/dialog-shell";
-import { JoinSummaryList } from "@/components/student/join-summary-list";
+import { JoinSummaryList, useJoinSubmitLabel } from "@/components/student/join-summary-list";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { JoinSummary } from "@/lib/join-summary";
@@ -43,6 +43,7 @@ export function ReserveButton({
   const t = useTranslations("StudentDiscover");
   const tErrors = useTranslations("StudentDiscover.errors");
   const tJoin = useTranslations("StudentActions.join");
+  const submitLabel = useJoinSubmitLabel(summary);
   const locale = useLocale();
   const [open, setOpen] = useState(defaultOpen);
 
@@ -82,7 +83,7 @@ export function ReserveButton({
         title={requiresConfirmation ? tJoin("requestTitle") : tJoin("enrolTitle")}
         description={requiresConfirmation ? tJoin("requestOutcome") : tJoin("enrolOutcome")}
         cancelLabel={tJoin("cancel")}
-        submitLabel={tJoin("confirm")}
+        submitLabel={submitLabel}
         submitPending={pending}
         trigger={
           // "Request to join" is the outlined brand button of docs/04 §10 — it had

@@ -3,6 +3,10 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Y4 (docs/04 §15 "Density"): a compact surface — a dialog, or a card-grid page
+   that opts in with `dense` — whose controls may be 40px from `md`
+   (`md:dense:h-10`). Below `md` every control stays 44px (the touch floor). */
+@custom-variant dense (&:where(.dense, .dense *));
 
 @theme inline {
   --color-background: var(--background);

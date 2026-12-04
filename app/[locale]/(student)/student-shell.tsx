@@ -6,9 +6,11 @@ import {
   type PendingRatingSessionView,
 } from "@/app/[locale]/(student)/rating-popup";
 import { ProfileCompletionForm } from "@/app/[locale]/(student)/student/profile/profile-completion-form";
+import { YearEndDialog } from "@/app/[locale]/(student)/year-end-dialog";
 import { PLATFORM_BRAND, shellUser, type ShellFrame } from "@/components/shell/from-context";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { navForExperience } from "@/components/shell/nav";
+import { getSessionClaims } from "@/lib/auth/session";
 import { requireStudentUser } from "@/lib/auth/tenant";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
@@ -16,6 +18,9 @@ import { centerGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
 import { attendedSessionsToRate } from "@/lib/db/ratings";
+import { pendingYearPrompt } from "@/lib/db/school-year";
+import { YEAR_PROMPT_LATER_COOKIE, YEAR_PROMPT_NO_SESSION } from "@/lib/ui/year-prompt-cookie";
+import { yearPromptView } from "@/lib/year-prompt-view";
 import { formatDate } from "@/lib/format";
 import { localName } from "@/lib/identity";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
@@ -111,7 +116,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
   // M18 (spec §4.3 item 4): a self-registered student's `StudentProfile` is
   // an auto-seeded stub (name/email/phone/altPhone only, from
   // `ensureStudentProfile`) until they complete it themselves — never a
-  // permanent stub. Every /student/* request goes through this layout, so
+  // permanent stub. Every request under /student goes through this layout, so
   // gating here (by substituting the form for `children`, not redirecting)
   // covers the whole route group with no pathname check needed, and a
   // receptionist-added student (whose profile is already whole,
@@ -169,6 +174,10 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
   }
 
   const pendingRatings = interruptions ? await pendingRatingViews(session.user.id, locale) : [];
+  // Y18 (D-Y18): the year-end dialog — only once no rating is pending (it comes
+  // after the rating pop-up), and not while "Remind me later" names this sign-in.
+  const yearPrompt =
+    interruptions && pendingRatings.length === 0 ? await owedYearPrompt(session.user.id, locale) : null;
 
   return {
     props: {
@@ -183,6 +192,20 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
       defaultCollapsed,
       unreadNotifications,
     },
-    lead: interruptions ? <RatingPopup sessions={pendingRatings} /> : null,
+    lead: interruptions ? (
+      <>
+        <RatingPopup sessions={pendingRatings} />
+        <YearEndDialog prompt={yearPrompt} />
+      </>
+    ) : null,
   };
+}
+
+/** The year-end prompt this sign-in still has to show, or null — "Remind me later" holds for the session it names. */
+async function owedYearPrompt(userId: string, locale: string) {
+  const [store, claims] = await Promise.all([cookies(), getSessionClaims()]);
+  const later = store.get(YEAR_PROMPT_LATER_COOKIE)?.value;
+  if (later && later === (claims.sessionId ?? YEAR_PROMPT_NO_SESSION)) return null;
+  const prompt = await pendingYearPrompt(prisma, userId, new Date());
+  return prompt ? yearPromptView(prompt, locale) : null;
 }

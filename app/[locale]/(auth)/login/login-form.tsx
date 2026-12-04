@@ -11,7 +11,10 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { GuestLink } from "@/components/shared/guest-link";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { signInSchema } from "@/lib/validation/auth";
 
 const initialState: AuthFormState = {};
 
@@ -19,14 +22,21 @@ export function LoginForm({ next }: { next?: string }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(signInAction, initialState);
+  const [state, formAction, pending] = useGuardedActionState(signInAction, initialState);
+  // Y1: client-validated with the server's schema; submitted through
+  // startTransition so a wrong password keeps the email (and the password) typed.
+  const form = useKeptForm({ schema: signInSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
+  const fieldError = (name: string) => {
+    const key = form.error(name);
+    return key ? tErrors(key) : undefined;
+  };
 
   if (state.status === "emailConfirmationRequired" && state.email) {
     return <CheckEmailNotice email={state.email} />;
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
+    <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
@@ -35,7 +45,7 @@ export function LoginForm({ next }: { next?: string }) {
       <Field
         id="email"
         label={t("fields.email")}
-        error={state.fieldErrors?.email ? tErrors(state.fieldErrors.email) : undefined}
+        error={fieldError("email")}
       >
         <Input
           id="email"
@@ -48,25 +58,28 @@ export function LoginForm({ next }: { next?: string }) {
           dir="ltr"
           placeholder="name@example.com"
           required
-          aria-invalid={state.fieldErrors?.email ? true : undefined}
+          aria-invalid={form.error("email") ? true : undefined}
         />
       </Field>
 
       <Field
         id="password"
         label={t("fields.password")}
-        error={state.fieldErrors?.password ? tErrors(state.fieldErrors.password) : undefined}
+        error={fieldError("password")}
       >
         <PasswordField
           id="password"
           name="password"
           autoComplete="current-password"
           required
-          aria-invalid={state.fieldErrors?.password ? true : undefined}
+          aria-invalid={form.error("password") ? true : undefined}
         />
       </Field>
 
-      <SubmitButton className="w-full">{t("login.submit")}</SubmitButton>
+      <SubmitButton className="w-full" pending={pending}>
+        {t("login.submit")}
+      </SubmitButton>
+      <GuestLink />
 
       <p className="border-t border-border pt-4 text-center text-sm text-text-secondary">
         {t("login.noAccount")}{" "}

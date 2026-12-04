@@ -15,6 +15,7 @@ import type {
 import { prisma as sharedClient } from "./client.ts";
 import * as catalog from "./catalog.ts";
 import { CATALOG_OVERRIDE_SELECT, catalogLabel } from "../catalog.ts";
+import { sessionLabelSelect } from "../session-label.ts";
 import {
   TEACHER_LIST_SELECT,
   studentListSelect,
@@ -45,8 +46,9 @@ import {
 import { listSessionAttendanceChanges } from "./session-lifecycle.ts";
 import { loadRoomLinks } from "./room-sets.ts";
 import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
+import { boardSessionSelect } from "./settlement-board.ts";
 import { listCenterTerms } from "./terms.ts";
-import { BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
+import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { centreTimeZone, todayInTimezone } from "../scheduling.ts";
 
 /**
@@ -89,7 +91,16 @@ function pendingBookingWhere(
       ...BOOKABLE_SESSION,
       // The branch's own today; "not started" is then exact, per session.
       date: { gte: todayInTimezone(timeZone, now) },
-      classGroup: { active: true, ...(teacherId ? { teacherId } : {}) },
+      // Y16 (D-Y16): a class session's queue is its class teacher's; a
+      // revision's is its own teacher's, and a one-time revision has no class.
+      OR: [
+        { kind: "REGULAR", classGroup: { active: true, ...(teacherId ? { teacherId } : {}) } },
+        {
+          kind: "REVISION",
+          ...(teacherId ? { teacherId } : {}),
+          OR: [{ classGroupId: null }, { classGroup: { active: true } }],
+        },
+      ],
     },
   });
 }
@@ -293,6 +304,23 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         prisma.membership.count({
           where: scopedWhere(centerId, { ...where, role: TEACHER }),
         }),
+
+      /**
+       * Y7 — the subjects and grades any class at this branch has ever had
+       * (inactive and deactivated classes included): what the Teachers list's
+       * Subject and Grade filters offer. Ids only, this `centerId` only.
+       */
+      taughtSubjectAndGradeIds: async () => {
+        const rows = await prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          distinct: ["subjectId", "gradeId"],
+          select: { subjectId: true, gradeId: true },
+        });
+        return {
+          subjectIds: new Set(rows.flatMap((row) => (row.subjectId ? [row.subjectId] : []))),
+          gradeIds: new Set(rows.flatMap((row) => (row.gradeId ? [row.gradeId] : []))),
+        };
+      },
 
       findById: (id: string) =>
         prisma.membership.findFirst({
@@ -738,6 +766,49 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
       /** A single session's settlement, if one was drafted (carved out of the window). */
       findForSession: (sessionId: string) =>
         prisma.settlement.findFirst({ where: scopedWhere(centerId, { sessionId }) }),
+
+      /**
+       * Y12 (D-Y12) — the day view's sessions: every session dated in
+       * [from, to] (one teacher's, when given), oldest first. They are
+       * **sessions**, so the data-visibility window applies like on every
+       * session read (rule 9); the money and the settlement of each are added
+       * by `lib/db/settlement-board.ts`. On the opt-out object
+       * (`scopedIgnoringVisibilityWindow(ctx, "settlement")`) it is the slip's
+       * read of a paid session's record.
+       */
+      boardSessions: (args: { from?: Date; to?: Date; teacherId?: string; sessionId?: string }) =>
+        prisma.session.findMany({
+          where: scopedWhere(
+            centerId,
+            sessionInWindow({
+              ...(args.from || args.to ? { date: { gte: args.from, lte: args.to } } : {}),
+              ...(args.teacherId ? { teacherId: args.teacherId } : {}),
+              ...(args.sessionId ? { id: args.sessionId } : {}),
+            }),
+          ),
+          orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+          select: boardSessionSelect(centerId),
+          // A month of a busy branch is a few hundred; the range is capped too.
+          take: 3000,
+        }),
+
+      /**
+       * Y12 (D-Y12 item 5) — the Older settlements panel: every legacy
+       * DRAFT/APPROVED settlement (finished there until none are left) and
+       * every PAID **period** settlement (read-only history). Carved out of
+       * the window like every settlement read.
+       */
+      listOlder: () =>
+        prisma.settlement.findMany({
+          where: scopedWhere(centerId, {
+            OR: [{ status: { in: ["DRAFT", "APPROVED"] } }, { status: "PAID", sessionId: null }],
+          } satisfies Prisma.SettlementWhereInput),
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          include: {
+            session: { select: { date: true, ...sessionLabelSelect(centerId) } },
+          },
+          take: 200,
+        }),
     },
 
     // ── Academic / config master data (docs/01-data-model.md §2) ───────────
@@ -812,6 +883,87 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * never delete" rules; a generic `update`/`remove` here would be a way
      * around both.
      */
+    /**
+     * Workbooks (Y13, D-Y13) — read-only here; every write goes through
+     * `lib/db/workbooks.ts` with `centerId` (the money-writer shape), and the
+     * balances (on hand, sold, the teacher's position) are computed there
+     * over the whole history (`workbookFigures`) — a balance is a current
+     * position, not a historical read. The **row lists** obey the data
+     * window (rule 9): stock movements by `recordedAt`, sales by `soldAt`.
+     * Teacher payments are payout records and share the settlement
+     * carve-out (docs/01 §7), so they are never windowed.
+     */
+    workbooks: {
+      list: (where?: Prisma.WorkbookWhereInput) =>
+        prisma.workbook.findMany({
+          where: scopedWhere(centerId, where),
+          orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }],
+          include: { classGroup: sessionLabelSelect(centerId).classGroup },
+        }),
+
+      findById: (id: string) =>
+        prisma.workbook.findFirst({
+          where: scopedWhere(centerId, { id }),
+          include: { classGroup: sessionLabelSelect(centerId).classGroup },
+        }),
+
+      count: (where?: Prisma.WorkbookWhereInput) =>
+        prisma.workbook.count({ where: scopedWhere(centerId, where) }),
+    },
+
+    workbookStockMovements: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookStockMovement.findMany({
+          where: scopedWhere(centerId, {
+            workbookId,
+            ...(visibilityFloor ? { recordedAt: { gte: visibilityFloor } } : {}),
+          }),
+          orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
+          take,
+        }),
+    },
+
+    workbookSales: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookSale.findMany({
+          where: scopedWhere(centerId, {
+            workbookId,
+            ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
+          }),
+          orderBy: [{ soldAt: "desc" }, { id: "desc" }],
+          take,
+          include: {
+            studentProfile: {
+              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+            },
+          },
+        }),
+
+      /** One sale with its workbook — the receipt. Windowed like the list. */
+      findById: (id: string) =>
+        prisma.workbookSale.findFirst({
+          where: scopedWhere(centerId, {
+            id,
+            ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
+          }),
+          include: {
+            workbook: { select: { id: true, title: true, teacherId: true } },
+            studentProfile: {
+              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+            },
+          },
+        }),
+    },
+
+    workbookTeacherPayments: {
+      listForWorkbook: (workbookId: string, take = 100) =>
+        prisma.workbookTeacherPayment.findMany({
+          where: scopedWhere(centerId, { workbookId }),
+          orderBy: [{ paidAt: "desc" }, { id: "desc" }],
+          take,
+        }),
+    },
+
     paymentMethods: {
       /** Settings list: active first, then picker order. */
       list: () =>
@@ -1083,8 +1235,9 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
 
     /**
      * The center's holiday calendar (docs/02 §11) — dates the class-sessions
-     * engine skips. Adding one also removes that day's pristine sessions, so
-     * the insert lives in the holiday action's own transaction.
+     * engine skips. Y6: adding one cancels and tags that day's sessions and
+     * removing one can restore them, so both writes live in
+     * `lib/db/holidays.ts` (one transaction each, audited); this reads only.
      */
     holidays: {
       list: () =>
@@ -1092,11 +1245,6 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           where: scopedWhere(centerId),
           orderBy: { date: "asc" },
         }),
-
-      findById: (id: string) => scopedFindById(prisma.holiday, centerId, id),
-
-      remove: (id: string) =>
-        prisma.holiday.deleteMany({ where: scopedWhere(centerId, { id }) }),
     },
 
     /**
@@ -1195,9 +1343,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
     },
 
     auditLogs: {
+      // Y20 (D-Y20): a branch's own reads never include KayEdu's support rows.
       list: (take = 50) =>
         prisma.auditLog.findMany({
-          where: { centerId },
+          where: { centerId, actorKind: "USER" },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take,
           include: { actor: true },
@@ -1239,10 +1388,29 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         });
         const countOf = (type: ChangeRequestType) =>
           groups.find((group) => group.type === type)?._count._all ?? 0;
-        return { newClass: countOf("NEW_CLASS"), newSession: countOf("NEW_SESSION") };
+        return {
+          newClass: countOf("NEW_CLASS"),
+          newSession: countOf("NEW_SESSION"),
+          // Y10 (D-Y10): the Approvals "Schedule changes" tab — the three schedule types together.
+          scheduleChanges: countOf("RESCHEDULE_SESSION") + countOf("CANCEL_SESSION") + countOf("END_CLASS"),
+        };
       },
 
       findById: (id: string) => scopedFindById(prisma.changeRequest, centerId, id),
+
+      /**
+       * Y9 — who has a PENDING class or session request here: the Approvals
+       * Teacher filter's options. One grouped read, ids only (no list loaded).
+       */
+      pendingRequesterIds: async () => {
+        const groups = await prisma.changeRequest.groupBy({
+          by: ["requestedBy"],
+          where: scopedWhere(centerId, { status: PENDING_CHANGE_REQUEST }),
+          take: 200,
+          orderBy: { requestedBy: "asc" },
+        });
+        return groups.map((group) => group.requestedBy);
+      },
 
       create: (data: Omit<Prisma.ChangeRequestUncheckedCreateInput, "centerId">) =>
         prisma.changeRequest.create({ data: scopedData(centerId, data) }),
@@ -1359,6 +1527,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
               select: {
                 id: true,
                 classGroupId: true,
+                kind: true,
                 status: true,
                 closedAt: true,
                 rescheduledToId: true,
@@ -1367,6 +1536,10 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
                 endTime: true,
                 timezone: true,
                 priceSnapshot: true,
+                // Y16 — a one-time revision is named by its own title and catalog refs.
+                title: true,
+                subject: { include: { selections: { where: { centerId } } } },
+                grade: { include: { selections: { where: { centerId } } } },
                 classGroup: {
                   select: {
                     subject: { include: { selections: { where: { centerId } } } },
@@ -1393,19 +1566,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           where: pendingBookingWhere(centerId, centreTimeZone(ctx.settings), options.teacherId, now),
           orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
           take: 500,
-          select: {
-            session: {
-              select: {
-                classGroupId: true,
-                status: true,
-                closedAt: true,
-                rescheduledToId: true,
-                date: true,
-                startTime: true,
-                timezone: true,
-              },
-            },
-          },
+          select: { session: { select: BOOKABLE_NOW_SELECT } },
         });
         return rows.filter((row) => isBookableNow(row.session, now)).length;
       },

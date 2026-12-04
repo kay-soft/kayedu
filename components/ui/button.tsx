@@ -34,11 +34,13 @@ const buttonVariants = cva(
         // DES (docs/04 §14.1): the default is the 44px touch target — it had
         // been 32px, and most call sites leaned on it. `sm` (36px) is for a
         // secondary verb in a dense desktop row only.
-        default: "h-11 gap-2 px-4",
-        sm: "h-9 gap-1.5 px-3",
+        default: "h-11 gap-2 px-4 md:dense:h-10",
+        // 36px, with a 40px hit area (an invisible 2px pad above and below) for a
+        // row action in a dense table (docs/04 §15).
+        sm: "relative h-9 gap-1.5 px-3 after:absolute after:inset-x-0 after:-inset-y-0.5",
         lg: "h-12 gap-2 px-5 text-base",
-        icon: "size-11",
-        "icon-sm": "size-9",
+        icon: "size-11 md:dense:size-10",
+        "icon-sm": "relative size-9 after:absolute after:-inset-0.5",
       },
     },
     defaultVariants: {

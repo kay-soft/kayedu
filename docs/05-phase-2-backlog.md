@@ -26,6 +26,8 @@
 
 **Why deferred.** Every conflict check in Phase 1 is deliberately **within one center** (`00-master-product-spec.md` §5 "Scheduling", `02-architecture.md` §11). Detecting a cross-center clash means one center learning that a teacher works somewhere else, when, and with which class — precisely the leak M12's teacher-detail fix closes on purpose. The feature is not hard to build; it is hard to build *without* breaking the isolation guarantee the product is sold on.
 
+*(Y5: the time picker's busy times, `checkBusyTimesAction`, are `centerId`-scoped like every other conflict read — they mark only the active branch's bookings.)*
+
 **Depends on.** A teacher-consented disclosure model: the teacher, not the center, opting in to publish busy/free intervals (never class, student or center identity) across their own centers. That is a new consent entity plus a free/busy read path that is not `centerId`-scoped — a category of query this codebase currently has exactly one of (`lib/db/discover.ts`) and treats as an explicit exception.
 
 ---
@@ -36,7 +38,7 @@
 
 **Why deferred.** Phase 1's rule is the simple one: enrollment is hard-capped by room capacity, a student may still *request* a full class, and staff cannot approve past the cap (`00-master-product-spec.md` §5 "Capacity"). A waitlist adds ordering, fairness, promotion timing, and a notification the moment a seat opens — and notifications are themselves deferred, so a waitlist would silently promote people who never find out.
 
-**Depends on.** The notification layer (entry 9's announcements, or an SMS/WhatsApp channel). Expiry additionally depends on a scheduled job — and since R4 removed the session-generation cron, the product has none at all; expiry would introduce the first.
+**Depends on.** The notification layer (entry 9's announcements — delivered at Y22 as one-way in-app notices, D-Y22 — or an SMS/WhatsApp channel). Expiry additionally depends on a scheduled job — and since R4 removed the session-generation cron, the product has none at all; expiry would introduce the first.
 
 ---
 
@@ -92,13 +94,17 @@
 
 ---
 
-## 9. Platform operations: support tickets, system announcements, subscription plans, module entitlements
+## 9. Platform operations: support tickets, module entitlements *(billing plans delivered at Y21; announcements delivered at Y22)*
 
-**What it is.** In-app support ticketing between a center and KayEdu; platform-wide or per-center announcements; billing plans; and gating features per plan.
+**What it is.** In-app support ticketing between a center and KayEdu; and gating features per plan (module entitlements). *(Billing plans for invoicing and reminders were delivered at Y21, D-Y21, and platform-wide or per-center announcements at Y22, D-Y22 — see the notes below.)*
 
 **Why deferred.** `Center.plan` was a free-text field with an editor and no behavior behind it; it **was removed entirely at M19** rather than left to imply a billing system that does not exist (`00-master-product-spec.md` §5 "Center lifecycle"). Module entitlements are explicitly rejected for Phase 1 — one product, configured, never forked per center (§8) — and a plan flag that switches features on and off is the first step toward that fork. Support tickets and announcements both need the messaging entity this app has nowhere: the Approvals screen's "contact" action was punted for exactly this reason (`03-build-order.md`, Approvals).
 
 **Depends on.** A real billing relationship with more than one paying customer (the `Organization` model at M11 is the entity that would carry it); and one messaging/notification substrate serving tickets, announcements and Approvals-contact together, rather than three one-off inboxes.
+
+**Y21 note (3 Dec 2026, D-Y21) — narrowed.** **Billing plans for invoicing and reminders are delivered**: an organization may carry a billing plan (`OrganizationBilling`), KayEdu records what it is paid (`PlatformPayment`), statuses are worked out on read, and owners and premium teachers are reminded in the bell (`00-master-product-spec.md` §5.1 D-Y21, `03-build-order.md` Y21). What stays here: **module entitlements** (still rejected — a plan switches nothing on or off), **gating features per plan**, **support tickets** and **announcements**. Self-serve payment stays backlog entry 7.
+
+**Y22 note (3 Dec 2026, D-Y22) — narrowed again.** **Announcements are delivered**: a platform admin publishes one to everyone, all owners, all staff, all teachers, all students, all parents or one center, in Arabic, English or both, and each person sees it in their bell — computed on read, never fanned out — until it is unpublished (`00-master-product-spec.md` §5.1 D-Y22, `03-build-order.md` Y22). What stays here: **support tickets** (a two-way conversation between a centre and KayEdu, which announcements are not), **module entitlements** and **gating features per plan** (still rejected). Announcements stay one-way and in-app only: no email, SMS or WhatsApp delivery (backlog entries for those channels), no scheduling, no read receipts per person.
 
 **W-batch note (3 Nov 2026, W-C2 / W-C5).** Two things nearby are now in the build and are **not** this entry. (1) **Premium teachers** (`03-build-order.md` W6, D-W14): a platform admin sets an end date on a *teacher's* account, with no payment flow. It is not a centre plan and switches nothing on or off for a centre, so "module entitlements" for centres stay rejected. (2) **The in-app inbox** (W1, D-W12) is the notification substrate this entry depends on, and it carries system notices only. Support tickets, announcements and Approvals-contact stay here and would build on it.
 
@@ -156,13 +162,9 @@
 
 ---
 
-## 15. Student schedule-conflict warnings
+## 15. ~~Student schedule-conflict warnings~~ — delivered at Y17 (D-Y17)
 
-**What it is.** Warning a student who enrolls in a class that overlaps one they are already in.
-
-**Why deferred.** Conflict detection in Phase 1 protects the center's resources — a room cannot hold two classes, a teacher cannot be in two places (`02-architecture.md` §11). A student double-booking themselves harms only themselves, and across centers it is the cross-tenant read entry 2 describes. Within one center it is genuinely small, and it would be a warning rather than a refusal, since a student may legitimately intend to drop one.
-
-**Depends on.** Nothing blocking within a single center — it is queued behind higher-value work rather than by a precondition. The cross-center version inherits entry 2's consent problem entirely.
+**Delivered, not dropped.** Before a student enrols, asks to join, or books a session or a revision on Discover, the confirmation warns when it overlaps their own ACTIVE enrolments (branch and private classes) or confirmed bookings — a warning with **Continue anyway** and a link to leave that class, never a refusal, read through the student's own profiles only and never shown to a branch (`03-build-order.md` Y17, `00-master-product-spec.md` §5.1 D-Y17 items 3–5). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is staff-side detection of a student's clashes across branches — entry 2's cross-tenant consent problem, unchanged.
 
 ---
 
@@ -270,15 +272,13 @@
 
 **Depends on.** A support process (backlog entry 9's support tickets, or the pilot's own escalation route); OD-2 for what an admin may see of a minor's family.
 
+*(Y19, D-Y19: the admin's user page now lists a parent's linked children, read-only, inside the Users console — the "cross-tenant people lookup" exists. Revoking a link from there is still this entry.)*
+
 ---
 
-## 27. A real order for catalog grades (a "next grade" in promotion)
+## 27. ~~A real order for catalog grades (a "next grade" in promotion)~~ — delivered at Y7 (D-Y07)
 
-**What it is.** A sequence on the global academic catalog's grades within an education system (Grade 9 → Grade 10 → …), so that Promote students (F4) can **pre-select the next grade** as the To grade, and a future "promote a whole year" or report can reason about "this grade's successor".
-
-**Why deferred.** `CatalogGrade` has no order — only a name, an education system and an active flag — and grades are free-text bilingual names a platform admin adds (R8). F4's promotion therefore asks the admin to pick the To grade and **invents no order** (sorting by name would put "Grade 10" before "Grade 2" and promote students the wrong way). A sequence is a modelling decision across every education system the platform carries (some have two terms, some skip a year, some end), best made with the platform admin who owns the catalog.
-
-**Depends on.** A `sortOrder` (or a successor link) on `CatalogGrade`, editable at `/admin/catalog` (R8), backfilled by the platform admin for the systems in use; entry 11 (academic terms) if promotion is ever to be automatic.
+**Delivered, not dropped.** `CatalogGrade.sortOrder`, reordered at `/admin/catalog` and read through the one `nextGrade` helper; Promote students now moves a grade to its next grade only (`03-build-order.md` Y7, `00-master-product-spec.md` §5.1 D-Y07). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 11's automatic, term-driven promotion.
 
 ---
 
@@ -292,13 +292,15 @@
 
 ---
 
-## 29. Booking a one-time session (no class) online
+## 29. Booking a plain (non-revision) one-time session online
 
-**What it is.** Let a student book a one-time session (R5 — `Session.classGroupId` null: its own title, price and cut) from the student portal, the way F6 lets them book one session of a class.
+*Narrowed at Y16 (D-Y16): a one-time session marked **Revision** is bookable — its own seats, booking mode and cap, listed on the Revisions tab, approved by the branch and its own teacher. What remains is the rest.*
 
-**Why deferred.** F6's booking rules all hang off a class: whether booking is on and whether it needs approval (`ClassGroup.sessionBookingMode`), the optional cap (`maxBookingSeats`), the seat limit (the class's room set), the teacher queue (the class's teacher) and where a student finds the session at all (a class page on Discover / Explore). A one-time session has none of these — no setting to say it is bookable, no page that lists it, no seat limit defined independently of a class, and no class teacher to route an approval to. Answering each is a product decision, not a configuration of what F6 built, so F6 refuses them (`requestBooking` needs a class session) rather than guessing.
+**What it is.** Let a student book a one-time session that is **not** a revision (R5 — `Session.classGroupId` null, `kind` REGULAR) from the student portal.
 
-**Depends on.** Booking settings on a one-time session (mode and cap, probably on the New session form); a seat limit for it (its own room set's capacity); a place a student discovers one-time sessions (Discover / Explore list classes only); who approves (the session's teacher, or the branch only).
+**Why deferred.** Y16 made the revision the bookable shape of a session outside a class: it carries the booking settings and a place students find it. A plain one-time session has neither — no setting says it is bookable and nothing lists it — and every case seen so far (a revision day, an exam session) is a revision. Making plain one-time sessions bookable too would be a second way to say the same thing.
+
+**Depends on.** A real case of a one-time session that should be bookable and is not a revision; then whether it should simply be marked Revision.
 
 ---
 
@@ -446,23 +448,19 @@
 
 ---
 
-## 44. An admin premium overview and an expiring-soon list
+## 44. ~~An admin premium overview and an expiring-soon list~~ — delivered at Y19 (D-Y19)
 
-**What it is.** A page under `/admin/teachers` listing the accounts that are premium now, with their end dates, and a list of those ending within the next few weeks, so KayEdu can follow up on renewals.
-
-**Why deferred.** W6 (D-W35) deliberately builds an exact-email lookup only: no listing, no partial search, no browsing of users. A list of premium accounts is a list of users with names and emails, so it needs its own decision on what the admin may browse. The renewal conversation happens outside the product in v1 ("Contact KayEdu").
-
-**Depends on.** A decision on what a list may show (name, email, end date) and to which admins; paging and a count read over `User.premiumUntil` (an index if the list grows); the same `requirePlatformAdmin()` and `lib/db/premium.ts` re-check.
+**Delivered, not dropped.** Y19 re-decided D-W35's lookup-only rule: the platform admin's **Users** list (`/admin/users`, platform admins only) filters by premium — **Premium now**, **Ending within 15 days** (the card's 14-day "ending soon" window, inclusive), **Expired** and **Never premium** — with each account's status and end date, 50 a page, over a new `User(premiumUntil)` index (`03-build-order.md` Y19, `00-master-product-spec.md` §5.1 D-Y19). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 45's grant and renewal notices (its expiry half was delivered at Y21).
 
 ---
 
-## 45. Notices for a premium grant, expiry or renewal
+## 45. Notices for a premium grant or renewal *(the expiry half delivered at Y21)*
 
-**What it is.** An inbox notice (and, once `EMAIL_ENABLED` has a sender, an email) when an account is granted premium, when it is about to end, when it has ended, and when it is renewed.
+**What it is.** An inbox notice (and, once `EMAIL_ENABLED` has a sender, an email) when an account is granted premium and when it is renewed. **Narrowed at Y21 (D-Y21):** the expiry half — "Premium ends on <date>" 7 days before and "Premium ended" the day after, computed on read (`PREMIUM_ENDING_SOON`, `PREMIUM_ENDED`) — is delivered; so is the admin's own reminder of premium teachers due soon or overdue.
 
-**Why deferred.** Out of scope at W6 (D-W35, item 7). An "about to end" or "has ended" notice has no event to write it, and rule 12 allows no cron, so it would have to be computed on read (the D-W32 "soon" pattern) — a design of its own. The grant and renewal notices are simple, but shipping only those would be half a feature.
+**Why deferred.** Out of scope at W6 (D-W35, item 7), and Y21 shipped only what billing needed. A grant or a renewal is an event (the W6 writer, or a premium payment), so its notice would be written by the event — simple, but not asked for yet.
 
-**Depends on.** A new notification kind or kinds (an additive enum migration), the compute-on-read producer for expiry, the audience (the account holder only), and the M20 email sender for anything beyond the inbox.
+**Depends on.** A new notification kind or two (an additive enum migration), written by the W6 writer in its own transaction; the audience (the account holder only); and the M20 email sender for anything beyond the inbox.
 
 ---
 
@@ -506,26 +504,6 @@
 
 ---
 
-## 50. A reschedule request (teacher and assistant)
-
-**What it is.** A teacher, or their assistant with `requests.manage`, asks the branch to move one of the teacher's sessions to another date and time, and the branch approves it in `/approvals` like the other teacher requests.
-
-**Why deferred.** The W7b prompt listed "reschedule" among the requests a teacher can file, but the teacher cannot file one: `ChangeRequestType` is only `NEW_CLASS` and `NEW_SESSION`, and rescheduling is a staff action (`rescheduleSession`). Decided with the founder at W7b: assistants file exactly what the teacher can, so this waits for both.
-
-**Depends on.** A `RESCHEDULE` value on `ChangeRequestType` (an additive enum migration), a payload naming the session and the new slot, an approval branch in `/approvals` that calls the unchanged `rescheduleSession` (so its conflict, pause and notice rules apply), and the trusted-teacher and `changeRequest.create` gates of the other requests.
-
----
-
-## 51. Cancelling a pending request (teacher and assistant)
-
-**What it is.** The teacher, or their assistant, withdraws a request the branch has not decided yet.
-
-**Why deferred.** Teachers cannot do it today: `ChangeRequestStatus` has no cancelled state and there is no withdraw action. Decided with the founder at W7b: the assistant sees each request's status and cannot cancel one until the teacher can.
-
-**Depends on.** A `CANCELLED` status (an additive enum migration) or a delete rule, an action for the teacher and the assistant (the assistant's through `assistantCan(…, "requests.manage")`, audited on behalf), the approvals queue and counts leaving cancelled rows out, and a decision on whether a cancelled request stays in the teacher's list.
-
----
-
 ## 52. Student phones for the teacher and the assistant
 
 **What it is.** A teacher sees their students' phone numbers on their class roster, and an assistant sees them only when the teacher grants `students.phones`. *(W8d, D-W41: in the teacher's PERSONAL workspaces — whose Students tab already shows the phone the teacher typed — `students.phones` now shows phones on the assistant's workspace rosters. What stays here is the branch half.)*
@@ -548,11 +526,11 @@
 
 ## 54. A live conflict preview in workspace forms
 
-**What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms.
+**What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms — and, since Y5, the time picker's **busy times** those branch forms mark (`checkBusyTimesAction`). The workspace forms' refusal list already links each clash to the workspace's class or session page (Y5).
 
 **Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
 
-**Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts`.
+**Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts` — and of the busy-times read (`loadBusySessions` with the workspace's `centerId`, teacher only).
 
 ---
 
@@ -772,6 +750,26 @@
 
 ---
 
+## 77. Discounts in a PERSONAL workspace
+
+**What it is.** The Y11 discount — on one payment or session-wide — for a teacher's own workspace sessions: the same dialog, badge and receipt lines on the workspace roster.
+
+**Why deferred.** Out of scope for Y11 by decision (D-Y11 item 11). A workspace's cut is a forced 0 (D-W24), so the teacher already bears every piastre: "who bears it" has one answer, and the branch-side surfaces (Analytics' by-staff view, the matrix actions) do not exist in a workspace. Workspace payments pass `discount: none` explicitly.
+
+**Depends on.** A workspace authorisation for it (`workspaceCan`, and an assistant catalogue entry if assistants may give one — W-C3 / D-W17), the workspace roster and receipt, and the teacher's Earnings showing discounts given in a workspace.
+
+---
+
+## 78. Workbooks in a PERSONAL workspace
+
+**What it is.** The Y13 workbooks — stock received, sales at a set price, a receipt — for a teacher's own workspace: their own workbooks sold to their workspace students.
+
+**Why deferred.** Out of scope for Y13 by decision (D-Y13 item 7). The Y13 model is a branch keeping a teacher's copies and owing the teacher their share: in a workspace the teacher *is* the seller, so there is no branch cut, no position and no advance — only stock and sales, which is a different screen. `createWorkbook` refuses a PERSONAL centre (`workspaceNotAllowed`).
+
+**Depends on.** A workspace authorisation for it (`workspaceCan`, a fixed owner capability, and an assistant catalogue entry if assistants may sell — W-C3 / D-W17), the workspace payment method (W8c's hidden Cash), the workspace roster as the buyer list, and the teacher's Earnings showing workbook sales.
+
+---
+
 ## Also deferred (carried forward, no change in reasoning)
 
 Already listed in `00-master-product-spec.md` §6 before it became a pointer. Recorded here so the single list is complete.
@@ -784,6 +782,6 @@ Already listed in `00-master-product-spec.md` §6 before it became a pointer. Re
 | **University workflows** | A different institution shape entirely (credits, faculties, semesters) — not a configuration of the current model. |
 | **Marketplace monetization** | Discover is a browse surface, not a market; taking a platform cut of a center's revenue is a business-model change, not a feature. |
 | **Student debt / credit balances** | Explicitly rejected (§2): attend = pay, or not counted. Refunds at M14 are **cash-back only** and deliberately create no balance (`00-master-product-spec.md` §5 "Refunds"). |
-| **Packages / subscriptions / discounts** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. Revisit only with a designed answer for how a discounted session snapshots. |
+| **Packages / subscriptions / prepaid** | Every one of these breaks the "one session, one price, one snapshot" model that makes the ledger auditable. **Discounts left this row at Y11 (D-Y11)** with the designed answer it asked for: a discount is an amount off one payment's price, frozen on that payment with the part each side bore (`00-master-product-spec.md` §5 "Center cut with a discount"). A package or subscription still needs its own: money taken once for many sessions has no single session to snapshot against. |
 | **SMS / WhatsApp notification features** | The *provider accounts and credentials* are provisioned pre-deployment (M20) so the channel exists; the notification features that would use them — reminders, absence alerts, waitlist promotion, parent messaging — stay Phase 2. Provisioning a channel is not shipping the feature, and this row is the line between the two. |
 | **Full parent portal (as previously scoped)** | **No longer deferred.** A parent role and a per-child mirror of the student portal are Phase 1 as of M16 (`00-master-product-spec.md` §4.5). What stays out is everything §6 originally bundled under "parent portal" that belongs to other entries here: parent messaging (entry 9), homework/grades visibility (entry 5), and online payment by a parent (entry 7). |

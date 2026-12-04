@@ -50,6 +50,8 @@ export const GATE_FIXTURE_STEMS = [
   // W8a (D-W38): a workspace centre's slug is generated (never a fixture
   // stem), so check:workspaces finds its centres through these users.
   "workspaces-check",
+  // Y13 (D-Y13): the workbooks gate's two centres and their people.
+  "workbooks-check",
 ] as const;
 
 /**

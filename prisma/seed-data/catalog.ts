@@ -8,9 +8,14 @@
  * (`CatalogSubjectGrade`, any system) — "Mathematics" is one row linked to 14
  * grades, not 14 rows. The matrix below is the list of grades each subject
  * links to — sensible, not exhaustive.
+ *
+ * Y7 (D-Y07): `GRADES` lists each system's grades **in their real order**
+ * (Primary 1 → Secondary 3; Grade 9 → 12; Year 9 → 11), and `ensureCatalog`
+ * sets that order through the admin writer `reorderCatalogGrades` — no write
+ * (and no audit row) when the order already holds, so a rerun is a no-op.
  */
 import type { CatalogGrade, CatalogSubject, PrismaClient } from "@prisma/client";
-import { createCatalogEntry, updateCatalogEntry } from "../../lib/db/catalog-admin.ts";
+import { createCatalogEntry, reorderCatalogGrades, updateCatalogEntry } from "../../lib/db/catalog-admin.ts";
 
 export type SystemKey = "EG" | "US" | "IG";
 
@@ -113,6 +118,13 @@ export function seedSubjectLinkCounts(): Record<string, number> {
   );
 }
 
+/** Y7 — each seeded system's grades in their real order (English names), for `seed:verify`. */
+export function seedGradeOrder(): Record<SystemKey, string[]> {
+  return Object.fromEntries(
+    (Object.keys(GRADES) as SystemKey[]).map((key) => [key, GRADES[key].map((grade) => grade.en)]),
+  ) as Record<SystemKey, string[]>;
+}
+
 export type CatalogSubjectRow = CatalogSubject & { gradeIds: string[] };
 
 export type Catalog = {
@@ -171,6 +183,21 @@ export async function ensureCatalog(
       gradeIndex.set(`${key}:${grade.en}`, row);
       gradeSystem.set(row.id, key);
     }
+
+    // Y7 — the real order. A grade someone added to a seeded system by hand
+    // keeps its relative place after the seeded ones (the writer needs every
+    // grade of the system named).
+    const seeded = GRADES[key].map((grade) => gradeIndex.get(`${key}:${grade.en}`)!.id);
+    const others = (
+      await prisma.catalogGrade.findMany({
+        where: { educationSystemId: systemIds[key], id: { notIn: seeded } },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+      })
+    ).map((row) => row.id);
+    const ordered = await reorderCatalogGrades(prisma, adminUserId, systemIds[key], [...seeded, ...others]);
+    if (!ordered.ok) throw new Error(`Catalog order ${def.en}: ${ordered.error}`);
+    if (ordered.changed) log(`  catalog: ${def.en} grades put in order`);
   }
 
   // Each subject once, linked to its grades; a rerun adds any missing link

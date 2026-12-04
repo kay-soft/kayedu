@@ -50,6 +50,30 @@ enum CenterKind {
   PERSONAL
 }
 
+// Y11 (D-Y11) — a discount as the staff member entered it: a whole percent
+// of the price, or an amount in piastres. The piastres actually taken off are
+// `Payment.discountSnapshot`, computed once by lib/money.ts (`discountedSplit`).
+enum DiscountKind {
+  PERCENT
+  FIXED
+}
+
+// Y11 — where a payment's discount came from: chosen for this one student, or
+// the session-wide discount the payment was pre-filled with.
+enum DiscountSource {
+  STUDENT
+  SESSION
+}
+
+// Y11 — who bears a session-wide discount: the branch's share, the teacher's,
+// or a split (the branch's part in piastres on `Session.discountBranchPart`).
+// A payment stores the two parts themselves, never this label.
+enum DiscountBearer {
+  BRANCH
+  TEACHER
+  SPLIT
+}
+
 enum ShareType {
   FIXED // centerShareValue is piastres taken by the center
   PERCENTAGE // centerShareValue is a whole-number percent (e.g. 15)
@@ -108,6 +132,16 @@ enum SessionBookingMode {
   APPROVAL
 }
 
+// Y16 (D-Y16) — what kind of session this is. REGULAR: every session before
+// Y16 and every session the engine makes. REVISION: an optional extra session
+// (on a class, or one-time) that anyone may book — its own seat limit, booking
+// mode and cap; enrolled students are not expected, so no Absent is written
+// at close (lib/db/session-lifecycle.ts's `materializeAbsences`).
+enum SessionKind {
+  REGULAR
+  REVISION
+}
+
 enum SessionBookingStatus {
   PENDING
   CONFIRMED
@@ -129,12 +163,21 @@ enum SessionBookingCancelReason {
 enum ChangeRequestType {
   NEW_CLASS
   NEW_SESSION
+  // Y10 (D-Y10): a teacher (or their assistant) asks the branch to change the
+  // schedule. Approving calls the unchanged writers (rescheduleSession,
+  // cancelSession, the class period change / deactivate).
+  RESCHEDULE_SESSION
+  CANCEL_SESSION
+  END_CLASS
 }
 
 enum ChangeRequestStatus {
   PENDING
   APPROVED
   DECLINED
+  // Y10 (D-Y10): withdrawn by the teacher (or their assistant) while PENDING.
+  // Every queue and count reads PENDING only, so it drops out of them.
+  CANCELLED
 }
 
 enum ConflictPolicy {
@@ -250,6 +293,42 @@ enum NotificationKind {
   // W8b (D-W39): a premium teacher's workspace invited this account to link
   // a student profile. Payload {invitationId}; deep link the hub.
   WORKSPACE_INVITATION
+  // Y2 (D-Y02): this person's access at a branch changed. Payload {centerId,
+  // access}: access is their role there now, or "removed".
+  ACCESS_CHANGED
+  // Y18 (D-Y18): the school year of the student's account grade has ended —
+  // computed on read, one per (system, year). Payload {systemId, yearKey}:
+  // yearKey is the four-digit year the school year ended in. No centerId.
+  GRADE_YEAR_END
+  // Y21 (D-Y21): KayEdu billing reminders, every one computed on read (rule
+  // 12) and deduplicated per period by its `day`. Payload keys: an id and
+  // `day` ("YYYY-MM-DD" — an organization's due day, or a premium's last day).
+  // The platform admin's bell: an organization {organizationId, day} or a
+  // premium teacher {userId, day}, due soon or overdue.
+  BILLING_ORG_DUE_SOON
+  BILLING_ORG_OVERDUE
+  BILLING_PREMIUM_DUE_SOON
+  BILLING_PREMIUM_OVERDUE
+  // An organization's OWNERs: {organizationId, day}.
+  SUBSCRIPTION_DUE_SOON
+  SUBSCRIPTION_OVERDUE
+  // The premium teacher themselves: {day} (the last premium day).
+  PREMIUM_ENDING_SOON
+  PREMIUM_ENDED
+  // Y22 (D-Y22): a KayEdu announcement that targets this person — computed on
+  // read (rule 12; no fan-out at publish), one per announcement. Payload
+  // {announcementId}; the text is rendered from the announcement row.
+  PLATFORM_ANNOUNCEMENT
+}
+
+// Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
+// <next grade>"; STAYED — "Stay in <grade>"; CHANGED — they set their account
+// grade themselves (Account → Study details or onboarding) while the year was
+// current, which answers the prompt too.
+enum YearDecision {
+  MOVED
+  STAYED
+  CHANGED
 }
 
 // W8b (D-W39): a workspace student invitation's state. At most one PENDING
@@ -296,11 +375,17 @@ model User {
   // (docs/05-phase-2-backlog.md).
   avatarUrl       String?
   // The preferred language: where sign-in lands (F2), editable on Account settings.
-  locale          String    @default("ar") // "ar" | "en"
+  locale          String    @default("en") // "ar" | "en" — Y1 (D-Y01): new accounts default to English
   isPlatformAdmin Boolean   @default(false)
   // F4: what the person said they were joining as at sign-up — onboarding
   // routing only (see `SignupIntent`). Never a role; nothing authorises on it.
   signupIntent    SignupIntent?
+  // Y3 (D-Y03): the person's default view — a role-switcher key
+  // (`staff:<centerId>`, `org:<organizationId>`, `student`, `teacher`, …).
+  // A preference and a hint only: sign-in lands there while the key still
+  // resolves through `listExperiences`, and clears it when it does not. It
+  // grants nothing; the target route's own gate re-checks access.
+  defaultExperienceKey String?
   // F4: the student's own statement of their current grade (a platform
   // catalog grade, so no `centerId`). Editable any time on Account → Study
   // details; pre-selects Discover's grade filter and seeds a *new* branch's
@@ -318,6 +403,27 @@ model User {
   // lib/auth/premium.ts's `isPremium` — no stored boolean, no cron. Only a
   // platform admin writes it (lib/db/premium.ts, audited `platform.premium.*`).
   premiumUntil    DateTime?
+  // Y2 (D-Y02): the session cut-off. A session whose sign-in time (the JWT's
+  // `amr`) is earlier than this is signed out on its next request, unless its
+  // `session_id` is `sessionCutoffKeepId` (the device that asked). Written only
+  // by lib/auth/session-cutoff.ts, with an audited `user.sessions.cutoff` row.
+  sessionCutoffAt     DateTime?
+  sessionCutoffKeepId String?
+  // Y19 (D-Y19): a platform admin's ban. While `bannedAt` is set every request
+  // of this account lands on "Your account is suspended" (the reason, "Contact
+  // KayEdu"), with no data and no actions; banning also cuts every session
+  // (Y2's cut-off). Permanent until unbanned, which clears all three. Written
+  // only by lib/db/admin-users.ts (audited `platform.user.ban`/`.unban`, ids
+  // only — the reason lives here). Hand-written CHECK `User_ban_check`: all
+  // three or none, a non-blank reason of at most 500 characters, never the
+  // actor themselves and never a platform admin.
+  bannedAt        DateTime?
+  bannedReason    String?
+  bannedBy        String?
+  // Y19 (D-Y19): set when a platform admin sets a temporary password; every
+  // request then lands on the forced change screen until the person picks a
+  // new password (lib/auth/account.ts's `completeForcedPasswordChange`).
+  mustChangePassword Boolean @default(false)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -329,6 +435,8 @@ model User {
   // F6 — this User's own single-session bookings, as a STUDENT.
   sessionBookings      SessionBooking[]
   auditLogs            AuditLog[]
+  // Y20 (D-Y20): support sessions this platform admin opened.
+  supportSessions      SupportSession[]
   // M14 — this user's own payout history, as a TEACHER. Named distinctly
   // from `taughtSessions`/`taughtClasses` since a Settlement references the
   // teacher, not a class or session.
@@ -360,11 +468,31 @@ model User {
   // W8a (D-W38) — this teacher's personal organization, the parent of their
   // PERSONAL workspaces (at most one).
   personalOrganization   Organization?      @relation("PersonalOrganization")
+  // Y16 (D-Y16) — this teacher's public profile (bio, chosen photo, shown or hidden).
+  teacherPublicProfile   TeacherPublicProfile?
   // W8b (D-W39) — workspace invitations addressed to this account.
   workspaceInvitations   WorkspaceInvitation[]
   // W10 (D-W43) — workspace share codes this teacher issued / this account redeemed.
   workspaceShareCodesIssued WorkspaceShareCode[] @relation("WorkspaceShareCodeCreatedBy")
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
+  // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
+  yearDecisions             StudentYearDecision[]
+  // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
+  // platform payments this admin recorded or voided.
+  platformPayments          PlatformPayment[] @relation("PlatformPaymentTeacher")
+  platformPaymentsRecorded  PlatformPayment[] @relation("PlatformPaymentRecordedBy")
+  platformPaymentsVoided    PlatformPayment[] @relation("PlatformPaymentVoidedBy")
+  // Y22 (D-Y22) — announcements this admin published or unpublished, KayEdu's
+  // internal notes about this person, and the notes this admin wrote.
+  announcementsPublished    PlatformAnnouncement[] @relation("PlatformAnnouncementPublishedBy")
+  announcementsUnpublished  PlatformAnnouncement[] @relation("PlatformAnnouncementUnpublishedBy")
+  adminNotesAbout           AdminNote[] @relation("AdminNoteUser")
+  adminNotesWritten         AdminNote[] @relation("AdminNoteAuthor")
+
+  // Y19 (D-Y19): the admin's Users list pages by newest first and filters by
+  // premium (backlog entry 44's "an index if the list grows").
+  @@index([createdAt])
+  @@index([premiumUntil])
 }
 
 /**
@@ -443,6 +571,14 @@ model Organization {
   updatedAt   DateTime @updatedAt
 
   centers Center[]
+  // Y21 (D-Y21): KayEdu's billing plan for this organization (invoicing and
+  // reminders only — it switches nothing on or off) and what it has paid.
+  billing          OrganizationBilling?
+  platformPayments PlatformPayment[]
+  // Y22 (D-Y22): announcements addressed to this one organization, and
+  // KayEdu's internal notes about it (never shown to it).
+  announcements    PlatformAnnouncement[]
+  adminNotes       AdminNote[]
 }
 
 model Center {
@@ -503,10 +639,14 @@ model Center {
   reservations      Reservation[]
   sessionBookings   SessionBooking[]
   changeRequests    ChangeRequest[]
+  // Y9 (D-Y09): teachers this branch no longer takes requests from.
+  teacherRequestBlocks TeacherRequestBlock[]
   studentBlocks     StudentBlock[]
   holidays          Holiday[]
   terms             CenterTerm[]
   auditLogs         AuditLog[]
+  // Y20 (D-Y20): KayEdu support sessions opened at this branch.
+  supportSessions   SupportSession[]
   permissionGrants  PermissionGrant[]
   branchGrants      MembershipBranchGrant[]   @relation("MembershipBranchGrantCenter")
   refunds           Refund[]
@@ -532,6 +672,13 @@ model Center {
   workspaceInvitations WorkspaceInvitation[]
   // W10 — a PERSONAL workspace's student share codes (D-W43).
   workspaceShareCodes  WorkspaceShareCode[]
+  // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
+  workbooks               Workbook[]
+  workbookStockMovements  WorkbookStockMovement[]
+  workbookSales           WorkbookSale[]
+  workbookTeacherPayments WorkbookTeacherPayment[]
+  // Y14 (D-Y14) — workbooks attached to one session.
+  sessionWorkbooks        SessionWorkbook[]
 
   @@index([organizationId])
 }
@@ -604,6 +751,19 @@ model CenterSettings {
   // every assistant page and read on the next request; the teacher is
   // unaffected. Edited in Settings → General (`center.settings.edit`).
   allowTeacherAssistants   Boolean        @default(true)
+  // Y9 (D-Y09): "Any teacher can send class and session requests". On, any
+  // teacher account may request here — this branch's trusted teachers and
+  // teachers who are not members (minus `TeacherRequestBlock`). Off, only this
+  // branch's trusted teachers. Edited in Settings → General.
+  openToTeacherRequests    Boolean        @default(true)
+  // Y15 (D-Y15): where the branch is — one free-text line (≤ 200 characters,
+  // a CHECK) and an https Google Maps link (maps.google.com, www.google.com/maps,
+  // maps.app.goo.gl, goo.gl/maps — validated by `lib/map-url.ts`; a CHECK keeps
+  // it https). Shown on the branch's Discover page, and on Explore when the
+  // branch is listed (`publicListing` is the branch's own choice to publish them).
+  // Null: not set. Edited in Settings → General (`center.settings.edit`).
+  address                  String?
+  mapUrl                   String?
   createdAt                DateTime       @default(now())
   updatedAt                DateTime       @updatedAt
 }
@@ -638,12 +798,21 @@ model Membership {
   isTrustedTeacher Boolean   @default(true)
   invitedAt        DateTime  @default(now())
   joinedAt         DateTime?
+  // Y2 (D-Y02): an OWNER removed this (already deactivated) staff member from
+  // Users & Roles. The row stays — history still names them — but it leaves
+  // every staff read and picker. Accepting a new invitation for the same role
+  // clears both. CHECK: a removed row is never active. `removedBy` is a User
+  // id, unlinked like `MembershipBranchGrant.grantedBy`.
+  removedAt        DateTime?
+  removedBy        String?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   branchGrants MembershipBranchGrant[]
   // W2 — the exams and homework this TEACHER membership owns (D-W30).
   assessments  Assessment[]
+  // Y16 (D-Y16) — public profiles that picked this branch photo.
+  publicProfilePhotos TeacherPublicProfile[]
 
   @@unique([userId, centerId, role])
   @@index([centerId])
@@ -747,13 +916,43 @@ model CatalogEducationSystem {
   // never read at payment time, so changing it moves zero existing classes
   // and zero recorded payments.
   defaultFixedCenterShare Int      @default(0)
+  // Y18 (D-Y18): the day this system's school year ends, set by the platform
+  // admin at /admin/catalog — both null = no year-end prompt for this system;
+  // both set or both null (a CHECK). From that day each year, a student whose
+  // account grade is in this system and has a next grade is asked once whether
+  // to move up (lib/school-year.ts). Not per branch: branches keep their own
+  // promotion (Y7).
+  yearEndMonth            Int?
+  yearEndDay              Int?
   active                  Boolean  @default(true)
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  grades      CatalogGrade[]
-  selections  CenterCatalogSelection[]
-  classGroups ClassGroup[]
+  grades        CatalogGrade[]
+  selections    CenterCatalogSelection[]
+  classGroups   ClassGroup[]
+  yearDecisions StudentYearDecision[]
+}
+
+// Y18 (D-Y18): a student's answer to one school year's end — global, like
+// `User.gradeId` (the account grade, the student's own statement; no
+// centerId). Written by lib/db/school-year.ts only: "Move" (with the account
+// grade change, on one transaction), "Stay", or the student setting their
+// grade themselves. "Remind me later" writes nothing. One per user, system and
+// year; `yearKey` is the calendar year the school year ended in (2026 = the
+// 2025/26 year).
+model StudentYearDecision {
+  id       String                 @id @default(uuid())
+  userId   String
+  user     User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  systemId String
+  system   CatalogEducationSystem @relation(fields: [systemId], references: [id], onDelete: Cascade)
+  yearKey  Int
+  decision YearDecision
+  at       DateTime               @default(now())
+
+  @@unique([userId, systemId, yearKey])
+  @@index([systemId])
 }
 
 model CatalogGrade {
@@ -762,6 +961,12 @@ model CatalogGrade {
   nameEn            String
   educationSystemId String?
   educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
+  // Y7 (D-Y07) — the grade's place in its education system (the systemless
+  // grades are one group of their own), ascending; ties fall back to
+  // createdAt, then id. Set by the platform admin at /admin/catalog; a new
+  // grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader that
+  // turns it into "the year after".
+  sortOrder         Int                     @default(0)
   active            Boolean                 @default(true)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
@@ -985,12 +1190,18 @@ model ClassGroup {
   // class's own teacher. Null: the card shows the teacher's photo at this
   // branch, else the generated look.
   coverKey             String?
-  // F6 — single-session attendance online (see the enum). OFF by default, so
-  // every existing class behaves exactly as before.
-  sessionBookingMode   SessionBookingMode      @default(OFF)
+  // F6 — single-session attendance online (see the enum). Y6 (D-Y06): the
+  // column default is INSTANT for new classes; existing rows keep theirs.
+  sessionBookingMode   SessionBookingMode      @default(INSTANT)
   // F6 — at most this many CONFIRMED bookings per session, on top of the
-  // seat limit (the room set). Null = no extra cap.
+  // seat limit. Null = no extra cap.
   maxBookingSeats      Int?
+  // Y6 (D-Y06) — "Allow more students than the room holds". Off: the seat
+  // limit is the room set's capacity. On: `maxStudents` (null or 0 = no
+  // limit), never below the room set (lib/rooms.ts `classSeatLimit`). A
+  // hand-written CHECK keeps maxStudents null, 0 or >= 1.
+  overCapacityEnabled  Boolean                 @default(false)
+  maxStudents          Int?
   // R4 — the class's period, inclusive at both ends. Date-only, stored as a
   // UTC-midnight day marker exactly like Session.date / Holiday.date. Either
   // typed by hand or COPIED from a CenterTerm preset — there is no FK to the
@@ -1010,6 +1221,8 @@ model ClassGroup {
   extraRooms   ClassGroupRoom[]
   // W2 — the class's exams and homework (D-W02, D-W03).
   assessments  Assessment[]
+  // Y13 (D-Y13) — workbooks tied to this class (optional on the workbook).
+  workbooks    Workbook[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -1086,6 +1299,8 @@ model StudentProfile {
   workspaceInvitations WorkspaceInvitation[]
   // W10 (D-W43) — the share codes a workspace issued for this (unlinked) profile.
   workspaceShareCodes  WorkspaceShareCode[]
+  // Y13 (D-Y13) — workbooks this student bought at the desk.
+  workbookSales        WorkbookSale[]
 
   @@unique([userId, centerId])
   @@unique([centerId, studentCode])
@@ -1233,6 +1448,15 @@ model Session {
   // no resync, period change, holiday or class edit deletes or rewrites it
   // (lib/db/class-sessions.ts).
   isManual         Boolean           @default(false)
+  // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
+  // enum). The three booking fields below apply to a revision only — a
+  // hand-written CHECK keeps them null on a REGULAR session, and a revision
+  // always has a booking mode. `seatLimit` null = the session's room set;
+  // it may exceed the room set (a hall). `maxBookingSeats` null = no extra cap.
+  kind             SessionKind       @default(REGULAR)
+  seatLimit        Int?
+  bookingMode      SessionBookingMode?
+  maxBookingSeats  Int?
   teacherId        String
   teacher          User              @relation("SessionTeacher", fields: [teacherId], references: [id])
   roomId           String?
@@ -1260,6 +1484,20 @@ model Session {
   // never rewrites an already-recorded payment's snapshots.
   centerShareType  ShareType?
   centerShareValue Int?
+  // Y11 (D-Y11) — a session-wide discount: every payment recorded in this
+  // session afterwards is pre-filled with it (source SESSION), and staff may
+  // change or remove it for one student. Setting, changing or clearing it
+  // never touches a payment already recorded (CLAUDE.md rule 2). All null =
+  // none. `discountBranchPart` is set for SPLIT only (piastres the branch
+  // bears per payment). `discountSetAt` is the stamp a desk sends back, so a
+  // discount changed after the desk read it is refused, never applied unseen.
+  discountKind       DiscountKind?
+  discountValue      Int?
+  discountBearer     DiscountBearer?
+  discountBranchPart Int?
+  discountReason     String?
+  discountSetBy      String?
+  discountSetAt      DateTime?
   description      String?
   // R2 — a closed session is an immutable record: no attendance, payment,
   // void, refund, cancel or reschedule is accepted once `closedAt` is set
@@ -1283,6 +1521,10 @@ model Session {
   // "End pause now" restores only sessions still tagged with it.
   pauseId          String?
   pause            BranchPause?      @relation(fields: [pauseId], references: [id], onDelete: SetNull)
+  // Y6 (D-Y06) — the holiday that cancelled this session (null otherwise).
+  // Removing the holiday offers to restore only sessions still tagged with it.
+  holidayId        String?
+  holiday          Holiday?          @relation(fields: [holidayId], references: [id], onDelete: SetNull)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -1302,6 +1544,10 @@ model Session {
   bookings          SessionBooking[]
   // W2 — homework set from this session, and exams linked to it (D-W02/D-W03).
   assessments       Assessment[]
+  // Y13 (D-Y13) — workbook sales linked to this session (used from Y14).
+  workbookSales     WorkbookSale[]
+  // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
+  sessionWorkbooks  SessionWorkbook[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -1320,6 +1566,9 @@ model Session {
   @@index([centerId, teacherId, date])
   @@index([centerId, roomId, date])
   @@index([pauseId])
+  @@index([holidayId])
+  // Y16 (D-Y16) — a branch's upcoming revisions (Discover, Explore, profiles).
+  @@index([centerId, kind, date])
 }
 
 model SessionAttendee {
@@ -1346,6 +1595,8 @@ model SessionAttendee {
   // re-payment for the same roster row needs a second Payment row here — see
   // the note on Payment.sessionAttendeeId below (docs/01-data-model.md §3).
   payments Payment[]
+  // Y13 (D-Y13) — workbook sales linked to this roster row (used from Y14).
+  workbookSales WorkbookSale[]
 
   @@unique([sessionId, studentProfileId])
   @@index([centerId])
@@ -1431,6 +1682,21 @@ model Payment {
   priceSnapshot        Int // frozen
   centerShareSnapshot  Int // frozen
   teacherShareSnapshot Int // frozen
+  // Y11 (D-Y11) — a discount, frozen at record time like the shares and never
+  // recomputed (CLAUDE.md rule 2). `priceSnapshot` stays the full price P;
+  // `amount` is what was collected, P − D. The shares above are already net:
+  // lib/money.ts `discountedSplit` takes the parts off the base shares of P.
+  // CHECKs in `20261201090000_y11_discounts`: shares sum to amount, amount =
+  // price − discount, the parts are ≥ 0 and sum to the discount, and an
+  // undiscounted row (every row before Y11) has 0 and nulls. The reason is on
+  // the record only — never in an audit row (D-20).
+  discountSnapshot            Int             @default(0)
+  discountCenterPartSnapshot  Int             @default(0)
+  discountTeacherPartSnapshot Int             @default(0)
+  discountKind                DiscountKind?
+  discountValue               Int? // as entered: a whole percent, or piastres
+  discountSource              DiscountSource?
+  discountReason              String?
   receiptRef           String?
   voided               Boolean                   @default(false)
   voidReason           String?
@@ -1602,10 +1868,10 @@ model SettlementClaim {
 
 /**
  * A center's holiday calendar (docs/02-architecture.md §11): a date the
- * session generator skips when materializing `Session` rows from a
- * `ClassSchedule`. Deliberately just a date + label — not a recurring rule —
- * so a center adds "Eid al-Fitr, 2026-03-20" once and every class's window
- * skips it, without touching the schedule itself.
+ * class-sessions engine skips when it creates a class's sessions. Just a date
+ * + an optional note — not a recurring rule. Y6 (D-Y06): adding one cancels
+ * that day's not-started sessions and tags them (`Session.holidayId`);
+ * removing it can restore exactly those (lib/db/holidays.ts, the only writer).
  */
 model Holiday {
   id        String   @id @default(uuid())
@@ -1614,6 +1880,8 @@ model Holiday {
   date      DateTime
   name      String?
   createdAt DateTime @default(now())
+  // Y6 (D-Y06) — the sessions adding this holiday cancelled (Session.holidayId).
+  sessions  Session[]
 
   @@unique([centerId, date])
   @@index([centerId])
@@ -1655,8 +1923,180 @@ model CenterPaymentMethod {
   updatedAt DateTime @updatedAt
 
   payments Payment[]
+  // Y13 (D-Y13) — workbook sales paid with this method (RESTRICT, like Payment).
+  workbookSales WorkbookSale[]
 
   @@index([centerId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// WORKBOOKS (Y13, D-Y13)
+// ─────────────────────────────────────────────────────────────
+
+/// Where a stock movement's copies went (D-Y13 item 1).
+enum WorkbookStockKind {
+  RECEIVED // copies the teacher handed to the branch
+  RETURNED // copies the branch handed back to the teacher
+  ADJUSTMENT // lost or damaged — the reason (`note`) is required
+}
+
+/// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
+enum WorkbookTeacherPaymentKind {
+  ADVANCE // paid before copies sell
+  PAYOUT // for copies sold
+}
+
+/**
+ * A workbook a teacher hands over for the branch to sell (Y13, D-Y13). The
+ * teacher is a `User` with an ACTIVE TEACHER membership here when the row is
+ * created (a plain id, like `Payment.teacherId`). `price` and the branch's
+ * cut (`centerShareType`/`centerShareValue`: the same shape, and the same
+ * lib/money.ts rule, as a class's cut, applied per copy) are the **current**
+ * configuration: a sale freezes its own snapshots, so editing either never
+ * moves a recorded sale (CLAUDE.md rule 2). Never deleted: `active = false`
+ * stops new sales and stock in. Tenant table: `centerId` is the sole key,
+ * read through `scoped(ctx).workbooks`. CHECKs in the Y13 migration.
+ */
+model Workbook {
+  id               String      @id @default(uuid())
+  centerId         String
+  center           Center      @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  teacherId        String
+  classGroupId     String?
+  classGroup       ClassGroup? @relation(fields: [classGroupId], references: [id])
+  title            String
+  price            Int // piastres per copy
+  centerShareType  ShareType   @default(PERCENTAGE)
+  centerShareValue Int // percent OR piastres per copy
+  active           Boolean     @default(true)
+  createdBy        String
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  stockMovements  WorkbookStockMovement[]
+  sales           WorkbookSale[]
+  teacherPayments WorkbookTeacherPayment[]
+  // Y14 (D-Y14) — the single sessions this workbook is attached to.
+  sessionLinks    SessionWorkbook[]
+
+  @@index([centerId])
+  @@index([centerId, teacherId])
+}
+
+/**
+ * Copies in or out that are not a sale (D-Y13 item 1). Append-only. On hand =
+ * RECEIVED − RETURNED − ADJUSTMENT − copies in non-voided sales, computed
+ * under the workbook's row lock and never allowed below zero.
+ */
+model WorkbookStockMovement {
+  id         String            @id @default(uuid())
+  centerId   String
+  center     Center            @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook          @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  kind       WorkbookStockKind
+  quantity   Int // > 0 (CHECK)
+  note       String? // required for ADJUSTMENT (CHECK); on the record only, never audited
+  recordedBy String
+  recordedAt DateTime          @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+}
+
+/**
+ * One workbook sale, paid in full at the desk (no debt). The unit price and
+ * both shares are FROZEN here at the sale (CLAUDE.md rule 2): the split is
+ * lib/money.ts's `workbookSaleSplit`, the per-copy cut × quantity. Void only
+ * (no refund in v1): a void keeps the row, puts the copies back in stock and
+ * takes the sale out of every total. `teacherId` is denormalized from the
+ * workbook (not a money field) so a teacher's position is one query. The
+ * buyer is a student of this branch or a walk-in (`buyerName`, optional, on
+ * the record only, never audited). `sessionId`/`sessionAttendeeId` are used
+ * from Y14.
+ */
+model WorkbookSale {
+  id                   String              @id @default(uuid())
+  centerId             String
+  center               Center              @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId           String
+  workbook             Workbook            @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  teacherId            String
+  quantity             Int
+  unitPriceSnapshot    Int // frozen
+  amount               Int // = unitPriceSnapshot × quantity (CHECK)
+  centerShareSnapshot  Int // frozen
+  teacherShareSnapshot Int // frozen
+  paymentMethodId      String
+  paymentMethod        CenterPaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  methodLabelSnapshot  String
+  studentProfileId     String?
+  studentProfile       StudentProfile?     @relation(fields: [studentProfileId], references: [id])
+  buyerName            String?
+  sessionId            String?
+  session              Session?            @relation(fields: [sessionId], references: [id])
+  sessionAttendeeId    String?
+  sessionAttendee      SessionAttendee?    @relation(fields: [sessionAttendeeId], references: [id])
+  recordedBy           String
+  soldAt               DateTime            @default(now())
+  voided               Boolean             @default(false)
+  voidReason           String?
+  voidedAt             DateTime?
+  voidedBy             String?
+  createdAt            DateTime            @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+  @@index([centerId, soldAt])
+  @@index([centerId, teacherId])
+}
+
+/**
+ * Y14 (D-Y14 item 1) — a workbook offered at one session beyond its class's
+ * own (a one-time or revision session). A session offers every active
+ * workbook linked to its class plus the ones attached here. Written only by
+ * lib/db/session-workbooks.ts (`workbook.manage`); a link, not money — a
+ * detach deletes the row (audited), and no sale depends on it (a sale keeps
+ * its own `sessionId`).
+ */
+model SessionWorkbook {
+  id         String   @id @default(uuid())
+  centerId   String
+  center     Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId  String
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@unique([sessionId, workbookId])
+  @@index([centerId])
+  @@index([workbookId])
+}
+
+/**
+ * Money the branch paid the teacher for one workbook (D-Y13 item 1):
+ * ADVANCE before copies sell, PAYOUT for copies sold. Append-only. The
+ * teacher's position = teacher shares of non-voided sales − these payments;
+ * negative reads "Paid ahead". Nothing recovers an advance automatically.
+ */
+model WorkbookTeacherPayment {
+  id         String                     @id @default(uuid())
+  centerId   String
+  center     Center                     @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId String
+  workbook   Workbook                   @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  teacherId  String
+  kind       WorkbookTeacherPaymentKind
+  amount     Int // piastres, > 0 (CHECK)
+  note       String?
+  paidBy     String
+  paidAt     DateTime                   @default(now())
+
+  @@index([centerId])
+  @@index([workbookId])
+  @@index([centerId, teacherId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1753,6 +2193,11 @@ model SessionBooking {
   requestedAt       DateTime                    @default(now())
   resolvedAt        DateTime?
   resolvedBy        String?
+  // Y8 (D-Y08): the staff member who booked this one session for the student
+  // from the session page ("This session only" on a future session) — a
+  // CONFIRMED booking made at once, whatever the class's booking mode. Null
+  // for every booking the student made online. A plain id, like `resolvedBy`.
+  createdByStaffId  String?
   cancelledAt       DateTime?
   cancelReason      SessionBookingCancelReason?
   // Set by check-in (lib/db/attendance.ts's `createAttendance`) when this
@@ -1783,6 +2228,46 @@ model ChangeRequest {
   createdAt   DateTime            @default(now())
 
   @@index([centerId])
+}
+
+/// Y9 (D-Y09): a teacher who is not a member here and whose requests this
+/// branch declined for good ("Block requests from this teacher" on Decline).
+/// While a row exists, the branch refuses every request from that account
+/// (`teacherRequestEligibility`); removing it in Settings → General lifts it.
+model TeacherRequestBlock {
+  id        String   @id @default(uuid())
+  centerId  String
+  center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // The requesting teacher's `User` id — a plain id, like `ChangeRequest.requestedBy`.
+  userId    String
+  createdBy String
+  createdAt DateTime @default(now())
+
+  @@unique([centerId, userId])
+  @@index([centerId])
+}
+
+/// Y16 (D-Y16): a teacher's own public profile — one per account, global like
+/// the `User` it belongs to (no `centerId`: it is the person's, not a branch's;
+/// what it lists is read per branch, scoped, at view time). The teacher writes
+/// it on their Profile page and nobody else does. `bio` is up to 300
+/// characters (a hand-written CHECK). `photoMembershipId` is one of the
+/// teacher's own TEACHER memberships whose branch photo is the public one;
+/// null = the most recently set photo among the branches the page shows.
+/// `visible` false hides the profile: links fall back to the per-branch
+/// teacher page. No row = visible, no bio, the default photo.
+model TeacherPublicProfile {
+  id                String      @id @default(uuid())
+  userId            String      @unique
+  user              User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bio               String?
+  photoMembershipId String?
+  photoMembership   Membership? @relation(fields: [photoMembershipId], references: [id], onDelete: SetNull)
+  visible           Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([photoMembershipId])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2009,11 +2494,62 @@ model AuditLog {
   before      Json?
   after       Json?
   createdAt   DateTime @default(now())
+  // Y20 (D-Y20): who wrote it — a branch's own person (USER), or KayEdu in
+  // support mode (PLATFORM_SUPPORT, with the support session's id). Set by the
+  // BEFORE INSERT trigger `AuditLog_support_mode` from the actor's live
+  // SupportSession (the app never has to remember); the branch's own Audit
+  // trail reads USER rows only. `supportSessionId` is a plain id, like
+  // `onBehalfOfUserId` — no relation, so no referential action ever touches
+  // this append-only table.
+  actorKind        AuditActorKind @default(USER)
+  supportSessionId String?
 
   @@index([centerId])
   @@index([entityType, entityId])
   // SYS: the audit screen reads a centre's newest rows.
   @@index([centerId, createdAt])
+  // Y20: /admin/audit reads support rows and platform rows, newest first.
+  @@index([actorKind, createdAt])
+  @@index([supportSessionId])
+}
+
+// Y20 (D-Y20): who wrote an audit row.
+enum AuditActorKind {
+  USER
+  PLATFORM_SUPPORT
+}
+
+// Y20 (D-Y20): why a support session ended before its time. A session that
+// simply ran out has no row change — it is over once `endsAt` has passed
+// (computed per request, rule 12); the next one it is replaced by closes it as
+// EXPIRED for the record.
+enum SupportSessionEnd {
+  EXIT
+  SIGN_OUT
+  REPLACED
+  EXPIRED
+}
+
+// Y20 (D-Y20): KayEdu opening a branch as support — 60 minutes of an
+// OWNER-equivalent context at that one branch, money read-only, every write
+// audited PLATFORM_SUPPORT. Live while `endedAt` is null and now < `endsAt`.
+// At most one open (endedAt null) per admin: the partial unique index
+// `SupportSession_one_open_per_admin` (hand-written, CLAUDE.md rule 7). The
+// reason lives here, never in an audit row (D-20).
+model SupportSession {
+  id          String             @id @default(uuid())
+  adminUserId String
+  admin       User               @relation(fields: [adminUserId], references: [id])
+  centerId    String
+  center      Center             @relation(fields: [centerId], references: [id])
+  reason      String
+  startedAt   DateTime           @default(now())
+  endsAt      DateTime
+  endedAt     DateTime?
+  endReason   SupportSessionEnd?
+
+  @@index([adminUserId, startedAt])
+  @@index([centerId, startedAt])
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2338,4 +2874,164 @@ model WorkspaceShareCode {
 
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// ─────────────────────────────────────────────────────────────
+// PLATFORM BILLING (Y21, D-Y21) — KayEdu's own invoicing, global (no centerId)
+// ─────────────────────────────────────────────────────────────
+
+// Y21 (D-Y21): how often an organization is billed. CUSTOM carries its own
+// number of months (`OrganizationBilling.customMonths`).
+enum BillingCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  CUSTOM
+}
+
+// Y21 (D-Y21): how a payment reached KayEdu. A closed list; the transfer's
+// own reference is typed on the payment.
+enum PlatformPaymentMethod {
+  CASH
+  BANK_TRANSFER
+  INSTAPAY
+  MOBILE_WALLET
+  CHEQUE
+  OTHER
+}
+
+// Y21 (D-Y21) — re-decides docs/00 §2's "no plans": an organization's billing
+// plan, for invoicing and reminders ONLY. Nothing reads it to switch a feature
+// on or off (module entitlements stay rejected, §8). Written only by the
+// platform admin (lib/db/billing.ts, audited `platform.billing.plan.set`).
+// Money is integer piastres. CHECKs (hand-written): price 1..10,000,000;
+// billing day 1..28; grace 0..90; upfront 1..36; CUSTOM ⇔ customMonths 1..36;
+// notes ≤ 2000. `startDate` is a calendar day (Cairo).
+model OrganizationBilling {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  monthlyPrice   Int
+  cycle          BillingCycle
+  customMonths   Int?
+  billingDay     Int
+  startDate      DateTime     @db.Date
+  upfrontMonths  Int?
+  graceDays      Int          @default(7)
+  // KayEdu's internal notes — never shown to the organization, never audited (D-20).
+  notes          String?
+  // The admin who last saved the plan — a plain id.
+  updatedById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+// Y21 (D-Y21): one payment KayEdu received — from an organization (its plan)
+// or from a teacher (premium). Exactly one payer (CHECK). Append-only: the
+// only change ever made is the void (reason, who, when — set once, never
+// cleared; trigger `PlatformPayment_void_only`), and a DELETE is refused
+// outside the gates' opted-in maintenance transaction. "Paid through" is the
+// latest `periodTo` of the payer's non-voided payments, worked out on read.
+// `paidAt` is the calendar day the money arrived (Cairo).
+model PlatformPayment {
+  id             String                @id @default(uuid())
+  organizationId String?
+  organization   Organization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  teacherUserId  String?
+  teacher        User?                 @relation("PlatformPaymentTeacher", fields: [teacherUserId], references: [id], onDelete: Restrict)
+  amount         Int
+  periodFrom     DateTime              @db.Date
+  periodTo       DateTime              @db.Date
+  method         PlatformPaymentMethod
+  // The transfer or receipt reference KayEdu typed — never audited (D-20).
+  reference      String?
+  paidAt         DateTime              @db.Date
+  recordedById   String
+  recordedBy     User                  @relation("PlatformPaymentRecordedBy", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime              @default(now())
+  voidedAt       DateTime?
+  voidReason     String?
+  voidedById     String?
+  voidedBy       User?                 @relation("PlatformPaymentVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, periodTo])
+  @@index([teacherUserId, periodTo])
+  @@index([paidAt])
+}
+
+// Y21 (D-Y21): platform-wide settings — one row (id = 1, CHECK). Today only
+// the premium price per month (piastres, null = not set), which pre-fills
+// "Record premium payment" (months × price, the amount editable).
+model PlatformSetting {
+  id                  Int      @id @default(1)
+  premiumMonthlyPrice Int?
+  updatedById         String?
+  updatedAt           DateTime @updatedAt
+}
+
+// ─────────────────────────────────────────────────────────────
+// Y22 (D-Y22) — KayEdu announcements and internal notes (global — no centerId)
+// ─────────────────────────────────────────────────────────────
+
+// Who a platform announcement is for. ORGANIZATION names one organization
+// (`PlatformAnnouncement.organizationId`): everyone with a relation at one of
+// its branches. The rest are platform-wide; each matches the Y19 account kinds
+// (lib/announcements.ts holds the one rule).
+enum PlatformAnnouncementAudience {
+  OWNERS
+  STAFF
+  TEACHERS
+  STUDENTS
+  PARENTS
+  EVERYONE
+  ORGANIZATION
+}
+
+// Y22 (D-Y22): a KayEdu announcement, written only by a platform admin
+// (lib/db/announcements.ts, audited `platform.announcement.publish` /
+// `.unpublish`, ids only). Published when created. Delivered as in-app notices
+// (PLATFORM_ANNOUNCEMENT) computed on each person's read, for announcements
+// published since they signed up that target them — never fanned out at
+// publish. Unpublishing hides the unread notices; a read one stays. Never
+// edited or deleted: a trigger allows only the unpublish, once. CHECKs: one
+// language at least, each language a title and a body together (title <= 120,
+// body <= 2000); ORGANIZATION <=> organizationId; the unpublish all-or-none.
+model PlatformAnnouncement {
+  id              String                       @id @default(uuid())
+  titleAr         String?
+  titleEn         String?
+  bodyAr          String?
+  bodyEn          String?
+  audience        PlatformAnnouncementAudience
+  organizationId  String?
+  organization    Organization?                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  publishedAt     DateTime                     @default(now())
+  publishedById   String
+  publishedBy     User                         @relation("PlatformAnnouncementPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+  unpublishedAt   DateTime?
+  unpublishedById String?
+  unpublishedBy   User?                        @relation("PlatformAnnouncementUnpublishedBy", fields: [unpublishedById], references: [id], onDelete: Restrict)
+
+  @@index([publishedAt])
+  @@index([organizationId])
+}
+
+// Y22 (D-Y22): KayEdu's internal note about an organization or a person —
+// exactly one subject (CHECK), text <= 2000. Read and written by platform
+// admins only (lib/db/admin-notes.ts); never shown to the organization's
+// branches or to the person, and never in an audit row (the row carries ids
+// only). Add-only: no edit, no delete in the app.
+model AdminNote {
+  id             String        @id @default(uuid())
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation("AdminNoteUser", fields: [userId], references: [id], onDelete: Cascade)
+  body           String
+  authorId       String
+  author         User          @relation("AdminNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
 }

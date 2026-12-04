@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
+import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
 import type { ShellUser } from "@/components/shell/app-shell";
 import { ExperienceSwitcher } from "@/components/shell/experience-switcher";
@@ -41,7 +42,10 @@ export async function HubShell({
     <div className="min-h-dvh bg-canvas text-text-primary">
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
         <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{t("productName")}</span>
+          {/* Y23: the hub has no branch — KayEdu's logo, where the name had been. */}
+          <span className="flex min-w-0 flex-1 items-center">
+            <KayEduLogo size="md" />
+          </span>
           <div className="content-edge-end ms-auto flex items-center gap-2">
             <LocaleToggle />
             <NotificationBell unread={unreadNotifications} from={ACCOUNT_HUB_HINT} />

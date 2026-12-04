@@ -53,7 +53,10 @@ export default defineConfig<TestOptions>({
     screenshot: "only-on-failure",
   },
   projects: [
-    { name: "setup", testMatch: /auth\.setup\.ts/, use: desktop },
+    // Y1: the setup project also marks the run's start; `ratings-cleanup` is its
+    // teardown and removes the ratings the suite wrote through the mandatory pop-up.
+    { name: "setup", testMatch: /(auth|ratings)\.setup\.ts/, teardown: "ratings-cleanup", use: desktop },
+    { name: "ratings-cleanup", testMatch: /ratings\.teardown\.ts/, use: desktop },
     { name: "en-1280", dependencies: ["setup"], use: { ...desktop, appLocale: "en" } },
     { name: "ar-1280", dependencies: ["setup"], grepInvert: /@write/, use: { ...desktop, appLocale: "ar" } },
     { name: "en-375", dependencies: ["setup"], grepInvert: /@write/, use: { ...phone, appLocale: "en" } },
@@ -63,6 +66,8 @@ export default defineConfig<TestOptions>({
     ? undefined
     : {
         command: "npm run dev",
+        // next.config.ts hides the dev-tools badge for this server (it covers a 375px sheet's row).
+        env: { KAYEDU_E2E: "1" },
         url: `${baseURL}/en/login`,
         reuseExistingServer: true,
         timeout: 300_000,

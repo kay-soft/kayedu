@@ -7,16 +7,20 @@ import {
   BranchEditForm,
   BranchPauseCard,
 } from "@/app/[locale]/(admin)/admin/centers/branch-tools";
+import { BranchSettingsForm } from "@/app/[locale]/(admin)/admin/centers/branch-settings-form";
 import { LifecycleTransitionForm } from "@/app/[locale]/(admin)/admin/centers/lifecycle-transition-form";
 import { LIFECYCLE_BADGE_VARIANT } from "@/app/[locale]/(admin)/admin/centers/lifecycle-badge";
 import { VisibilityWindowForm } from "@/app/[locale]/(admin)/admin/centers/visibility-window-form";
+import { SupportOpenButton } from "@/app/[locale]/(admin)/admin/centers/support-open-dialog";
+import { exitSupportAction } from "@/app/[locale]/(admin)/admin/centers/support-actions";
 import { PageHeader } from "@/components/shared/page-header";
 import { SectionHeader } from "@/components/shared/section-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { getLiveSupport, requirePlatformAdmin } from "@/lib/auth/tenant";
+import { isAccessibleCenter } from "@/lib/db/platform";
 import { branchDeleteBlocker } from "@/lib/db/branch-admin";
 import { liveBranchPause } from "@/lib/db/branch-pauses";
 import { prisma } from "@/lib/db/client";
@@ -29,7 +33,9 @@ import {
   platformCenterAuditTrail,
   centerSettingsFor,
 } from "@/lib/db/platform";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatClockTime, formatDate, formatNumber } from "@/lib/format";
+import { SUPPORT_SESSION_MINUTES } from "@/lib/support-mode";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -63,13 +69,18 @@ export default async function AdminCenterDetailPage({
 
   const now = new Date();
   const deleted = center.deletedAt !== null;
-  const [stats, recentAudit, settings, livePause, deleteBlocker] = await Promise.all([
+  const [stats, recentAudit, settings, livePause, deleteBlocker, liveSupport] = await Promise.all([
     platformCenterDetailStats(prisma, center.id),
     platformCenterAuditTrail(prisma, center.id),
     centerSettingsFor(prisma, center.id),
     deleted ? null : liveBranchPause(prisma, center.id, now),
     deleted ? null : branchDeleteBlocker(prisma, center, now),
+    getLiveSupport(),
   ]);
+  const tSupport = await getTranslations("AdminSupport");
+  // Y20 (D-Y20): support mode opens an accessible branch only.
+  const supportable = isAccessibleCenter(center);
+  const supportHere = liveSupport?.centerId === center.id ? liveSupport : null;
   // The branch's own day (not the admin's, not UTC's): the pause form's date floor and "current".
   const today = todayInTimezone(centreTimeZone(settings), now);
   const todayKey = dateKey(today);
@@ -103,6 +114,40 @@ export default async function AdminCenterDetailPage({
         </div>
       ) : null}
 
+      {deleted ? null : (
+        <Card>
+          <CardContent className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="flex min-w-0 flex-col gap-1">
+              <h2 className="text-base font-semibold text-text-primary">{tSupport("section.title")}</h2>
+              <p className="text-sm text-text-secondary">
+                {supportHere
+                  ? tSupport("section.liveHere", {
+                      time: formatClockTime(supportHere.endsAt, locale, centreTimeZone(settings)),
+                    })
+                  : supportable
+                    ? tSupport("section.description", { minutes: SUPPORT_SESSION_MINUTES })
+                    : tSupport("section.unavailable")}
+              </p>
+            </div>
+            {supportHere ? (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <LinkButton href={ROUTES.centerDashboard} variant="default" className="w-full sm:w-auto">
+                  {tSupport("section.continue")}
+                </LinkButton>
+                <form action={exitSupportAction}>
+                  <input type="hidden" name="locale" value={locale} />
+                  <Button type="submit" variant="outline" className="h-11 w-full sm:w-auto md:h-10">
+                    {tSupport("exit")}
+                  </Button>
+                </form>
+              </div>
+            ) : supportable ? (
+              <SupportOpenButton centerId={center.id} branchName={center.name} />
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+
       <StatGrid count={4}>
         <StatCard
           label={t("detail.stats.staff")}
@@ -128,77 +173,104 @@ export default async function AdminCenterDetailPage({
 
       {deleted ? null : (
         <>
-          <SectionHeader title={tBranches("edit.title")} description={tBranches("edit.description")} />
-          <Card>
-            <CardContent>
-              <BranchEditForm
-                centerId={center.id}
-                name={center.name}
-                nameEn={center.nameEn}
-                themeColor={center.themeColor}
+          {/* Y23 (D-Y23): six short forms are a grid of cards, two across from xl,
+              not one stack of full-width rows with the right half blank. */}
+          <div className="dense grid items-start gap-6 xl:grid-cols-2">
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("edit.title")} description={tBranches("edit.description")} />
+              <Card>
+                <CardContent>
+                  <BranchEditForm
+                    centerId={center.id}
+                    name={center.name}
+                    nameEn={center.nameEn}
+                    themeColor={center.themeColor}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("pause.title")} description={tBranches("pause.description")} />
+              <Card>
+                <CardContent>
+                  <BranchPauseCard
+                    centerId={center.id}
+                    todayKey={todayKey}
+                    pause={
+                      livePause
+                        ? {
+                            id: livePause.id,
+                            startDate: livePause.startDate,
+                            endDate: livePause.endDate,
+                            current: livePause.startDate <= today,
+                          }
+                        : null
+                    }
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader
+                title={t("detail.lifecycleTitle")}
+                description={t("detail.lifecycleDescription")}
               />
-            </CardContent>
-          </Card>
-
-          <SectionHeader title={tBranches("pause.title")} description={tBranches("pause.description")} />
-          <Card>
-            <CardContent>
-              <BranchPauseCard
-                centerId={center.id}
-                todayKey={todayKey}
-                pause={
-                  livePause
-                    ? {
-                        id: livePause.id,
-                        startDate: livePause.startDate,
-                        endDate: livePause.endDate,
-                        current: livePause.startDate <= today,
-                      }
-                    : null
-                }
+              <Card>
+                <CardContent>
+                  <LifecycleTransitionForm
+                    centerId={center.id}
+                    validNext={validNextLifecycleStates(center.lifecycleState)}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader
+                title={t("detail.visibilityTitle")}
+                description={t("detail.visibilityDescription")}
               />
-            </CardContent>
-          </Card>
-
-          <SectionHeader
-            title={t("detail.lifecycleTitle")}
-            description={t("detail.lifecycleDescription")}
-          />
-          <Card>
-            <CardContent>
-              <LifecycleTransitionForm
-                centerId={center.id}
-                validNext={validNextLifecycleStates(center.lifecycleState)}
-              />
-            </CardContent>
-          </Card>
-
-          <SectionHeader
-            title={t("detail.visibilityTitle")}
-            description={t("detail.visibilityDescription")}
-          />
-          <Card>
-            <CardContent>
-              <VisibilityWindowForm
-                centerId={center.id}
-                centerDataVisibilityDays={settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS}
-                teacherDataVisibilityDays={settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS}
-              />
-            </CardContent>
-          </Card>
-
-          <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
-          <Card>
-            <CardContent>
-              <BranchDeleteDialog centerId={center.id} branchName={center.name} blocker={deleteBlocker} />
-            </CardContent>
-          </Card>
+              <Card>
+                <CardContent>
+                  <VisibilityWindowForm
+                    centerId={center.id}
+                    centerDataVisibilityDays={settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS}
+                    teacherDataVisibilityDays={settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              {/* Y5 (D-Y05): branch settings only a platform admin changes. */}
+              <SectionHeader title={t("detail.settingsTitle")} description={t("detail.settingsDescription")} />
+              <Card>
+                <CardContent>
+                  <BranchSettingsForm
+                    centerId={center.id}
+                    allowTeacherAssistants={settings?.allowTeacherAssistants ?? true}
+                  />
+                </CardContent>
+              </Card>
+            </section>
+            <section className="flex min-w-0 flex-col gap-3">
+              <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
+              <Card>
+                <CardContent>
+                  <BranchDeleteDialog centerId={center.id} branchName={center.name} blocker={deleteBlocker} />
+                </CardContent>
+              </Card>
+            </section>
+          </div>
         </>
       )}
 
       <SectionHeader
         title={t("detail.auditTitle")}
         description={t("detail.auditDescription")}
+        action={
+          <LinkButton href={ROUTES.adminCenterAudit(center.id)} variant="outline" className="w-full sm:w-auto">
+            {tSupport("audit.viewAll")}
+          </LinkButton>
+        }
       />
       <Card>
         <CardContent>
@@ -214,8 +286,15 @@ export default async function AdminCenterDetailPage({
                   <span className="w-44 shrink-0 text-xs text-text-muted" dir="ltr">
                     {formatDate(entry.createdAt, locale)}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary" dir="ltr">
-                    {entry.action}
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="min-w-0 truncate text-sm font-medium text-text-primary" dir="ltr">
+                      {entry.action}
+                    </span>
+                    {entry.actorKind === "PLATFORM_SUPPORT" ? (
+                      <Badge variant="danger" className="shrink-0">
+                        {tSupport("audit.supportBadge")}
+                      </Badge>
+                    ) : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
                     {entry.actor ? `${entry.actor.firstName} ${entry.actor.lastName}`.trim() : t("detail.unknownActor")}

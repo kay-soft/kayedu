@@ -71,8 +71,10 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await expectHealthy(page, appLocale);
   await expect(page.getByText(msg("ParentPortal.noChildren"))).toHaveCount(0);
 
-  // The same code again is refused.
+  // The same code again is refused. (Wait for the fragment's prefill first, as above: the code
+  // reaches the field only after hydration, and an earlier click submits an empty field.)
   await page.goto(`/${appLocale}/family/join#${code.replace("-", "")}`);
+  await expect(page.getByLabel(field(msg("Family.join.codeLabel")))).toHaveValue(code.replace("-", ""));
   await page.getByRole("button", { name: msg("Family.join.submit") }).click();
   await expect(page.getByText(msg("Family.errors.alreadyLinked")).or(page.getByText(msg("Family.errors.invalidCode")))).toBeVisible();
 

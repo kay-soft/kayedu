@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState, type FormEvent } from "react";
-import { Camera, GraduationCap, UserRound, Users } from "lucide-react";
+import { Camera, UserRound, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -105,10 +105,13 @@ export function StudentForm({
         <input type="hidden" name="linkUserId" value={linkUserId} />
       ) : null}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
+        {/* Y4 (docs/04 §15): a section card holds three or more fields — the grade
+            sits beside the email in Person (it had a card of its own, and so had
+            the photo note), and the parent's four fields are the second card. */}
         <DialogSections>
           <FormSection
             title={tSections("person")}
@@ -133,6 +136,14 @@ export function StudentForm({
               idPrefix="student-create"
               values={linkedMatch ? { phone: linkedMatch.phone ?? "", email: linkedMatch.email ?? "" } : undefined}
               fieldErrors={fieldErrors}
+              afterEmail={
+                <GradeField
+                  idPrefix="student-create"
+                  grades={grades}
+                  fieldErrors={fieldErrors}
+                  noneLabel={noneLabel}
+                />
+              }
               belowPhone={
                 match ? (
                   <MatchPanel
@@ -147,37 +158,19 @@ export function StudentForm({
             />
           </FormSection>
 
-          <div className="flex flex-col gap-4">
-            <FormSection
-              title={tSections("grade")}
-              description={tSections("gradeHint")}
-              icon={<GraduationCap />}
-            >
-              <GradeField
-                idPrefix="student-create"
-                grades={grades}
-                fieldErrors={fieldErrors}
-                noneLabel={noneLabel}
-              />
-            </FormSection>
-
-            <FormSection
-              title={tSections("parent")}
-              description={tSections("parentHint")}
-              icon={<Users />}
-            >
-              <ParentFields idPrefix="student-create" fieldErrors={fieldErrors} />
-            </FormSection>
-
-            <FormSection
-              title={tSections("photo")}
-              description={tSections("photoHint")}
-              icon={<Camera />}
-            >
-              <p className="text-sm text-text-secondary">{tSections("photoNote")}</p>
-            </FormSection>
-          </div>
+          <FormSection
+            title={tSections("parent")}
+            description={tSections("parentHint")}
+            icon={<Users />}
+          >
+            <ParentFields idPrefix="student-create" fieldErrors={fieldErrors} />
+          </FormSection>
         </DialogSections>
+
+        <p className="flex items-center gap-2 text-xs text-text-muted">
+          <Camera className="size-4 shrink-0" aria-hidden />
+          {tSections("photoNote")}
+        </p>
       </div>
     </DialogShell>
   );

@@ -1,0 +1,360 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import type { TypeAheadResult } from "@/components/center/type-ahead-search";
+
+import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
+import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
+import type { Permission } from "@/lib/auth/permissions";
+import { prisma } from "@/lib/db/client";
+import { scoped } from "@/lib/db/scoped";
+import { studentSearchWhere } from "@/lib/db/students";
+import { fullName, localName } from "@/lib/identity";
+import { ROUTES } from "@/lib/routes";
+import { parseActionArgs, searchArgs } from "@/lib/validation/action-args";
+import { runInTransaction } from "@/lib/db/session-lifecycle";
+import {
+  createWorkbook,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  updateWorkbook,
+  voidWorkbookSale,
+} from "@/lib/db/workbooks";
+import {
+  attachSessionWorkbook,
+  detachSessionWorkbook,
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+} from "@/lib/db/session-workbooks";
+import { fieldErrorsFrom } from "@/lib/validation/form";
+import {
+  sessionWorkbookLinkSchema,
+  workbookCreateSchema,
+  workbookSaleSchema,
+  workbookSaleVoidSchema,
+  workbookStockSchema,
+  workbookTeacherPaySchema,
+  workbookUpdateSchema,
+  type WorkbookActionState,
+} from "@/lib/validation/workbooks";
+
+/**
+ * Workbooks (Y13, D-Y13). Every action follows docs/02 §7:
+ * getTenantContext() → permission → zod → the one writer
+ * (`lib/db/workbooks.ts`, which re-checks the branch, the stock and the
+ * money under the workbook's row lock) on one transaction with its audit
+ * row → revalidate.
+ *
+ * - `workbook.manage`: create, edit, stock in/out, pay the teacher; Y14:
+ *   attach a workbook to one session, or detach it.
+ * - `workbook.sell`: a sale and its void; Y14: "Sell workbook" on a session
+ *   page (the sale carries the session, through lib/db/session-workbooks.ts).
+ *
+ * A roll-up ("Whole Management") context is refused (`pickBranch`): a
+ * workbook belongs to one branch.
+ */
+
+const FORBIDDEN: WorkbookActionState = { error: "forbidden" };
+
+async function actionScope(permission: Permission): Promise<TenantContext | WorkbookActionState> {
+  const ctx = await getTenantContext("center");
+  if (requireBranchScope(ctx)) return PICK_BRANCH;
+  if (!ctxCan(ctx, permission)) return FORBIDDEN;
+  return ctx;
+}
+
+function isContext(value: TenantContext | WorkbookActionState): value is TenantContext {
+  return "center" in value;
+}
+
+function revalidateWorkbooks(locale: string, workbookId?: string): void {
+  revalidatePath(`/${locale}/workbooks`);
+  if (workbookId) revalidatePath(`/${locale}/workbooks/${workbookId}`);
+}
+
+/** Y14 — a session's page shows its workbook sales (the receipt, the roster). */
+function revalidateSession(locale: string, sessionId: string | null | undefined): void {
+  if (!sessionId) return;
+  revalidatePath(`/${locale}${ROUTES.centerSession(sessionId)}`);
+  revalidatePath(`/${locale}${ROUTES.centerReception}`);
+}
+
+/** Field-level refusals the writers return, routed to the field they are about. */
+const CONFIG_FIELD: Record<string, string> = {
+  teacherNotFound: "teacherId",
+  classNotFound: "classGroupId",
+  invalidPrice: "price",
+  invalidPercent: "shareValue",
+  invalidAmount: "shareValue",
+  fixedAbovePrice: "shareValue",
+};
+
+function configRefusal(error: string): WorkbookActionState {
+  const field = CONFIG_FIELD[error];
+  return field ? { fieldErrors: { [field]: error } } : { error };
+}
+
+export async function createWorkbookAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookCreateSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, ...input } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    createWorkbook(tx, { ...input, centerId: scope.center.id, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) return configRefusal(result.error);
+  revalidateWorkbooks(locale);
+  return { status: "created", workbookId: result.workbookId };
+}
+
+export async function updateWorkbookAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookUpdateSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, id, ...input } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    updateWorkbook(tx, { ...input, workbookId: id, centerId: scope.center.id, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) return configRefusal(result.error);
+  revalidateWorkbooks(locale, id);
+  return { status: "saved" };
+}
+
+export async function recordWorkbookStockAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookStockSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, kind, quantity, note } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    recordStockMovement(tx, { centerId: scope.center.id, workbookId, kind, quantity, note, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    if (result.error === "notEnoughStock") {
+      return { fieldErrors: { quantity: "notEnoughStock" }, errorValues: { onHand: result.onHand ?? 0 } };
+    }
+    if (result.error === "reasonRequired") return { fieldErrors: { note: "reasonRequired" } };
+    if (result.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "recorded" };
+}
+
+export async function sellWorkbookAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
+  const parsed = workbookSaleSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, quantity, paymentMethodId, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
+    parsed.data;
+
+  if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId });
+
+  const result = await runInTransaction(prisma, (tx) =>
+    sellWorkbook(tx, {
+      centerId: scope.center.id,
+      workbookId,
+      quantity,
+      paymentMethodId,
+      buyer:
+        buyerKind === "student" && studentProfileId
+          ? { kind: "student", studentProfileId }
+          : { kind: "walkIn", name: buyerName },
+      expectedUnitPrice,
+      actorUserId: scope.user.id,
+    }),
+  );
+  if (!result.ok) {
+    if (result.error === "notEnoughStock") {
+      return { fieldErrors: { quantity: "notEnoughStock" }, errorValues: { onHand: result.onHand ?? 0 } };
+    }
+    if (result.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
+    if (result.error === "invalidMethod") return { fieldErrors: { paymentMethodId: "invalidMethod" } };
+    if (result.error === "studentNotFound") return { fieldErrors: { studentProfileId: "studentNotFound" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "sold", saleId: result.sale.id, workbookId };
+}
+
+/**
+ * Y14 (D-Y14 item 3) — "Sell workbook" on a session page: buying without
+ * attending. The session is read through the scoped helper first (the data
+ * window), then sold through the session path — open, today, a workbook the
+ * session offers — with the sale linked to the session, and to the buyer's
+ * roster row when they have one.
+ */
+async function sellAtSession(
+  scope: TenantContext,
+  input: {
+    locale: string;
+    workbookId: string;
+    quantity: number;
+    paymentMethodId: string;
+    buyerKind: "student" | "walkIn";
+    studentProfileId: string | null;
+    buyerName: string | null;
+    expectedUnitPrice: number;
+    sessionId: string;
+  },
+): Promise<WorkbookActionState> {
+  const centerId = scope.center.id;
+  if (!(await scoped(scope).sessions.findById(input.sessionId))) return { error: "sessionNotFound" };
+  const student = input.buyerKind === "student" ? input.studentProfileId : null;
+  if (input.buyerKind === "student" && !student) return { fieldErrors: { studentProfileId: "studentRequired" } };
+  try {
+    const outcome = await runInTransaction(prisma, async (tx) => {
+      const attendee = student
+        ? await tx.sessionAttendee.findFirst({
+            where: { centerId, sessionId: input.sessionId, studentProfileId: student },
+            select: { id: true },
+          })
+        : null;
+      return sellSessionWorkbooksOrThrow(tx, {
+        centerId,
+        sessionId: input.sessionId,
+        purchases: [{ workbookId: input.workbookId, quantity: input.quantity, expectedUnitPrice: input.expectedUnitPrice }],
+        paymentMethodId: input.paymentMethodId,
+        buyer: student ? { kind: "student", studentProfileId: student } : { kind: "walkIn", name: input.buyerName },
+        sessionAttendeeId: attendee?.id ?? null,
+        actorUserId: scope.user.id,
+      });
+    });
+    const short = outcome.outOfStock[0];
+    if (short) return { fieldErrors: { quantity: "notEnoughStock" }, errorValues: { onHand: short.onHand } };
+    const sale = outcome.sales[0];
+    if (!sale) return { error: "failed" };
+    revalidateWorkbooks(input.locale, input.workbookId);
+    revalidateSession(input.locale, input.sessionId);
+    return { status: "sold", saleId: sale.id, workbookId: input.workbookId };
+  } catch (error) {
+    if (!(error instanceof SessionWorkbookRefusal)) throw error;
+    if (error.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
+    if (error.error === "invalidMethod") return { fieldErrors: { paymentMethodId: "invalidMethod" } };
+    if (error.error === "studentNotFound") return { fieldErrors: { studentProfileId: "studentNotFound" } };
+    return { error: error.error };
+  }
+}
+
+/**
+ * Y14 (D-Y14 item 1) — attach a workbook to one session (a one-time or
+ * revision session), or detach it. `workbook.manage`. The session is read
+ * through the scoped helper first (the data window).
+ */
+export async function sessionWorkbookLinkAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = sessionWorkbookLinkSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, sessionId, workbookId, intent } = parsed.data;
+  if (!(await scoped(scope).sessions.findById(sessionId))) return { error: "sessionNotFound" };
+
+  const input = { centerId: scope.center.id, sessionId, workbookId, actorUserId: scope.user.id };
+  const result = await runInTransaction(prisma, (tx) =>
+    intent === "attach" ? attachSessionWorkbook(tx, input) : detachSessionWorkbook(tx, input),
+  );
+  if (!result.ok) return { error: result.error };
+  revalidateSession(locale, sessionId);
+  return { status: intent === "attach" ? "attached" : "detached" };
+}
+
+export async function voidWorkbookSaleAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
+  const parsed = workbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, saleId, reason } = parsed.data;
+
+  // Rule 9: a sale older than the data window is not visible here, so it is
+  // not voidable from here either.
+  const visible = await scoped(scope).workbookSales.findById(saleId);
+  if (!visible) return { error: "notFound" };
+
+  const result = await runInTransaction(prisma, (tx) =>
+    voidWorkbookSale(tx, { centerId: scope.center.id, saleId, reason, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    if (result.error === "reasonRequired") return { fieldErrors: { reason: "required" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, result.workbookId);
+  // Y14 — a sale made at a session leaves that session's receipt and roster too.
+  revalidateSession(locale, visible.sessionId);
+  return { status: "voided" };
+}
+
+export async function payWorkbookTeacherAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
+  const parsed = workbookTeacherPaySchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, kind, amount, note } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    payWorkbookTeacher(tx, { centerId: scope.center.id, workbookId, kind, amount, note, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    if (result.error === "payoutExceedsOwed") {
+      return { fieldErrors: { amount: "payoutExceedsOwed" }, errorValues: { owed: result.owed ?? 0 } };
+    }
+    if (result.error === "invalidAmount") return { fieldErrors: { amount: "invalidAmount" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "paid" };
+}
+
+/**
+ * The Sell dialog's buyer search (docs/04 §11.8): this branch's students by
+ * the same rule the Students list searches with, bounded for a dropdown.
+ * Re-checks `workbook.sell` itself; a pick is re-checked against the branch
+ * by `sellWorkbook` under the lock.
+ */
+export async function searchWorkbookBuyersAction(query: string): Promise<TypeAheadResult[]> {
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return [];
+  const args = parseActionArgs(searchArgs, [query]);
+  if (!args) return [];
+  const [trimmed] = args;
+  if (trimmed.length < 2) return [];
+  const rows = await scoped(scope).students.search({ where: studentSearchWhere(trimmed), take: 8 });
+  return rows.map((row) => ({
+    id: row.id,
+    primary: fullName(localName(row, row.user)),
+    secondary: row.studentCode,
+    href: ROUTES.centerStudent(row.id),
+  }));
+}

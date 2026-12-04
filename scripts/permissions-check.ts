@@ -38,15 +38,32 @@
  *     manager, receptionist, accountant and teacher exactly their expected nav
  *     items, computed through the shell's own functions; and every nav item
  *     shows on the permission its page asserts.
+ *  9. (Y2, D-Y02) Removing a former staff member: refused for a non-owner,
+ *     for an active member, for one's own row and for the last Owner; a
+ *     removed member reads nothing and is in no staff read (the CHECK refuses
+ *     an active removed row); their branch grants go; a re-invite reactivates
+ *     the same row; and every access change writes an ACCESS_CHANGED notice
+ *     per branch whose reach changed (ids and a closed list only).
  *  8. (U5, replacing F1's owner self-serve) No centre role can create a
  *     branch: `organization.branch.create` is gone from the catalogue, no
  *     permission any role can hold (every matrix cell open) is a branch
  *     action, Settings → Branches does not exist; and every branch is created
  *     through the one `provisionBranch` (the platform admin's paths).
+ * 10. (Y20, D-Y20) Support mode: the support relation is an OWNER with no
+ *     Membership at exactly one branch, so its context holds every centre
+ *     action an Owner holds (and nothing platform-wide); it is the admin's only
+ *     relation while the session lives; and money writes are refused — a real
+ *     money writer (`payWorkbookTeacher`) by direct call is rolled back with
+ *     supportReadOnlyMoney, while the branch's own Owner's goes through — and
+ *     every centre money action refuses before writing.
  *
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
+import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { withAccessNotices } from "../lib/db/access-notices.ts";
+import { acceptInvitationMembership, removeStaffMembership } from "../lib/db/staff-membership.ts";
+import { staffMembershipFilter } from "../lib/db/staff-filter.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type Role } from "@prisma/client";
@@ -72,8 +89,8 @@ import {
   hasFullBaseline,
   provisionCenterBaseline,
 } from "../lib/db/provision.ts";
-import { CENTER_NAV, TEACHER_NAV, navForExperience } from "../components/shell/nav.ts";
-import { EXPECTED_ASSISTANT_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
+import { CENTER_NAV, TEACHER_NAV, navForExperience, withoutEmptyWorkbooks } from "../components/shell/nav.ts";
+import { EXPECTED_ASSISTANT_NAV, EXPECTED_CENTER_NAV, EXPECTED_TEACHER_NAV } from "./lib/expected-nav.ts";
 import { pageGateFor } from "./lib/nav-gates.ts";
 import {
   grantMembershipBranch,
@@ -83,6 +100,8 @@ import {
   savePermissionGrants,
 } from "../lib/db/permissions.ts";
 import { readSource } from "./lib/source.ts";
+import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } from "../lib/db/support-sessions.ts";
+import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
 
 const prisma = await gatePrisma();
 
@@ -109,6 +128,11 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y2: part 9 writes audit rows (append-only — the maintenance opt-in).
+  const centres = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B] } }, select: { id: true } });
+  if (centres.length > 0) await deleteAuditRows(prisma, { centerId: { in: centres.map((centre) => centre.id) } });
+  // Y20: a support session restricts its branch and admin from going.
+  await prisma.supportSession.deleteMany({ where: { admin: { email: { startsWith: "permissions-check-" } } } });
   await prisma.center.deleteMany({
     where: { slug: { in: [SLUG_A, SLUG_B, SLUG_P1_ADMIN, SLUG_P1_SEED, SLUG_P1_BARE] } },
   });
@@ -321,8 +345,358 @@ async function main() {
     (afterRevoke.get(managerHome.id) ?? []).length === 0,
   );
 
+  await checkStaffRemoval(centerA.id, centerB.id);
+
   await checkProvisioningBaseline();
   checkBranchCreatePermission();
+  checkDiscountPermissions();
+  checkWorkbookPermissions();
+  await checkSupportMode(centerA.id, centerB.id);
+}
+
+// ── 10. Y20 (D-Y20): support mode — OWNER-equivalent at one branch, money refused ──
+
+async function checkSupportMode(centerId: string, otherCenterId: string) {
+  console.log("\nY20 — support mode is an OWNER at one branch, with money read-only (D-Y20)");
+  const tenant = readSource(join(ROOT, "lib/auth/tenant.ts"));
+  const relationFn = tenant.slice(tenant.indexOf("function supportRelation("), tenant.indexOf("function supportRelation(") + 400);
+  check("The support relation is an OWNER with no Membership row and no student profile, at the session's one branch",
+    /center: session\.center,/.test(relationFn) && /memberships: \[\],/.test(relationFn) && /studentProfile: null,/.test(relationFn) && /roles: \["OWNER"\],/.test(relationFn));
+  const relations = tenant.slice(tenant.indexOf("export const getUserCenterRelations"), tenant.indexOf("export const getLiveSupport"));
+  check("While a support session lives it is the admin's ONLY relation (no other branch resolves)",
+    /if \(support\) return \[supportRelation\(support\)\];/.test(relations) && /current\.isPlatformAdmin/.test(relations));
+  const context = tenant.slice(tenant.indexOf("export const getTenantContext"), tenant.indexOf("export const getTeacherContexts"));
+  check("getTenantContext uses the support relation whatever the active-branch cookie says",
+    context.indexOf("item.support") > -1 && context.indexOf("item.support") < context.indexOf("getActiveCenterId()"));
+  const build = tenant.slice(tenant.indexOf("async function buildContext("), tenant.indexOf("export const getTenantContext"));
+  check("A support context carries the session and reads as the branch's Owner does (isPlatformAdmin false)",
+    /isPlatformAdmin: relation\.support \? false : user\.isPlatformAdmin/.test(build) && /support: relation\.support \?\? null/.test(build));
+
+  // OWNER-equivalent: the role the context resolves holds what an Owner holds.
+  // SEC-45: OWNER holds every non-platform action whatever rows exist — none here.
+  const ownerGrants: PermissionGrants = {};
+  const notHeld = PERMISSIONS.filter((permission) => permission !== "platform.manage" && !can("OWNER", permission, ownerGrants));
+  check("The support role (OWNER) holds every centre action", notHeld.length === 0, notHeld.join(", "));
+  check("…and nothing platform-wide (platform.manage stays the admin console's)", !can("OWNER", "platform.manage", ownerGrants));
+
+  // Money writes are refused — a real writer, by direct call.
+  const admin = await prisma.user.create({
+    data: { firstName: "Support", lastName: "Admin", email: "permissions-check-y20-admin@kayedu.test", locale: "en", isPlatformAdmin: true },
+  });
+  const owner = await prisma.user.create({ data: { firstName: "Own", lastName: "Er", email: "permissions-check-y20-owner@kayedu.test", locale: "en" } });
+  await prisma.membership.create({ data: scopedData(centerId, { userId: owner.id, role: "OWNER" as Role, joinedAt: new Date() }) });
+  const { user: teacher } = await makeTeacher(centerId, "permissions-check-y20-teacher@kayedu.test", "Y20");
+  const workbook = await prisma.$transaction((tx) =>
+    createWorkbook(tx, {
+      centerId,
+      teacherId: teacher.id,
+      actorUserId: owner.id,
+      title: "Y20 workbook",
+      price: 5000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 10,
+      classGroupId: null,
+    }),
+  );
+  check("Fixture: a workbook to pay its teacher for", workbook.ok);
+  if (!workbook.ok) return;
+  const started = await startSupportSession(prisma, { actorUserId: admin.id, centerId, reason: "Permissions check" });
+  check("Fixture: the admin opens the branch as support", started.ok);
+  const pay = (actorUserId: string) =>
+    prisma.$transaction((tx) =>
+      payWorkbookTeacher(tx, { centerId, workbookId: workbook.workbookId, kind: "ADVANCE", amount: 1000, note: null, actorUserId }),
+    );
+  let refusal: unknown = null;
+  try {
+    await pay(admin.id);
+  } catch (error) {
+    refusal = error;
+  }
+  check("A money write by the support admin is refused in the data layer (supportReadOnlyMoney)", isSupportReadOnlyMoneyError(refusal), String(refusal));
+  check("…and rolled back: no teacher payment was kept",
+    (await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: workbook.workbookId } })) === 0);
+  const ownerPaid = await pay(owner.id);
+  check("The branch's own Owner pays as before", ownerPaid.ok);
+  const otherBranch = await prisma.$transaction((tx) =>
+    payWorkbookTeacher(tx, { centerId: otherCenterId, workbookId: workbook.workbookId, kind: "ADVANCE", amount: 1000, note: null, actorUserId: admin.id }),
+  );
+  check("The same workbook is not found from another branch (centerId isolation unchanged)", !otherBranch.ok && otherBranch.error === "notFound");
+  await endSupportSession(prisma, { actorUserId: admin.id, reason: "EXIT" });
+
+  // Every centre money action refuses before writing, with the message the screen shows.
+  const moneyActions: Record<string, string[]> = {
+    "app/[locale]/(center)/sessions/actions.ts": ["setAttendanceAction", "recordPaymentAction", "setSessionDiscountAction", "voidPaymentAction", "refundPaymentAction"],
+    "app/[locale]/(center)/reception/actions.ts": ["checkInAction"],
+    "app/[locale]/(center)/settlements/actions.ts": [
+      "createSessionSettlementAction",
+      "payAllForTeacherAction",
+      "createPeriodSettlementAction",
+      "approveSettlementAction",
+      "paySettlementAction",
+      "cancelSettlementAction",
+    ],
+    "app/[locale]/(center)/expenses/actions.ts": ["createExpenseAction", "voidExpenseAction"],
+    "app/[locale]/(center)/workbooks/actions.ts": ["sellWorkbookAction", "voidWorkbookSaleAction", "payWorkbookTeacherAction"],
+  };
+  for (const [file, names] of Object.entries(moneyActions)) {
+    const source = readSource(join(ROOT, file));
+    for (const name of names) {
+      const start = source.indexOf(`export async function ${name}(`);
+      const end = source.indexOf("\nexport ", start + 10);
+      const body = source.slice(start, end === -1 ? undefined : end);
+      const refusal = body.indexOf("return SUPPORT_READ_ONLY_MONEY");
+      const firstWrite = body.search(/\$transaction|runInTransaction\(/);
+      check(`${name} refuses supportReadOnlyMoney before any write`, start > -1 && refusal > -1 && (firstWrite === -1 || refusal < firstWrite));
+    }
+  }
+}
+
+// ── 9. Y2: removing a former staff member, and the access notices ─────────
+
+/** A staff member for part 9 — the user and the membership row. */
+async function y2Member(centerId: string, tag: string, role: Role) {
+  const user = await prisma.user.create({
+    data: { firstName: tag, lastName: role, email: `permissions-check-${tag}@kayedu.test`, locale: "en" },
+  });
+  const membership = await prisma.membership.create({
+    data: scopedData(centerId, { userId: user.id, role, joinedAt: new Date(), firstName: tag, lastName: role }),
+  });
+  return { user, membership };
+}
+
+async function checkStaffRemoval(centerAId: string, centerBId: string) {
+  console.log("\n9. Remove a staff member, and ACCESS_CHANGED (Y2)");
+  const owner = await y2Member(centerAId, "y2-owner", "OWNER");
+  const manager = await y2Member(centerAId, "y2-manager", "MANAGER");
+  const target = await y2Member(centerAId, "y2-target", "RECEPTIONIST");
+  await grantMembershipBranch(prisma, target.membership.id, centerBId, owner.user.id);
+
+  // The actor's own resolution, as the app's `ctxCan` would answer it.
+  const actorCan = async (centerId: string, role: Role) => {
+    const grants = await loadPermissionGrants(prisma, centerId, role);
+    return (permission: Permission) => can(role, permission, grants);
+  };
+  const ownerCan = await actorCan(centerAId, "OWNER");
+  const managerCan = await actorCan(centerAId, "MANAGER");
+  const remove = (membershipId: string, actorUserId: string, permit: (permission: Permission) => boolean, centerId = centerAId) =>
+    removeStaffMembership(prisma, { centerId, membershipId, actorUserId, can: permit });
+
+  const byManager = await remove(target.membership.id, manager.user.id, managerCan);
+  check("Remove is refused for a non-owner (membership.role.assign is OWNER-only)", !byManager.ok && byManager.error === "forbidden");
+  const whileActive = await remove(target.membership.id, owner.user.id, ownerCan);
+  check("Remove is refused for an active member — deactivate first", !whileActive.ok && whileActive.error === "removeActive");
+  const self = await remove(owner.membership.id, owner.user.id, ownerCan);
+  check("Nobody removes their own row", !self.ok && self.error === "selfEdit");
+
+  // Deactivating through the notice writer: the person hears it, for both branches they reached.
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, target.user.id, () =>
+      tx.membership.updateMany({ where: scopedWhere(centerAId, { id: target.membership.id }), data: { active: false } }),
+    ),
+  );
+  const offNotices = await prisma.notification.findMany({ where: { userId: target.user.id, kind: "ACCESS_CHANGED" } });
+  check(
+    "Deactivating writes ACCESS_CHANGED 'removed' for every branch they reached (home + granted)",
+    offNotices.length === 2 &&
+      offNotices.every((row) => (row.payload as { access?: string }).access === "removed") &&
+      new Set(offNotices.map((row) => row.centerId)).size === 2 &&
+      offNotices.every((row) => (row.payload as { centerId?: string }).centerId === row.centerId),
+    JSON.stringify(offNotices.map((row) => row.payload)),
+  );
+
+  const removed = await remove(target.membership.id, owner.user.id, ownerCan);
+  const removedRow = await prisma.membership.findUniqueOrThrow({ where: { id: target.membership.id } });
+  const grantsLeft = await prisma.membershipBranchGrant.count({ where: { membershipId: target.membership.id } });
+  const removeAudit = await prisma.auditLog.findMany({ where: { action: "membership.remove", entityId: target.membership.id } });
+  check(
+    "An Owner removes a deactivated member: removedAt/removedBy set, the row kept, its branch grants gone",
+    removed.ok && removedRow.removedAt !== null && removedRow.removedBy === owner.user.id && !removedRow.active && grantsLeft === 0,
+  );
+  check(
+    "membership.remove is audited once, with ids only",
+    removeAudit.length === 1 && removeAudit[0].actorUserId === owner.user.id && !JSON.stringify(removeAudit[0]).includes("@"),
+  );
+  const again = await remove(target.membership.id, owner.user.id, ownerCan);
+  check("A removed row is not found to a second Remove", !again.ok && again.error === "notFound");
+
+  const staffRead = await prisma.membership.findMany({ where: scopedWhere(centerAId, staffMembershipFilter()) });
+  const staffCount = await prisma.membership.count({ where: scopedWhere(centerAId, staffMembershipFilter()) });
+  check(
+    "The staff list (Users & roles) no longer lists the removed member; the others stay",
+    !staffRead.some((row) => row.id === target.membership.id) &&
+      staffRead.some((row) => row.id === owner.membership.id) &&
+      staffRead.some((row) => row.id === manager.membership.id) &&
+      staffCount === staffRead.length,
+  );
+  const removedRelations = await resolveCenterRelations(prisma, target.user.id);
+  check("A removed member reads nothing: no relation at the branch or the one it was granted", removedRelations.length === 0);
+  const reactivateRefused = await prisma.membership
+    .update({ where: { id: target.membership.id }, data: { active: true } })
+    .then(() => false, () => true);
+  check("The database refuses an active removed row (Membership_removed_inactive_check)", reactivateRefused);
+
+  // The last Owner: branch B's only Owner row is inactive; the actor reaches B as A's Owner.
+  const lastOwner = await y2Member(centerBId, "y2-last-owner", "OWNER");
+  await prisma.membership.update({ where: { id: lastOwner.membership.id }, data: { active: false } });
+  const lastRefused = await remove(lastOwner.membership.id, owner.user.id, await actorCan(centerBId, "OWNER"), centerBId);
+  check("Remove is refused for the branch's last Owner", !lastRefused.ok && lastRefused.error === "lastOwner");
+  const otherOwner = await y2Member(centerAId, "y2-other-owner", "OWNER");
+  await prisma.membership.update({ where: { id: otherOwner.membership.id }, data: { active: false } });
+  const ownerByOwner = await remove(otherOwner.membership.id, owner.user.id, ownerCan);
+  check("An Owner removes another (deactivated) Owner while an active Owner remains", ownerByOwner.ok);
+
+  // A re-invite: accepting reuses the same row — reactivated, no longer removed.
+  const back = await prisma.$transaction((tx) =>
+    acceptInvitationMembership(tx.membership, { userId: target.user.id, centerId: centerAId, role: "RECEPTIONIST" }),
+  );
+  const listedAgain = await prisma.membership.findMany({ where: scopedWhere(centerAId, staffMembershipFilter({ id: back.id })) });
+  const backRelations = await resolveCenterRelations(prisma, target.user.id);
+  check(
+    "A re-invite reactivates the same row: active, removedAt and removedBy cleared, listed again (the unique stays)",
+    back.id === target.membership.id &&
+      back.active &&
+      back.removedAt === null &&
+      back.removedBy === null &&
+      listedAgain.length === 1 &&
+      backRelations.some((relation) => relation.center.id === centerAId) &&
+      !backRelations.some((relation) => relation.center.id === centerBId),
+  );
+
+  // A role change writes the new role, and a change that alters no reach writes nothing.
+  await prisma.$transaction((tx) =>
+    withAccessNotices(tx, manager.user.id, () =>
+      tx.membership.updateMany({ where: scopedWhere(centerAId, { id: manager.membership.id }), data: { role: "RECEPTIONIST" } }),
+    ),
+  );
+  const demoted = await prisma.notification.findMany({ where: { userId: manager.user.id, kind: "ACCESS_CHANGED" } });
+  await prisma.$transaction((tx) => withAccessNotices(tx, manager.user.id, async () => undefined));
+  const unchanged = await prisma.notification.count({ where: { userId: manager.user.id, kind: "ACCESS_CHANGED" } });
+  check(
+    "A demotion writes one ACCESS_CHANGED with the new role; no change, no notice",
+    demoted.length === 1 &&
+      demoted[0].centerId === centerAId &&
+      (demoted[0].payload as { access?: string }).access === "RECEPTIONIST" &&
+      unchanged === 1,
+  );
+}
+
+// ── Y11 (D-Y11 item 7): the two discount actions ──────────────────────────────
+
+function checkDiscountPermissions() {
+  console.log("");
+  console.log("Y11 — payment.discount and session.discount");
+  check(
+    "Both actions are in the catalogue",
+    PERMISSIONS.includes("payment.discount") && PERMISSIONS.includes("session.discount"),
+  );
+  check(
+    "OWNER and MANAGER hold both in the provisioning baseline",
+    (["OWNER", "MANAGER"] as const).every(
+      (role) => DEFAULT_ROLE_GRANTS[role].includes("payment.discount") && DEFAULT_ROLE_GRANTS[role].includes("session.discount"),
+    ),
+  );
+  check(
+    "RECEPTIONIST and ACCOUNTANT hold neither by default",
+    (["RECEPTIONIST", "ACCOUNTANT"] as const).every(
+      (role) => !DEFAULT_ROLE_GRANTS[role].includes("payment.discount") && !DEFAULT_ROLE_GRANTS[role].includes("session.discount"),
+    ),
+  );
+  check(
+    "RECEPTIONIST can be granted payment.discount (an editable matrix cell that takes effect once stored)",
+    editableActionsFor("RECEPTIONIST").includes("payment.discount") &&
+      can("RECEPTIONIST", "payment.discount", { "payment.discount": true }) &&
+      !can("RECEPTIONIST", "payment.discount", {}),
+  );
+  check(
+    "TEACHER never sets a discount: both are above the ceiling, even with a stray stored row",
+    !can("TEACHER", "payment.discount", { "payment.discount": true }) &&
+      !can("TEACHER", "session.discount", { "session.discount": true }) &&
+      !editableActionsFor("TEACHER").includes("payment.discount") &&
+      !editableActionsFor("TEACHER").includes("session.discount") &&
+      !DEFAULT_ROLE_GRANTS.TEACHER.includes("payment.discount"),
+  );
+  check(
+    "OWNER holds both with zero stored rows",
+    can("OWNER", "payment.discount", {}) && can("OWNER", "session.discount", {}),
+  );
+  const migration = readSource(join(ROOT, "prisma", "migrations", "20261201090000_y11_discounts", "migration.sql"));
+  check(
+    "The Y11 migration backfills OWNER and MANAGER rows for both actions on every BRANCH centre, keeping a centre's own row (static)",
+    /'payment\.discount'/.test(migration) && /'session\.discount'/.test(migration) &&
+      /\('OWNER'\), \('MANAGER'\)/.test(migration) && /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration),
+  );
+  const actions = readSource(join(ROOT, "app", "[locale]", "(center)", "sessions", "actions.ts"));
+  const reception = readSource(join(ROOT, "app", "[locale]", "(center)", "reception", "actions.ts"));
+  check(
+    "Every discount write checks its action server-side: the roster's payment, the desk's check-in, the session-wide set/clear (static)",
+    /discountNeedsPermission\(discount\.choice\) && !ctxCan\(ctx, "payment\.discount"\)/.test(actions) &&
+      /discountNeedsPermission\(discount\) && !ctxCan\(ctx, "payment\.discount"\)/.test(reception) &&
+      /if \(!ctxCan\(ctx, "session\.discount"\)\) return FORBIDDEN;/.test(actions),
+  );
+}
+
+// ── Y13 (D-Y13 item 2): the four workbook actions ───────────────────────────
+
+function checkWorkbookPermissions() {
+  console.log("");
+  console.log("Y13 — workbook.view, workbook.manage, workbook.sell, workbook.own.view");
+  const actions = ["workbook.view", "workbook.manage", "workbook.sell", "workbook.own.view"] as const;
+  check("All four are in the catalogue", actions.every((action) => PERMISSIONS.includes(action)));
+  // The baseline counts, per action (Y13 OLD -> NEW: the baseline grew by these 10 rows).
+  const holders = (action: Permission) =>
+    (Object.keys(DEFAULT_ROLE_GRANTS) as Role[]).filter((role) => DEFAULT_ROLE_GRANTS[role].includes(action)).sort();
+  check(
+    "Baseline: view = OWNER, MANAGER, RECEPTIONIST, ACCOUNTANT; manage = OWNER, MANAGER; sell = OWNER, MANAGER, RECEPTIONIST; own.view = TEACHER",
+    holders("workbook.view").join() === "ACCOUNTANT,MANAGER,OWNER,RECEPTIONIST" &&
+      holders("workbook.manage").join() === "MANAGER,OWNER" &&
+      holders("workbook.sell").join() === "MANAGER,OWNER,RECEPTIONIST" &&
+      holders("workbook.own.view").join() === "TEACHER",
+    actions.map((action) => `${action}: ${holders(action).join("/")}`).join("; "),
+  );
+  check(
+    "ACCOUNTANT can be granted workbook.manage (an editable cell, off by default)",
+    editableActionsFor("ACCOUNTANT").includes("workbook.manage") &&
+      can("ACCOUNTANT", "workbook.manage", { "workbook.manage": true }) &&
+      !can("ACCOUNTANT", "workbook.manage", {}),
+  );
+  check(
+    "TEACHER never holds the centre's workbook actions, even with a stray stored row",
+    (["workbook.view", "workbook.manage", "workbook.sell"] as const).every(
+      (action) => !can("TEACHER", action, { [action]: true }) && !editableActionsFor("TEACHER").includes(action),
+    ),
+  );
+  check(
+    "workbook.own.view is the teacher's cell only: Owner-switchable for TEACHER, above every staff role's ceiling",
+    editableActionsFor("TEACHER").includes("workbook.own.view") &&
+      !can("TEACHER", "workbook.own.view", { "workbook.own.view": false }) &&
+      (["MANAGER", "RECEPTIONIST", "ACCOUNTANT"] as const).every(
+        (role) => !can(role, "workbook.own.view", { "workbook.own.view": true }) && !editableActionsFor(role).includes("workbook.own.view"),
+      ),
+  );
+  const migration = readSource(join(ROOT, "prisma", "migrations", "20261201120000_y13_workbooks", "migration.sql"));
+  check(
+    "The Y13 migration backfills every baseline row of the four actions on every BRANCH centre, keeping a centre's own row (static)",
+    [
+      "('OWNER', 'workbook.view')", "('MANAGER', 'workbook.view')", "('RECEPTIONIST', 'workbook.view')", "('ACCOUNTANT', 'workbook.view')",
+      "('OWNER', 'workbook.manage')", "('MANAGER', 'workbook.manage')",
+      "('OWNER', 'workbook.sell')", "('MANAGER', 'workbook.sell')", "('RECEPTIONIST', 'workbook.sell')",
+      "('TEACHER', 'workbook.own.view')",
+    ].every((row) => migration.includes(row)) &&
+      !migration.includes("('ACCOUNTANT', 'workbook.manage')") &&
+      /c\."kind" = 'BRANCH'/.test(migration) &&
+      /ON CONFLICT \("centerId", "role", "action"\) DO NOTHING/.test(migration),
+  );
+  check(
+    "Nav: centre Workbooks shows on workbook.view (Money group); teacher Workbooks on workbook.own.view",
+    CENTER_NAV.some((def) => def.labelKey === "workbooks" && def.permission === "workbook.view" && def.group === "money") &&
+      TEACHER_NAV.some((def) => def.labelKey === "workbooks" && def.permission === "workbook.own.view"),
+  );
+  check(
+    "The teacher's Workbooks item is hidden for a teacher with no workbook, kept for one with (withoutEmptyWorkbooks)",
+    !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "workbooks") &&
+      withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "workbooks"),
+  );
 }
 
 // ── 8. U5: no centre role holds any branch action (replaces F1's owner self-serve) ──
@@ -403,13 +777,12 @@ function checkBranchCreatePermission() {
 
 // ── 7. P1: the provisioning baseline and the nav it unlocks ─────────────────
 
-/** What each role is meant to see in the sidebar of a centre that works. */
-const EXPECTED_NAV: Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]> = {
-  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "audit", "settings"],
-  RECEPTIONIST: ["dashboard", "reception", "sessions", "students"],
-  ACCOUNTANT: ["dashboard", "analytics", "expenses"],
-};
+/**
+ * What each role is meant to see in the sidebar of a centre that works — the
+ * shared hand-written oracle (scripts/lib/expected-nav.ts). Y13 OLD -> NEW
+ * (allowed): the list moved there and gained "workbooks" for all four roles.
+ */
+const EXPECTED_NAV: Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]> = EXPECTED_CENTER_NAV;
 
 async function navFor(centerId: string, userId: string, role: Role): Promise<string[]> {
   const relations = await resolveCenterRelations(prisma, userId);

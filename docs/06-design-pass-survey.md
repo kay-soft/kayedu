@@ -81,10 +81,22 @@ Branch cards had hover but **no selected state** — the branch you are already 
 **W8b:** a pending workspace invitation (D-W39) shows as a card above the choices — an amber-tinted `article` with an Invitation badge, "<teacher> invited you to their private classes in “<workspace>”", one line of what Confirm does, and **Cancel** (outline) / **Confirm** (primary), 44px, full width and stacked below `sm`; Cancel turns the card into a one-line "You declined…" status in place, Confirm opens the student calendar. While one is pending the hub no longer skips straight to a single experience.
 **W10:** a last choice card, **Join a private class** ("Have a code from a teacher? Enter it here"), in the idle choice style with a graduation-cap mark and the chevron, opening `/workspace-join` (D-W43).
 
+## Restricted (route group `(restricted)`, Y19)
+
+Both pages render in the signed-out frame (`AuthFrame`) with the language toggle only; `AuthCard` carries the heading, so they are `PageHeader`-exempt like the auth screens (`check:design`). The group has its own `error.tsx` and `not-found.tsx`.
+
+### `app/[locale]/(restricted)/account-suspended/page.tsx` — **Y19 (new)**
+"Your account is suspended": the reason in a red block with a `Ban` icon, "Contact KayEdu…", and an outline full-width **Sign out**. One column at every width, 44px. `04-design-system.md` §11.50.
+
+### `app/[locale]/(restricted)/change-password/page.tsx` — **Y19 (new)**
+"Choose a new password": `NewPasswordField` with its live checklist, a confirm field (kept form), **Save and continue** full width and a ghost **Sign out**. One column, 44px. §11.50.
+
 ## Account (every experience)
 
 ### `app/[locale]/account/page.tsx`
 **F2 (new).** Account settings, reached from the user menu (and the branch hub) by every signed-in role, rendered inside the shell of the experience it was opened from (`?from=`). `PageHeader`, then two `PageSection`s: **Profile** — one card (first/last name side by side from `sm`, contact phone LTR with its hint, preferred-language `Select`) and, below it, one read-only card per branch record ("How {branch} has you on file": role, local name, phone, "Ask the branch to update this"), two columns from `md`; **Sign-in & security** — Email and Password cards, side by side from `lg`, stacked below. Email shows the current address LTR and is read-only with an info notice until the override or confirmation is on. Password uses `PasswordField` ×3 and a `Checkbox` "Sign out other devices", ticked by default, in a 44px label row. Two named extension points between the sections render nothing until F3/F4 fill them.
+
+**Y4 (density, docs/04 §15):** the page is `dense` and every section is a **grid of cards** — two columns from `lg`, three from `xl`. Profile: *Your details* takes two cells (first + last name, then contact phone + preferred language, paired by the card's own width), the Y3 *Default view* card and each branch's record fill the rest; Sign-in & security: Email, Password and Other devices side by side from `xl`; Study details, Teacher portal and Premium are one cell each instead of a full-width row. At 375px every card stacks.
 
 **F4 (new section):** Account → **Study details** (a `PageSection` between Profile and Family, only for a student account): one card with the education-system → grade picker, a muted note that a branch's record is never changed, and **Save**.
 
@@ -107,10 +119,10 @@ Empty state: icon + title + hint but **no action**; Approve/Decline buttons were
 ### `app/[locale]/(center)/students/page.tsx`
 Header, filter, list and empty states already on the shared parts; hand-copied list-header row. **R10a:** `ListHeader`.
 
-**F4:** the Promote card is gone — a **Promote students** button joins Add student in the header (stacked on a phone); an amber **undo banner** names the latest promotion while it can be undone; a **Grade differs from account** pill filter sits beside the search (`SoftLink`, 44px).
+**F4:** the Promote card is gone — a **Promote students** button joins Add student in the header (stacked on a phone); an amber **undo banner** names the latest promotion while it can be undone; a **Grade differs from account** pill filter sits beside the search (`SoftLink`, 44px). *Y7: the chip moved to the header beside Promote students, with its count; Status and Grade filters sit under the search (a sheet on a phone).*
 
 ### `app/[locale]/(center)/students/promote/page.tsx`
-**F4 (new).** Promote students (docs/04 §11.23): `PageHeader` with a back link; **Choose the grades** (From, To and Preview in one `FilterBar`; nothing pre-selected for To); **Preview** (search, Select all / none, a ≥56px checkbox row per student with the code, name, an amber "Account says" badge and "Enrolment is kept", one confirm button that names the count); **Promotion history** (a bordered row per batch with an **Undo** on the latest open one). Stacked below `md`.
+**F4 (new).** Promote students (docs/04 §11.23): `PageHeader` with a back link; **Choose the grades** (From, To and Preview in one `FilterBar`; nothing pre-selected for To); *Y7: To is From's next grade, read-only, and the confirm opens a dialog with "I've checked this list" — docs/04 §11.23;* **Preview** (search, Select all / none, a ≥56px checkbox row per student with the code, name, an amber "Account says" badge and "Enrolment is kept", one confirm button that names the count); **Promotion history** (a bordered row per batch with an **Undo** on the latest open one). Stacked below `md`.
 
 ### `app/[locale]/(center)/teachers/page.tsx`
 As students. **R10a:** `ListHeader`.
@@ -131,6 +143,14 @@ Red "Total" KPI border (money going out is not an error); the date filter sat in
 **SEC-2b (D-12, D-16):** a DRAFT gets a ghost "Cancel draft" beside Approve; CANCELLED has a red badge; a settlement the viewer created (and the viewer is not an OWNER) shows no Approve/Mark-paid buttons, only a muted line saying another manager or the owner must do it.
 "No teachers" was a bare muted sentence in a card. **R10a:** compact `EmptyState`.
 
+**Y12 (D-Y12) — the day view.** `PageHeader`, then one filter card (the shared date filter with this page's presets — Today, Yesterday, Last 7 / 30 days — the Teacher select and the **Not settled only** switch). In the `ResultsRegion`: three `StatCard`s (closed sessions, paid to teachers, not settled yet), then a card per day (or, with Not settled only, per teacher with **Pay all for <teacher>** in its header). Each session is a ledger row from `lg` (who and when · attended · collected · discounts · branch share · teacher share · status and action) and a stacked card below it; live and upcoming sessions are muted. **Older settlements** (legacy drafts and approved rows with their actions; paid periods in a `<details>`) closes the page while it has anything. The period form and the register are gone. docs/04 §11.43.
+
+### `app/[locale]/(center)/workbooks/page.tsx` — **Y13 (new)**
+The workbooks list: `PageHeader` with New workbook (`workbook.manage`), one filter card (Teacher, Class, Status), three `StatCard`s, and the list — a stacked card below `lg`, a ledger row from `lg` (eight figures), with the position badge. docs/04 §11.44.
+
+### `app/[locale]/(center)/workbooks/[id]/page.tsx` — **Y13 (new)**
+One workbook: `PageHeader` (Edit, Sell), the stat cards, then Details, Stock (Receive / Return / Adjust), Sales (receipt link, Void) and Teacher payments (Pay teacher) as `PageSection`s; every dialog is the shared `DialogShell`. docs/04 §11.44.
+
 ### `app/[locale]/(center)/refunds/page.tsx`
 Consistent (PageHeader, card, empty state, bordered rows). No change.
 
@@ -141,7 +161,7 @@ Consistent (PageHeader, card, empty state, bordered rows). No change.
 Page chrome already on the shared parts. Its "Recent check-ins" panel showed a bare muted sentence when empty. **R10a:** compact `EmptyState` there (`recent-check-ins.tsx`). Filter chips already use the single brand selected state.
 
 ### `app/[locale]/(center)/settings/page.tsx` (General)
-Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar.
+Section header under the settings layout's `PageHeader`; consistent. No change. **W7b:** a card **Teacher assistants** after Public listing — one `ToggleRow` "Allow teacher assistants" with its hint, saved by the same Save bar. **Y5:** that card is gone (the switch moved to `/admin/centers/[id]`); *Scheduling conflicts* is a **Warn · Block** segmented control with a one-paragraph explanation under it (docs/04 §11.12).
 
 **DES:** the result is said once, in the sticky save bar — no second toast; client validation with the action's schema and an error summary (docs/04 §14.2, §14.8).
 
@@ -179,6 +199,8 @@ Hand-copied list header. **R10a:** `ListHeader`. **T1:** the members list is the
 ### `app/[locale]/(center)/classes/[id]/page.tsx` — **R10b**
 *Wrong now (at `ea7f645`):* the header's action slot is a loose flex row holding the Edit dialog button, an Active badge and the "All classes" link — three different heights and three different jobs, so the one verb on the page does not read as an action bar. The body is `xl:grid-cols-2` over a `display: contents` wrapper, so three cards of very different heights (key facts, the weekly-schedule builder, sessions) are dealt into two columns by the browser: the schedule builder is a tall card beside a 3-row facts card, leaving a blank block under it. Below `xl` (1024–1279px — a laptop with the sidebar open) it is a single column of full-width, mostly-empty cards. The roster, the most-used part of the page, is a full-width card *below* both. There is no upcoming-sessions list and no centre-cut figure on the page today, and the kept-sessions warning is buried inside the "Sessions" card.
 **R10b:** header with the period and rooms and **Edit class** as its action bar; the kept-sessions warning is a full-width amber panel directly under the header; `DetailLayout` — schedule and roster in `main`, Key facts and Sessions in a sticky `side` (the roster is no longer a separate full-width row). Not added: an upcoming-sessions list and a requests/approvals card (no such data on the page today — see the R10b entry in 03).
+
+**Y4 (density, §15):** `DetailLayout split="xl"` — the two columns start at 1280px, and between 1024 and 1279px (a 1280px screen at 125% zoom) the side cards sit under the schedule and roster in a two-up grid, so nothing is squeezed to ~230px. The weekly-schedule row (and the add-slot row) lays out by the card's own width: day, the two times and Save on one line from 36rem, otherwise day and times on their own rows with Save under them — the end edge is no longer cut off by the card's `overflow-hidden`. `DetailRow` stacks label over value in a narrow card. New class / Edit class are the only `wide` dialogs (*Teacher & rooms* beside *Class period*; *Pricing*, *Attendance & joining* full width).
 
 ### `app/[locale]/(center)/sessions/[id]/page.tsx` — **R10b**
 *Wrong now (at `ea7f645`):* the session's verbs (Reschedule · Edit rooms · Cancel · Delete) are in an `ActionBar` **at the bottom of the side column's facts card** — below the date/time/room/seats/price rows, far from the title and, on a phone, below the entire roster. The header's own action slot holds only badges and the "All sessions" link, in a loose row. End session is a separate strip between header and body, with its hint left and the button right, in its own bordered box. The two columns are `3fr/2fr` from `xl` only; the receipt card moves above/below the facts card depending on `closed`, so the side column's order changes with state. The roster card is tall while the side stack has no matching rhythm (facts card is short, receipt card is long) — the columns end at unrelated heights. The closed banner is correct (R2) and stays.
@@ -222,6 +244,8 @@ The teacher's month calendar on the shared `SessionCalendar` (docs/04 §11.28): 
 ### `app/[locale]/(teacher)/teacher/profile/page.tsx` — **U9 (new)**
 The teacher's own picture and their classes' covers. A `PageSection` of one card per branch in view (the teacher's `PersonAvatar` with their photo at that branch, the shared `ImageUploadForm`, and — when they teach at more than one branch — a "Use this photo at all my branches" checkbox), then a `PageSection` of the shared `ClassCard`s with the cover controls in the card's action slot, so the teacher sees exactly what a student will. Flag off: each control is replaced by the "Coming soon" note. One column at 375px, two from `lg`; 44px targets.
 
+**Y4 (density, §15):** the page is `dense`; the branch cards fill the row (`auto-fit`, 22rem each) — one branch is one card across the page, with the photo and name beside the upload form from 42rem; three branches sit side by side. No half-empty row.
+
 ### `app/[locale]/(teacher)/teacher/assistants/page.tsx` — **W7a (new)**
 Assistants (D-W36). Not premium: `PageHeader` and one card — a brand sparkle, "Assistants come with premium" with the text premium badge, what premium allows, the lapsed note and "Contact KayEdu"; **W7b:** below it, when there is anything to reduce, the unused invites with **Revoke** and the assistants with **Remove** (no Invite, no Edit permissions). Premium: a slots card ("n of 5 places in use" and **Invite an assistant**, disabled with its reason when full), then `PageSection` **Unused invites** (a card per invite: preset, "Expires <date, time>", **Revoke** behind `ConfirmAction`; one column on a phone, two from `md`) and `PageSection` **Your assistants** (a card per assistant: name, a neutral preset badge or "Custom", "Assistant since", the compact permission list, **Edit permissions** and **Remove**; two columns from `lg`). Invite is a narrow `DialogShell` (the preset as three radio tiles, Co-teacher preselected, each with its summary and a check on the chosen one; the 7-day note) that turns into the once-only code reveal (code in an LTR run, expiry line, warning, Copy code / Copy link). Edit permissions is a narrow `DialogShell`: a preset `Select` and eight 44px checkbox rows; a single change reads Custom. Full-screen sheets below `md`. `04-design-system.md` §11.36. **W8a:** a teacher with no branch (a workspace-only account) sees the `PageHeader` and one card with one line — assistants work at branches, workspaces take none yet (D-W38) — and nothing to act on. **W8d (D-W41 item 11):** a workspace-only teacher gets the whole page; only an account with neither a branch nor a workspace sees the one-line card ("assistants work at your branches and in your workspaces").
 
@@ -260,6 +284,11 @@ Earnings (D-W29, D-W41). `PageHeader` "Earnings", then one filter card: the shar
 
 ### `app/[locale]/(teacher)/teacher/settlements/page.tsx`
 `CardContent … pt-6` double padding. **R10a:** removed.
+
+**Y12 (D-Y12):** one filter card (the shared date filter with the Earnings presets, the Branch filter under All branches), then a card per branch: "Settled … · Held by the branch …" and a row per closed session (class, date and time, a green **Settled** badge with the paid date or an amber **Held by the branch** badge, the amount). Read-only. docs/04 §11.43.
+
+### `app/[locale]/(teacher)/teacher/workbooks/page.tsx` — **Y13 (new)**
+The teacher's own workbooks, read-only: the Branch filter under All branches, a card per branch (its totals and position badge) and a card per workbook with a 2/4-up figure grid. docs/04 §11.44.
 
 ### `app/[locale]/(teacher)/teacher/centers/page.tsx`
 `pt-6` on the empty-state card; each "teach here" card drew its own `charAt(0)` initial. **R10a:** both fixed (`teach-at-center-card.tsx`).
@@ -314,16 +343,31 @@ Consistent. No change.
 The student's month calendar on the shared `SessionCalendar` (docs/04 §11.28) across every branch: Present green, Late amber, Absent red, Upcoming blue, Booked blue ring, Requested dashed amber, Cancelled grey struck through; a legend; the tapped day's sessions below, each with a text badge, its branch and room. No branch switcher anywhere in the student shell (U7).
 **W8b:** a workspace session's day-list row carries the workspace's name, the teacher's name (`CalendarEntry.privateClass`) and a neutral **Private class** badge, and no room (D-W39). The parent calendar never sets it.
 
+### `app/[locale]/(student)/student/classes/page.tsx` — **Y17 (new)**
+My classes: `PageHeader` and a card grid (1 / 2 from `md` / 3 from `xl`) of the student's running classes — title link, branch or **Private class**, teacher, weekly schedule, next session, **Open class** and **Leave class** in the card footer. Empty → `EmptyState` with **Find a class** (docs/04 §11.48).
+
+### `app/[locale]/(student)/student/classes/[centerId]/[classId]/page.tsx` — **Y17 (new)**
+A class of the student's: `PageHeader` with **Leave class** as the action, the schedule and period card, the attendance counts as a dense three-up `StatGrid`, then three full-height cards from `lg` (stacked below) — upcoming sessions, exams and homework — whose rows are 44px links. Titles and times only (docs/04 §11.48).
+
 ### `app/[locale]/(student)/student/discover/page.tsx`
 Filter labels hand-built (in `discover-filters.tsx`). **R10a:** `FilterField`. The class card's subject-accent top border is the documented rotating subject palette (docs/04 §2), not a status colour.
 **F4:** the grade filter is pre-selected from the student's account grade; its "All" option posts the explicit `all` when a grade is pre-selected.
 
 **DES:** "Request to join" is the outlined brand button with a spinner. Still one long column on a phone — capping a browse surface is a product call — **OD-13** (docs/00 §2.2), not guessed.
 
-**F5:** the card is the shared `ClassCard` (`components/explore/class-card.tsx`) that Explore also renders; its subject name links to the Discover class page.
+**F5:** the card is the shared `ClassCard` (`components/explore/class-card.tsx`) that Explore also renders; its subject name links to the Discover class page. **Y15:** the whole card is that link; cards are one size (1 / 2 / 3 / 4 columns), the picture in a fixed 16:9 frame that zooms on hover; Classes · Branches tabs, a Branch filter, branch cards and a Discover branch page (`/student/discover/[centerId]`) — docs/04 §11.46.
 
 ### `app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx` — **F5 (new)**
 A Discover class on the shared `ClassDetail` (the Explore class page's body) under Discover's own rules — any accessible branch, blocks hide it — with the student's own status and the same `ReserveButton`. `PageHeader` with a back link to Discover.
+
+### `app/[locale]/(student)/student/discover/[centerId]/page.tsx` — **Y15 (new)**
+The signed-in branch page: `PageHeader` (logo as `leading`, back to Discover), `BranchLocation` (address and Open in Maps, stacked on a phone), the branch's classes full width in the shared card grid, then the Teachers card. `04-design-system.md` §11.46.
+
+### `app/[locale]/(student)/student/discover/[centerId]/revisions/[sessionId]/page.tsx` — **Y16 (new)**
+The revision page under Discover's rules: the shared `RevisionDetail` (facts and **Book a seat**, stacked at 375px) with the student's own booking state. §11.47.
+
+### `app/[locale]/(student)/student/discover/teachers/[teacherUserId]/page.tsx` — **Y16 (new)**
+The teacher profile under Discover's rules (accessible branches only, blocks respected): the same layout as Explore's profile. §11.47.
 
 ### `app/[locale]/(student)/student/reservations/page.tsx`
 `CardContent … pt-6` double padding. **R10a:** removed.
@@ -401,6 +445,12 @@ One workspace session for the assistant: `PageHeader` (session name, the workspa
 ### `app/[locale]/(parent)/parent/calendar/page.tsx` — **U7 (new)**
 The selected child's month calendar, read-only, on the shared `SessionCalendar` — the same colours, legend and day list as the student's own. The child selector above it (`?child=`, kept while moving between months); no child at a branch → an info `EmptyState` with a link back to the parent portal.
 
+### `app/[locale]/(parent)/parent/classes/page.tsx` — **Y17 (new)**
+The selected child's classes: the student's My classes card grid, read-only (no Leave), with the child heading above it (the selector for two or more, `?child=`). No child at a branch → an info `EmptyState` with a link back to the parent portal.
+
+### `app/[locale]/(parent)/parent/classes/[classId]/page.tsx` — **Y17 (new)**
+One of the selected child's classes: the student's class page without Leave and without the exams and homework columns — the schedule and period, attendance counts and the upcoming sessions card in a two-column row from `lg`. Not the child's → 404.
+
 ---
 
 **DES:** upcoming sessions capped at eight with "Show N more" (`CappedList`).
@@ -410,24 +460,55 @@ The selected child's month calendar, read-only, on the shared `SessionCalendar` 
 ### `app/[locale]/(admin)/admin/centers/page.tsx`
 Initial drawn with `charAt(0)` and a hard-coded `text-white` on an inline colour; "Open" a bare link; empty state was an info banner. **R10a:** `BrandAvatar`, outline `LinkButton`, `EmptyState`.
 **F1:** the header gains an outline **Centers & branch limits** button (to `/admin/organizations`); the Create form opens with a **New center / Add to an existing center** segmented control — New adds the center name, English name and branch limit above the branch fields, Existing swaps them for a searchable center pick (usage on each row) and drops the owner email (docs/04 §11.21).
+**Y22:** branch health — **All / Needs attention** pill links above the cards; each card gains the warning **Needs attention** block with its reasons, a two-column figures `dl` and **Setup: n of 5** with icon-and-word items. §11.53.
 
 ### `app/[locale]/(admin)/admin/centers/[id]/page.tsx`
-`pt-6` double padding on three cards. **R10a:** removed.
+`pt-6` double padding on three cards. **R10a:** removed. **Y5:** a **Settings** section before Delete — one card with the "Allow teacher assistants" `ToggleRow` and its own Save settings button (`branch-settings-form.tsx`), stacked at 375px, the button beside its message from `sm`.
 
 ### `app/[locale]/(admin)/admin/organizations/page.tsx` — **F1**
 New, reached from the **Centers & branch limits** button in `/admin/centers`' header (no sidebar item). `PageHeader` with a back link; one card per organization (avatar, name, a "2 of 3 branches" badge — warning only when full — and an archived note); one column on a phone, two from `md`, three from `xl`.
 
 ### `app/[locale]/(admin)/admin/organizations/[id]/page.tsx` — **F1**
-New. `PageHeader` (back to the list, the usage badge as meta), the **Branch limit** editor (a number field with the "lowering only stops new branches" hint, Save beside it from `sm`), and a card per branch — lifecycle badge, slug, staff/teacher/student counts, **Open** to its `/admin/centers/[id]` support view.
+New. `PageHeader` (back to the list, the usage badge as meta), the **Branch limit** editor (a number field with the "lowering only stops new branches" hint, Save beside it from `sm`), and a card per branch — lifecycle badge, slug, staff/teacher/student counts, **Open** to its `/admin/centers/[id]` support view. **Y22:** **Internal notes** at the end (the add box, then the notes with author and time). §11.53.
 
 ### `app/[locale]/(admin)/admin/platform/page.tsx`
-`pt-6`; a "brand" KPI border. **R10a:** both removed.
+`pt-6`; a "brand" KPI border. **R10a:** both removed. **Y22:** the **Platform dashboard** — KayEdu's money (three cards and the monthly bars), Who is on KayEdu (four cards, the centers-by-state tiles, weekly sign-up bars), Activity (a table from `md`, stacked cards below), Most active branches and the adoption bars. §11.53.
 
 ### `app/[locale]/(admin)/admin/catalog/page.tsx`
 Consistent. No change.
 
 ### `app/[locale]/(admin)/admin/teachers/page.tsx` — **W6 (new)**
 Teachers (premium, D-W35): `PageHeader`, a **Find an account** card (one email field, LTR, and Find beside it from `sm`, stacked below), then either the neutral empty state "No account with that email" or one card for the match: name with a text status badge (Not premium / Premium until <date> green / Expired on <date>, plus an amber "Ends in n days"), the email row, an end-date `DatePicker` with Grant or Extend, and, while premium, **Revoke premium** behind the shared `ConfirmAction`. One column at every width; 44px targets. `04-design-system.md` §11.36.
+
+### `app/[locale]/(admin)/admin/users/page.tsx` — **Y19 (new)**
+Every account: the list pattern — one card with the type-ahead search (name, email or phone), the `ListFilters` row (Kind, Banned, Premium, Created from / to; a sheet below `md`), a count line, rows as stacked cards below `md` and a table row from `md`, `Pagination` at 50. `04-design-system.md` §11.50.
+
+### `app/[locale]/(admin)/admin/users/[id]/page.tsx` — **Y19 (new)**
+`PageHeader` (the name, Back to Users, kind / Banned / Must change password badges); a red block with the ban's reason while banned; then two thirds / one third from `lg`, stacked below: Account facts, What they belong to and Recent platform activity on the left, Account support and Ban on the right (full-width buttons below `sm`). §11.50. **Y22:** **Internal notes** in the left column after Recent platform activity. §11.53.
+
+### `app/[locale]/(admin)/admin/owners/page.tsx` — **Y19 (new)**
+`PageHeader`, then one card per Owner (one column, two from `md`, three from `xl`): the name links to the account, the email, each organization with its branches and lifecycle badges. §11.50.
+
+### `app/[locale]/(admin)/admin/watch/page.tsx` — **Y19 (new)**
+`PageHeader` (the last 7 days), one card of rows (stacked below `md`): account, the self-service counts, Total, **Open** · **Ban**; a legend, then the Self-service limits `dl`. Empty: a green "No self-service activity in this period." §11.50.
+
+### `app/[locale]/(admin)/admin/audit/page.tsx` — **Y20 (new)**
+KayEdu's audit: the list pattern — `ListFilters` (Who, Branch, Action, From / To; a sheet below `md`), a count line, rows as stacked cards below `md` and a row from `md`; a support row carries the **KayEdu support** `danger` badge and its session block; Details is a 44px disclosure with the before/after JSON scrolling inside its own box only. §11.51.
+
+### `app/[locale]/(admin)/admin/centers/[id]/audit/page.tsx` — **Y20 (new)**
+The same list for one branch (no Branch filter or column), with a back link to the branch's admin page. §11.51.
+
+### `app/[locale]/(admin)/admin/billing/page.tsx` — **Y21 (new)**
+`PageHeader`; **Collected in <month>** (soft previous / this month / next) over a three-card `StatGrid`; the premium price card with Set/Edit price; `ListFilters` (Status; a sheet below `md`); then **Centers** and **Premium teachers**, each one card of rows (stacked cards below `md`, rows with a `ListHeader` from `md`): status badges in the fixed semantics, Record payment / Set plan / Suspend (overdue only) and Record premium payment, full width below `md`. §11.52.
+
+### `app/[locale]/(admin)/admin/billing/organizations/[id]/page.tsx` — **Y21 (new)**
+`PageHeader` (Back to billing; Record payment, Set/Edit plan, Suspend when overdue — full width below `sm`); Standing and Plan cards side by side from `lg`; the branches with lifecycle badges; Payments — rows stacked below `md`, a voided one struck through with its badge, who and reason, Void on live ones. §11.52.
+
+### `app/[locale]/(admin)/admin/announcements/page.tsx` — **Y22 (new)**
+`PageHeader` with **New announcement**; one card per announcement (title in its own language, Published/Unpublished and audience badges, languages, Unpublish on a live one, the message, who published and unpublished); an info `EmptyState`. The New announcement dialog is wide (a sheet below `md`) with the Arabic and English fieldsets side by side from `md`. §11.53.
+
+### `app/[locale]/(admin)/admin/billing/teachers/[id]/page.tsx` — **Y21 (new)**
+`PageHeader` (Back to billing, the email; Record premium payment, Open in Users); a Standing card (premium badge, last day, paid through; a three-column `dl` from `sm`); Payments as on the organization page. §11.52.
 
 ---
 
@@ -443,16 +524,22 @@ Entry redirect. No UI. **DES:** signed out it is now the public landing — the 
 Every page renders inside `PublicShell` (`components/explore/public-shell.tsx`: mark, Explore, language toggle, Sign in / Create account or Go to my dashboard; two rows below `sm`) and opens with `PageHeader`. Reads come only from `lib/db/public-catalog.ts` (`check:public`).
 
 ### `app/[locale]/(public)/explore/page.tsx` — **F5 (new)**
-Branches / Classes as two `SoftLink` pills (the Audit tab pattern). Branches: a card grid of `BrandAvatar` + name, 12 per page. Classes: the shared Discover filters (subject / grade / day) and `ClassCard`s, 20 per page. Both through `Pagination` + `ResultsRegion` (T4).
+Branches / Classes as two `SoftLink` pills (the Audit tab pattern; `ViewTabs` since Y15). Branches: a card grid of `BrandAvatar` + name (and, Y15, the address — `BranchCard`), 12 per page. Y15: the class search has a Branch filter. Classes: the shared Discover filters (subject / grade / day) and `ClassCard`s, 20 per page. Both through `Pagination` + `ResultsRegion` (T4).
 
 ### `app/[locale]/(public)/explore/[slug]/page.tsx` — **F5 (new)**
-`PageHeader` with the branch logo as `leading` and a back link to Explore; classes (two-up from `md`, 20 per page) beside a Teachers card (44px rows, average rating only) that drops below on a phone.
+`PageHeader` with the branch logo as `leading` and a back link to Explore; classes (two-up from `md`, 20 per page) beside a Teachers card (44px rows, average rating only) that drops below on a phone. **Y15:** the address and an Open in Maps button under the header; classes full width in the shared card grid, the Teachers card under them.
 
 ### `app/[locale]/(public)/explore/[slug]/classes/[classId]/page.tsx` — **F5 (new)**
 `ClassDetail`: an "About this class" fact list (branch, teacher, grade, period, weekly schedule) and a "Join this class" card (price per session, a seat badge — Open / Few seats left / Full, never a number — and Enrol / Request to join). Stacks to one column below `lg`.
 
 ### `app/[locale]/(public)/explore/[slug]/teachers/[teacherUserId]/page.tsx` — **F5 (new)**
 `PageHeader` with an initial avatar and the rating as a neutral badge in `meta` (omitted when none); the teacher's classes at this branch as `ClassCard`s.
+
+### `app/[locale]/(public)/explore/teachers/[teacherUserId]/page.tsx` — **Y16 (new)**
+The public teacher profile: `PageHeader` with the chosen photo as `leading` and the average as a neutral badge; an About card (bio, Teaches and Grades chips); one section per branch with its open classes and upcoming revisions in the shared card grid. `04-design-system.md` §11.47.
+
+### `app/[locale]/(public)/explore/[slug]/revisions/[sessionId]/page.tsx` — **Y16 (new)**
+`RevisionDetail`: `PageHeader` (name, branch, a `brand` Revision badge, back to Revisions); the facts card two-up from `sm` and the **Book a seat** card beside it from `lg`, stacked at 375px; a guest sees **Sign in to book**. §11.47.
 
 ### `app/[locale]/[...rest]/page.tsx` — **DES (new)**
 The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the bilingual `app/[locale]/not-found.tsx` instead of Next's bare English default page. Renders nothing itself.
@@ -475,7 +562,32 @@ Print sheet. No change.
 ### `app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx`
 Print sheet. No change.
 
+### `app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx` — **Y12 (new)**
+The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines. `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
+
 **DES:** its own toolbar is deleted for the shared `PrintToolbar`; the sheet sorts the roster itself, so this print is no longer unsorted.
+
+### `app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx` — **Y13 (new)**
+A workbook sale's receipt: the shared `PrintToolbar`, then one A6 page — branch, workbook, copies, price per copy, method, buyer, recorded by, time, the boxed total; a voided sale prints marked Voided. `workbook.view`, windowed like the sale list. docs/04 §11.44.
 
 ### `app/[locale]/not-found.tsx` (not a `page.tsx`)
 Carried its own copy of the locale switch. **R10a:** `LocaleToggle`.
+
+---
+
+## Y23 — the density sweep and the logo (D-Y23)
+
+Every page was read against the Y4 density rules (docs/04 §15) and the brand placements (§16). The pages **touched**, and what changed; every other `page.tsx` in this file was swept and left as it is — the per-page disposition is in `docs/batch-Y-log.md`, Y23.
+
+- **Every page inside an experience shell** — the sidebar brand row is KayEdu's logo where there is no branch (teacher with All branches, student, parent, assistant, admin) and the branch's own logo with "Powered by KayEdu" at the foot where there is one; the hub's app bar carries the logo (`components/shell/app-shell.tsx`, `hub-shell.tsx`).
+- **Every `(auth)` and `(restricted)` page** — `AuthFrame` draws the logo (panel from `lg`, header below it); the page bodies are unchanged.
+- **`app/[locale]/not-found.tsx`, `error.tsx`, `(print)/not-found.tsx`, `(print)/error.tsx`** — the logo on top (`PublicHeader`).
+- **Every `(public)` page** — `PublicShell` draws the logo.
+- **`(center)/settings/page.tsx`** (General) and the **Settings layout** — `dense` controls; the seven cards two across from 48rem of form width; fields paired by the card's width.
+- **`(center)/sessions/[id]`, `students/[id]`, `teachers/[id]`**, and the two **workspace session** pages (teacher, assistant) — `DetailLayout` now splits at `xl`; below it the side cards sit under the main column, two up.
+- **`(center)/workbooks/[id]`** — the details card is a third beside the stock movements from `xl`.
+- **`(admin)/admin/centers/[id]`** — the six form sections are a `dense` two-across grid from `xl`.
+- **`(admin)/admin/platform`** — Most active branches beside the Adoption trend from `xl`.
+- **`(admin)/admin/announcements`** — two across from `xl`.
+- **`(teacher)/teacher/workspaces/[id]/settings`** — a `dense` page, the two cards side by side from `xl`.
+- **`(print)/settlements/[sessionId]/slip`, `(print)/workbooks/[id]/sales/[saleId]/receipt`, `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print`** — "Powered by KayEdu" in the footer. **`(print)/students/[id]/card`** carries none (the ID card is the branch's).

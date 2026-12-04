@@ -30,6 +30,25 @@
  *     `deleteAssessment` and `syncAssessmentSoonNotices`: each assessment kind,
  *     the thresholds at their edges, dedupe on repeat and concurrent reads, every
  *     hiding case of the re-check, rolled-back writers, deletion, ids only.
+ *  16–20. Y18 (D-Y18), through the real `syncYearEndNotice`, `recordYearDecision`
+ *     and `setAccountGrade`: the year-end notice computed on read, one per system
+ *     and year, hidden after a decision; Move (account grade only), Stay, CHANGED;
+ *     the grade change refused while classes of the grade run; the payload CHECK.
+ *  21–25. Y21 (D-Y21), through the real `syncBillingNotices`,
+ *     `hiddenBillingNoticeIds` and the billing writers: who hears which reminder
+ *     (admin, the organization's OWNERs only, the premium teacher), once per
+ *     period, overdue past the grace, hidden once paid / renewed / no longer an
+ *     Owner or admin, nothing for a premium ended long ago; the `day` CHECK;
+ *     every kind's text in both languages.
+ *  26–30. Y22 (D-Y22), through the real `publishAnnouncement`,
+ *     `unpublishAnnouncement`, `syncAnnouncementNotices` and
+ *     `hiddenAnnouncementNoticeIds`: admin-only publishing, the text rules,
+ *     ids-only audit, no fan-out at publish; each audience reached exactly
+ *     (Owners, staff, teachers — a workspace too —, students, parents,
+ *     everyone, one organization), once, only for announcements since sign-up;
+ *     a student's bell has the students' one and an Owner's does not;
+ *     unpublish hides unread notices and keeps read ones; the edit trigger;
+ *     the text in both languages; RLS on the new tables.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -38,7 +57,21 @@
 import type { NotificationKind, Prisma } from "@prisma/client";
 import { IntlMessageFormat } from "intl-messageformat";
 
-import { deleteAuditRows } from "./lib/audit-maintenance.ts";
+import { deleteAuditRows, deletePlatformPayments } from "./lib/audit-maintenance.ts";
+import { premiumUntilForDay } from "../lib/auth/premium.ts";
+import { billingToday, shiftDay } from "../lib/billing.ts";
+import { recordOrganizationPayment, recordPremiumPayment, setOrganizationBillingPlan, voidPlatformPayment } from "../lib/db/billing.ts";
+import { hiddenBillingNoticeIds, syncBillingNotices, wantedBillingNotices, type BillingReader } from "../lib/db/billing-notices.ts";
+import {
+  announcementReader,
+  hiddenAnnouncementNoticeIds,
+  listAnnouncements,
+  publishAnnouncement,
+  syncAnnouncementNotices,
+  unpublishAnnouncement,
+} from "../lib/db/announcements.ts";
+import { announcementTextFor } from "../lib/announcements.ts";
+import { createPersonalWorkspace } from "../lib/db/platform.ts";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { assessmentDefaults, type AssessmentDraft } from "../lib/assessments.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
@@ -56,6 +89,7 @@ import {
   NotificationPayloadError,
   countUnread,
   hiddenAssessmentNoticeIds,
+  hiddenYearEndNoticeIds,
   listNotifications,
   loadNotificationSubjects,
   markAllNotificationsRead,
@@ -66,8 +100,12 @@ import {
   notifyReservationResolved,
   notifySessionCancelled,
   syncAssessmentSoonNotices,
+  syncYearEndNotice,
   type NotificationReach,
 } from "../lib/db/notifications.ts";
+import { setAccountGrade } from "../lib/db/account-study.ts";
+import { gradeChangeBlockers, pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
+import { currentYearKey, schoolToday } from "../lib/school-year.ts";
 import { confirmReservation, rejectReservation } from "../lib/db/reservations.ts";
 import { confirmBooking, rejectBooking } from "../lib/db/session-bookings.ts";
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
@@ -82,6 +120,7 @@ import {
 } from "../lib/notifications/kinds.ts";
 import { emailEnabled, queueNotificationEmails } from "../lib/notify/email.ts";
 import { readSource } from "./lib/source.ts";
+import { EXPECTED_NOTIFICATION_KINDS } from "./lib/expected-notification-kinds.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -102,6 +141,12 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
+  // Y22 first: its announcements hold their publisher; its workspace holds its owner.
+  await cleanupAnnouncements();
+  // Y21 first: its plan and payments hold their organization and accounts.
+  await cleanupBilling();
+  // Y18 first: its users point at its grades, which go before their system.
+  await cleanupYearEnd();
   // Notices cascade with their branch and with their recipient. The W3b branch's
   // assessment writers audit, and the log is append-only (a trigger).
   const audited = await prisma.center.findMany({ where: { slug: SLUG_W3B }, select: { id: true } });
@@ -333,7 +378,7 @@ function checkAssessmentNoticeTexts() {
   const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
   check(
     "The soon sync runs only for a person with a student profile",
-    /relation\.studentProfile/.test(reachSource) && /if \(studentCenterIds\.length > 0\) await syncAssessmentSoonNotices/.test(reachSource),
+    /relation\.studentProfile/.test(reachSource) && /studentCenterIds\.length > 0 \? syncAssessmentSoonNotices\(/.test(reachSource),
   );
   const parentCalendar = readSource(`${ROOT}/app/[locale]/(parent)/parent/calendar/page.tsx`);
   check("The parent's calendar reads no assessment", !/assessment/i.test(parentCalendar));
@@ -749,6 +794,641 @@ async function checkAssessmentNotices() {
   checkAssessmentNoticeTexts();
 }
 
+// ── 16–20. Y18 (D-Y18): the school year's end ───────────────────────────────
+
+const SLUG_Y18 = `${STEM}-y18`;
+const Y18_SYSTEM = `${STEM} Y18 System`;
+
+/**
+ * The year-end prompt against real rows: computed on read and one notice per
+ * system and year; hidden (never deleted) once decided; Move changes only the
+ * account grade and is refused while classes of the current grade run (an
+ * ended class doesn't block); Stay records and changes nothing; a grade the
+ * student sets themselves answers the year (CHANGED); no year end, or the
+ * last grade, asks nothing; the payload's one non-id key.
+ */
+async function checkYearEnd() {
+  console.log("\n16. Y18 — the year-end prompt, computed on read");
+  const now = new Date();
+  const today = schoolToday(now);
+  const [month, dayOfMonth] = [Number(today.slice(5, 7)), Number(today.slice(8, 10))];
+  // Today's own day: the year end is reached from the day itself.
+  const system = await prisma.catalogEducationSystem.create({
+    data: { nameAr: `${Y18_SYSTEM} ar`, nameEn: Y18_SYSTEM, yearEndMonth: month, yearEndDay: dayOfMonth === 29 && month === 2 ? 28 : dayOfMonth },
+  });
+  const grade = (n: number) =>
+    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, educationSystemId: system.id, sortOrder: n } });
+  const [g1, g2, g3] = [await grade(1), await grade(2), await grade(3)];
+  const yearKey = currentYearKey({ month: system.yearEndMonth!, day: system.yearEndDay! }, now)!;
+  check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
+
+  const center = await makeCenter(SLUG_Y18);
+  const teacher = await makeUser("y18-teacher");
+  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const newcomer = await makeUser("y18-newcomer");
+  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id } });
+
+  const profile = await prisma.studentProfile.create({
+    data: { centerId: center.id, userId: mover.id, studentCode: "y18-mover", firstName: "S", lastName: "mover", gradeId: g1.id },
+  });
+  const running = await makeClass(center.id, teacher.id, { gradeId: g1.id });
+  const ended = await makeClass(center.id, teacher.id, { gradeId: g1.id, startDate: day(-90).date, endDate: day(-1).date });
+  const otherGrade = await makeClass(center.id, teacher.id, { gradeId: g2.id });
+  for (const classGroupId of [running.id, ended.id, otherGrade.id]) {
+    await prisma.enrollment.create({ data: { centerId: center.id, studentProfileId: profile.id, classGroupId, status: "ACTIVE" } });
+  }
+
+  const prompt = await pendingYearPrompt(prisma, mover.id, now);
+  check(
+    "A student whose account grade has a next grade is owed the prompt: this system, this year, grade 1 → grade 2",
+    prompt?.systemId === system.id && prompt.yearKey === yearKey && prompt.fromGrade.id === g1.id && prompt.toGrade.id === g2.id,
+  );
+  check("The last grade of a system is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
+  check("No account grade, no prompt", (await pendingYearPrompt(prisma, newcomer.id, now)) === null);
+
+  await syncYearEndNotice(prisma, mover.id, now);
+  await syncYearEndNotice(prisma, mover.id, now);
+  await Promise.all([syncYearEndNotice(prisma, mover.id, now), syncYearEndNotice(prisma, mover.id, now)]);
+  const notices = await rowsFor(mover.id, "GRADE_YEAR_END");
+  check("One notice per system and year, however often (and concurrently) it is read", notices.length === 1, String(notices.length));
+  check(
+    "The notice holds the system's id and the four-digit year only, and no branch",
+    notices[0]?.centerId === null && samePayload(notices[0]?.payload, { systemId: system.id, yearKey: String(yearKey) }) &&
+      notices[0]?.dedupeKey === dedupeKeys.gradeYearEnd(system.id, yearKey),
+  );
+  const reachOf = async (userId: string): Promise<NotificationReach> => ({
+    ...(await reach(userId)),
+    hiddenNoticeIds: await hiddenYearEndNoticeIds(prisma, userId, await pendingYearPrompt(prisma, userId, now)),
+  });
+  check("While owed, the notice is in the bell", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 1);
+  check("No notice for a student with nothing owed", (await syncYearEndNotice(prisma, last.id, now)) === null && (await rowsFor(last.id, "GRADE_YEAR_END")).length === 0);
+  check("The deep link is Account → Study details", notificationHref("GRADE_YEAR_END", { systemId: system.id, yearKey: String(yearKey) }) === "/account#study-details");
+
+  console.log("\n17. Y18 — changing the account grade while classes of it run");
+  const refused = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  check(
+    "Move is refused while a running class of the current grade has an ACTIVE enrolment — that class only, never the ended one or another grade's",
+    !refused.ok && refused.error === "classesRunning" && refused.blockers.length === 1 && refused.blockers[0].classGroupId === running.id &&
+      refused.blockers[0].centerId === center.id,
+    JSON.stringify(refused),
+  );
+  const self = await setAccountGrade(prisma, mover.id, g3.id, now);
+  check("Study details' change is refused the same way, with the same list", !self.ok && self.error === "classesRunning" && self.blockers.length === 1);
+  const cleared = await setAccountGrade(prisma, mover.id, null, now);
+  check("Clearing the grade is a change too, and refused", !cleared.ok && cleared.error === "classesRunning");
+  check(
+    "A refusal writes nothing: the grade, no decision, the prompt still owed",
+    (await prisma.user.findUniqueOrThrow({ where: { id: mover.id } })).gradeId === g1.id &&
+      (await prisma.studentYearDecision.count({ where: { userId: mover.id } })) === 0 &&
+      (await pendingYearPrompt(prisma, mover.id, now)) !== null,
+  );
+  // The class ends: it no longer blocks.
+  await prisma.classGroup.update({ where: { id: running.id }, data: { endDate: day(-1).date } });
+  check("An ended class doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+  await prisma.classGroup.update({ where: { id: running.id }, data: { endDate: day(120).date, active: false } });
+  check("A deactivated class doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+  await prisma.enrollment.updateMany({ where: { centerId: center.id, classGroupId: running.id }, data: { status: "REMOVED" } });
+  await prisma.classGroup.update({ where: { id: running.id }, data: { active: true } });
+  check("A class left (no ACTIVE enrolment) doesn't block", (await gradeChangeBlockers(prisma, mover.id, g1.id, now)).length === 0);
+
+  console.log("\n18. Y18 — Move, Stay, and what the student set themselves");
+  const stale = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey: yearKey - 1, decision: "MOVE" }, now);
+  check("A posted year that is not the owed one is notPending, and writes nothing", !stale.ok && stale.error === "notPending");
+  const moved = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  const afterMove = await prisma.user.findUniqueOrThrow({ where: { id: mover.id } });
+  const branchRecord = await prisma.studentProfile.findUniqueOrThrow({ where: { id: profile.id } });
+  check("Move sets the account grade to the next grade", moved.ok && moved.decision === "MOVED" && afterMove.gradeId === g2.id);
+  check("Move leaves the branch record unchanged (the two-layer rule)", branchRecord.gradeId === g1.id);
+  check(
+    "Move records MOVED once, for this system and year",
+    (await prisma.studentYearDecision.findMany({ where: { userId: mover.id } })).map((row) => `${row.systemId}:${row.yearKey}:${row.decision}`).join() ===
+      `${system.id}:${yearKey}:MOVED`,
+  );
+  check("After a decision nothing is owed", (await pendingYearPrompt(prisma, mover.id, now)) === null);
+  check(
+    "…and the notice is hidden from the bell, not deleted",
+    (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0 && (await rowsFor(mover.id, "GRADE_YEAR_END")).length === 1,
+  );
+  const again = await recordYearDecision(prisma, mover.id, { systemId: system.id, yearKey, decision: "MOVE" }, now);
+  check(
+    "A second Move (another tab) is notPending and never moves twice",
+    !again.ok && again.error === "notPending" && (await prisma.user.findUniqueOrThrow({ where: { id: mover.id } })).gradeId === g2.id,
+  );
+  check("The next sync writes no new notice this year", (await syncYearEndNotice(prisma, mover.id, now)) === null && (await rowsFor(mover.id, "GRADE_YEAR_END")).length === 1);
+
+  const stayed = await recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "STAY" }, now);
+  check(
+    "Stay records STAYED and keeps the grade; the prompt stops",
+    stayed.ok && stayed.decision === "STAYED" && (await prisma.user.findUniqueOrThrow({ where: { id: stayer.id } })).gradeId === g1.id &&
+      (await pendingYearPrompt(prisma, stayer.id, now)) === null,
+  );
+  const [concurrentA, concurrentB] = await Promise.all([
+    recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "STAY" }, now),
+    recordYearDecision(prisma, stayer.id, { systemId: system.id, yearKey, decision: "MOVE" }, now),
+  ]);
+  check("Answering again is notPending either way", !concurrentA.ok && !concurrentB.ok && (await prisma.studentYearDecision.count({ where: { userId: stayer.id } })) === 1);
+
+  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now);
+  check(
+    "A grade the student sets themselves answers this year (CHANGED): a new sign-up is not asked about a year end before their first grade",
+    fresh.ok && (await prisma.studentYearDecision.findFirst({ where: { userId: newcomer.id } }))?.decision === "CHANGED" &&
+      (await pendingYearPrompt(prisma, newcomer.id, now)) === null,
+  );
+
+  console.log("\n19. Y18 — no year end, no prompt");
+  await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: null, yearEndDay: null } });
+  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id } });
+  check("A system with no year end asks nothing", (await pendingYearPrompt(prisma, unset.id, now)) === null);
+  check("…and the old notice stays hidden", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0);
+  let halfRefused = false;
+  try {
+    await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: 6 } });
+  } catch {
+    halfRefused = true;
+  }
+  let badDayRefused = false;
+  try {
+    await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: 4, yearEndDay: 31 } });
+  } catch {
+    badDayRefused = true;
+  }
+  check("The database refuses a half-set year end and a day the month doesn't have", halfRefused && badDayRefused);
+
+  console.log("\n20. Y18 — the payload and the text");
+  check(
+    "The payload is the system's id and a four-digit year — nothing else",
+    isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id, yearKey: "2026" }) &&
+      !isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id, yearKey: "26" }) &&
+      !isIdsOnlyPayload("GRADE_YEAR_END", { systemId: system.id }) &&
+      !isIdsOnlyPayload("SESSION_CANCELLED", { sessionId: system.id, yearKey: "2026" }),
+  );
+  let otherKindRefused = false;
+  try {
+    await prisma.notification.create({
+      data: { userId: unset.id, kind: "SESSION_CANCELLED", centerId: center.id, payload: { sessionId: system.id, yearKey: "2026" }, dedupeKey: `${STEM}-y18-bad-1` },
+    });
+  } catch {
+    otherKindRefused = true;
+  }
+  let textRefused = false;
+  try {
+    await prisma.notification.create({
+      data: { userId: unset.id, kind: "GRADE_YEAR_END", centerId: null, payload: { systemId: system.id, yearKey: "Grade 9" }, dedupeKey: `${STEM}-y18-bad-2` },
+    });
+  } catch {
+    textRefused = true;
+  }
+  check("The database CHECK refuses a yearKey on another kind, and text in place of the year", otherKindRefused && textRefused);
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    let text = "";
+    try {
+      text = String(new IntlMessageFormat(kinds.GRADE_YEAR_END, locale).format({ year: "2025/26", system: "SYS" }));
+    } catch (error) {
+      text = `ERROR ${String(error)}`;
+    }
+    check(`${locale} GRADE_YEAR_END names the school year and the system`, text.includes("2025/26") && text.includes("SYS"), text);
+  }
+  const subjects = await loadNotificationSubjects(prisma, notices);
+  check("The text's system name is read at read time", subjects.educationSystems.get(system.id)?.nameEn === Y18_SYSTEM);
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check(
+    "The year-end notice is synced on read for anyone (no cron) and re-checked on every read",
+    /syncYearEndNotice\(prisma, userId, now\)/.test(reachSource) && /hiddenYearEndNoticeIds\(prisma, userId, prompt, options\)/.test(reachSource),
+  );
+}
+
+// ── 21–25. Y21 (D-Y21): billing reminders, computed on read ─────────────────
+
+const SLUG_Y21 = `${STEM}-y21`;
+const Y21_PREFIX = `${STEM}-y21-`;
+
+/**
+ * The billing reminders against real rows: computed on read (no cron), one per
+ * subject per period; the right audiences only — the admin (organizations and
+ * premium teachers), the organization's OWNERs (never a manager, never anyone
+ * else), the premium teacher themselves; hidden (never deleted) once the
+ * period is paid, premium renewed, or the reader no longer an Owner or admin;
+ * a premium that ended long ago rings no more; the payload's one non-id key.
+ */
+async function checkBillingReminders() {
+  console.log("\n21. Y21 — billing reminders: who hears what (pure)");
+  const now = new Date();
+  const today = billingToday(now);
+  const center = await makeCenter(SLUG_Y21);
+  const organizationId = center.organizationId;
+  const user = (tag: string, data: Partial<Prisma.UserUncheckedCreateInput> = {}) =>
+    prisma.user.create({ data: { firstName: "N", lastName: tag, email: `${Y21_PREFIX}${tag}@kayedu.test`, locale: "en", ...data } });
+  const admin = await user("admin", { isPlatformAdmin: true });
+  const owner = await user("owner");
+  const manager = await user("manager");
+  const stranger = await user("stranger");
+  const ending = await user("ending", { premiumUntil: premiumUntilForDay(shiftDay(today, 3)) });
+  const ended = await user("ended", { premiumUntil: premiumUntilForDay(shiftDay(today, -2)) });
+  const longAgo = await user("longago", { premiumUntil: premiumUntilForDay(shiftDay(today, -60)) });
+  const ownerMembership = await prisma.membership.create({ data: { userId: owner.id, centerId: center.id, role: "OWNER" } });
+  await prisma.membership.create({ data: { userId: manager.id, centerId: center.id, role: "MANAGER" } });
+
+  // The Owner relation the way reach.ts reads it: a real OWNER relation at an accessible branch.
+  await prisma.center.update({ where: { id: center.id }, data: { lifecycleState: "ACTIVE" } });
+  const ownerOrgs = async (userId: string) =>
+    [...new Set((await resolveCenterRelations(prisma, userId)).filter((relation) => !relation.support && relation.roles.includes("OWNER")).map((relation) => relation.center.organizationId))];
+  const readerOf = async (account: { id: string; isPlatformAdmin: boolean; premiumUntil: Date | null }): Promise<BillingReader> => ({
+    userId: account.id,
+    isPlatformAdmin: account.isPlatformAdmin,
+    premiumUntil: account.premiumUntil,
+    ownerOrganizationIds: await ownerOrgs(account.id),
+  });
+  check("The Owner reads their organization; a manager and a stranger read none",
+    (await ownerOrgs(owner.id)).includes(organizationId) && (await ownerOrgs(manager.id)).length === 0 && (await ownerOrgs(stranger.id)).length === 0);
+  check("A plain reader is owed nothing (no read beyond their own account)",
+    wantedBillingNotices(await readerOf(stranger), new Map(), [], today).length === 0 && (await syncBillingNotices(prisma, await readerOf(stranger), now)) === 0);
+
+  // A plan due in 4 days: paid through today + 3.
+  const start = shiftDay(today, -60);
+  const planSet = await setOrganizationBillingPlan(prisma, {
+    actorUserId: admin.id,
+    organizationId,
+    plan: { monthlyPrice: 100_000, cycle: "MONTHLY", customMonths: null, billingDay: 1, startDate: start, upfrontMonths: null, graceDays: 7, notes: null },
+  });
+  const pay = (to: string) =>
+    recordOrganizationPayment(prisma, {
+      actorUserId: admin.id,
+      organizationId,
+      payment: { amount: 100_000, periodFrom: start, periodTo: to, method: "CASH", reference: null, paidAt: today },
+    });
+  const first = await pay(shiftDay(today, 3));
+  check("Fixture: the plan and a payment through today + 3", planSet.ok && first.ok);
+  const dueDay = shiftDay(today, 4);
+
+  console.log("\n22. Y21 — computed on read, once per period");
+  const ownerReader = await readerOf(owner);
+  const wrote = await syncBillingNotices(prisma, ownerReader, now);
+  const ownerRows = await rowsFor(owner.id);
+  check("The Owner gets one SUBSCRIPTION_DUE_SOON {organizationId, day: the due day}",
+    wrote === 1 && ownerRows.length === 1 && ownerRows[0].kind === "SUBSCRIPTION_DUE_SOON" && ownerRows[0].centerId === null &&
+      samePayload(ownerRows[0].payload, { organizationId, day: dueDay }) && ownerRows[0].dedupeKey === dedupeKeys.subscriptionDueSoon(organizationId, dueDay));
+  check("…a second read writes nothing (deduplicated per period)", (await syncBillingNotices(prisma, ownerReader, now)) === 0 && (await rowsFor(owner.id)).length === 1);
+  await syncBillingNotices(prisma, await readerOf(manager), now);
+  check("A manager of the same branch gets nothing", (await rowsFor(manager.id)).length === 0);
+  const adminReader = await readerOf(admin);
+  await syncBillingNotices(prisma, adminReader, now);
+  const adminRows = await rowsFor(admin.id);
+  const adminHas = (kind: NotificationKind, payload: Record<string, string>) => adminRows.some((row) => row.kind === kind && samePayload(row.payload, payload));
+  check("The admin gets BILLING_ORG_DUE_SOON for the organization", adminHas("BILLING_ORG_DUE_SOON", { organizationId, day: dueDay }));
+  check("…BILLING_PREMIUM_DUE_SOON for a premium ending in 3 days (its last day) and for one that ended 2 days ago (inside the grace)",
+    adminHas("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: shiftDay(today, 3) }) && adminHas("BILLING_PREMIUM_DUE_SOON", { userId: ended.id, day: shiftDay(today, -2) }));
+  check("…and nothing for a premium that ended 60 days ago", adminRows.every((row) => (row.payload as Record<string, string>).userId !== longAgo.id));
+  check("The admin hears nothing as an Owner, the Owner nothing as an admin",
+    adminRows.every((row) => !row.kind.startsWith("SUBSCRIPTION_")) && ownerRows.every((row) => !row.kind.startsWith("BILLING_")));
+  await syncBillingNotices(prisma, await readerOf(ending), now);
+  await syncBillingNotices(prisma, await readerOf(ended), now);
+  await syncBillingNotices(prisma, await readerOf(longAgo), now);
+  const endingRows = await rowsFor(ending.id);
+  const endedRows = await rowsFor(ended.id);
+  check("The premium teacher gets PREMIUM_ENDING_SOON {day: the last premium day}",
+    endingRows.length === 1 && endingRows[0].kind === "PREMIUM_ENDING_SOON" && samePayload(endingRows[0].payload, { day: shiftDay(today, 3) }));
+  check("…one whose premium ended gets PREMIUM_ENDED; one that ended 60 days ago gets nothing",
+    endedRows.length === 1 && endedRows[0].kind === "PREMIUM_ENDED" && samePayload(endedRows[0].payload, { day: shiftDay(today, -2) }) &&
+      (await rowsFor(longAgo.id)).length === 0);
+
+  console.log("\n23. Y21 — overdue");
+  if (first.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: first.id, reason: "fixture" });
+  const late = await pay(shiftDay(today, -9));
+  const overdueDay = shiftDay(today, -8);
+  await syncBillingNotices(prisma, ownerReader, now);
+  await syncBillingNotices(prisma, adminReader, now);
+  const ownerOverdue = (await rowsFor(owner.id, "SUBSCRIPTION_OVERDUE"))[0];
+  check("Past the grace the Owner gets SUBSCRIPTION_OVERDUE for the new due day", late.ok && ownerOverdue !== undefined && samePayload(ownerOverdue.payload, { organizationId, day: overdueDay }));
+  check("…and the admin BILLING_ORG_OVERDUE", (await rowsFor(admin.id, "BILLING_ORG_OVERDUE")).some((row) => samePayload(row.payload, { organizationId, day: overdueDay })));
+  const ownerHidden = await hiddenBillingNoticeIds(prisma, ownerReader, now);
+  const dueSoonRow = (await rowsFor(owner.id, "SUBSCRIPTION_DUE_SOON"))[0];
+  check("The earlier due-soon notice (another period) is hidden; the overdue one shows",
+    ownerHidden.includes(dueSoonRow.id) && !ownerHidden.includes(ownerOverdue?.id ?? ""));
+  const visible = await countUnread(prisma, owner.id, { relationCenterIds: [center.id], hiddenNoticeIds: ownerHidden });
+  check("…so the Owner's bell counts one", visible === 1, String(visible));
+
+  console.log("\n24. Y21 — hidden once it no longer holds (never deleted)");
+  const paid = await recordOrganizationPayment(prisma, {
+    actorUserId: admin.id,
+    organizationId,
+    payment: { amount: 300_000, periodFrom: shiftDay(today, -8), periodTo: shiftDay(today, 60), method: "CASH", reference: null, paidAt: today },
+  });
+  const afterPay = await hiddenBillingNoticeIds(prisma, ownerReader, now);
+  check("Paying the period hides every one of the Owner's reminders", paid.ok && (await rowsFor(owner.id)).every((row) => afterPay.includes(row.id)));
+  check("…and syncing again writes nothing new (paid up)", (await syncBillingNotices(prisma, ownerReader, now)) === 0);
+  check("…the rows are still there (hidden, not deleted)", (await rowsFor(owner.id)).length === 2);
+  if (late.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: late.id, reason: "fixture" });
+  if (paid.ok) await voidPlatformPayment(prisma, { actorUserId: admin.id, paymentId: paid.id, reason: "fixture" });
+  await prisma.membership.update({ where: { id: ownerMembership.id }, data: { active: false } });
+  const exOwner = await readerOf(owner);
+  check("An Owner no longer: their organization's reminders hide even when owed again",
+    exOwner.ownerOrganizationIds.length === 0 && (await hiddenBillingNoticeIds(prisma, exOwner, now)).length === (await rowsFor(owner.id)).length);
+  const notAdmin = { ...adminReader, isPlatformAdmin: false };
+  const adminBilling = (await rowsFor(admin.id)).filter((row) => row.kind.startsWith("BILLING_"));
+  const hiddenForNonAdmin = await hiddenBillingNoticeIds(prisma, notAdmin, now);
+  check("An admin no longer: every admin billing reminder hides", adminBilling.every((row) => hiddenForNonAdmin.includes(row.id)));
+  const renewed = await recordPremiumPayment(prisma, {
+    actorUserId: admin.id,
+    userId: ending.id,
+    payment: { months: 1, amount: 50_000, method: "CASH", reference: null, paidAt: today },
+    now,
+  });
+  const endingAfter = await prisma.user.findUniqueOrThrow({ where: { id: ending.id } });
+  check("Renewing premium hides \"Premium ends on…\" (its day is no longer the last day)",
+    renewed.ok && (await hiddenBillingNoticeIds(prisma, await readerOf(endingAfter), now)).includes(endingRows[0].id));
+
+  console.log("\n25. Y21 — the payload and the text");
+  check("A billing payload is an id and a calendar day — nothing else",
+    isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId, day: today }) &&
+      isIdsOnlyPayload("PREMIUM_ENDED", { day: today }) &&
+      !isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId, day: "next Tuesday" }) &&
+      !isIdsOnlyPayload("SUBSCRIPTION_DUE_SOON", { organizationId }) &&
+      !isIdsOnlyPayload("SESSION_CANCELLED", { sessionId: organizationId, day: today }));
+  const refused = async (data: Prisma.NotificationUncheckedCreateInput) => {
+    try {
+      await prisma.notification.create({ data });
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  check("The database CHECK refuses a day on another kind, and text in place of the day",
+    (await refused({ userId: stranger.id, kind: "SESSION_CANCELLED", centerId: center.id, payload: { sessionId: organizationId, day: today }, dedupeKey: `${Y21_PREFIX}bad-1` })) &&
+      (await refused({ userId: stranger.id, kind: "PREMIUM_ENDED", centerId: null, payload: { day: "soon" }, dedupeKey: `${Y21_PREFIX}bad-2` })));
+  check("Each billing kind links where its reader acts (admin billing pages, the dashboard, Account → Premium)",
+    notificationHref("BILLING_ORG_OVERDUE", { organizationId, day: today }) === `/admin/billing/organizations/${organizationId}` &&
+      notificationHref("BILLING_PREMIUM_DUE_SOON", { userId: ending.id, day: today }) === `/admin/billing/teachers/${ending.id}` &&
+      notificationHref("SUBSCRIPTION_OVERDUE", { organizationId, day: today }) === "/dashboard" &&
+      notificationHref("PREMIUM_ENDED", { day: today }) === "/account#premium");
+  const values: Record<string, Record<string, string>> = {
+    BILLING_ORG_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
+    BILLING_ORG_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },
+    BILLING_PREMIUM_DUE_SOON: { teacher: "TCH", date: "DATE", when: "past" },
+    BILLING_PREMIUM_OVERDUE: { teacher: "TCH", date: "DATE", when: "past" },
+    SUBSCRIPTION_DUE_SOON: { organization: "ORG", date: "DATE", when: "future" },
+    SUBSCRIPTION_OVERDUE: { organization: "ORG", date: "DATE", when: "past" },
+    PREMIUM_ENDING_SOON: { date: "DATE" },
+    PREMIUM_ENDED: { date: "DATE" },
+  };
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    for (const [kind, args] of Object.entries(values)) {
+      let text = "";
+      try {
+        text = String(new IntlMessageFormat(kinds[kind], locale).format(args));
+      } catch (error) {
+        text = `ERROR ${String(error)}`;
+      }
+      check(`${locale} ${kind} names its subject and the day`, text.includes("DATE") && (!args.organization || text.includes("ORG")) && (!args.teacher || text.includes("TCH")), text);
+    }
+  }
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check("Billing reminders are synced on read and re-checked on every read (no cron); an Owner is a real OWNER relation, never support mode",
+    /syncBillingNotices\(prisma, reader, now\)/.test(reachSource) && /hiddenBillingNoticeIds\(prisma, reader, now, options\)/.test(reachSource) &&
+      /!relation\.support && relation\.roles\.includes\("OWNER"\)/.test(reachSource));
+}
+
+async function cleanupBilling() {
+  const orgs = await prisma.organization.findMany({ where: { name: SLUG_Y21 }, select: { id: true } });
+  const users = await prisma.user.findMany({ where: { email: { startsWith: Y21_PREFIX } }, select: { id: true } });
+  const orgIds = orgs.map((row) => row.id);
+  const userIds = users.map((row) => row.id);
+  const payments = await prisma.platformPayment.findMany({ where: { OR: [{ organizationId: { in: orgIds } }, { teacherUserId: { in: userIds } }] }, select: { id: true } });
+  await deleteAuditRows(prisma, {
+    OR: [
+      { entityType: "PlatformPayment", entityId: { in: payments.map((row) => row.id) } },
+      { entityType: "Organization", entityId: { in: orgIds } },
+      { entityType: "User", entityId: { in: userIds } },
+    ],
+  });
+  await deletePlatformPayments(prisma, { id: { in: payments.map((row) => row.id) } });
+  await prisma.organizationBilling.deleteMany({ where: { organizationId: { in: orgIds } } });
+  await prisma.center.deleteMany({ where: { slug: SLUG_Y21 } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+  await prisma.user.deleteMany({ where: { email: { startsWith: Y21_PREFIX } } });
+}
+
+// ── 26–30. Y22 (D-Y22): KayEdu announcements ────────────────────────────────
+
+const SLUG_Y22 = `${STEM}-y22`;
+const SLUG_Y22_OTHER = `${STEM}-y22-other`;
+const Y22_PREFIX = `${STEM}-y22-`;
+
+async function checkAnnouncements() {
+  console.log("\n26. Y22 — publishing: admin only, the text rules, ids-only audit, no fan-out");
+  const now = new Date();
+  const published = new Date(now.getTime() - 60 * MINUTE_MS);
+  const before = new Date(now.getTime() - 2 * HOUR_MS);
+  const user = (tag: string, data: Partial<Prisma.UserUncheckedCreateInput> = {}) =>
+    prisma.user.create({ data: { firstName: "N", lastName: tag, email: `${Y22_PREFIX}${tag}@kayedu.test`, locale: "en", createdAt: before, ...data } });
+  const branch = await makeCenter(SLUG_Y22);
+  const other = await makeCenter(SLUG_Y22_OTHER);
+  await prisma.center.updateMany({ where: { id: { in: [branch.id, other.id] } }, data: { lifecycleState: "ACTIVE" } });
+  const admin = await user("admin", { isPlatformAdmin: true });
+  const owner = await user("owner");
+  const manager = await user("manager");
+  const teacher = await user("teacher");
+  const student = await user("student");
+  const parent = await user("parent");
+  const stranger = await user("stranger");
+  const otherOwner = await user("other-owner");
+  const wsTeacher = await user("ws-teacher");
+  await prisma.membership.createMany({
+    data: [
+      { userId: owner.id, centerId: branch.id, role: "OWNER" },
+      { userId: manager.id, centerId: branch.id, role: "MANAGER" },
+      { userId: teacher.id, centerId: branch.id, role: "TEACHER" },
+      { userId: otherOwner.id, centerId: other.id, role: "OWNER" },
+    ],
+  });
+  await prisma.studentProfile.create({ data: { userId: student.id, centerId: branch.id, studentCode: "Y22-N-1", firstName: "N", lastName: "student", active: true } });
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: wsTeacher.id, firstName: "N", lastName: "ws-teacher", email: wsTeacher.email, phone: null }, name: `${STEM} y22 workspace` }),
+  );
+
+  const text = { titleAr: null, bodyAr: null, titleEn: "Y22 secret title", bodyEn: "Y22 body" };
+  const refusedForOwner = await publishAnnouncement(prisma, { actorUserId: owner.id, announcement: { ...text, audience: "EVERYONE", organizationId: null } });
+  const listForOwner = await listAnnouncements(prisma, { actorUserId: owner.id });
+  check("An Owner (not a platform admin) is refused publishing and the list (forbidden)",
+    !refusedForOwner.ok && refusedForOwner.error === "forbidden" && !listForOwner.ok);
+  const noLanguage = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { titleAr: " ", bodyAr: null, titleEn: null, bodyEn: null, audience: "EVERYONE", organizationId: null } });
+  const halfLanguage = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { titleAr: "عنوان", bodyAr: null, titleEn: null, bodyEn: null, audience: "EVERYONE", organizationId: null } });
+  const noOrganization = await publishAnnouncement(prisma, { actorUserId: admin.id, announcement: { ...text, audience: "ORGANIZATION", organizationId: null } });
+  check("No language → missingLanguage; a title without its body → incompleteLanguage; ORGANIZATION without one → organizationNotFound",
+    !noLanguage.ok && noLanguage.error === "missingLanguage" && !halfLanguage.ok && halfLanguage.error === "incompleteLanguage" &&
+      !noOrganization.ok && noOrganization.error === "organizationNotFound");
+  let databaseRefused = false;
+  try {
+    await prisma.platformAnnouncement.create({ data: { titleAr: "عنوان", audience: "EVERYONE", publishedById: admin.id } });
+  } catch {
+    databaseRefused = true;
+  }
+  check("The database CHECK refuses a title without its body", databaseRefused);
+
+  const publish = async (audience: Parameters<typeof publishAnnouncement>[1]["announcement"]["audience"], organizationId: string | null = null, both = false) => {
+    const result = await publishAnnouncement(prisma, {
+      actorUserId: admin.id,
+      now: published,
+      announcement: { ...text, ...(both ? { titleAr: "عنوان سري", bodyAr: "نص" } : {}), audience, organizationId },
+    });
+    if (!result.ok) throw new Error(`fixture announcement ${audience}: ${result.error}`);
+    return result.id;
+  };
+  const ids = {
+    OWNERS: await publish("OWNERS"),
+    STAFF: await publish("STAFF"),
+    TEACHERS: await publish("TEACHERS"),
+    STUDENTS: await publish("STUDENTS", null, true),
+    PARENTS: await publish("PARENTS"),
+    EVERYONE: await publish("EVERYONE"),
+    ORGANIZATION: await publish("ORGANIZATION", branch.organizationId),
+  };
+  const fixtureIds = Object.values(ids);
+  const audit = await prisma.auditLog.findMany({ where: { action: "platform.announcement.publish", entityType: "PlatformAnnouncement", entityId: { in: fixtureIds } } });
+  check("Each publish writes one platform.announcement.publish row: centre-less, the audience and languages — never the title or body",
+    audit.length === fixtureIds.length &&
+      audit.every((row) => row.centerId === null && row.actorUserId === admin.id && !JSON.stringify(row.after).includes("Y22") && !JSON.stringify(row.after).includes("سري")),
+    JSON.stringify(audit.map((row) => row.after)));
+  const fanOut = await prisma.notification.count({ where: { kind: "PLATFORM_ANNOUNCEMENT", user: { email: { startsWith: Y22_PREFIX } } } });
+  check("Publishing writes no notice to anyone — no fan-out (rule 12)", fanOut === 0);
+  const publishSource = readSource(`${ROOT}/lib/db/announcements.ts`);
+  const publishBody = publishSource.slice(publishSource.indexOf("export function publishAnnouncement("), publishSource.indexOf("export function unpublishAnnouncement("));
+  check("publishAnnouncement calls no notify() (statics)", publishBody.length > 0 && !/\bnotify\(/.test(publishBody));
+
+  console.log("\n27. Y22 — computed on read: each announcement reaches exactly its audience, once");
+  const late = await user("late", { createdAt: now });
+  const ours = async (userId: string) =>
+    (await rowsFor(userId, "PLATFORM_ANNOUNCEMENT"))
+      .map((row) => (row.payload as Record<string, string>).announcementId)
+      .filter((id) => fixtureIds.includes(id))
+      .sort();
+  const want = (...audiences: (keyof typeof ids)[]) => audiences.map((audience) => ids[audience]).sort();
+  const expected: [string, { id: string; createdAt: Date }, string[]][] = [
+    ["An Owner", owner, want("OWNERS", "STAFF", "EVERYONE", "ORGANIZATION")],
+    ["A manager", manager, want("STAFF", "EVERYONE", "ORGANIZATION")],
+    ["A branch teacher", teacher, want("TEACHERS", "EVERYONE", "ORGANIZATION")],
+    ["A student", student, want("STUDENTS", "EVERYONE", "ORGANIZATION")],
+    ["A parent", parent, want("PARENTS", "EVERYONE")],
+    ["An account with no relation", stranger, want("EVERYONE")],
+    ["Another organization's Owner", otherOwner, want("OWNERS", "STAFF", "EVERYONE")],
+    ["A teacher with only a PERSONAL workspace", wsTeacher, want("TEACHERS", "EVERYONE")],
+    ["The platform admin", admin, want("EVERYONE")],
+    ["An account created after they were published", late, []],
+  ];
+  for (const [label, account, wanted] of expected) {
+    await syncAnnouncementNotices(prisma, { userId: account.id, createdAt: account.createdAt }, now);
+    const got = await ours(account.id);
+    check(`${label} gets exactly ${wanted.length} announcement notice(s)`, JSON.stringify(got) === JSON.stringify(wanted), JSON.stringify({ got, wanted }));
+  }
+  const again = await syncAnnouncementNotices(prisma, { userId: owner.id, createdAt: owner.createdAt }, now);
+  check("A second read writes nothing (deduplicated per announcement)", again === 0 && (await ours(owner.id)).length === 4);
+  const studentRows = (await rowsFor(student.id, "PLATFORM_ANNOUNCEMENT")).filter((row) => fixtureIds.includes((row.payload as Record<string, string>).announcementId));
+  check("A notice is {announcementId} only, centre-less, keyed by the announcement",
+    studentRows.every((row) => row.centerId === null && isIdsOnlyPayload(row.kind, row.payload) &&
+      row.dedupeKey === dedupeKeys.platformAnnouncement((row.payload as Record<string, string>).announcementId)));
+  const pureReader = await announcementReader(prisma, wsTeacher.id);
+  check("The audience rule: a workspace teacher is a teacher, not an Owner or staff, and belongs to no organization",
+    pureReader !== null && pureReader.teacher && !pureReader.owner && !pureReader.staff && pureReader.organizationIds.length === 0);
+
+  console.log("\n28. Y22 — a student's bell has the students' announcement; an Owner's does not");
+  const fullAnnouncementReach = async (userId: string): Promise<NotificationReach> => ({
+    ...(await reach(userId)),
+    hiddenNoticeIds: await hiddenAnnouncementNoticeIds(prisma, userId),
+  });
+  const visibleIds = async (userId: string) =>
+    (await listNotifications(prisma, userId, await fullAnnouncementReach(userId), { skip: 0, take: 100 })).rows
+      .filter((row) => row.kind === "PLATFORM_ANNOUNCEMENT")
+      .map((row) => (row.payload as Record<string, string>).announcementId);
+  const studentSees = await visibleIds(student.id);
+  const ownerSees = await visibleIds(owner.id);
+  check("The students' announcement is in the student's bell (unread) and not in the Owner's",
+    studentSees.includes(ids.STUDENTS) && !ownerSees.includes(ids.STUDENTS) &&
+      (await countUnread(prisma, student.id, await fullAnnouncementReach(student.id))) >= 3);
+
+  console.log("\n29. Y22 — unpublish hides unread notices; a read one stays");
+  const ownerEveryone = (await rowsFor(owner.id, "PLATFORM_ANNOUNCEMENT")).find((row) => (row.payload as Record<string, string>).announcementId === ids.EVERYONE)!;
+  await markNotificationRead(prisma, owner.id, await fullAnnouncementReach(owner.id), ownerEveryone.id);
+  const refusedUnpublish = await unpublishAnnouncement(prisma, { actorUserId: owner.id, announcementId: ids.EVERYONE });
+  check("An Owner may not unpublish (forbidden)", !refusedUnpublish.ok && refusedUnpublish.error === "forbidden");
+  const unpublished = await unpublishAnnouncement(prisma, { actorUserId: admin.id, announcementId: ids.EVERYONE });
+  const twice = await unpublishAnnouncement(prisma, { actorUserId: admin.id, announcementId: ids.EVERYONE });
+  check("The admin unpublishes once; a second time is refused (alreadyUnpublished)", unpublished.ok && !twice.ok && twice.error === "alreadyUnpublished");
+  check("The Owner already read it: it stays in their bell", (await visibleIds(owner.id)).includes(ids.EVERYONE));
+  check("The student had not: it is gone from their bell — hidden, not deleted",
+    !(await visibleIds(student.id)).includes(ids.EVERYONE) && (await ours(student.id)).includes(ids.EVERYONE));
+  const lateParent = await user("late-parent", { createdAt: before });
+  await prisma.familyLink.create({ data: { parentUserId: lateParent.id, studentUserId: student.id, status: "ACTIVE", source: "CENTER_CODE" } });
+  await syncAnnouncementNotices(prisma, { userId: lateParent.id, createdAt: lateParent.createdAt }, now);
+  check("A first read after the unpublish is never given it", JSON.stringify(await ours(lateParent.id)) === JSON.stringify(want("PARENTS")));
+  const unpublishRow = await prisma.auditLog.findFirst({ where: { action: "platform.announcement.unpublish", entityId: ids.EVERYONE } });
+  check("Unpublishing writes one platform.announcement.unpublish row, ids only", unpublishRow !== null && unpublishRow.centerId === null && !JSON.stringify(unpublishRow.after).includes("Y22"));
+  await prisma.membership.updateMany({ where: { userId: teacher.id, centerId: branch.id }, data: { active: false } });
+  check("Someone who leaves the audience loses an unread notice of it (the teachers' one, membership deactivated)",
+    !(await visibleIds(teacher.id)).includes(ids.TEACHERS));
+  let editRefused = false;
+  try {
+    await prisma.platformAnnouncement.update({ where: { id: ids.STUDENTS }, data: { titleEn: "Changed" } });
+  } catch {
+    editRefused = true;
+  }
+  check("The database refuses an edit to an announcement (only the unpublish may change it)", editRefused);
+
+  console.log("\n30. Y22 — the text: rendered from the row, in the reader's language");
+  const subjects = await loadNotificationSubjects(prisma, studentRows);
+  const both = subjects.announcements.get(ids.STUDENTS);
+  check("The notice names its announcement (both languages loaded at read time)", both?.titleEn === text.titleEn && both?.titleAr === "عنوان سري");
+  check("A reader sees their language when it is there, else the other one",
+    both !== undefined && announcementTextFor("ar", both).title === "عنوان سري" && announcementTextFor("en", both).title === text.titleEn &&
+      announcementTextFor("ar", { ...text }).title === text.titleEn);
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    let rendered = "";
+    try {
+      rendered = String(new IntlMessageFormat(kinds.PLATFORM_ANNOUNCEMENT, locale).format({ title: "TITLE" }));
+    } catch (error) {
+      rendered = `ERROR ${String(error)}`;
+    }
+    check(`${locale} PLATFORM_ANNOUNCEMENT names its title`, rendered.includes("TITLE"), rendered);
+  }
+  const reachSource = readSource(`${ROOT}/lib/notifications/reach.ts`);
+  check("Announcements are synced on read and re-checked on every read (no cron, no fan-out)",
+    /syncAnnouncementNotices\(prisma, \{ userId, createdAt: account\.createdAt \}, now\)/.test(reachSource) && /hiddenAnnouncementNoticeIds\(prisma, userId\)/.test(reachSource));
+  const actions = readSource(`${ROOT}/app/[locale]/(admin)/admin/announcements/actions.ts`);
+  const exports = [...actions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Both announcement actions start with requirePlatformAdmin()",
+    exports.length === 2 && exports.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body)));
+  const rls = await prisma.$queryRaw<{ relname: string; on: boolean }[]>`
+    SELECT c.relname, c.relrowsecurity AS on FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('PlatformAnnouncement', 'AdminNote')`;
+  check("RLS is on for PlatformAnnouncement and AdminNote", rls.length === 2 && rls.every((row) => row.on));
+}
+
+async function cleanupAnnouncements() {
+  const users = await prisma.user.findMany({ where: { email: { startsWith: Y22_PREFIX } }, select: { id: true } });
+  const userIds = users.map((row) => row.id);
+  const announcements = await prisma.platformAnnouncement.findMany({ where: { publishedById: { in: userIds } }, select: { id: true } });
+  await deleteAuditRows(prisma, { entityType: "PlatformAnnouncement", entityId: { in: announcements.map((row) => row.id) } });
+  await prisma.platformAnnouncement.deleteMany({ where: { id: { in: announcements.map((row) => row.id) } } });
+  const orgs = await prisma.organization.findMany({
+    where: { OR: [{ name: { in: [SLUG_Y22, SLUG_Y22_OTHER] } }, { ownerUserId: { in: userIds } }] },
+    select: { id: true },
+  });
+  await prisma.center.deleteMany({ where: { organizationId: { in: orgs.map((row) => row.id) } } });
+  await prisma.organization.deleteMany({ where: { id: { in: orgs.map((row) => row.id) } } });
+  await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+}
+
+async function cleanupYearEnd() {
+  await prisma.center.deleteMany({ where: { slug: SLUG_Y18 } });
+  // Decisions cascade with their user and their system; users go first (they point at the grades).
+  await prisma.user.deleteMany({ where: { email: { startsWith: `${STEM}-y18-` } } });
+  await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: Y18_SYSTEM } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: Y18_SYSTEM } });
+}
+
 async function main() {
   await cleanup();
   checkStatic();
@@ -1060,23 +1740,10 @@ async function main() {
     databaseRefused = true;
   }
   check("The database CHECK refuses a name in a payload", databaseRefused);
-  // A hand-written list, not a count: adding a kind must be a deliberate edit here too.
-  const EXPECTED_KINDS = [
-    "ASSESSMENT_DUE_SOON",
-    "ASSESSMENT_EXTENDED",
-    "ASSESSMENT_OPENS_SOON",
-    "ASSESSMENT_PUBLISHED",
-    "BOOKING_APPROVED",
-    "BOOKING_DECLINED",
-    "ENROLLMENT_APPROVED",
-    "ENROLLMENT_DECLINED",
-    "SESSION_CANCELLED",
-    "SESSION_RESCHEDULED",
-    "WORKSPACE_INVITATION",
-  ];
+  // A hand-written list, not a count: adding a kind must be a deliberate edit there too (Y18: one shared constant).
   check(
-    "Every kind declares its ids (the catalogue is exactly the eleven expected kinds)",
-    [...NOTIFICATION_KIND_LIST].sort().join() === EXPECTED_KINDS.join(),
+    `Every kind declares its ids (the catalogue is exactly the ${EXPECTED_NOTIFICATION_KINDS.length} expected kinds)`,
+    [...NOTIFICATION_KIND_LIST].sort().join() === EXPECTED_NOTIFICATION_KINDS.join(),
     NOTIFICATION_KIND_LIST.join(),
   );
 
@@ -1091,6 +1758,9 @@ async function main() {
   check("Notification carries zero policies (deny-all to the Data API)", Number(policies?.count ?? -1) === 0);
 
   await checkAssessmentNotices();
+  await checkYearEnd();
+  await checkBillingReminders();
+  await checkAnnouncements();
 }
 
 main()

@@ -191,7 +191,9 @@ function staticChecks() {
       `messages/${locale}.json has no class/request capacity field`,
       messages.Classes.fields.capacity === undefined &&
         messages.TeacherClasses.request.capacity === undefined &&
-        messages.TeacherCenters.request.capacity === undefined &&
+        // Y9: the directory's request form is the shared one (TeacherRequests).
+        messages.TeacherRequests.class.capacity === undefined &&
+        messages.TeacherRequests.session.capacity === undefined &&
         messages.Approvals.changeRequests.fields.capacity === undefined,
     );
   }
@@ -208,6 +210,9 @@ function staticChecks() {
     "updateClassWithSessions",
     "writeClassSlot",
     "reactivateClass",
+    // Y9 (D-Y09) — approving a request creates its class or session.
+    "approveClassRequest",
+    "approveSessionRequest",
   ];
   const missing: string[] = [];
   let calls = 0;

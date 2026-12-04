@@ -6,6 +6,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
 import { fullName, localName } from "../identity.ts";
 import { dateKey, todayInTimezone, zonedClock } from "../scheduling.ts";
+import { effectiveCapacity } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
 import {
@@ -15,6 +16,12 @@ import {
 } from "./sessions.ts";
 import { sessionTimeZone } from "./session-lifecycle.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
+import {
+  SESSION_DISCOUNT_SELECT,
+  sessionDiscountStamp,
+  sessionDiscountView,
+  type SessionDiscountView,
+} from "./discounts.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
 
@@ -45,6 +52,8 @@ export type ReceptionSessionCard = {
   /** `lib/session-label.ts` — a one-time session shows its own title. */
   label: string;
   kind: SessionKind;
+  /** Y16 (D-Y16) — a revision: badged, and never offers "Enrol in the class". */
+  revision: boolean;
   /** The centre-local teacher name (the TEACHER membership's own record); null if none is on file. */
   teacherName: string | null;
   startTime: string;
@@ -57,8 +66,17 @@ export type ReceptionSessionCard = {
   autoClosed: boolean;
   /** PRESENT + LATE on the roster — one grouped query for the whole list. */
   checkedIn: number;
+  /**
+   * Y6 — what this session's rooms hold (`effectiveCapacity`, 0 = no limit
+   * set). The desk never refuses past it (attendance is uncapped); the card
+   * shows "22 of 20 seats — over the room's capacity" in amber.
+   */
+  roomSeats: number;
   /** Piastres, straight from `Session.priceSnapshot` — what a payment would freeze. */
   price: number;
+  /** Y11 — the session-wide discount (null = none) and its stamp, for the confirm panel and the card's badge. */
+  discount: SessionDiscountView | null;
+  discountStamp: string;
   /** Not closed, cancelled or rescheduled: a student can still be checked in. */
   acceptsCheckIn: boolean;
   canAttend: boolean;
@@ -98,7 +116,7 @@ export async function loadReceptionSessions(
       ...OPEN_CLASS_SESSION,
     },
     orderBy: [{ startTime: "asc" }],
-    select: { ...sessionListSelect(centerId), closeMode: true },
+    select: { ...sessionListSelect(centerId), closeMode: true, ...SESSION_DISCOUNT_SELECT },
   });
   if (rows.length === 0) return [];
 
@@ -129,6 +147,7 @@ export async function loadReceptionSessions(
       id: row.id,
       label: sessionDisplayName(locale, row),
       kind: sessionKind(row),
+      revision: row.kind === "REVISION",
       teacherName: teacherNameByUserId.get(row.teacherId) ?? null,
       startTime: row.startTime,
       endTime: row.endTime,
@@ -139,7 +158,14 @@ export async function loadReceptionSessions(
       closed,
       autoClosed: closed && row.closeMode === "AUTO",
       checkedIn: checkedInBySession.get(row.id) ?? 0,
+      roomSeats: effectiveCapacity(
+        [row.room, ...row.extraRooms.map((extra) => extra.room)].filter(
+          (room): room is NonNullable<typeof room> => room !== null,
+        ),
+      ),
       price: row.priceSnapshot,
+      discount: sessionDiscountView(row),
+      discountStamp: sessionDiscountStamp(row),
       acceptsCheckIn,
       canAttend: acceptsCheckIn && permissions.checkIn,
       end: !permissions.end || closed ? "hidden" : displayStatus === "LIVE" ? "enabled" : "disabled",
@@ -181,7 +207,11 @@ export type ReceptionSessionCheck =
         endTime: string;
         teacherId: string;
         classGroupId: string | null;
+        /** Y16 — REVISION: nobody enrols through it. */
+        kind: "REGULAR" | "REVISION";
         priceSnapshot: number;
+        /** Y8 — the grade the grade check compares with: the class's, or a one-time session's own. */
+        gradeId: string | null;
       };
     }
   | { ok: false; reason: ReceptionSessionRefusal };
@@ -210,9 +240,12 @@ export async function validateReceptionSession(
       closedAt: true,
       teacherId: true,
       classGroupId: true,
+      // Y16 — a revision offers no "Enrol in the class".
+      kind: true,
       priceSnapshot: true,
       timezone: true,
-      classGroup: { select: { active: true } },
+      gradeId: true,
+      classGroup: { select: { active: true, gradeId: true } },
     },
   });
   if (!row) return { ok: false, reason: "notFound" };
@@ -239,7 +272,9 @@ export async function validateReceptionSession(
       endTime: row.endTime,
       teacherId: row.teacherId,
       classGroupId: row.classGroupId,
+      kind: row.kind,
       priceSnapshot: row.priceSnapshot,
+      gradeId: row.classGroup ? row.classGroup.gradeId : row.gradeId,
     },
   };
 }
@@ -410,10 +445,10 @@ export async function studentSessionState(
 export async function openSessionsForStudent(
   db: Db,
   params: { centerId: string; studentProfileId: string; cards: ReceptionSessionCard[] },
-): Promise<{ options: ReceptionSessionCard[]; preselectId: string | null }> {
+): Promise<{ options: ReceptionSessionCard[]; preselectId: string | null; enrolledIds: string[] }> {
   const { centerId, studentProfileId, cards } = params;
   const options = cards.filter((card) => card.canAttend);
-  if (options.length === 0) return { options, preselectId: null };
+  if (options.length === 0) return { options, preselectId: null, enrolledIds: [] };
 
   const enrolled = await db.session.findMany({
     where: {
@@ -423,7 +458,12 @@ export async function openSessionsForStudent(
     },
     select: { id: true },
   });
-  return { options, preselectId: enrolled.length === 1 ? enrolled[0].id : null };
+  return {
+    options,
+    preselectId: enrolled.length === 1 ? enrolled[0].id : null,
+    // Y8 — the sessions whose class the student is in: no "Enrol in the class" choice there.
+    enrolledIds: enrolled.map((row) => row.id),
+  };
 }
 
 // ── Recent check-ins on the selected session ────────────────────────────────
@@ -435,6 +475,8 @@ export type RecentCheckIn = {
   photoPath: string | null;
   status: AttendanceStatus;
   recordedAt: Date;
+  /** Y11 — piastres off the active payment's price (0 = no discount, or unpaid). */
+  discount: number;
 };
 
 export const RECENT_CHECK_INS = 8;
@@ -452,7 +494,10 @@ export async function recentCheckIns(
     },
     orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
     take: RECENT_CHECK_INS,
-    include: { studentProfile: { include: { user: true } } },
+    include: {
+      studentProfile: { include: { user: true } },
+      payments: { where: { voided: false, refunded: false }, select: { discountSnapshot: true }, take: 1 },
+    },
   });
   return rows.flatMap((row) =>
     row.studentProfile
@@ -464,6 +509,7 @@ export async function recentCheckIns(
             photoPath: row.studentProfile.photoUrl,
             status: row.attendanceStatus,
             recordedAt: row.recordedAt,
+            discount: row.payments[0]?.discountSnapshot ?? 0,
           },
         ]
       : [],

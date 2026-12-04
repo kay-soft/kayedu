@@ -14,19 +14,28 @@
 import { gatePrisma } from "./lib/gate-db.ts";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
-import { recordPayment } from "../lib/db/payments.ts";
+import { recordPayment, voidPayment, type PaymentDiscountChoice } from "../lib/db/payments.ts";
+import { refundPayment } from "../lib/db/refunds.ts";
 import {
   ensureDefaultPaymentMethods,
   listActivePaymentMethods,
 } from "../lib/db/payment-methods.ts";
 import {
   attendanceStatusCounts,
+  discountsByStaff,
+  discountTotals,
   expenseTotals,
+  refundTotals,
   revenueByTeacher,
   revenueTotals,
   studentCounts,
   teacherCounts,
+  workbookSalesTotals,
 } from "../lib/db/analytics.ts";
+import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
+import { createWorkbook, recordStockMovement, sellWorkbook, voidWorkbookSale } from "../lib/db/workbooks.ts";
+import { readSource } from "./lib/source.ts";
+import { join } from "node:path";
 import { can } from "../lib/auth/permissions.ts";
 
 const prisma = await gatePrisma();
@@ -44,6 +53,10 @@ async function fixtureMethodId(centerId: string): Promise<string> {
 
 const SLUG_A = "analytics-check-a";
 const SLUG_B = "analytics-check-b";
+// Y11 — the Discounts line's own centre.
+const SLUG_C = "analytics-check-c";
+// Y13 — the Workbooks block's own centre.
+const SLUG_D = "analytics-check-d";
 
 let failures = 0;
 
@@ -57,7 +70,9 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
+  // Y13: a workbook sale's method FK is RESTRICT; remove the sales before the centre cascade.
+  await prisma.workbookSale.deleteMany({ where: { center: { slug: SLUG_D } } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C, SLUG_D] } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "analytics-check-" } } });
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "Analytics-Check" } } });
@@ -387,6 +402,157 @@ async function main() {
   check(
     "Center A's membership id does not resolve for a Center B TenantContext-style lookup",
     (await scopedFindById(prisma.membership, centerB.id, membership1.id)) === null,
+  );
+
+  await checkDiscountLine();
+  await checkWorkbookBlock();
+}
+
+// ── Y11 (D-Y11 item 8): the Discounts line reconciles from snapshots ─────────
+//
+// Its own centre (SLUG_C), so no fixture or count the checks above rely on
+// changes. Each bearer, one refunded discounted payment and one voided one.
+async function checkDiscountLine() {
+  console.log("\nY11 — Discounts line");
+  const center = await prisma.center.create({
+    data: { slug: SLUG_C, name: "Analytics C", organization: { create: { name: "Analytics C" } } },
+  });
+  const { user: teacher } = await makeTeacher(center.id, "analytics-check-teacher-c1@kayedu.test", BEFORE_RANGE);
+  const { user: staff1 } = await makeTeacher(center.id, "analytics-check-staff-c1@kayedu.test", BEFORE_RANGE);
+  const { user: staff2 } = await makeTeacher(center.id, "analytics-check-staff-c2@kayedu.test", BEFORE_RANGE);
+  const subject = await prisma.catalogSubject.create({ data: { nameAr: "Analytics-Check C", nameEn: "Analytics-Check C" } });
+  const grade = await prisma.catalogGrade.create({ data: { nameAr: "Analytics-Check C", nameEn: "Analytics-Check C" } });
+  const klass = await prisma.classGroup.create({
+    data: scopedData(center.id, {
+      startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
+      teacherId: teacher.id, subjectId: subject.id, gradeId: grade.id,
+      price: PRICE, centerShareType: "PERCENTAGE", centerShareValue: 25,
+    }),
+  });
+  const session = await makeSession(center.id, klass.id, teacher.id, PRICE, IN_RANGE_1);
+  const methodId = await fixtureMethodId(center.id);
+  let code = 0;
+  const pay = async (actorId: string, discount?: PaymentDiscountChoice) => {
+    code += 1;
+    const { profile } = await makeStudent(center.id, `AC${code}`, BEFORE_RANGE);
+    const attendee = await createAttendance(prisma, {
+      centerId: center.id, sessionId: session.id, studentProfileId: profile.id,
+      enrollmentId: null, isDropIn: true, recordedBy: actorId,
+    }, { historicalBackfill: true, status: "PRESENT" });
+    const result = await prisma.$transaction((tx) =>
+      recordPayment(tx, center.id, attendee.id, methodId, actorId, { historicalBackfill: true, discount }),
+    );
+    if (!result.ok) throw new Error(`recordPayment failed: ${result.error}`);
+    return result.payment;
+  };
+  const reason = "Analytics check";
+  await pay(staff1.id); // undiscounted: 120
+  await pay(staff1.id, { mode: "custom", input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason }); // −12 branch
+  const refunded = await pay(staff1.id, { mode: "custom", input: { kind: "FIXED", value: 2_000, bearer: "TEACHER" }, reason }); // −20 teacher
+  await pay(staff2.id, { mode: "custom", input: { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 }, reason }); // −10/−20
+  const voided = await pay(staff2.id, { mode: "custom", input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason });
+  await prisma.$transaction((tx) => refundPayment(tx, center.id, refunded.id, "Gone", staff1.id, { historicalBackfill: true }));
+  await prisma.$transaction((tx) => voidPayment(tx, center.id, voided.id, "Mistake", staff2.id, { historicalBackfill: true }));
+
+  const range = { from: IN_RANGE_FROM, to: IN_RANGE_TO };
+  const [discounts, revenue, refunds] = await Promise.all([
+    discountTotals(prisma, center.id, range),
+    revenueTotals(prisma, center.id, range),
+    refundTotals(prisma, center.id, range),
+  ]);
+  check(
+    "Discounts: 3 discounted payments (the voided one never counts), total 62 EGP = branch 22 + teachers 40",
+    discounts.count === 3 && discounts.total === 6_200 && discounts.centerPart === 2_200 && discounts.teacherPart === 4_000,
+    JSON.stringify(discounts),
+  );
+  check(
+    "gross − discounts − refunds = collected, read off the frozen columns",
+    discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected,
+    JSON.stringify({ discounts, revenue, refunds }),
+  );
+  check(
+    "The shares are already net: centre + teacher = collected",
+    revenue.centerShare + revenue.teacherShare === revenue.collected,
+    JSON.stringify(revenue),
+  );
+  const byStaff = await discountsByStaff(prisma, center.id, range);
+  const one = byStaff.find((row) => row.userId === staff1.id);
+  const two = byStaff.find((row) => row.userId === staff2.id);
+  check(
+    "By the staff member who gave them: 32 EGP over 2 payments, then 30 EGP over 1 (a voided one never counts)",
+    byStaff.length === 2 && one?.total === 3_200 && one.count === 2 && two?.total === 3_000 && two.count === 1 &&
+      byStaff.reduce((sum, row) => sum + row.total, 0) === discounts.total,
+    JSON.stringify(byStaff),
+  );
+  const forTeacher = await discountTotals(prisma, center.id, range, teacher.id);
+  check("A teacher filter reads the same rows (their sessions)", forTeacher.total === discounts.total);
+  const outside = await discountTotals(prisma, center.id, { from: AFTER_RANGE, to: AFTER_RANGE });
+  check("Outside the range: nothing", outside.count === 0 && outside.total === 0);
+  const centerA = await prisma.center.findFirstOrThrow({ where: { slug: SLUG_A } });
+  const other = await discountTotals(prisma, centerA.id, { from: null, to: null });
+  check("Another centre's Discounts line sees none of these", other.total === 0, JSON.stringify(other));
+}
+
+// ── Y13 (D-Y13 item 5): the Workbooks block reconciles from snapshots ────────
+//
+// Its own centre (SLUG_D). Three sales inside the range (one voided), one
+// after it; the block reads the frozen sale snapshots, non-voided only, on
+// the branch's own calendar day.
+async function checkWorkbookBlock() {
+  console.log("\nY13 — Workbooks block");
+  const center = await prisma.center.create({
+    data: { slug: SLUG_D, name: "Analytics D", organization: { create: { name: "Analytics D" } } },
+  });
+  const { user: teacher } = await makeTeacher(center.id, "analytics-check-teacher-d1@kayedu.test", BEFORE_RANGE);
+  const { user: other } = await makeTeacher(center.id, "analytics-check-teacher-d2@kayedu.test", BEFORE_RANGE);
+  const methodId = await fixtureMethodId(center.id);
+  const make = async (teacherId: string, price: number, type: "FIXED" | "PERCENTAGE", value: number) => {
+    const created = await prisma.$transaction((tx) =>
+      createWorkbook(tx, { centerId: center.id, teacherId, classGroupId: null, title: "Analytics-Check book", price, centerShareType: type, centerShareValue: value, actorUserId: teacherId }),
+    );
+    if (!created.ok) throw new Error(`createWorkbook: ${created.error}`);
+    await prisma.$transaction((tx) =>
+      recordStockMovement(tx, { centerId: center.id, workbookId: created.workbookId, kind: "RECEIVED", quantity: 50, note: null, actorUserId: teacherId }),
+    );
+    return created.workbookId;
+  };
+  const fixed = await make(teacher.id, 10_000, "FIXED", 2_500); // 25 EGP a copy to the branch
+  const percent = await make(other.id, 7_000, "PERCENTAGE", 15); // 10.50 EGP a copy
+  const midday = (day: Date) => new Date(day.getTime() + 12 * 3_600_000);
+  const sell = async (workbookId: string, quantity: number, at: Date) => {
+    const sold = await prisma.$transaction((tx) =>
+      sellWorkbook(tx, { centerId: center.id, workbookId, quantity, paymentMethodId: methodId, buyer: { kind: "walkIn", name: null }, actorUserId: teacher.id, now: at }),
+    );
+    if (!sold.ok) throw new Error(`sellWorkbook: ${sold.error}`);
+    return sold.sale;
+  };
+  await sell(fixed, 2, midday(IN_RANGE_1)); // 200: branch 50, teacher 150
+  await sell(percent, 3, midday(IN_RANGE_2)); // 210: branch 31.50, teacher 178.50
+  const voided = await sell(fixed, 1, midday(IN_RANGE_2));
+  await prisma.$transaction((tx) => voidWorkbookSale(tx, { centerId: center.id, saleId: voided.id, reason: "Analytics check", actorUserId: teacher.id }));
+  await sell(fixed, 4, midday(AFTER_RANGE));
+
+  const range = { from: IN_RANGE_FROM, to: IN_RANGE_TO };
+  const block = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo");
+  check(
+    "Workbooks: 2 sales in the range (the voided one never counts) — total 410 EGP = branch 81.50 + teachers 328.50, 5 copies",
+    block.sales === 2 && block.copies === 5 && block.total === 41_000 && block.branchShare === 8_150 && block.teacherShare === 32_850,
+    JSON.stringify(block),
+  );
+  check("The two frozen shares add up to the total", block.branchShare + block.teacherShare === block.total);
+  const oneTeacher = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo", teacher.id);
+  check("A teacher filter reads only that teacher's workbooks' sales", oneTeacher.total === 20_000 && oneTeacher.branchShare === 5_000);
+  const after = await workbookSalesTotals(prisma, center.id, { from: AFTER_RANGE, to: AFTER_RANGE }, "Africa/Cairo");
+  check("A sale counts on the branch's own calendar day (the day after the range: 1 sale, 400 EGP)", after.sales === 1 && after.total === 40_000);
+  const rollup = await workbookSalesTotalsRollup(prisma, [{ id: center.id, timeZone: "Africa/Cairo" }], range);
+  check("The roll-up equals the branch's own figure (one branch at a time, summed in memory)", rollup.total === block.total && rollup.branchShare === block.branchShare);
+  const centerA = await prisma.center.findFirstOrThrow({ where: { slug: SLUG_A } });
+  const elsewhere = await workbookSalesTotals(prisma, centerA.id, { from: null, to: null }, "Africa/Cairo");
+  check("Another centre's Workbooks block sees none of these", elsewhere.sales === 0 && elsewhere.total === 0);
+  const page = readSource(join(import.meta.dirname, "..", "app", "[locale]", "(center)", "analytics", "page.tsx"));
+  check(
+    "The branch share counts as branch revenue: Net = sessions' centre share + workbook branch share − expenses (static)",
+    /const net = revenue\.centerShare \+ workbooks\.branchShare - expenses\.total;/.test(page),
   );
 }
 

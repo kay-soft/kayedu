@@ -27,6 +27,8 @@ const PAGE_SIZE = 50;
 /** Money and status fields an audit row may carry, shown as "before → after". */
 const DIFF_KEYS = [
   "price",
+  // Y20 (D-Y20): a room edit shows its capacity before → after.
+  "capacity",
   "centerShareType",
   "centerShareValue",
   "defaultShareType",
@@ -37,9 +39,24 @@ const DIFF_KEYS = [
   "attendanceStatus",
   "totalAmount",
   "timezone",
+  // Y11 (D-Y11) — discounts: what was taken off, and who bore it.
+  "discountKind",
+  "discountBearer",
+  "discountSnapshot",
+  "discountCenterPartSnapshot",
+  "discountTeacherPartSnapshot",
 ] as const;
 
-const MONEY_KEYS = new Set(["price", "defaultShareValue", "basePrice", "priceSnapshot", "totalAmount"]);
+const MONEY_KEYS = new Set([
+  "price",
+  "defaultShareValue",
+  "basePrice",
+  "priceSnapshot",
+  "totalAmount",
+  "discountSnapshot",
+  "discountCenterPartSnapshot",
+  "discountTeacherPartSnapshot",
+]);
 
 /**
  * The centre audit trail (SEC-2b, D-06 (a), SEC-07): who voided what and why,
@@ -149,7 +166,9 @@ export default async function AuditPage({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
                       {/* Never the raw action key (it had shown "classGroup.deactivate"). */}
-                      {t.has(`actions.${entry.action}`) ? t(`actions.${entry.action}`) : t("unknownAction")}
+                      {t.has(`actions.${actionLabelKey(entry.action)}`)
+                        ? t(`actions.${actionLabelKey(entry.action)}`)
+                        : t("unknownAction")}
                       {entry.action.endsWith(".void") ? <Badge variant="danger">{t("status.voided")}</Badge> : null}
                       {entry.selfApproved ? <Badge variant="warning">{t("selfApproved")}</Badge> : null}
                     </p>
@@ -233,4 +252,13 @@ export default async function AuditPage({
       </ResultsRegion>
     </div>
   );
+}
+
+/**
+ * Y13: `workbook.sale` and `workbook.sale.void` cannot both be message keys
+ * (one would be a string and an object at once), so the first reads its label
+ * from `workbook.sold`.
+ */
+function actionLabelKey(action: string): string {
+  return action === "workbook.sale" ? "workbook.sold" : action;
 }

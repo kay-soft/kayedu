@@ -16,7 +16,8 @@ import { Input } from "@/components/ui/input";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKSPACE_JOIN_STATE, type WorkspaceJoinState } from "@/lib/validation/workspace-share-codes";
+import { useKeptForm } from "@/lib/ui/use-kept-form";
+import { IDLE_WORKSPACE_JOIN_STATE, workspaceShareCodeSchema, type WorkspaceJoinState } from "@/lib/validation/workspace-share-codes";
 
 /** Where a code waits while a guest signs in or signs up (this tab only, never a server). */
 const PENDING_CODE_KEY = "kayedu.workspaceJoinCode";
@@ -107,8 +108,22 @@ export function JoinWorkspaceForm({
     Boolean(preview.preview) &&
     dismissed !== preview;
   const error = lastStep === "redeem" ? redeem.error : dismissed !== preview ? preview.error : undefined;
-  const fieldError = lastStep === "preview" && preview.fieldErrors?.code ? tErrors(preview.fieldErrors.code) : undefined;
   const id = "workspace-join-code";
+
+  // Y1 (D-Y01): the code is checked on the client with the server's schema before
+  // Continue posts it; a refusal keeps the code typed (the field is controlled).
+  const form = useKeptForm({
+    schema: workspaceShareCodeSchema,
+    dispatch: (formData) => {
+      setDismissed(null);
+      setLastStep("preview");
+      previewAction(formData);
+    },
+    serverFieldErrors: lastStep === "preview" ? preview.fieldErrors : undefined,
+  });
+
+  const codeErrorKey = form.error("code");
+  const fieldError = codeErrorKey ? tErrors(codeErrorKey) : undefined;
 
   const post = (step: "preview" | "redeem", action: (formData: FormData) => void) => {
     setLastStep(step);
@@ -155,12 +170,14 @@ export function JoinWorkspaceForm({
       noValidate
       className="flex flex-col gap-4"
       onSubmit={(event) => {
-        event.preventDefault();
-        if (!signedIn) return;
-        setDismissed(null);
-        post("preview", previewAction);
+        if (!signedIn) {
+          event.preventDefault();
+          return;
+        }
+        form.onSubmit(event);
       }}
     >
+      <input type="hidden" name="locale" value={locale} />
       {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
 
       <Field id={id} label={t("codeLabel")} hint={t("codeHint")} error={fieldError}>

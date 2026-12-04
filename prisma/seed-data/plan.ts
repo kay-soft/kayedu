@@ -25,7 +25,14 @@ export type PersonDef = {
 
 export type StaffRole = "OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT";
 
-export type StaffDef = PersonDef & { role: StaffRole };
+export type StaffDef = PersonDef & {
+  role: StaffRole;
+  /**
+   * Y2 (D-Y02): a former member — created, then deactivated through the real
+   * writer (`setStaffMembershipActive`), so Users & roles offers Remove.
+   */
+  deactivated?: true;
+};
 
 export type TermKey = "T1" | "T2" | "FULL";
 
@@ -55,6 +62,8 @@ export type ClassDef = {
   sessionBookingMode?: SessionBookingMode;
   /** F6 per-session booking cap; none when omitted. */
   maxBookingSeats?: number;
+  /** Y6 — "Allow more students than the room holds", with this maximum (0 = no limit). */
+  overCapacity?: { maxStudents: number };
   /** Deactivated at the end of the seed, after its history exists. */
   deactivate?: boolean;
 };
@@ -163,7 +172,7 @@ export const DEV_FAMILY_CODES = {
 
 export const PARENTS = {
   /** 2 linked children (one per Center 60 branch); a third (Mazen) has a waiting branch code. */
-  family: { key: "parent-family", first: "Hanan", last: "Kamel", email: mail("parent.family"), locale: "ar" as Locale },
+  family: { key: "parent-family", first: "Hanan", last: "Kamel", email: mail("parent.family"), locale: "en" as Locale },
   /** One child, Farida, who studies at Al Nokhba and Center 60 Downtown — both show (F3). */
   nokhba: { key: "parent-nokhba", first: "Ashraf", last: "Salah", email: mail("parent.nokhba"), locale: "en" as Locale },
 };
@@ -194,6 +203,16 @@ const DOWNTOWN: BranchDef = {
     { key: "mgr-dt", role: "MANAGER", first: "Hala", last: "Mostafa", email: mail("manager.downtown"), locale: "en" },
     { key: "rec-dt", role: "RECEPTIONIST", first: "Mina", last: "Gerges", email: mail("receptionist.downtown"), locale: "en" },
     { key: "acc-dt", role: "ACCOUNTANT", first: "Ehab", last: "Lotfy", email: mail("accountant.downtown"), locale: "en" },
+    // Y2 (D-Y02): a former receptionist, deactivated — the one to try Remove on.
+    {
+      key: "rec-dt-former",
+      role: "RECEPTIONIST",
+      first: "Sameh",
+      last: "Adly",
+      email: mail("receptionist.former"),
+      locale: "en",
+      deactivated: true,
+    },
   ],
   teachers: ["hesham", "mona", "karim", "yasser", "dina", "tamer"],
   rooms: [
@@ -202,6 +221,8 @@ const DOWNTOWN: BranchDef = {
     { name: "Lab", capacity: 12 },
     { name: "Hall A", capacity: 25 },
     { name: "Hall B", capacity: 25 },
+    // Y6 (D-Y06): the over-capacity class's room — it holds 20, the class takes 30.
+    { name: "Studio", capacity: 20 },
   ],
   roomLinks: [
     [0, 1],
@@ -223,6 +244,9 @@ const DOWNTOWN: BranchDef = {
     { key: "dt-physics-ig10", system: "IG", grade: "Year 10", subject: "Physics", teacher: "yasser", room: 1, day: 1, start: "18:00", end: "19:30", price: 25_000, share: { type: "FIXED", value: 5_000 }, term: "FULL", acceptsNewStudents: false },
     // Deactivated at the end of the seed — its history stays.
     { key: "dt-chem-s2", system: "EG", grade: "Secondary 2", subject: "Chemistry", teacher: "dina", room: 3, day: 2, start: "17:00", end: "19:00", price: 15_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", deactivate: true },
+    // Y6 (D-Y06): accepts more students than its room holds (Studio, 20) — up to 30;
+    // every Secondary 1 student joins it, 22 of them.
+    { key: "dt-arabic-s1", system: "EG", grade: "Secondary 1", subject: "Arabic", teacher: "mona", room: 5, day: 6, start: "13:00", end: "14:30", price: 11_000, share: { type: "PERCENTAGE", value: 15 }, term: "FULL", overCapacity: { maxStudents: 30 } },
     // Next term's intake: no sessions yet.
     { key: "dt-cs-p2", system: "EG", grade: "Preparatory 2", subject: "Computer Science", teacher: "tamer", room: 2, day: 3, start: "14:00", end: "15:30", price: 8_000, share: { type: "PERCENTAGE", value: 10 }, term: "T2" },
   ],
@@ -242,7 +266,8 @@ const DOWNTOWN: BranchDef = {
     { system: "EG", grade: "Preparatory 2", count: 4 },
     { system: "EG", grade: "Primary 4", count: 1 },
     { system: "EG", grade: "Preparatory 1", count: 1 },
-    { system: "EG", grade: "Secondary 1", count: 1 },
+    // Y6: 21 here + Mazen = 22 in dt-arabic-s1, more than its Studio holds (20).
+    { system: "EG", grade: "Secondary 1", count: 21 },
   ],
   renames: [
     { system: "EG", grade: "Secondary 2", subject: "Mathematics", ar: "الرياضيات البحتة", en: "Pure Mathematics" },
@@ -420,7 +445,7 @@ export const W_PEOPLE = {
   /** A login with a User.phone, ACCEPTED into teacher.premium's workspace (no branch profile). */
   wsStudent: { key: "w-ws-student", first: "Seif", last: "Ragab", email: mail("student.workspace"), locale: "en" },
   /** A Downtown student whose User.phone matches a PENDING invitation from teacher.premium's workspace. */
-  invited: { key: "w-invited", first: "Malak", last: "Ezzat", email: mail("student.invited"), locale: "ar" },
+  invited: { key: "w-invited", first: "Malak", last: "Ezzat", email: mail("student.invited"), locale: "en" },
   /** The one seeded multi-experience account (W5): a Downtown TEACHER, a Downtown student, and student.new's parent. */
   multi: { key: "w-multi", first: "Rami", last: "Wahba", email: mail("multi.experience"), locale: "en" },
 } satisfies Record<string, PersonDef>;
@@ -437,8 +462,166 @@ export const DEV_W_CODES = {
   shareCode: "SEEDSHREKEYS",
 } as const;
 
-/** How long a seeded premium lasts from the seed run (D-W14 allows at most 400 days). */
-export const PREMIUM_SEED_DAYS = 365;
+/**
+ * Y3 (D-Y03): one waiting OWNER invitation at Al Amal Learning Hub (ONBOARDING)
+ * for an address with **no Auth account**, so registering from an invitation
+ * can be tried. Its token is a fixed, **dev-only** value printed in
+ * docs/dev-accounts.md like the codes above (the seed refuses production).
+ * Not in `seedAccounts()`: nobody signs in as it until they register.
+ */
+export const DEV_Y_OWNER_INVITE = {
+  branch: "onboarding" as BranchKey,
+  email: mail("owner.invited"),
+  token: "seed-owner-invite-al-amal-dev-only",
+} as const;
+
+/**
+ * Y6 (D-Y06): the seeded holiday at Downtown — added through the real writer
+ * (`addHoliday`) on the first day 4–13 days ahead that has only plain class
+ * sessions, so it cancels and tags them (and Remove can offer to restore
+ * them) without touching another fixture. The note finds it again on a re-run.
+ */
+export const DEV_Y_HOLIDAY = { branch: "downtown" as BranchKey, name: "Founders' Day (demo)", fromDays: 4, toDays: 13 } as const;
+
+/** Y6 (D-Y06): the over-capacity class (its room holds 20, it takes 30). */
+/**
+ * Y8 (D-Y08): a Downtown student who shows the grade warning — the
+ * lowest-numbered generated Secondary 1 student, enrolled in Arabic ·
+ * Secondary 1 like every Secondary 1 student, whose own account grade is set
+ * (through the real writer) to Secondary 2. Enrolling them in Physics ·
+ * Secondary 3 warns (both grades differ), and "Change their grade here" is
+ * refused while Arabic · Secondary 1 is active.
+ */
+export const DEV_Y_GRADE_WARNING = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  branchGrade: "Secondary 1",
+  accountGrade: "Secondary 2",
+  classKey: "dt-physics-s3",
+  holdingClassKey: "dt-arabic-s1",
+} as const;
+
+export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
+
+/**
+ * Y17 (D-Y17): a Downtown class that clashes with student.downtown's own
+ * schedule — English · Secondary 2 (Karim, Room 1) at the same weekday and
+ * time as Mathematics · Secondary 2 (`dt-math-s2`, Saturdays 16:00–18:00),
+ * which Youssef is enrolled in. Instant enrolment, open, and enrolled by no
+ * one, so Enrol on Discover shows the clash warning. Created by the real
+ * writer (`createClassWithSessions`) from tomorrow to the full-year term's
+ * end; found again by its subject, grade and teacher, so a re-run adds nothing.
+ */
+/**
+ * Y18 (D-Y18): the Egyptian National school year ends on 30 June — already past
+ * at any seed time (the latest 30 June on or before today is the current year
+ * end), so `student.downtown` (account grade Secondary 2, still in running
+ * Secondary 2 classes) is owed the year-end prompt and its Move is refused with
+ * those classes; `student.both` (Farida, Secondary 2) chose Stay this year.
+ * Both account grades are set through the student's own writer **before** the
+ * year end is set, so neither counts as "set their grade themselves" (CHANGED).
+ */
+export const DEV_Y_YEAR_END = {
+  system: "EG",
+  month: 6,
+  day: 30,
+  prompted: { email: "student.downtown", grade: "Secondary 2" },
+  stayed: { email: "student.both", grade: "Secondary 2" },
+} as const;
+
+export const DEV_Y_CLASH = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  grade: "Secondary 2",
+  subject: "English",
+  teacher: "karim",
+  room: 0,
+  clashesWithClassKey: "dt-math-s2",
+  day: 6,
+  start: "16:00",
+  end: "18:00",
+  price: 14_000,
+} as const;
+
+/**
+ * Y19 (D-Y19): an account a platform admin has banned — signing in shows only
+ * "Your account is suspended" with this reason. A plain sign-up-style account
+ * (no branch), with a staff-style phone so the admin's phone search finds it.
+ * Banned through the real writer (`banUser`), by the seeded platform admin.
+ */
+export const BANNED_USER: PersonDef = {
+  key: "banned",
+  first: "Tamer",
+  last: "Fathy",
+  email: mail("user.banned"),
+  locale: "en",
+};
+
+export const DEV_Y_BAN = {
+  reason: "Dozens of fake session bookings across branches in one week. Contact KayEdu to discuss reinstating the account.",
+} as const;
+
+/**
+ * Y21 (D-Y21): KayEdu billing. Every date is relative to the seed run's Cairo
+ * today, so the statuses hold for a few days after a reseed:
+ *  - **Center 60** — quarterly, started 3 months ago, two quarters paid (paid
+ *    through about 3 months ahead → Paid up), plus a third recorded twice by
+ *    mistake and voided (the history shows a void);
+ *  - **Al Nokhba Academy** — monthly, started 2 months ago, paid through
+ *    today + 3 → due in 4 days (Due soon; its Owner's bell says so);
+ *  - **Al Amal Learning Hub** — monthly, started 2 months ago, nothing paid →
+ *    Overdue (owner.onboarding's bell says so, and the admin's). Still
+ *    ONBOARDING: billing never changes a lifecycle state.
+ * The premium price is EGP 500 a month; teacher.premium's premium is one
+ * 12-month premium payment (`recordPremiumPayment`, which grants premium
+ * through the W6 writer). teacher.expired keeps its lapsed grant, no payment.
+ * Amounts in piastres.
+ */
+export const DEV_Y_BILLING = {
+  premiumMonthlyPrice: 50_000,
+  premiumMonths: 12,
+  center60: { branch: "downtown", monthlyPrice: 400_000, cycle: "QUARTERLY", startMonthsAgo: 3, graceDays: 7 },
+  nokhba: { branch: "nokhba", monthlyPrice: 150_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7, paidThroughDaysAhead: 3 },
+  alAmal: { branch: "onboarding", monthlyPrice: 100_000, cycle: "MONTHLY", startMonthsAgo: 2, graceDays: 7 },
+  voidReason: "Recorded twice by mistake — the same transfer as the quarter before.",
+  notes: "Pays by bank transfer in the first week of each quarter. Contact: the Owner.",
+} as const;
+
+/**
+ * Y22 (D-Y22): two KayEdu announcements, published by the admin through the
+ * real writer near the end of the seed (after every seeded account exists, so
+ * each one reaches its audience — an announcement reaches only people who
+ * signed up before it): one to **all owners** and one to **all students**,
+ * each in both languages. And one internal note on **Al Nokhba Academy**
+ * (KayEdu's own; the centre never sees it). Resumable: an announcement is
+ * published only while none has its English title; the note only while the
+ * organization has none with its text.
+ */
+export const DEV_Y_ANNOUNCEMENTS = [
+  {
+    audience: "OWNERS",
+    titleEn: "New: your admin dashboard shows branch health",
+    bodyEn: "KayEdu now watches each branch for quiet weeks and unfinished setup. If a branch needs help, we'll call you — no action needed.",
+    titleAr: "جديد: متابعة حالة فروعك",
+    bodyAr: "تتابع KayEdu الآن كل فرع لترى الأسابيع الهادئة والإعداد غير المكتمل. إن احتاج فرع إلى مساعدة سنتواصل معك — لا تحتاج إلى فعل شيء.",
+  },
+  {
+    audience: "STUDENTS",
+    titleEn: "Exam season: check your schedule",
+    bodyEn: "Revision sessions are open for booking on Discover. Book early — seats are limited.",
+    titleAr: "موسم الامتحانات: راجع جدولك",
+    bodyAr: "حصص المراجعة متاحة للحجز في استكشف. احجز مبكرًا — الأماكن محدودة.",
+  },
+] as const;
+
+export const DEV_Y_NOTE = {
+  organization: "Al Nokhba Academy",
+  body: "Asked about a second branch in March. Call the Owner before the next renewal.",
+} as const;
+
+/** Y3 (D-Y03): multi.experience's default view — the Teacher portal, so it can be seen and removed. */
+export const MULTI_DEFAULT_EXPERIENCE = "teacher";
+
 
 /**
  * teacher.premium's Downtown class — the FIXED-cut contrast (a branch class
@@ -550,7 +733,9 @@ export function seedAccounts(): SeedAccount[] {
       const label =
         staff.role === "OWNER" && branch.orgKey === "center60"
           ? "Owner (organization level — both branches)"
-          : staff.role[0] + staff.role.slice(1).toLowerCase();
+          : staff.deactivated
+            ? `${staff.role[0] + staff.role.slice(1).toLowerCase()} (deactivated — try Remove on Users & roles)`
+            : staff.role[0] + staff.role.slice(1).toLowerCase();
       add(staff, label, branch.name + (branch.lifecycle === "ACTIVE" ? "" : ` (${branch.lifecycle})`));
     }
   }
@@ -587,5 +772,7 @@ export function seedAccounts(): SeedAccount[] {
   add(W_PEOPLE.wsStudent, "Workspace student (linked by invitation)", ws);
   add(W_PEOPLE.invited, "Student (with a pending workspace invitation)", "Center 60 — Downtown");
   add(W_PEOPLE.multi, "Teacher + student + parent (the role switcher)", "Center 60 — Downtown (+ student.new's parent)");
+  // Y19 (D-Y19).
+  add(BANNED_USER, "Banned account (sign-in shows only “Your account is suspended”)", "—");
   return out;
 }

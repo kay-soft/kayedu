@@ -8,7 +8,7 @@ import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { Field } from "@/components/shared/field";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
+import { weeklySlotsError, type BusyInterval, type WeeklySlotRow } from "@/lib/scheduling";
 import { MAX_WEEKLY_SLOT_ROWS } from "@/lib/validation/classes";
 
 type Row = { key: number; dayOfWeek: number; startTime: string; endTime: string };
@@ -32,12 +32,15 @@ export function WeeklyScheduleRows({
   defaultRows,
   onChange,
   error,
+  busyByDay,
 }: {
   idPrefix: string;
   defaultRows?: WeeklySlotRow[];
   onChange?: (rows: WeeklySlotRow[]) => void;
   /** Already-translated server error for the whole list. */
   error?: string;
+  /** Y5 — busy windows per weekday (index = `dayOfWeek`), marked in each row's picker. */
+  busyByDay?: readonly (readonly BusyInterval[])[];
 }) {
   const t = useTranslations("Classes.schedule");
   const tDays = useTranslations("Classes");
@@ -84,12 +87,12 @@ export function WeeklyScheduleRows({
       />
       <ul className="flex flex-col gap-3">
         {rows.map((row, index) => (
-          <li key={row.key} className="flex flex-col gap-1.5">
-            <div className="flex flex-col gap-3 rounded-lg border border-border p-3 sm:flex-row sm:items-start">
+          <li key={row.key} className="@container flex flex-col gap-1.5">
+            <div className="flex flex-col gap-3 rounded-lg border border-border p-3 @md:flex-row @md:items-start">
               <Field
                 id={`${idPrefix}-day-${row.key}`}
                 label={t("day")}
-                className="sm:w-44 sm:shrink-0"
+                className="@md:w-40 @md:shrink-0"
               >
                 <Select
                   id={`${idPrefix}-day-${row.key}`}
@@ -113,6 +116,7 @@ export function WeeklyScheduleRows({
                 start={row.startTime}
                 end={row.endTime}
                 onChange={({ start, end }) => patch(row.key, { startTime: start, endTime: end })}
+                busy={busyByDay?.[row.dayOfWeek]}
                 className="min-w-0 flex-1"
               />
               <Button
@@ -121,7 +125,7 @@ export function WeeklyScheduleRows({
                 disabled={rows.length === 1}
                 aria-label={t("removeRow")}
                 onClick={() => commit(rows.filter((candidate) => candidate.key !== row.key))}
-                className="size-11 self-end p-0 text-text-muted hover:text-danger-fg sm:mt-[1.625rem] sm:self-start"
+                className="size-11 self-end p-0 text-text-muted hover:text-danger-fg @md:mt-7 @md:self-start"
               >
                 <X className="size-4" aria-hidden />
               </Button>

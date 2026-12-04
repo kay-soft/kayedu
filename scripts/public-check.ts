@@ -177,6 +177,50 @@ check(
 );
 check("membership reads are TEACHER only", callArguments(CATALOG, ["findMany"]).filter((read) => read.call === "membership.findMany").every((read) => /role:\s*TEACHER/.test(read.body)));
 
+// ── 2b. The modules the catalog delegates to (Y16, D-Y16) ───────────────────
+// Revisions and teacher profiles are read in their own allowlisted modules
+// (`lib/db/revisions.ts`, `lib/db/teacher-profiles.ts`), which the public
+// catalog calls; the pages still import only the catalog. The same rules hold
+// there: explicit selects, no include, nothing private, nothing written but
+// the teacher's own profile row.
+console.log("\nlib/db/revisions.ts and lib/db/teacher-profiles.ts select nothing private");
+const DELEGATES = ["lib/db/revisions.ts", "lib/db/teacher-profiles.ts"];
+for (const file of DELEGATES) {
+  const source = code(file);
+  // A revision's price is `priceSnapshot` (the price shown); its cut is never read.
+  const forbidden = FORBIDDEN_FIELDS.filter(
+    (pattern) => !(file === "lib/db/revisions.ts" && pattern.source.includes("priceSnapshot")),
+  );
+  for (const pattern of forbidden) check(`${file} never names ${pattern.source}`, !pattern.test(source));
+  if (file === "lib/db/revisions.ts") {
+    check(
+      "lib/db/revisions.ts names no cut, no share, no payment",
+      !/\b(centerShare\w*|teacherShare\w*)\b/.test(source) && !/\bpayments?\s*:/.test(source),
+    );
+  }
+  const delegateReads = callArguments(source, ["findMany", "findFirst", "findUnique"]);
+  check(
+    `${file}: every read (${delegateReads.length}) has an explicit select`,
+    delegateReads.length > 0 && delegateReads.every((read) => /\bselect\s*:/.test(read.body)),
+  );
+}
+check(
+  "the catalog reads revisions and profiles only through those modules (it names no session or profile model)",
+  !/db\.(session|teacherPublicProfile|user)\./.test(CATALOG) &&
+    /from "\.\/revisions\.ts"/.test(CATALOG) &&
+    /from "\.\/teacher-profiles\.ts"/.test(CATALOG),
+);
+check(
+  "lib/db/revisions.ts leaves seats as a SeatStatus (bookingSeatStatus) — never a count",
+  /seats:\s*SeatStatus/.test(code("lib/db/revisions.ts")) && /bookingSeatStatus\(/.test(code("lib/db/revisions.ts")),
+);
+check(
+  "the only write in lib/db/teacher-profiles.ts is the teacher's own profile row",
+  [...code("lib/db/teacher-profiles.ts").matchAll(/db\.(\w+)\.(create|update|upsert|delete)\w*\(/g)].every(
+    (match) => match[1] === "teacherPublicProfile",
+  ),
+);
+
 // ── 3. What leaves the module carries no count ──────────────────────────────
 console.log("\nNo count leaves the module");
 
@@ -250,12 +294,19 @@ const untitled = pages.filter((page) => !/export async function generateMetadata
 check("every public page sets its own metadata title", untitled.length === 0, untitled.join(", "));
 
 const shell = code("components/explore/public-shell.tsx");
-check("the public shell has the mark, Explore, the language toggle and the auth links", ["<ProductMark", "<LocaleToggle", "ROUTES.explore", "ROUTES.login", "ROUTES.register"].every((token) => shell.includes(token)));
+check("the public shell has the KayEdu logo, Explore, the language toggle and the auth links", ["<KayEduLogo", "<LocaleToggle", "ROUTES.explore", "ROUTES.login", "ROUTES.register"].every((token) => shell.includes(token)));
 check("a signed-out visitor to / lands on Explore", /if \(!identity\) redirect\(\{ href: ROUTES\.explore, locale \}\)/.test(code("app/[locale]/page.tsx")));
 
 const discover = code("app/[locale]/(student)/student/discover/page.tsx");
 const discoverClass = code("app/[locale]/(student)/student/discover/[centerId]/[classId]/page.tsx");
-check("Discover reuses the shared ClassCard and ClassDetail (no fork)", /<ClassCard\b/.test(discover) && /<ClassDetail\b/.test(discoverClass));
+// Y15 (D-Y15): the page renders its cards through DiscoverCardGrid, which renders the shared ClassCard.
+const discoverGrid = code("app/[locale]/(student)/student/discover/discover-card-grid.tsx");
+check(
+  "Discover reuses the shared ClassCard and ClassDetail (no fork)",
+  (/<ClassCard\b/.test(discover) || (/<DiscoverCardGrid\b/.test(discover) && /<ClassCard\b/.test(discoverGrid))) &&
+    /from "@\/components\/explore\/class-card"/.test(discoverGrid) &&
+    /<ClassDetail\b/.test(discoverClass),
+);
 
 // ── 6. Images (U9) ───────────────────────────────────────────────────────────
 console.log("\nClass and teacher images");

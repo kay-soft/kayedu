@@ -5,6 +5,7 @@ import { NextIntlClientProvider, hasLocale } from "next-intl";
 import { getMessages } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
+import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
 import { noIndexDemo } from "@/lib/auth/auth-config";
 import { FORMATS } from "@/lib/i18n/formats";
 import { routing } from "@/lib/i18n/routing";
@@ -26,9 +27,15 @@ const geistMono = Geist_Mono({
  * `noindex, nofollow` (`noIndexDemo`, removed at M20).
  */
 export function generateMetadata(): Metadata {
+  const origin = process.env.NEXT_PUBLIC_APP_URL;
   return {
+    // Y23 (D-Y23): the brand files are Next's file conventions in `app/`
+    // (icon.png, apple-icon.png, favicon.ico, opengraph-image.png). The share
+    // image's URL is absolute, so it needs the real origin where one is set.
+    ...(origin ? { metadataBase: new URL(origin) } : {}),
     title: { default: "KayEdu", template: "%s · KayEdu" },
     description: "KayEdu — multi-tenant education center management",
+    openGraph: { siteName: "KayEdu", type: "website" },
     ...(noIndexDemo() ? { robots: { index: false, follow: false } } : {}),
   };
 }
@@ -66,6 +73,8 @@ export default async function RootLayout({
             {children}
             {/* One toast layer for every experience (docs/04 §14.2). */}
             <Toaster />
+            {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
+            <AccessNoticeToasts />
           </UiDirection>
         </NextIntlClientProvider>
       </body>

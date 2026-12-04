@@ -81,6 +81,7 @@ export default async function TeacherSessionPrintPage({
       />
 
       <SessionPrintSheet
+        teacherView
         centerName={ctx.center.name}
         className={className}
         session={session}

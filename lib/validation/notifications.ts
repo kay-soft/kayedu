@@ -24,3 +24,13 @@ export const IDLE_NOTIFICATION_STATE: NotificationActionState = null;
 /** The inbox's page size (`/notifications`), and the bell panel's "latest 10". */
 export const NOTIFICATIONS_PAGE_SIZE = 20;
 export const NOTIFICATION_PANEL_SIZE = 10;
+
+/**
+ * Y2 (D-Y02): the access-change toast asks for its sentences (`/api/access-notices`) — the ids the
+ * proxy flagged (at most `ACCESS_NOTICE_MAX`, lib/ui/access-notice-cookie.ts).
+ * Opaque here too: only the reader's own ACCESS_CHANGED rows resolve.
+ */
+export const accessNoticeTextsSchema = z.object({
+  locale: localeSchema,
+  ids: z.array(z.string().trim().min(1).max(64)).min(1).max(5),
+});

@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:assistants` calls this module
 // directly, outside the Next.js runtime.
+import { classRequestPayload, sessionRequestPayload, type ClassRequestDetails, type SessionRequestDetails } from "../teacher-requests.ts";
 import { dayMarker } from "../scheduling.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -28,20 +29,14 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * row exists because every assistant write carries both people (rule 14).
  */
 
-export type SessionRequestPayload = { classGroupId: string; date: string; startTime: string; endTime: string; note?: string | null };
-export type ClassRequestPayload = {
-  subjectId?: string | null;
-  gradeId?: string | null;
-  dayOfWeek: number;
-  startTime: string;
-  endTime: string;
-  lateThresholdMinutes: number;
-  note?: string | null;
-};
-
+/**
+ * Y9 (D-Y09): the teacher's own request shapes (`lib/teacher-requests.ts`) —
+ * an assistant files exactly what the teacher's forms file, stored through the
+ * same payload builders.
+ */
 export type OnBehalfRequest =
-  | { type: "NEW_SESSION"; payload: SessionRequestPayload }
-  | { type: "NEW_CLASS"; payload: ClassRequestPayload };
+  | { type: "NEW_SESSION"; details: SessionRequestDetails }
+  | { type: "NEW_CLASS"; details: ClassRequestDetails };
 
 export type OnBehalfRequestResult = { ok: true; id: string } | { ok: false; error: "forbidden" | "notFound" | "branchPaused" };
 
@@ -57,22 +52,30 @@ export async function fileRequestOnBehalf(
     }
     let classGroupId: string | null = null;
     if (request.type === "NEW_SESSION") {
-      const classGroup = await tx.classGroup.findFirst({
-        where: scopedWhere(centerId, { id: request.payload.classGroupId, teacherId: teacherUserId }),
-        select: { id: true },
-      });
-      if (!classGroup) return { ok: false, error: "notFound" };
-      classGroupId = classGroup.id;
-      if (await branchPauseRefusal(tx, centerId, { date: dayMarker(request.payload.date), now })) {
+      // Y9: a one-time session names no class; a class session must be the teacher's own.
+      if (request.details.classGroupId) {
+        const classGroup = await tx.classGroup.findFirst({
+          where: scopedWhere(centerId, { id: request.details.classGroupId, teacherId: teacherUserId }),
+          select: { id: true },
+        });
+        if (!classGroup) return { ok: false, error: "notFound" };
+        classGroupId = classGroup.id;
+      }
+      if (await branchPauseRefusal(tx, centerId, { date: dayMarker(request.details.date), now })) {
         return { ok: false, error: "branchPaused" };
       }
     }
+    // A member's contact is on their membership — the request carries no phone.
+    const payload =
+      request.type === "NEW_SESSION"
+        ? sessionRequestPayload({ ...request.details, contactPhone: null })
+        : classRequestPayload({ ...request.details, contactPhone: null });
     const created = await tx.changeRequest.create({
       data: scopedData(centerId, {
         type: request.type,
         requestedBy: teacherUserId,
         viaAssistantUserId: assistantUserId,
-        payload: request.payload as unknown as Prisma.InputJsonValue,
+        payload: payload as Prisma.InputJsonValue,
       }),
       select: { id: true },
     });

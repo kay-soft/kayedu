@@ -12,6 +12,7 @@ export function SubmitButton({
   variant,
   disabled,
   pendingLabel,
+  pending: pendingProp,
 }: {
   children: React.ReactNode;
   /** Shown instead of the label while the form submits ("Signing in…"). */
@@ -20,8 +21,15 @@ export function SubmitButton({
   variant?: React.ComponentProps<typeof Button>["variant"];
   /** Held disabled by the form itself — e.g. an unconfirmed double-booking (R3). */
   disabled?: boolean;
+  /**
+   * A form submitted through `startTransition` (Y1 — `useKeptForm`, which keeps
+   * what was typed) is not a `<form action>`, so `useFormStatus` never reports
+   * it: that form passes its action's pending flag here.
+   */
+  pending?: boolean;
 }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = pendingProp ?? status.pending;
 
   return (
     <Button
@@ -29,7 +37,7 @@ export function SubmitButton({
       variant={variant}
       disabled={pending || disabled}
       aria-busy={pending || undefined}
-      className={cn("h-11 px-4", className)}
+      className={cn("h-11 px-4 md:dense:h-10", className)}
     >
       {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
       {pending && pendingLabel ? pendingLabel : children}

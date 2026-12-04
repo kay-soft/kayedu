@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { AccountEmailForm, AccountPasswordForm, AccountProfileForm } from "@/app/[locale]/account/account-forms";
+import {
+  AccountEmailForm,
+  AccountPasswordForm,
+  AccountProfileForm,
+  AccountSessionsCard,
+} from "@/app/[locale]/account/account-forms";
 import {
   AssistantSection,
   FamilySection,
@@ -13,6 +18,8 @@ import {
 import { Ltr } from "@/components/shared/ltr";
 import { AppShell } from "@/components/shell/app-shell";
 import { shellFrameFor } from "@/components/shell/experience-frame";
+import { shellExperiences } from "@/components/shell/experience-switcher-data";
+import { OpenRoleSwitcherButton } from "@/components/shell/open-role-switcher-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,48 +58,77 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
     recordsOnFile(prisma, user.id),
+    // Y3 (D-Y03): the switcher's own list — present only with two or more experiences.
+    shellExperiences(user.id, null),
   ]);
+  const defaultRow = experiences?.defaultKey
+    ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
+    : undefined;
   const pendingEmail = authUser?.new_email && authUser.new_email !== authUser.email ? authUser.new_email : null;
 
   const body = (
-      <div className="flex flex-col gap-6">
+      // `dense` (docs/04 §15): the page's controls may be 40px from md.
+      <div className="dense flex flex-col gap-6">
         <PageHeader title={t("title")} description={t("description")} />
 
         <PageSection title={t("profileSection")} description={t("profileSectionDescription")}>
-          <AccountProfileForm
-            firstName={user.firstName}
-            lastName={user.lastName}
-            contactPhone={user.contactPhone ?? ""}
-            preferredLocale={user.locale === "en" ? "en" : "ar"}
-          />
+          {/* Y4 (docs/04 §15): a grid of cards — 2 columns from lg, 3 from xl where
+              the cards are small. The profile card takes two of them; the default
+              view and each branch's record fill the rest. */}
+          <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            <AccountProfileForm
+              className="lg:col-span-2"
+              firstName={user.firstName}
+              lastName={user.lastName}
+              contactPhone={user.contactPhone ?? ""}
+              preferredLocale={user.locale === "en" ? "en" : "ar"}
+            />
 
-          {records.length === 0 ? (
-            <p className="text-sm text-text-muted">{tOnFile("empty")}</p>
-          ) : (
-            <ul className="grid gap-3 md:grid-cols-2">
-              {records.map((record) => (
-                <li key={`${record.kind}-${record.id}`}>
-                  <RecordCard
-                    record={record}
-                    title={tOnFile("title", { branch: record.centerName })}
-                    labels={{
-                      role: tOnFile("role"),
-                      name: tOnFile("name"),
-                      phone: tOnFile("phone"),
-                      askBranch: tOnFile("askBranch"),
-                    }}
-                    roleLabel={tRoles(record.role)}
-                    name={fullName(localName(record, user))}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
+            {/* Y3 (D-Y03): where sign-in lands. Changed in the role switcher, which "Change" opens. */}
+            {experiences ? (
+              <Card size="sm">
+                <CardContent className="flex flex-col gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm">
+                      <span className="font-medium">{t("defaultView.label")}</span>{" "}
+                      <span>{defaultRow ? defaultRow.title : t("defaultView.none")}</span>
+                      {defaultRow?.subtitle ? <span className="text-text-muted"> · {defaultRow.subtitle}</span> : null}
+                    </p>
+                    <p className="mt-1 text-xs text-text-muted">{t("defaultView.hint")}</p>
+                  </div>
+                  <OpenRoleSwitcherButton className="self-start">{t("defaultView.change")}</OpenRoleSwitcherButton>
+                </CardContent>
+              </Card>
+            ) : null}
+
+            {records.length === 0 ? (
+              <p className="text-sm text-text-muted lg:col-span-2 xl:col-span-3">{tOnFile("empty")}</p>
+            ) : (
+              <ul className="contents">
+                {records.map((record) => (
+                  <li key={`${record.kind}-${record.id}`} className="min-w-0">
+                    <RecordCard
+                      record={record}
+                      title={tOnFile("title", { branch: record.centerName })}
+                      labels={{
+                        role: tOnFile("role"),
+                        name: tOnFile("name"),
+                        phone: tOnFile("phone"),
+                        askBranch: tOnFile("askBranch"),
+                      }}
+                      roleLabel={tRoles(record.role)}
+                      name={fullName(localName(record, user))}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </PageSection>
 
         {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
@@ -108,13 +144,15 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
         <PremiumSection user={user} />
 
         <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
             <AccountEmailForm
               currentEmail={authUser?.email ?? user.email}
               pendingEmail={pendingEmail}
               mode={emailChangeMode()}
             />
             <AccountPasswordForm />
+            {/* Y2 (D-Y02): every other session ends on its next click; this one stays. */}
+            <AccountSessionsCard />
           </div>
         </PageSection>
       </div>
@@ -153,22 +191,22 @@ function RecordCard({
   name: string;
 }) {
   return (
-    <Card size="sm" className="h-full">
+    <Card size="sm" className="@container h-full">
       <CardHeader>
         <CardTitle as="h3">{title}</CardTitle>
       </CardHeader>
       <CardContent>
         <dl className="flex flex-col gap-2 text-sm">
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-            <dt className="text-xs font-medium text-text-secondary sm:w-20 sm:shrink-0">{labels.role}</dt>
+          <div className="flex flex-col gap-0.5 @xs:flex-row @xs:gap-3">
+            <dt className="text-xs font-medium text-text-secondary @xs:w-20 @xs:shrink-0">{labels.role}</dt>
             <dd className="text-text-primary">{roleLabel}</dd>
           </div>
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-            <dt className="text-xs font-medium text-text-secondary sm:w-20 sm:shrink-0">{labels.name}</dt>
+          <div className="flex flex-col gap-0.5 @xs:flex-row @xs:gap-3">
+            <dt className="text-xs font-medium text-text-secondary @xs:w-20 @xs:shrink-0">{labels.name}</dt>
             <dd className="min-w-0 break-words text-text-primary">{name}</dd>
           </div>
-          <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
-            <dt className="text-xs font-medium text-text-secondary sm:w-20 sm:shrink-0">{labels.phone}</dt>
+          <div className="flex flex-col gap-0.5 @xs:flex-row @xs:gap-3">
+            <dt className="text-xs font-medium text-text-secondary @xs:w-20 @xs:shrink-0">{labels.phone}</dt>
             <dd className="text-text-primary">{record.phone ? <Ltr>{formatPhone(record.phone)}</Ltr> : "—"}</dd>
           </div>
         </dl>

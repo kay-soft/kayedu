@@ -51,6 +51,25 @@ export const PERMISSIONS = [
   "payment.record",
   "payment.void",
   "payment.refund",
+  // Y11 (D-Y11) — a discount on one payment (`payment.discount`: entering one,
+  // or changing or removing the session's for one student) and the
+  // session-wide discount (`session.discount`). OWNER and MANAGER in the
+  // baseline; RECEPTIONIST grantable, off by default. Teachers see discounts
+  // and never set them (the ceiling below).
+  "payment.discount",
+  "session.discount",
+  // Workbooks (Y13, D-Y13) — a teacher's workbooks the branch keeps and
+  // sells. `workbook.view`: the list and a workbook's page (OWNER, MANAGER,
+  // RECEPTIONIST, ACCOUNTANT in the baseline). `workbook.manage`: create,
+  // edit, stock in/out and paying the teacher (OWNER, MANAGER; ACCOUNTANT
+  // grantable). `workbook.sell`: a sale and its void (OWNER, MANAGER,
+  // RECEPTIONIST). All three are centre-staff actions, above TEACHER's
+  // ceiling. `workbook.own.view`: a teacher's own workbooks, read-only (in
+  // TEACHER's baseline, Owner-switchable; above every staff role's ceiling).
+  "workbook.view",
+  "workbook.manage",
+  "workbook.sell",
+  "workbook.own.view",
   // Settlements (M14) — creating a settlement, and each DRAFT→APPROVED /
   // APPROVED→PAID transition, all gate on this one action.
   "settlement.manage",
@@ -111,11 +130,22 @@ const OWNER_ONLY_ACTIONS: readonly Permission[] = [
  * grant, say, RECEPTIONIST `analytics.center.view` if it wants to.
  */
 const FORBIDDEN_CEILING: Partial<Record<TenantRole, readonly Permission[]>> = {
-  TEACHER: ["center.profit.view", "analytics.center.view"],
+  // Y13 (D-Y13): a teacher never reads the branch's workbook list (every
+  // teacher's position) or sells/stocks one; their own is `workbook.own.view`.
+  TEACHER: [
+    "center.profit.view",
+    "analytics.center.view",
+    "payment.discount",
+    "session.discount",
+    "workbook.view",
+    "workbook.manage",
+    "workbook.sell",
+  ],
   // D-W30 / D-W11: centre staff never build, read or manage assessments.
-  MANAGER: ["assessment.manage.own"],
-  RECEPTIONIST: ["assessment.manage.own"],
-  ACCOUNTANT: ["assessment.manage.own"],
+  // Y13: `workbook.own.view` is the teacher portal's cell only.
+  MANAGER: ["assessment.manage.own", "workbook.own.view"],
+  RECEPTIONIST: ["assessment.manage.own", "workbook.own.view"],
+  ACCOUNTANT: ["assessment.manage.own", "workbook.own.view"],
 };
 
 /** Resolved-role actions that are not Memberships and never go through the matrix. */
@@ -260,10 +290,15 @@ const MANAGER_BASELINE: readonly Permission[] = [
   "payment.record",
   "payment.void",
   "payment.refund",
+  "payment.discount",
+  "session.discount",
   "settlement.manage",
   "expense.manage",
   "analytics.center.view",
   "approvals.manage",
+  "workbook.view",
+  "workbook.manage",
+  "workbook.sell",
   "audit.view",
   "parent.link.manage",
 ];
@@ -278,14 +313,17 @@ export const DEFAULT_ROLE_GRANTS: Record<Role, readonly Permission[]> = {
     "attendance.record",
     "payment.record",
     "student.manage",
+    "workbook.view",
+    "workbook.sell",
   ],
-  ACCOUNTANT: ["analytics.center.view", "expense.manage"],
+  ACCOUNTANT: ["analytics.center.view", "expense.manage", "workbook.view"],
   TEACHER: [
     "analytics.own.view",
     "changeRequest.create",
     "student.block",
     "reservation.manage.own",
     "assessment.manage.own",
+    "workbook.own.view",
   ],
 };
 

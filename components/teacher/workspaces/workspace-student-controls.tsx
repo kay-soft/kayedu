@@ -13,7 +13,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,16 +105,17 @@ function AddStudentDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <FieldGrid>
           <Field id="ws-student-first" label={tPeople("firstName")} error={message(errors.firstName)}>
             <Input id="ws-student-first" name="firstName" required maxLength={WORKSPACE_STUDENT_NAME_MAX_LENGTH} autoComplete="off" />
           </Field>
           <Field id="ws-student-last" label={tPeople("lastName")} error={message(errors.lastName)}>
             <Input id="ws-student-last" name="lastName" required maxLength={WORKSPACE_STUDENT_NAME_MAX_LENGTH} autoComplete="off" />
           </Field>
-        </div>
+        </FieldGrid>
+        <FieldGrid>
         <Field id="ws-student-phone" label={tPeople("phone")} hint={t("phoneHint")} error={message(errors.phone)}>
           <Input id="ws-student-phone" name="phone" type="tel" inputMode="tel" dir="ltr" required maxLength={20} autoComplete="off" />
         </Field>
@@ -128,6 +129,7 @@ function AddStudentDialog({
             ))}
           </Select>
         </Field>
+        </FieldGrid>
       </div>
     </DialogShell>
   );
@@ -185,7 +187,7 @@ function CopyStudentDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
         <Field id="ws-student-source" label={t("student")} error={message(state.fieldErrors?.source)}>
           <Select id="ws-student-source" name="source" defaultValue="" required>

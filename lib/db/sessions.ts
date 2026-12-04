@@ -1,3 +1,4 @@
+import type { WriteHooks } from "./class-sessions.ts";
 import type {
   ConflictPolicy,
   Prisma,
@@ -146,6 +147,12 @@ export async function cancelSession(
      * can tell a session nobody has touched since (lib/db/branch-admin.ts).
      */
     pause?: { id: string; stampedAt: Date };
+    /**
+     * Y6 (D-Y06) — a holiday cancelling this session: tagged with the
+     * holiday and stamped the same way, so removing the holiday can restore
+     * exactly what it cancelled (lib/db/holidays.ts).
+     */
+    holiday?: { id: string; stampedAt: Date };
   } = {},
 ): Promise<CancelSessionResult> {
   return runInTransaction(db, async (tx): Promise<CancelSessionResult> => {
@@ -164,6 +171,7 @@ export async function cancelSession(
       data: {
         status: CANCELLED_ENUM,
         ...(options.pause ? { pauseId: options.pause.id, updatedAt: options.pause.stampedAt } : {}),
+        ...(options.holiday ? { holidayId: options.holiday.id, updatedAt: options.holiday.stampedAt } : {}),
       },
     });
     // W1: enrolled students and confirmed bookers are told, in this
@@ -320,7 +328,16 @@ export async function rescheduleSession(
   conflictPolicy: ConflictPolicy,
   // Only labels a conflict for display (`ScheduleConflict.className`, M13).
   locale: string,
-  options: { now?: Date } & ConflictConfirmation,
+  options: {
+    now?: Date;
+    /**
+     * Y10 (D-Y10): extra writes on the move's own transaction — approving a
+     * teacher's reschedule request locks and re-checks it (`before`) and marks
+     * it approved with its audit rows (`after`, given the replacement's id). A
+     * hook refuses by throwing; nothing is written. The rules above are the same.
+     */
+    hooks?: WriteHooks;
+  } & ConflictConfirmation,
 ): Promise<RescheduleSessionResult> {
   const session = await db.session.findFirst({
     where: { centerId, id: sessionId },
@@ -394,6 +411,7 @@ export async function rescheduleSession(
     // written together, or not at all — never a replacement with no session
     // pointing at it, or a link to a replacement that doesn't exist.
     const outcome = await runInTransaction(db, async (tx) => {
+      await options.hooks?.before?.(tx);
       // The closure guard, inside the write's own transaction (R2). A refusal
       // is returned, not thrown, so a lazy end-of-day close still commits.
       const gate = await ensureSessionOpenOrAutoClose(tx, sessionId, centerId, options.now, {
@@ -424,6 +442,13 @@ export async function rescheduleSession(
           subjectId: session.subjectId,
           gradeId: session.gradeId,
           isManual: session.isManual,
+          // Y16 (D-Y16): a moved revision stays a revision, with its own seats
+          // and booking settings (its bookings are cancelled with the move, as
+          // any reschedule's — "moved, book again").
+          kind: session.kind,
+          seatLimit: session.seatLimit,
+          bookingMode: session.bookingMode,
+          maxBookingSeats: session.maxBookingSeats,
         },
       });
       await writeSessionExtraRooms(tx, centerId, created.id, extraRoomIds);
@@ -447,6 +472,7 @@ export async function rescheduleSession(
           conflicts,
         });
       }
+      await options.hooks?.after?.(tx, created.id);
       return created;
     });
     if (!outcome) return { ok: false, error: "sessionClosed" };
@@ -595,6 +621,8 @@ export function sessionListSelect(centerId: string) {
     // R5 — a one-time session's own name; `isManual` badges an extra session.
     title: true,
     isManual: true,
+    // Y16 (D-Y16) — a revision is badged "Revision" wherever sessions are listed.
+    kind: true,
     subject: {
       select: {
         nameAr: true,

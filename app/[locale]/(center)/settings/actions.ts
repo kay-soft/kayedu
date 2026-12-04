@@ -1,6 +1,7 @@
 "use server";
 
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -57,6 +58,7 @@ import { setCenterLogoPath } from "@/lib/db/platform";
 import { readRasterImage, removeStoredObject, uploadCenterLogo } from "@/lib/db/storage";
 import { LOGOS_BUCKET, MAX_LOGO_BYTES } from "@/lib/storage-paths";
 import { localeSchema } from "@/lib/validation/auth";
+import { removeTeacherRequestBlock } from "@/lib/db/teacher-requests";
 
 /**
  * Center configuration (M2). Every action follows docs/02 §7:
@@ -127,6 +129,16 @@ async function toggleRoomRecord(formData: FormData): Promise<ActionState> {
   }
 
   await scope.db.rooms.update(row.id, { active: parsed.data.active });
+  // Y20 (D-Y20): a room's own changes are audited (ids and the flag only).
+  if (row.active !== parsed.data.active) {
+    await writeAuditLog({
+      centerId: scope.ctx.center.id,
+      actorUserId: scope.ctx.user.id,
+      action: parsed.data.active ? "room.activate" : "room.deactivate",
+      entityType: "Room",
+      entityId: row.id,
+    });
+  }
   revalidateSettings(parsed.data.locale);
   return { status: "saved" };
 }
@@ -175,6 +187,13 @@ async function deleteRoomRecord(formData: FormData): Promise<ActionState> {
     }
     throw error;
   }
+  await writeAuditLog({
+    centerId: scope.ctx.center.id,
+    actorUserId: scope.ctx.user.id,
+    action: "room.delete",
+    entityType: "Room",
+    entityId: row.id,
+  });
 
   revalidateSettings(parsed.data.locale);
   return { status: "deleted" };
@@ -736,7 +755,9 @@ export async function saveGeneralSettingsAction(
     centerDataVisibilityDays,
     teacherDataVisibilityDays,
     publicListing,
-    allowTeacherAssistants,
+    openToTeacherRequests,
+    address,
+    mapUrl,
   } = parsed.data;
 
   const before = await scope.db.settings.get();
@@ -751,7 +772,9 @@ export async function saveGeneralSettingsAction(
     centerDataVisibilityDays,
     teacherDataVisibilityDays,
     publicListing,
-    allowTeacherAssistants,
+    openToTeacherRequests,
+    address,
+    mapUrl,
   });
 
   // The default center cut is money configuration, so the change is audited
@@ -775,7 +798,10 @@ export async function saveGeneralSettingsAction(
           teacherDataVisibilityDays: before.teacherDataVisibilityDays,
           teacherEditDeadlineHours: before.teacherEditDeadlineHours,
           publicListing: before.publicListing,
-          allowTeacherAssistants: before.allowTeacherAssistants,
+          openToTeacherRequests: before.openToTeacherRequests,
+          // Y15: whether each is set — never the text (audit rows carry no free text).
+          hasAddress: before.address !== null,
+          hasMapUrl: before.mapUrl !== null,
         }
       : null,
     after: {
@@ -791,13 +817,45 @@ export async function saveGeneralSettingsAction(
       teacherEditDeadlineHours,
       // F5: listing on the public Explore pages.
       publicListing,
-      // W7b: assistants may work here.
-      allowTeacherAssistants,
+      // Y9: who may send this branch class and session requests.
+      openToTeacherRequests,
+      // Y15: the branch's address and map link — set or not, never the text.
+      hasAddress: address !== null,
+      hasMapUrl: mapUrl !== null,
+      // Y5: allowTeacherAssistants left this form — the admin writer audits it.
     },
   });
 
   revalidateSettings(locale);
   return { status: "saved" };
+}
+
+// ── Teacher request blocks (Y9, D-Y09) ────────────────────────────────────
+
+const removeRequestBlockSchema = z.object({ locale: localeSchema, id: z.string().trim().min(1).max(64) });
+
+/**
+ * Settings → General → "Blocked from sending requests": lifts one block, so
+ * that teacher may ask this branch again (while it is open to requests). The
+ * same right as the rest of the page (`center.settings.edit`); audited
+ * `teacherRequestBlock.delete` by the data layer, ids only.
+ */
+export async function removeTeacherRequestBlockAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const scope = await editorScope();
+  if (isPickBranch(scope)) return scope;
+  if (!scope) return FORBIDDEN;
+
+  const parsed = removeRequestBlockSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "notFound" };
+
+  const result = await removeTeacherRequestBlock(prisma, scope.ctx.center.id, parsed.data.id, scope.ctx.user.id);
+  if (!result.ok) return { error: result.error };
+
+  revalidateSettings(parsed.data.locale);
+  return { status: "deleted" };
 }
 
 // ── ID-card customization ──────────────────────────────────────────────────

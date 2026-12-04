@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarClock, Clock, DoorOpen, Play, Receipt, Search, UserRound, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, Clock, DoorOpen, Play, Receipt, Search, UserRound, Users } from "lucide-react";
+import { isOverRoomCapacity } from "@/lib/rooms";
 import { useLocale, useTranslations } from "next-intl";
 
 import { EndSessionButton } from "@/app/[locale]/(center)/sessions/[id]/end-session-button";
+import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
 import { ActionBar } from "@/components/shared/action-bar";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -31,9 +33,13 @@ export type SessionCardData = Pick<
   | "displayStatus"
   | "autoClosed"
   | "checkedIn"
+  | "roomSeats"
   | "canAttend"
   | "end"
   | "canViewReceipt"
+  | "price"
+  | "acceptsCheckIn"
+  | "discount"
 >;
 
 /** The reception desk shows three states; a cancelled or rescheduled session never reaches it. */
@@ -66,10 +72,13 @@ function receptionHref(params: { session?: string | null; receipt?: string | nul
 export function SessionCards({
   cards,
   attendingId,
+  canSetDiscount = false,
 }: {
   cards: SessionCardData[];
   /** The session in session mode, if any (already validated by the server). */
   attendingId: string | null;
+  /** Y11 — `session.discount`: the card offers "Discount for this session". */
+  canSetDiscount?: boolean;
 }) {
   const t = useTranslations("Reception");
   const locale = useLocale();
@@ -168,6 +177,8 @@ export function SessionCards({
                     {/* The card being attended says so in its header — the
                         button-shaped chip it replaced read as disabled. */}
                     {attending ? <Badge variant="brand">{t("card.attending")}</Badge> : null}
+                    {/* Y11 — a session-wide discount is set. */}
+                    {card.discount ? <SessionDiscountBadge discount={card.discount} /> : null}
                   </div>
                 </div>
 
@@ -196,6 +207,19 @@ export function SessionCards({
                       {formatNumber(card.checkedIn, locale)}
                     </dd>
                   </div>
+                  {/* Y6: more people than the room holds — never refused, flagged amber. */}
+                  {isOverRoomCapacity(card.checkedIn, card.roomSeats) ? (
+                    <div className="flex items-start gap-2 rounded-md bg-warning-bg px-2 py-1 text-xs font-medium text-warning-fg">
+                      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+                      <dt className="sr-only">{t("card.seats")}</dt>
+                      <dd>
+                        {t("card.overRoomCapacity", {
+                          count: formatNumber(card.checkedIn, locale),
+                          seats: formatNumber(card.roomSeats, locale),
+                        })}
+                      </dd>
+                    </div>
+                  ) : null}
                 </dl>
 
                 <div className="mt-auto flex flex-col gap-2 border-t border-border-subtle pt-3">
@@ -229,6 +253,10 @@ export function SessionCards({
                           )
                         }
                       />
+                    ) : null}
+                    {/* Y11 — "Discount for this session", while it can still take payments. */}
+                    {canSetDiscount && card.acceptsCheckIn && card.price > 0 ? (
+                      <SessionDiscountButton sessionId={card.id} discount={card.discount} className="w-full" />
                     ) : null}
                     {card.canViewReceipt ? (
                       <LinkButton

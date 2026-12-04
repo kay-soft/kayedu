@@ -1,6 +1,8 @@
 import { getTranslations } from "next-intl/server";
 
 import type { ExperienceEntry, ExperienceIcon, ExperienceKind } from "@/lib/auth/experiences";
+import { resolveDefaultExperience } from "@/lib/auth/default-experience";
+import { getCurrentUser } from "@/lib/auth/session";
 import { listExperiences } from "@/lib/auth/tenant";
 
 /** One row of the role switcher, already in the reader's language. */
@@ -19,6 +21,11 @@ export type ExperienceSwitcherData = {
   /** What the header shows now; null on the hub, or on a portal page this account holds no entry for. */
   current: { key: string; icon: ExperienceIcon; label: string } | null;
   groups: ExperienceRowGroup[];
+  /**
+   * Y3 (D-Y03): the person's default view — only while it names an entry in
+   * this list (a stale key reads as none; sign-in clears it).
+   */
+  defaultKey: string | null;
 };
 
 /**
@@ -33,6 +40,9 @@ export async function shellExperiences(
 ): Promise<ExperienceSwitcherData | undefined> {
   const entries = await listExperiences(userId);
   if (entries.length <= 1) return undefined;
+  // The request's own User row (cached): no extra query for the default.
+  const user = await getCurrentUser();
+  const defaultKey = user?.id === userId ? (resolveDefaultExperience(user.defaultExperienceKey, entries)?.key ?? null) : null;
 
   const [t, tRoles] = await Promise.all([getTranslations("Experiences"), getTranslations("Roles")]);
 
@@ -52,7 +62,7 @@ export async function shellExperiences(
     else groups.push({ id, label: groupLabel(entry, t), rows: [row] });
   }
 
-  return { current, groups };
+  return { current, groups, defaultKey };
 }
 
 type Translate = Awaited<ReturnType<typeof getTranslations<"Experiences">>>;

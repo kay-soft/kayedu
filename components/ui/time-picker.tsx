@@ -4,9 +4,9 @@ import * as React from "react";
 import { Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatNumber, formatTime, formatTwoDigits } from "@/lib/format";
+import { busyToneAt, isValidTime, parseTimeToMinutes, type BusyInterval } from "@/lib/scheduling";
 import {
   fromTimeParts,
   parseTimeInput,
@@ -17,13 +17,37 @@ import {
 import { cn } from "@/lib/utils";
 
 const HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
-const MINUTES = Array.from({ length: 60 }, (_, minute) => minute);
-const QUICK_MINUTES = [0, 15, 30, 45] as const;
+/** The picker's minutes, in 5-minute steps (Y5). Any minute can still be typed. */
+const MINUTES = Array.from({ length: 12 }, (_, index) => index * 5);
+const MERIDIEMS = ["AM", "PM"] as const;
 
-const LIST_BUTTON =
-  "flex min-h-11 w-full items-center justify-center rounded-lg px-2 text-sm tabular-nums transition-ui-fast focus-ring " +
+/**
+ * One row of a column. 44px below `md` (a phone's touch target), 32px from
+ * `md` on a fine pointer (Y5, D-Y05); the chosen row is the brand fill.
+ * A busy row is tinted red (taken) or amber (some dates) and carries a dot —
+ * colour is never the only signal (the row's accessible name says it too).
+ */
+const ROW =
+  "relative flex h-11 w-full shrink-0 items-center justify-center gap-1 rounded-md px-1 text-sm tabular-nums transition-ui-fast focus-ring md:pointer-fine:h-8 " +
   "text-text-primary hover:bg-surface-hover active:bg-surface-active " +
   "aria-pressed:bg-brand aria-pressed:font-semibold aria-pressed:text-brand-foreground";
+const ROW_TONE = {
+  taken: "bg-danger-bg text-danger-fg",
+  someDates: "bg-warning-bg text-warning-fg",
+} as const;
+const DOT_TONE = { taken: "bg-danger", someDates: "bg-warning" } as const;
+
+type Tone = { tone: "taken" | "someDates"; dates: number } | null;
+
+function worst(tones: Tone[]): Tone {
+  let found: Tone = null;
+  for (const tone of tones) {
+    if (!tone) continue;
+    if (tone.tone === "taken") return tone;
+    if (!found || tone.dates > found.dates) found = tone;
+  }
+  return found;
+}
 
 /**
  * The product's one time control (R6, docs/04-design-system.md §11.15) —
@@ -36,10 +60,18 @@ const LIST_BUTTON =
  * - **Type it.** The field accepts `4`, `4pm`, `16:30`, `4:30 pm`, Arabic-Indic
  *   digits and ص / م — parsed by `lib/time-input.ts` (the one parser) when you
  *   leave the field or press Enter, then shown back in the locale's 12-hour
- *   format (`lib/format.ts`). Anything that is not a time gets an inline
- *   error and posts **nothing** — it is never guessed at.
- * - **Pick it.** The clock opens an hour list, a minute list with 00 / 15 /
- *   30 / 45 as quick picks, and an AM/PM toggle; each pick updates the field.
+ *   format (`lib/format.ts`). Any minute can be typed. Anything that is not a
+ *   time gets an inline error and posts **nothing** — it is never guessed at.
+ * - **Pick it.** The clock opens a compact popover (Y5, ~240px): hour (1–12),
+ *   minute (00–55 in 5-minute steps) and AM/PM side by side, each a short
+ *   scrolling column with the chosen row highlighted. Picking commits (the
+ *   field updates at once); Enter on a row commits and closes; clicking
+ *   outside keeps what was chosen. There is no Done button.
+ *
+ * **Busy times (Y5).** Given `busy` windows (`useBusyTimes`), rows that would
+ * clash are tinted — red "taken", amber "clashes on N dates" — with a dot, an
+ * accessible name that says so, and a legend under the columns. Picking one
+ * is still allowed: the form's conflict notice and the server decide.
  */
 export function TimePicker({
   id,
@@ -51,6 +83,9 @@ export function TimePicker({
   disabled,
   placeholder,
   className,
+  busy,
+  busyEdge = "start",
+  busyFrom,
   "aria-invalid": ariaInvalid,
 }: {
   id?: string;
@@ -64,6 +99,12 @@ export function TimePicker({
   disabled?: boolean;
   placeholder?: string;
   className?: string;
+  /** Y5 — windows to mark as taken; omitted or empty = nothing marked. */
+  busy?: readonly BusyInterval[];
+  /** Whether this field is a range's start or its end (how a window is matched). */
+  busyEdge?: "start" | "end";
+  /** For an end field: the chosen start, `"HH:mm"`, so the whole range is checked. */
+  busyFrom?: string;
   "aria-invalid"?: boolean;
 }) {
   const t = useTranslations("Shared.timePicker");
@@ -140,6 +181,35 @@ export function TimePicker({
 
   const invalid = ariaInvalid || parseError !== null;
 
+  // Busy marks (Y5): a row's tone at the time it would pick.
+  const marks = busy && busy.length > 0 ? busy : null;
+  const fromMinute = busyFrom && isValidTime(busyFrom) ? parseTimeToMinutes(busyFrom) : null;
+  const toneAt = (minute: number): Tone =>
+    marks ? busyToneAt(marks, minute, busyEdge, busyEdge === "end" ? fromMinute : null) : null;
+  const minuteOf = (hour12: number, minute: number, meridiem: Meridiem) =>
+    parseTimeToMinutes(fromTimeParts(hour12, minute, meridiem));
+  // An hour is marked when any 5-minute step in it would clash.
+  const hourTone = (hour: number): Tone =>
+    marks ? worst(MINUTES.map((minute) => toneAt(minuteOf(hour, minute, draft.meridiem)))) : null;
+  const minuteTone = (minute: number): Tone =>
+    marks && draft.hour12 !== null ? toneAt(minuteOf(draft.hour12, minute, draft.meridiem)) : null;
+  const chosenTone: Tone = marks && value && isValidTime(value) ? toneAt(parseTimeToMinutes(value)) : null;
+  const hasAmber = Boolean(marks?.some((interval) => interval.tone === "someDates"));
+  const label = (text: string, tone: Tone) =>
+    tone === null
+      ? text
+      : `${text}, ${tone.tone === "taken" ? t("taken") : t("someDates", { count: tone.dates })}`;
+  const rowClass = (tone: Tone) => cn(ROW, tone ? ROW_TONE[tone.tone] : null);
+  const dot = (tone: Tone) =>
+    tone ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE[tone.tone])} /> : null;
+  // Enter on a row commits the pick and closes the popover (Y5).
+  const rowKeys = (event: React.KeyboardEvent<HTMLButtonElement>, patch: Parameters<typeof pick>[0]) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    pick(patch);
+    setOpen(false);
+  };
+
   return (
     <div className={cn("flex min-w-0 flex-col gap-1", className)}>
       <div className="relative flex w-full min-w-0">
@@ -169,7 +239,7 @@ export function TimePicker({
             }
           }}
           className={cn(
-            "flex h-11 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 pe-11 text-start text-sm text-foreground shadow-xs outline-none transition-ui",
+            "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 pe-11 text-start text-sm text-foreground shadow-xs outline-none transition-ui",
             "placeholder:text-text-placeholder hover:border-border-control-hover",
             "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
             "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
@@ -180,76 +250,88 @@ export function TimePicker({
           <PopoverTrigger
             disabled={disabled}
             aria-label={t("open")}
-            className="absolute inset-y-0 end-0 flex size-11 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary disabled:pointer-events-none disabled:opacity-50"
+            className="absolute inset-y-0 end-0 flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary disabled:pointer-events-none disabled:opacity-50"
           >
             {/* A clock face has no direction — it must not mirror (docs/04 §7). */}
             <Clock className="size-4" aria-hidden />
           </PopoverTrigger>
-          <PopoverContent align="end" className="p-3">
-            <div className="flex flex-col gap-3">
-              <div className="flex gap-3">
+          <PopoverContent align="end" className="w-60 p-2">
+            <div className="flex flex-col gap-2">
+              <div className="grid grid-cols-3 gap-1.5">
                 <PickerColumn label={t("hours")}>
-                  {HOURS.map((hour) => (
-                    <button
-                      key={hour}
-                      type="button"
-                      aria-pressed={draft.hour12 === hour}
-                      onClick={() => pick({ hour12: hour })}
-                      className={LIST_BUTTON}
-                    >
-                      {formatNumber(hour, locale)}
-                    </button>
-                  ))}
+                  {HOURS.map((hour) => {
+                    const tone = hourTone(hour);
+                    return (
+                      <button
+                        key={hour}
+                        type="button"
+                        aria-pressed={draft.hour12 === hour}
+                        aria-label={label(formatNumber(hour, locale), tone)}
+                        onClick={() => pick({ hour12: hour })}
+                        onKeyDown={(event) => rowKeys(event, { hour12: hour })}
+                        className={rowClass(tone)}
+                      >
+                        {formatNumber(hour, locale)}
+                        {dot(tone)}
+                      </button>
+                    );
+                  })}
                 </PickerColumn>
-
-                <div className="flex w-24 flex-col gap-1.5">
-                  <span className="text-xs font-medium text-text-secondary">{t("minutes")}</span>
-                  <div className="grid grid-cols-2 gap-1" role="group" aria-label={t("quickMinutes")}>
-                    {QUICK_MINUTES.map((minute) => (
+                <PickerColumn label={t("minutes")}>
+                  {MINUTES.map((minute) => {
+                    const tone = minuteTone(minute);
+                    return (
                       <button
                         key={minute}
                         type="button"
                         aria-pressed={draft.minute === minute}
+                        aria-label={label(formatTwoDigits(minute, locale), tone)}
                         onClick={() => pick({ minute })}
-                        className={cn(LIST_BUTTON, "border border-border")}
+                        onKeyDown={(event) => rowKeys(event, { minute })}
+                        className={rowClass(tone)}
                       >
                         {formatTwoDigits(minute, locale)}
+                        {dot(tone)}
                       </button>
-                    ))}
-                  </div>
-                  <ScrollList label={t("minutes")}>
-                    {MINUTES.map((minute) => (
-                      <button
-                        key={minute}
-                        type="button"
-                        aria-pressed={draft.minute === minute}
-                        onClick={() => pick({ minute })}
-                        className={LIST_BUTTON}
-                      >
-                        {formatTwoDigits(minute, locale)}
-                      </button>
-                    ))}
-                  </ScrollList>
-                </div>
-
-                <div className="flex w-16 flex-col gap-1.5">
-                  <span className="text-xs font-medium text-text-secondary">{t("period")}</span>
-                  {(["AM", "PM"] as const).map((meridiem) => (
+                    );
+                  })}
+                </PickerColumn>
+                <PickerColumn label={t("period")}>
+                  {MERIDIEMS.map((meridiem) => (
                     <button
                       key={meridiem}
                       type="button"
                       aria-pressed={draft.meridiem === meridiem}
                       onClick={() => pick({ meridiem })}
-                      className={cn(LIST_BUTTON, "border border-border")}
+                      onKeyDown={(event) => rowKeys(event, { meridiem })}
+                      className={ROW}
                     >
                       {meridiem === "AM" ? t("am") : t("pm")}
                     </button>
                   ))}
-                </div>
+                </PickerColumn>
               </div>
-              <Button type="button" className="h-11 w-full" onClick={() => onOpenChange(false)}>
-                {t("done")}
-              </Button>
+              {marks ? (
+                <div className="flex flex-col gap-0.5 border-t border-border pt-2 text-xs text-text-secondary">
+                  {chosenTone ? (
+                    <p role="status" className={chosenTone.tone === "taken" ? "text-danger-fg" : "text-warning-fg"}>
+                      {chosenTone.tone === "taken"
+                        ? t("chosenTaken", { time: formatTime(value, locale) })
+                        : t("chosenSomeDates", { time: formatTime(value, locale), count: chosenTone.dates })}
+                    </p>
+                  ) : null}
+                  <p className="flex items-center gap-1.5">
+                    <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE.taken)} />
+                    {t("legendTaken")}
+                  </p>
+                  {hasAmber ? (
+                    <p className="flex items-center gap-1.5">
+                      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE.someDates)} />
+                      {t("legendSomeDates")}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </PopoverContent>
         </Popover>
@@ -265,25 +347,19 @@ export function TimePicker({
 
 function PickerColumn({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex w-14 flex-col gap-1.5">
-      <span className="text-xs font-medium text-text-secondary">{label}</span>
-      <ScrollList label={label} tall>
-        {children}
-      </ScrollList>
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="truncate text-center text-xs font-medium text-text-secondary">{label}</span>
+      <ScrollList label={label}>{children}</ScrollList>
     </div>
   );
 }
 
-/** A scrolling column of picks that opens with the chosen one in view. */
-function ScrollList({
-  label,
-  tall,
-  children,
-}: {
-  label: string;
-  tall?: boolean;
-  children: React.ReactNode;
-}) {
+/**
+ * A short scrolling column (about five rows) that opens with the chosen row
+ * in view: five 44px rows below `md`, five 32px rows from `md` on a fine
+ * pointer (the row heights in `ROW`).
+ */
+function ScrollList({ label, children }: { label: string; children: React.ReactNode }) {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const list = ref.current;
@@ -295,7 +371,7 @@ function ScrollList({
       ref={ref}
       role="group"
       aria-label={label}
-      className={cn("scrollbar-neutral relative flex flex-col gap-0.5 overflow-y-auto", tall ? "max-h-56" : "max-h-36")}
+      className="scrollbar-neutral relative flex max-h-[14.25rem] flex-col gap-0.5 overflow-y-auto md:pointer-fine:max-h-[10.25rem]"
     >
       {children}
     </div>

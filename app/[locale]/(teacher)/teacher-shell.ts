@@ -8,11 +8,17 @@ import {
   type ShellFrame,
 } from "@/components/shell/from-context";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
-import { TEACHER_WORKSPACE_ONLY_NAV, teacherNavAcross, withPendingCount } from "@/components/shell/nav";
+import {
+  TEACHER_WORKSPACE_ONLY_NAV,
+  teacherNavAcross,
+  withPendingCount,
+  withoutEmptyWorkbooks,
+} from "@/components/shell/nav";
 import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
 import { ctxCan, requireTeacherUser } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { prisma } from "@/lib/db/client";
+import { scoped } from "@/lib/db/scoped";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { ROUTES } from "@/lib/routes";
@@ -78,14 +84,25 @@ export async function teacherShell(): Promise<ShellFrame> {
       .map((ctx) => getPendingTeacherApprovalCounts(ctx)),
   );
   const pending = approvalCounts.reduce((sum, counts) => sum + counts.total, 0);
+  // Y13 (D-Y13 item 6) — Workbooks shows only for a teacher with one, at a
+  // branch in view that lets them see their own (`workbook.own.view`).
+  const workbookCounts = await Promise.all(
+    scope.inView
+      .filter((ctx) => ctxCan(ctx, "workbook.own.view"))
+      .map((ctx) => scoped(ctx).workbooks.count({ teacherId: ctx.user.id })),
+  );
+  const hasWorkbooks = workbookCounts.some((count) => count > 0);
   const teacherRelations = session.relations.filter((relation) => relation.roles.includes("TEACHER"));
   return {
     props: {
       experience: "teacher",
-      nav: withPendingCount(
-        teacherNavAcross(scope.inView.map((ctx) => ({ role: ctx.role, grants: ctx.grants })), { ownsWorkspace }),
-        ROUTES.teacherApprovals,
-        pending,
+      nav: withoutEmptyWorkbooks(
+        withPendingCount(
+          teacherNavAcross(scope.inView.map((ctx) => ({ role: ctx.role, grants: ctx.grants })), { ownsWorkspace }),
+          ROUTES.teacherApprovals,
+          pending,
+        ),
+        hasWorkbooks,
       ),
       brand: scope.selected ? brandFromContext(scope.selected) : PLATFORM_BRAND,
       user: shellUser(scope.user, "TEACHER"),

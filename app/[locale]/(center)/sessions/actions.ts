@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import {
   changeAttendanceStatus,
   createAttendance,
@@ -29,7 +30,14 @@ import {
 import { recordPayment, voidPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import { refundPayment } from "@/lib/db/refunds";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
-import { closeSession, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import { validateReceptionSession } from "@/lib/db/reception";
+import { staffBookSession } from "@/lib/db/session-bookings";
+import { enrolAndCheckIn, enrolStudent } from "@/lib/db/staff-add";
+import { formatDate } from "@/lib/format";
+import type { GradeChanged } from "@/lib/grade-warning";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
@@ -54,6 +62,7 @@ import {
   cancelSessionSchema,
   deleteSessionSchema,
   endSessionSchema,
+  futureSessionAddSchema,
   newClassSessionSchema,
   newOneOffSessionSchema,
   recordPaymentSchema,
@@ -66,6 +75,23 @@ import {
   type SessionActionState,
 } from "@/lib/validation/sessions";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
+import {
+  discountInputFrom,
+  discountNeedsPermission,
+  discountPreviewSchema,
+  paymentDiscountChoiceFrom,
+  paymentDiscountFieldsSchema,
+  sessionDiscountSchema,
+  type DiscountPreviewArgs,
+  type DiscountPreviewState,
+} from "@/lib/validation/discounts";
+import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
+import {
+  describeSessionSales,
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+} from "@/lib/db/session-workbooks";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -268,6 +294,8 @@ export async function setAttendanceAction(
   const mayVoidPayment = ctxCan(ctx, "payment.void");
   if (status === "ABSENT") {
     const activePayment = await db.payments.findActiveForAttendee(existing.id);
+    // Y20 (D-Y20): this change would void a payment — money is read-only in support mode.
+    if (activePayment && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
     if (activePayment && !mayVoidPayment) return FORBIDDEN;
     if (activePayment && !confirmVoid) return { error: "voidConfirmationRequired" };
     if (activePayment && !reason) return { fieldErrors: { reason: "reasonRequired" } };
@@ -320,12 +348,32 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, email, phone, linkUserId } =
+  const { locale, sessionId, firstName, lastName, email, phone, linkUserId, joinAs } =
     parsed.data;
   const centerId = ctx.center.id;
 
   const session = await db.sessions.findById(sessionId);
   if (!session) return NOT_FOUND;
+
+  // Y8 — where the new student goes: today's session (a check-in, as before,
+  // or enrolled and checked in) or a future one (a staff booking, or the
+  // enrolment alone). Decided and permission-checked BEFORE anyone is created.
+  const today = await validateReceptionSession(prisma, {
+    centerId,
+    sessionId,
+    timeZone: ctx.settings?.timezone ?? DEFAULT_TIMEZONE,
+    now: new Date(),
+  });
+  const future = !today.ok && today.reason === "notToday";
+  if (!today.ok && !future) return { error: TODAY_REFUSAL_ERROR[today.reason] };
+  // Y16 (D-Y16): nobody enrols through a revision; a future one-time revision
+  // takes a staff booking like a class session.
+  const revision = session.kind === "REVISION";
+  if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
+  const enrol = joinAs === "enrol" && session.classGroupId !== null;
+  if (enrol && !ctxCan(ctx, "class.manage")) return FORBIDDEN;
+  if (future && !enrol && !ctxCan(ctx, "approvals.manage")) return FORBIDDEN;
+  if (future && !session.classGroupId && !revision) return { error: "oneOffNotToday" };
 
   const contact = { email, phone };
   const resolution = await resolveContact(
@@ -409,17 +457,52 @@ export async function addNewAttendeeAction(
     return { error: "studentBlocked" };
   }
 
-  const attendanceResult = await writeAttendance(() =>
-    createAttendance(prisma, {
+  // A brand-new registration has no grade at this branch (the form takes
+  // none), so there is no grade to compare here (Y8, D-Y08).
+  let added: NonNullable<SessionActionState["added"]>;
+  if (enrol && !future) {
+    const result = await enrolAndCheckIn(prisma, {
       centerId,
-      sessionId,
+      session,
       studentProfileId,
-      enrollmentId: null,
-      isDropIn: true,
-      recordedBy: ctx.user.id,
-    }),
-  );
-  if (!attendanceResult.ok) return attendanceResult.error;
+      actorUserId: ctx.user.id,
+      paymentMethodId: null,
+    });
+    if (!result.ok) return futureOrDeskError(result, locale);
+    added = "enrolledCheckedIn";
+  } else if (enrol) {
+    const result = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, {
+        centerId,
+        classGroupId: session.classGroupId!,
+        studentProfileId,
+        actorUserId: ctx.user.id,
+        source: "session",
+        sessionId,
+      }),
+    );
+    if (!result.ok) return futureOrDeskError(result, locale);
+    added = "enrolled";
+  } else if (future) {
+    const result = await runInTransaction(prisma, (tx) =>
+      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
+    );
+    if (!result.ok) return { error: result.error };
+    added = "booked";
+  } else {
+    const attendanceResult = await writeAttendance(() =>
+      createAttendance(prisma, {
+        centerId,
+        sessionId,
+        studentProfileId,
+        enrollmentId: null,
+        isDropIn: true,
+        recordedBy: ctx.user.id,
+      }),
+    );
+    if (!attendanceResult.ok) return attendanceResult.error;
+    added = "checkedIn";
+  }
 
   await writeAuditLog({
     centerId,
@@ -427,13 +510,124 @@ export async function addNewAttendeeAction(
     action: "student.create",
     entityType: "StudentProfile",
     entityId: studentProfileId,
-    after: { linked: resolution.kind === "matched", dropIn: true, sessionId },
+    after: { linked: resolution.kind === "matched", dropIn: added === "checkedIn", sessionId },
   });
 
   revalidateSessionDetail(locale, sessionId);
   revalidateSessionList(locale);
   revalidateReceptionDesk(locale);
-  return { status: "created" };
+  if (session.classGroupId && added.startsWith("enrolled")) {
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+  }
+  return { status: "created", added };
+}
+
+/** A refused staff enrolment or desk enrol-and-check-in, as the session page shows it. */
+function futureOrDeskError(
+  result:
+    | { ok: false; error: string; date?: Date; paymentError?: string },
+  locale: string,
+): SessionActionState {
+  if (result.error === "sessionFull" && result.date) {
+    return { error: "sessionFull", errorDate: formatDate(result.date, locale) };
+  }
+  if (result.error === "payment" && result.paymentError) return { error: result.paymentError };
+  if (result.error === "alreadyCheckedIn") return { error: "alreadyOnRoster" };
+  return { error: result.error };
+}
+
+/** The desk's refusals of a session that is not today's open one (`validateReceptionSession`). */
+const TODAY_REFUSAL_ERROR: Record<string, string> = {
+  notFound: "notFound",
+  inactive: "notFound",
+  notToday: "sessionNotToday",
+  cancelled: "sessionCancelled",
+  rescheduled: "sessionRescheduled",
+  closed: "sessionClosed",
+  branchPaused: "branchPaused",
+};
+
+// ── Add a student to a FUTURE session (Y8, D-Y08) ───────────────────────────
+
+/**
+ * The session page's confirm panel on a session that is not today's: "This
+ * session only" books the one session for the student — a staff-made
+ * CONFIRMED booking (`staffBookSession`, `approvals.manage` — the gate that
+ * confirms and cancels bookings), whatever the class's booking mode, F6's
+ * seats, no money — and "Enrol in the class" is the enrolment alone
+ * (`enrolStudent`, `class.manage`, audited `enrollment.create` source
+ * `session`). The grade warning step comes first, as everywhere. A one-time
+ * session has no class: nothing can be added to it before its day.
+ */
+export async function addToFutureSessionAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx, db } = scope;
+  const centerId = ctx.center.id;
+
+  const parsed = futureSessionAddSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return NOT_FOUND;
+  const { locale, sessionId, studentProfileId, joinAs, gradeDecision } = parsed.data;
+
+  // The scoped, windowed reader (rule 9) — never a direct prisma.session read on a centre page.
+  const session = await db.sessions.findDetailById(sessionId);
+  if (!session) return NOT_FOUND;
+  // Y16 (D-Y16): a revision (a one-time one too) takes a staff booking, never an enrolment.
+  const revision = session.kind === "REVISION";
+  if (!session.classGroupId && !revision) return { error: "oneOffNotToday" };
+  if (joinAs === "enrol" && revision) return { error: "revisionNoEnrol" };
+  const enrol = joinAs === "enrol";
+  if (!ctxCan(ctx, enrol ? "class.manage" : "approvals.manage")) return FORBIDDEN;
+
+  const student = await db.students.findById(studentProfileId);
+  if (!student) return NOT_FOUND;
+  if (!student.active) return { error: "studentInactive" };
+  if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
+    return { error: "studentBlocked" };
+  }
+  // Y16: an enrolled student may be booked into a revision of their class.
+  if (!revision && session.classGroupId && (await db.enrollments.findExisting(session.classGroupId, studentProfileId))) {
+    return { error: "alreadyEnrolled" };
+  }
+
+  const step = await runGradeStep(ctx, {
+    studentProfileId,
+    targetGradeId: session.classGroup?.gradeId ?? session.gradeId ?? null,
+    targetKind: revision ? "session" : "class",
+    decision: gradeDecision,
+    locale,
+  });
+  if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+  const changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
+  if (step.changed) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+
+  if (enrol) {
+    const result = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, {
+        centerId,
+        classGroupId: session.classGroupId!,
+        studentProfileId,
+        actorUserId: ctx.user.id,
+        source: "session",
+        sessionId,
+      }),
+    );
+    if (!result.ok) return { ...futureOrDeskError(result, locale), ...changed };
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+  } else {
+    const result = await runInTransaction(prisma, (tx) =>
+      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
+    );
+    if (!result.ok) return { error: result.error, ...changed };
+  }
+
+  revalidateSessionDetail(locale, sessionId);
+  revalidateSessionList(locale);
+  return { status: "created", added: enrol ? "enrolled" : "booked", ...changed };
 }
 
 // ── Payment (money-critical) ────────────────────────────────────────────────
@@ -446,26 +640,154 @@ export async function recordPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.record")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
-  const parsed = recordPaymentSchema.safeParse(Object.fromEntries(formData));
+  const fields = Object.fromEntries(formData);
+  const parsed = recordPaymentSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
   const { locale, sessionAttendeeId, paymentMethodId } = parsed.data;
 
+  // Y11 (D-Y11) — the discount the form chose: the session's own (default),
+  // removed, or this student's. Anything but the session's default needs
+  // `payment.discount`; the amounts are computed inside `recordPayment`.
+  const discountFields = paymentDiscountFieldsSchema.safeParse(fields);
+  if (!discountFields.success) return { error: "invalidDiscount" };
+  const discount = paymentDiscountChoiceFrom(discountFields.data);
+  if (!discount.ok) return { error: discount.error === "required" ? "discountReasonRequired" : discount.error };
+  if (discountNeedsPermission(discount.choice) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
+
+  // Y14 (D-Y14) — the "Bought <title>" rows ticked under the method: they
+  // need `workbook.sell` too, and are sold on the payment's own transaction.
+  const workbookChoice = workbookPurchasesFrom(formData);
+  if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
+  const purchases = workbookChoice.purchases;
+  if (purchases.length > 0 && !ctxCan(ctx, "workbook.sell")) return FORBIDDEN;
+
   // The method is resolved inside the transaction, scoped to this centre and
   // to active methods only — a forged or stale id is refused there. The audit
-  // row commits with the payment or not at all (SEC-60).
-  const result = await prisma.$transaction(async (tx) => {
-    const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id);
-    if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
-    return recorded;
-  }, WRITE_TRANSACTION_OPTIONS);
+  // row commits with the payment or not at all (SEC-60). A workbook refusal
+  // other than stock throws and rolls the payment back with it.
+  let done;
+  try {
+    done = await prisma.$transaction(async (tx) => {
+      const recorded = await recordPayment(tx, ctx.center.id, sessionAttendeeId, paymentMethodId, ctx.user.id, {
+        discount: discount.choice,
+      });
+      if (recorded.ok) await writePaymentRecordAudit(tx, ctx.center.id, ctx.user.id, recorded.payment);
+      const sold =
+        recorded.ok && purchases.length > 0
+          ? await sellSessionWorkbooksOrThrow(tx, {
+              centerId: ctx.center.id,
+              sessionId: recorded.payment.sessionId,
+              purchases,
+              paymentMethodId,
+              buyer: { kind: "student", studentProfileId: recorded.payment.studentProfileId },
+              sessionAttendeeId,
+              actorUserId: ctx.user.id,
+            })
+          : null;
+      return { recorded, sold };
+    }, WRITE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    if (error instanceof SessionWorkbookRefusal) return { error: sessionSaleErrorKey(error.error) };
+    throw error;
+  }
+  const result = done.recorded;
   if (!result.ok) return { error: result.error };
 
   revalidateSessionDetail(locale, result.payment.sessionId);
   revalidateSessionList(locale);
   revalidateReceptionDesk(locale);
-  return { status: "saved" };
+  if (done.sold && done.sold.sales.length > 0) revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`, "layout");
+  return { status: "saved", ...(await describeSessionSales(prisma, ctx.center.id, done.sold)) };
 }
+
+// ── Discounts (Y11, D-Y11) ──────────────────────────────────────────────────
+
+/**
+ * The discount dialog's live preview: price, discount, collected, the parts
+ * each side bears and — for `center.profit.view` only, like the receipt —
+ * the two shares. Computed on the server by the same `discountedSplit` the
+ * payment uses (CLAUDE.md rule 3: no cut math in the browser). Read-only.
+ * Open to whoever may enter a discount here (`payment.discount` or
+ * `session.discount`).
+ */
+export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<DiscountPreviewState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return { ok: false, error: "forbidden" };
+  const { ctx, db } = scope;
+  if (!ctxCan(ctx, "payment.discount") && !ctxCan(ctx, "session.discount")) return { ok: false, error: "forbidden" };
+  const parsed = discountPreviewSchema.safeParse(args);
+  if (!parsed.success) return { ok: false, error: "invalidDiscount" };
+  const input = discountInputFrom(parsed.data);
+  if (!input.ok) return { ok: false, error: input.error, field: input.field };
+  // Scoped first (centerId + the visibility window), then the shared reader.
+  const visible = await db.sessions.findById(parsed.data.sessionId);
+  if (!visible) return { ok: false, error: "notFound" };
+  const preview = await previewSessionDiscount(prisma, ctx.center.id, visible.id, input.input);
+  if (!preview.ok) return { ok: false, error: preview.error };
+  const showProfit = ctxCan(ctx, "center.profit.view");
+  return {
+    ok: true,
+    price: preview.price,
+    discount: preview.split.discount,
+    collected: preview.split.amount,
+    centerPart: preview.split.centerPart,
+    teacherPart: preview.split.teacherPart,
+    centerShare: showProfit ? preview.split.centerShare : null,
+    teacherShare: showProfit ? preview.split.teacherShare : null,
+  };
+}
+
+/**
+ * "Discount for this session" (D-Y11 item 6) — `session.discount`. Sets or
+ * clears the session-wide discount every later payment here is pre-filled
+ * with; payments already recorded are never touched (CLAUDE.md rule 2).
+ * Audited `session.discount.set` / `session.discount.clear` on the change's
+ * own transaction (lib/db/discounts.ts).
+ */
+export async function setSessionDiscountAction(
+  _state: SessionActionState,
+  formData: FormData,
+): Promise<SessionActionState> {
+  const scope = await sessionScope();
+  if (isPickBranch(scope)) return scope;
+  const { ctx, db } = scope;
+  if (!ctxCan(ctx, "session.discount")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
+
+  const parsed = sessionDiscountSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, sessionId, intent } = parsed.data;
+  const visible = await db.sessions.findById(sessionId);
+  if (!visible) return NOT_FOUND;
+
+  let change: { input: DiscountInputValue; reason: string } | null = null;
+  if (intent === "set") {
+    const input = discountInputFrom(parsed.data);
+    if (!input.ok) return { fieldErrors: { [input.field]: input.error } };
+    const reason = parsed.data.discountReason ?? "";
+    if (reason.length === 0) return { fieldErrors: { discountReason: "required" } };
+    change = { input: input.input, reason };
+  }
+
+  const result = await setSessionDiscount(prisma, ctx.center.id, visible.id, change, ctx.user.id);
+  if (!result.ok) {
+    if (result.error === "reasonRequired") return { fieldErrors: { discountReason: "required" } };
+    if (result.error === "invalidSplit") return { fieldErrors: { discountBranchPart: result.error } };
+    if (result.error === "invalidDiscount" || result.error === "discountExceedsPrice") {
+      return { fieldErrors: { discountValue: result.error } };
+    }
+    return { error: result.error };
+  }
+
+  revalidateSessionDetail(locale, sessionId);
+  revalidateSessionList(locale);
+  revalidateReceptionDesk(locale);
+  return { status: intent === "set" ? "discountSet" : "discountCleared" };
+}
+
+type DiscountInputValue = Extract<ReturnType<typeof discountInputFrom>, { ok: true }>["input"];
 
 export async function voidPaymentAction(
   _state: SessionActionState,
@@ -475,6 +797,7 @@ export async function voidPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.void")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = voidPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -524,6 +847,7 @@ export async function refundPaymentAction(
   if (isPickBranch(scope)) return scope;
   const { ctx } = scope;
   if (!ctxCan(ctx, "payment.refund")) return FORBIDDEN;
+  if (moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
 
   const parsed = refundPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
@@ -884,6 +1208,9 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   priceRequired: "price",
   invalidCut: "shareValue",
   cutRequired: "shareValue",
+  // Y16 — a revision's own numbers.
+  invalidSeatLimit: "seatLimit",
+  invalidBookingCap: "maxBookingSeats",
 };
 
 /**
@@ -932,6 +1259,7 @@ export async function createSessionAction(
         price: value.price,
         centerShareType: value.centerShareType,
         centerShareValue: value.centerShareValue,
+        revision: value.revision,
       },
       { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
     );
@@ -951,6 +1279,7 @@ export async function createSessionAction(
         date: value.date,
         startTime: value.startTime,
         endTime: value.endTime,
+        revision: value.revision,
       },
       { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
     );

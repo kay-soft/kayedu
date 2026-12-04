@@ -15,7 +15,7 @@ import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { Field } from "@/components/shared/field";
+import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -107,7 +107,7 @@ function NewSessionDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      size="narrow"
+      size="default"
       title={t("newTitle")}
       description={t("newDescription")}
       cancelLabel={t("cancel")}
@@ -119,8 +119,9 @@ function NewSessionDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="kind" value={kind} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {dialogBanner(state.error) ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        <FieldGrid>
         {defaultClassId ? (
           <input type="hidden" name="classId" value={defaultClassId} />
         ) : (
@@ -142,16 +143,18 @@ function NewSessionDialog({
             </Select>
           </Field>
         ) : null}
+        </FieldGrid>
         {kind === "oneOff" ? (
-          <>
+          <FieldGrid>
             <Field id="ws-session-title" label={t("titleField")} error={message(errors.title)}>
               <Input id="ws-session-title" name="title" maxLength={120} required autoComplete="off" />
             </Field>
             <Field id="ws-session-price" label={tFields("price")} hint={t("cutNote")} error={message(errors.price)}>
               <Input id="ws-session-price" name="price" type="number" dir="ltr" inputMode="decimal" min={0} step="0.01" defaultValue="0.00" />
             </Field>
-          </>
+          </FieldGrid>
         ) : null}
+        <FieldGrid cols={3}>
         <Field id="ws-session-date" label={t("date")} error={message(errors.date)}>
           <DatePicker id="ws-session-date" name="date" todayIso={todayIso} required />
         </Field>
@@ -161,8 +164,11 @@ function NewSessionDialog({
           endLabel={t("end")}
           error={message(errors.endTime ?? errors.startTime)}
           required
+          className="@lg:col-span-2"
         />
+        </FieldGrid>
         <SlotConflictNotice
+          workspaceId={workspaceId}
           idPrefix="ws-session"
           conflicts={conflicts.conflicts}
           policy={conflicts.policy}
@@ -251,7 +257,7 @@ function RescheduleDialog({
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="sessionId" value={sessionId} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
         {dialogBanner(state.error) ? <FormMessage>{message(state.error)}</FormMessage> : null}
         <Field id={`ws-reschedule-date-${sessionId}`} label={t("date")} error={message(errors.date)}>
           <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} required />
@@ -266,6 +272,7 @@ function RescheduleDialog({
           required
         />
         <SlotConflictNotice
+          workspaceId={workspaceId}
           idPrefix={`ws-reschedule-${sessionId}`}
           conflicts={conflicts.conflicts}
           policy={conflicts.policy}

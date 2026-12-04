@@ -8,8 +8,11 @@ import { requireSupabaseEnv } from "@/lib/supabase/env";
  * action: Account settings' email change under
  * `ALLOW_UNVERIFIED_EMAIL_CHANGE=yes` (F2, `app/[locale]/account/actions.ts`),
  * which sets the signed-in login's own email, confirmed — the override's
- * whole point, and why it must be gone before a real centre (M20). Never by
- * a page. The tenant boundary for files is
+ * whole point, and why it must be gone before a real centre (M20). Y19
+ * (D-Y19) adds the platform admin's two account-support calls — the
+ * temporary password and an account's last sign-in — in one wrapper,
+ * `lib/supabase/admin-auth.ts`, behind `requirePlatformAdmin()`. Never by any
+ * other page. The tenant boundary for files is
  * `lib/storage-paths.ts` + `lib/db/storage.ts` (docs/02 §10), exactly as
  * `lib/db/tenant-scope.ts` is the boundary for queries; every bucket is
  * private with no `storage.objects` policy (D-19 (a)).

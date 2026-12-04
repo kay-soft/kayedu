@@ -8,6 +8,7 @@ import {
   updateOwnClassCoverAction,
   updateOwnTeacherPhotoAction,
 } from "@/app/[locale]/(teacher)/teacher/profile/actions";
+import { PublicProfileForm } from "@/app/[locale]/(teacher)/teacher/profile/public-profile-form";
 import { ClassCard, ClassCardGrid } from "@/components/explore/class-card";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ImageUploadForm } from "@/components/shared/image-upload-form";
@@ -18,7 +19,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { catalogLabelWithSelection } from "@/lib/catalog";
+import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { ownPhotoOptions, teacherAccountName, teacherProfileSettings } from "@/lib/db/teacher-profiles";
+import { ROUTES } from "@/lib/routes";
 import { fullName, localName } from "@/lib/identity";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { MAX_COVER_BYTES, MAX_PHOTO_BYTES, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
@@ -62,22 +66,40 @@ export default async function TeacherProfilePage() {
 
   const classCount = perBranch.reduce((sum, entry) => sum + entry.classes.length, 0);
 
+  // Y16 (D-Y16): the public profile — every branch they teach at (never a
+  // PERSONAL workspace: the scope's contexts are branches), not only the one in view.
+  const teacherUserId = scope.contexts[0].user.id;
+  const [profileSettings, photoOptions, accountName] = await Promise.all([
+    teacherProfileSettings(prisma, teacherUserId),
+    ownPhotoOptions(
+      prisma,
+      teacherUserId,
+      scope.contexts.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })),
+    ),
+    teacherAccountName(prisma, teacherUserId),
+  ]);
+
   return (
-    <div className="flex flex-col gap-6">
+    // `dense` (docs/04 §15): the page's controls may be 40px from md.
+    <div className="dense flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("description")} />
 
       <PageSection title={t("photoTitle")} description={t("photoDescription")}>
-        <div className="grid items-start gap-4 lg:grid-cols-2">
+        {/* Y4 (docs/04 §15): as many branch cards per row as fit at 22rem each — a
+            teacher at one branch gets one card across the page, at three branches
+            three side by side — never half a row of blank. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-4">
           {perBranch.map(({ ctx, membership }) => {
             if (!membership) return null;
             const name = fullName(localName(membership, membership.user));
             const photoSrc = teacherPhotoSrc(ctx.center.id, ctx.user.id, membership.photoKey);
             return (
-              <Card key={ctx.center.id}>
+              <Card key={ctx.center.id} className="@container">
                 <CardHeader>
                   <CardTitle as="h3">{ctx.center.name}</CardTitle>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-4">
+                {/* Wide enough (42rem), the picture and name sit beside the upload form. */}
+                <CardContent className="grid gap-3 @2xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
                   <div className="flex items-center gap-3">
                     <PersonAvatar name={name} photoUrl={photoSrc} />
                     <p className="min-w-0 break-words text-sm font-medium text-text-primary">{name}</p>
@@ -108,6 +130,25 @@ export default async function TeacherProfilePage() {
             );
           })}
         </div>
+      </PageSection>
+
+      <PageSection title={t("public.title")} description={t("public.description")}>
+        <Card>
+          <CardContent className="pt-6">
+            <PublicProfileForm
+              name={accountName ?? ""}
+              visible={profileSettings.visible}
+              bio={profileSettings.bio}
+              photoMembershipId={profileSettings.photoMembershipId}
+              photos={photoOptions.map((option) => ({
+                membershipId: option.membershipId,
+                centerName: option.centerName,
+                photoUrl: teacherPhotoSrc(option.centerId, teacherUserId, option.photoKey) ?? "",
+              }))}
+              profileHref={ROUTES.exploreTeacherProfile(teacherUserId)}
+            />
+          </CardContent>
+        </Card>
       </PageSection>
 
       <PageSection title={t("classesTitle")} description={t("classesDescription")}>

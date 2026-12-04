@@ -11,6 +11,7 @@ import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { GradeBlockers } from "@/components/student/grade-blockers";
 import { GradePicker } from "@/components/student/grade-picker";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -69,7 +70,11 @@ export function OnboardingFlow({
       <CardContent>
         <form action={formAction} className="flex flex-col gap-4" noValidate>
           <input type="hidden" name="locale" value={locale} />
-          {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+          {state.error === "classesRunning" && state.blockers ? (
+            <GradeBlockers blockers={state.blockers} />
+          ) : state.error ? (
+            <FormMessage>{errorText(state.error)}</FormMessage>
+          ) : null}
           <GradePicker
             data={data}
             defaultGradeId={gradeId}

@@ -46,7 +46,8 @@ for (const outcome of ["approve", "decline"] as const) {
     await signUp(page, appLocale, { firstName: "Claimy", lastName: `Claim ${tag}`, email });
     await expect(page).toHaveURL(/account-pending/);
     await expectHealthy(page, appLocale);
-    await expect(page.getByText(msg("Auth.accountPending.claimPending.title"))).toBeVisible();
+    // The heading itself: Next's route announcer repeats the page title as text.
+    await expect(page.getByRole("heading", { name: msg("Auth.accountPending.claimPending.title") })).toBeVisible();
 
     // A manager decides in person.
     const manager = await as("manager");

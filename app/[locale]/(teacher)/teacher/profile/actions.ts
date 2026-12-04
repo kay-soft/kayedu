@@ -7,11 +7,15 @@ import type { TenantContext } from "@/lib/auth/tenant";
 import { clearClassCover, clearTeacherPhoto, readTeacherPhoto, setClassCover, setTeacherPhoto } from "@/lib/db/media-writes";
 import { scoped } from "@/lib/db/scoped";
 import { readRasterImage } from "@/lib/db/storage";
+import { prisma } from "@/lib/db/client";
+import { saveTeacherPublicProfile } from "@/lib/db/teacher-profiles";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
 import { MAX_COVER_BYTES } from "@/lib/storage-paths";
 import type { ActionState } from "@/lib/validation/form";
 import { ownClassCoverSchema, ownTeacherPhotoSchema } from "@/lib/validation/media";
+import { fieldErrorsFrom } from "@/lib/validation/form";
+import { teacherPublicProfileSchema } from "@/lib/validation/teacher";
 
 /**
  * The teacher's own photo and their own classes' covers (U9). No permission
@@ -144,4 +148,27 @@ export async function removeOwnClassCoverAction(_state: ActionState, formData: F
 
   revalidateProfile(locale);
   return { status: "deleted" };
+}
+
+/**
+ * Y16 (D-Y16) — the teacher's public profile: shown or hidden, the bio and the
+ * branch photo it shows. The authority is being the account (any active
+ * TEACHER membership at a branch — `teacherActionScope`); the row written is
+ * always their own (`saveTeacherPublicProfile`, keyed by their user id), and a
+ * picked photo must be one of their own branch memberships with a photo.
+ */
+export async function saveTeacherPublicProfileAction(_state: ActionState, formData: FormData): Promise<ActionState> {
+  const scope = await teacherActionScope();
+  if (!scope || scope.contexts.length === 0) return FORBIDDEN;
+  const parsed = teacherPublicProfileSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, visible, bio, photoMembershipId } = parsed.data;
+
+  const result = await saveTeacherPublicProfile(prisma, scope.user.id, { visible, bio, photoMembershipId });
+  if (!result.ok) {
+    return { fieldErrors: { [result.error === "bioTooLong" ? "bio" : "photoMembershipId"]: result.error } };
+  }
+  revalidateProfile(locale);
+  revalidatePath(`/${locale}${ROUTES.exploreTeacherProfile(scope.user.id)}`);
+  return { status: "saved" };
 }

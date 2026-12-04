@@ -2,16 +2,22 @@ import { PrismaClient } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 
 import { formatDay } from "@/lib/format";
+import { loadAuditFeed } from "@/lib/db/audit-feed";
 
-import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
+import { deleteAuditRows, deletePlatformPayments } from "../scripts/lib/audit-maintenance";
+import { premiumUntilForDay } from "@/lib/auth/premium";
+import { addMonthsToDay, billingToday, firstDueDay, shiftDay } from "@/lib/billing";
+import { createCenterWithSettings } from "@/lib/db/platform";
+import { dayMarker } from "@/lib/scheduling";
 import { assertSafeToWrite } from "../scripts/lib/env";
 import { e2eEmail } from "../scripts/lib/e2e-users";
 
-import { uniqueTag } from "./support/accounts";
+import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
+import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { dayFromToday, field, openDialog, pickDate } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from "./support/ui";
 
 /**
  * Journey 1 — the platform admin (SYS Part A): provision a branch (and the
@@ -20,13 +26,23 @@ import { dayFromToday, field, openDialog, pickDate } from "./support/ui";
  * platform KPIs and manage the global catalog.
  */
 
-test("platform KPIs and the centre list render", async ({ as, appLocale, msg }) => {
+// Y22 (D-Y22): /admin/platform is the admin dashboard (OLD -> NEW: the KPI
+// page's layout), and /admin/centers shows each branch's health.
+test("the platform dashboard and branch health render", async ({ as, appLocale, msg }) => {
   const page = await as("admin");
   await page.goto(`/${appLocale}/admin/platform`);
   await expectHealthy(page, appLocale);
+  await expect(page.getByRole("heading", { name: msg("AdminPlatform.title"), level: 1 })).toBeVisible();
+  for (const key of ["money.title", "people.title", "activity.title", "mostActive.title", "adoption.title"]) {
+    await expect(page.getByText(msg(`AdminPlatform.${key}`), { exact: true })).toBeVisible();
+  }
+  await expect(page.getByText(msg("AdminPlatform.money.expected"), { exact: true })).toBeVisible();
+  await expect(page.getByText(msg("AdminPlatform.organizationStates.NO_BRANCHES"), { exact: true })).toBeVisible();
   await page.goto(`/${appLocale}/admin/centers`);
   await expectHealthy(page, appLocale);
   await expect(page.getByText(msg("AdminCenters.create.title"), { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: tPattern(appLocale, "AdminCenters.health.attention") })).toBeVisible();
+  await expect(page.getByText(msg("AdminCenters.health.figures.lastSession"), { exact: true }).first()).toBeVisible();
 });
 
 test("@write provision a branch, move it ONBOARDING → ACTIVE → ARCHIVED, override its windows", async ({ as, appLocale, msg }) => {
@@ -286,6 +302,427 @@ test("@write premium: grant to a date, the account's card shows it, revoke, Not 
       // The login never reached the app: the e2eTag teardown cannot see it.
       await supabase.auth.admin.deleteUser(authId);
     }
+    await db.$disconnect();
+  }
+});
+
+// Y19 (D-Y19): find an account by phone in any format, ban it (signed out at
+// once, the reason on every page), unban it, set a temporary password that
+// must be changed, and see the watch list. The account is an e2e-tagged login
+// made through the Supabase admin API (as the premium journey above); the
+// `e2eTag` fixture deletes it, and the teardown removes its audit rows.
+test("@write users: find by phone, ban and unban, temporary password forces a change, watch", async ({ as, page, appLocale, msg, e2eTag }) => {
+  test.setTimeout(10 * 60_000);
+  assertSafeToWrite("e2e: users fixture");
+  const email = e2eEmail(e2eTag, "users");
+  const lastName = `Users ${e2eTag}`;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("e2e users: NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set");
+  const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: created, error } = await supabase.auth.admin.createUser({
+    email,
+    password: E2E_PASSWORD,
+    email_confirm: true,
+    user_metadata: { first_name: "Ban", last_name: lastName, locale: appLocale },
+  });
+  if (error || !created.user) throw error ?? new Error("e2e users: could not create the login");
+  const authId = created.user.id;
+  const reason = `E2E ${e2eTag}: repeated fake bookings`;
+
+  const db = new PrismaClient();
+  try {
+    // The account signs in once, so its User row exists; give it a contact phone to search by.
+    await signInWith(page, appLocale, email);
+    const national = `10${String(Date.now()).slice(-8)}`;
+    await db.user.update({ where: { authId }, data: { contactPhone: `+20${national}` } });
+
+    // The admin finds it by phone, written the local way with spaces.
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/users?q=${encodeURIComponent(`0${national.slice(0, 3)} ${national.slice(3)}`)}`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("link", { name: new RegExp(lastName) }).first().click();
+    await expect(admin).toHaveURL(/\/admin\/users\/[0-9a-f-]+$/);
+    await expectHealthy(admin, appLocale);
+
+    // Ban, with the reason they will see.
+    await admin.getByRole("button", { name: msg("AdminUsers.ban.open"), exact: true }).click();
+    const banDialog = openDialog(admin);
+    await banDialog.getByLabel(msg("AdminUsers.ban.reason")).fill(reason);
+    await banDialog.getByRole("button", { name: msg("AdminUsers.ban.confirm"), exact: true }).click();
+    await expect(admin.getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true }).first()).toBeVisible();
+
+    // Their next click signs them out, with the notice; signing in again shows only the suspended page.
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).toHaveURL(/\/login\?reason=removedByAdmin/);
+    await expect(page.getByText(msg("Auth.sessionEnded.removedByAdmin"))).toBeVisible();
+    await signInWith(page, appLocale, email);
+    await expect(page).toHaveURL(/\/account-suspended$/);
+    await expect(page.getByText(reason)).toBeVisible();
+    await page.goto(`/${appLocale}/explore`);
+    await expect(page).toHaveURL(/\/account-suspended$/);
+
+    // Unban: their next request reaches the app again.
+    await admin.getByRole("button", { name: msg("AdminUsers.unban.open"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("AdminUsers.unban.confirm"), exact: true }).click();
+    // The badge goes; the ban stays in "Recent platform activity" (its label is also "Banned").
+    await expect(admin.locator('[data-slot="badge"]').getByText(msg("AdminUsers.detail.bannedBadge"), { exact: true })).toHaveCount(0);
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).not.toHaveURL(/\/account-suspended/);
+
+    // A temporary password, shown once; it signs in, and the change comes before anything else.
+    await admin.getByRole("button", { name: msg("AdminUsers.temporaryPassword.open"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("AdminUsers.temporaryPassword.confirm"), exact: true }).click();
+    // Exact: the confirm dialog is labelled "Set a temporary password for …?", which a substring match also finds.
+    const passwordField = admin.getByLabel(msg("AdminUsers.temporaryPassword.label"), { exact: true });
+    await expect(passwordField).toHaveValue(/^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$/);
+    const temporary = await passwordField.inputValue();
+
+    await page.goto(`/${appLocale}/login`);
+    await page.getByLabel(msg("Auth.fields.email"), { exact: true }).fill(email);
+    await page.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(temporary);
+    await page.getByRole("button", { name: msg("Auth.login.submit"), exact: true }).click();
+    await expect(page).toHaveURL(/\/change-password$/, { timeout: 120_000 });
+    await page.goto(`/${appLocale}/account?from=hub`);
+    await expect(page).toHaveURL(/\/change-password$/);
+    await page.getByLabel(msg("Auth.forcedPassword.newPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await page.getByLabel(msg("Auth.forcedPassword.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
+    await page.getByRole("button", { name: msg("Auth.forcedPassword.submit"), exact: true }).click();
+    await expect(page).not.toHaveURL(/\/change-password/, { timeout: 120_000 });
+
+    // Owners and Watch render for the admin; none of the three pages for anyone else.
+    for (const path of ["owners", "watch"]) {
+      await admin.goto(`/${appLocale}/admin/${path}`);
+      await expectHealthy(admin, appLocale);
+    }
+    for (const path of ["users", "owners", "watch"]) {
+      await page.goto(`/${appLocale}/admin/${path}`);
+      await expect(page).not.toHaveURL(new RegExp(`/admin/${path}`));
+    }
+  } finally {
+    const user = await db.user.findUnique({ where: { authId }, select: { id: true } });
+    if (user) {
+      await deleteAuditRows(db, { entityType: "User", entityId: user.id });
+    } else {
+      await supabase.auth.admin.deleteUser(authId);
+    }
+    await db.$disconnect();
+  }
+});
+
+// Y20 (D-Y20): support mode, end to end — the Done-when. A paid student on a
+// live one-time session at Downtown first (the manager, as the daily loop);
+// then the admin opens Downtown as support with a reason, adds, edits and
+// deletes a room, is refused the payment void, and exits. KayEdu's audit shows
+// the room rows marked as support; the branch's own trail reads none of them.
+// The test removes its own support session and its rows afterwards.
+test("@write support mode: open Downtown with a reason, edit a room, a void is refused, exit; KayEdu's audit shows it, the branch's trail does not", async ({ as, appLocale, msg }) => {
+  test.setTimeout(10 * 60_000);
+  test.skip(cairoTime(0) > "23:49", "needs a few minutes before Cairo midnight for a live session to survive the run");
+  assertSafeToWrite("e2e: support mode");
+  const tag = uniqueTag("Sup");
+
+  // A paid attendee to try a void on.
+  const manager = await as("manager");
+  const title = `${tag} Support`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+  // Its own surname, not the title's tag: the desk picks the first text matching it (as in reception.spec).
+  const student = uniqueTag("Sus");
+  await registerStudent(manager, appLocale, student);
+  await openDeskPanel(manager, appLocale, title, student);
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  const db = new PrismaClient();
+  let supportSessionId: string | null = null;
+  try {
+    const downtown = await db.center.findFirstOrThrow({ where: { name: SEED.downtown } });
+    const admin = await as("admin");
+
+    // Open as support: the reason is required.
+    await admin.goto(`/${appLocale}/admin/centers/${downtown.id}`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminSupport.open.button"), exact: true }).click();
+    const dialog = openDialog(admin);
+    const confirm = dialog.getByRole("button", { name: msg("AdminSupport.open.confirm"), exact: true });
+    await expect(confirm).toBeDisabled();
+    await dialog.getByLabel(msg("AdminSupport.open.reason"), { exact: true }).fill(`E2E ${tag}: rooms page check`);
+    await confirm.click();
+    await expect(admin).toHaveURL(new RegExp(`/${appLocale}/dashboard$`));
+    const banner = admin.getByRole("status").filter({ hasText: new RegExp(escapeRegExp(SEED.downtown)) });
+    await expect(banner).toBeVisible();
+    await expect(banner.getByRole("button", { name: msg("AdminSupport.exit"), exact: true })).toBeVisible();
+    const session = await db.supportSession.findFirstOrThrow({ where: { centerId: downtown.id, endedAt: null }, orderBy: { startedAt: "desc" } });
+    supportSessionId = session.id;
+
+    // A room: add it, edit its capacity, delete it — through the branch's own screens.
+    const roomName = `${tag} Room`;
+    await admin.goto(`/${appLocale}/settings/rooms`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("Settings.rooms.addButton"), exact: true }).click();
+    const add = openDialog(admin);
+    await add.getByLabel(field(msg("Settings.rooms.fields.name"))).first().fill(roomName);
+    await add.getByLabel(field(msg("Settings.rooms.fields.capacity"))).first().fill("12");
+    await add.getByRole("button", { name: msg("Settings.common.add"), exact: true }).click();
+    await expect(add).toBeHidden();
+    await rowWith(admin, roomName).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
+    const edit = openDialog(admin);
+    await edit.getByLabel(field(msg("Settings.rooms.fields.capacity"))).first().fill("14");
+    await edit.getByRole("button", { name: msg("Settings.common.save"), exact: true }).click();
+    await expect(edit).toBeHidden();
+    const room = await db.room.findFirstOrThrow({ where: { centerId: downtown.id, name: roomName } });
+    expect(room.capacity).toBe(14);
+    await rowWith(admin, roomName).getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
+    await openDialog(admin).getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
+    await expect(admin.getByText(roomName)).toHaveCount(0);
+
+    // Money is read-only: switching the paid student to Absent (a void) is refused.
+    await admin.goto(sessionPath);
+    await expectHealthy(admin, appLocale);
+    const row = admin.getByRole("listitem").filter({ hasText: student }).first();
+    await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
+    const voidDialog = openDialog(admin);
+    await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: support must not void");
+    await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();
+    await expect(admin.getByText(msg("Sessions.errors.supportReadOnlyMoney")).first()).toBeVisible();
+    const payment = await db.payment.findFirstOrThrow({
+      where: { centerId: downtown.id, sessionAttendee: { studentProfile: { lastName: student } } },
+    });
+    expect(payment.voided).toBe(false);
+    // The refusal shows inside the still-open dialog; close it so the page behind is reachable again.
+    await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.cancel"), exact: true }).click();
+    await expect(voidDialog).toBeHidden();
+
+    // Exit: back on the branch's admin page, the session closed.
+    await banner.getByRole("button", { name: msg("AdminSupport.exit"), exact: true }).click();
+    await expect(admin).toHaveURL(new RegExp(`/admin/centers/${downtown.id}$`));
+    expect((await db.supportSession.findUniqueOrThrow({ where: { id: session.id } })).endReason).toBe("EXIT");
+
+    // KayEdu sees the room rows, marked as support, on both audit pages…
+    const roomRows = await db.auditLog.findMany({ where: { entityType: "Room", entityId: room.id } });
+    expect(roomRows.map((item) => item.action).sort()).toEqual(["room.create", "room.delete", "room.update"]);
+    expect(roomRows.every((item) => item.actorKind === "PLATFORM_SUPPORT" && item.supportSessionId === session.id)).toBe(true);
+    await admin.goto(`/${appLocale}/admin/audit?action=room.update&branch=${downtown.id}`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
+    await admin.goto(`/${appLocale}/admin/centers/${downtown.id}/audit?action=room`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText("room.update", { exact: true }).first()).toBeVisible();
+    await expect(admin.getByText(msg("AdminSupport.audit.supportBadge"), { exact: true }).first()).toBeVisible();
+
+    // …and the branch's own Audit trail reads none of them.
+    const feed = await loadAuditFeed(db, downtown.id, "all", { take: 200, skip: 0 });
+    const ids = new Set(roomRows.map((item) => item.id));
+    expect(feed.entries.some((entry) => ids.has(entry.id))).toBe(false);
+  } finally {
+    if (supportSessionId) {
+      await deleteAuditRows(db, { OR: [{ supportSessionId }, { entityType: "SupportSession", entityId: supportSessionId }] });
+      await db.supportSession.deleteMany({ where: { id: supportSessionId } });
+    }
+    await db.$disconnect();
+  }
+});
+
+// Y21 (D-Y21): KayEdu billing. A throwaway organization (its own branch) gets a
+// plan and a payment from the page — paid through moves, the status reads Paid
+// up — then the payment is voided from its history; a throwaway premium
+// account's premium payment extends premium. Everything it made is removed at
+// the end (payments through the maintenance path: they are append-only).
+test("@write billing: set a plan, record a payment (paid through moves), void it; a premium payment extends premium", async ({ as, appLocale, msg, e2eTag }) => {
+  assertSafeToWrite("e2e: billing fixture");
+  const db = new PrismaClient();
+  const tag = uniqueTag("Bill");
+  const orgName = `E2E Billing ${tag}`;
+  const today = billingToday();
+  const founded = await createCenterWithSettings(db, {
+    name: orgName,
+    slug: `e2e-billing-${tag.toLowerCase()}`,
+    themeColor: "#0f766e",
+    invite: { email: e2eEmail(e2eTag, "billing-owner"), token: `e2e-billing-${tag}`, invitedBy: "e2e", expiresAt: new Date(Date.now() + 86_400_000) },
+    organization: { name: orgName },
+  });
+  if (!founded.ok) throw new Error(`e2e billing: fixture branch failed: ${founded.error}`);
+  const organizationId = founded.center.organizationId;
+  const teacherLast = `Payer ${tag}`;
+  const premiumEnd = shiftDay(today, 5);
+  const teacher = await db.user.create({
+    data: { firstName: "Prem", lastName: teacherLast, email: e2eEmail(e2eTag, "billing-teacher"), locale: appLocale, premiumUntil: premiumUntilForDay(premiumEnd) },
+  });
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/billing`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByRole("heading", { name: msg("AdminBilling.title"), level: 1 })).toBeVisible();
+
+    // No plan yet → Set plan in its row; the defaults: monthly, billing day 1, starting today.
+    let row = rowWith(admin, orgName);
+    await expect(row).toContainText(msg("AdminBilling.status.NO_PLAN"));
+    await row.getByRole("button", { name: msg("AdminBilling.plan.set"), exact: true }).click();
+    let dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.plan.monthlyPrice"))).fill("1500");
+    await dialog.getByRole("button", { name: msg("AdminBilling.plan.save"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // Record the plan's next period as offered: paid through moves to its last day, Paid up.
+    const from = firstDueDay({ startDate: today, upfrontMonths: null, billingDay: 1 });
+    const to = shiftDay(addMonthsToDay(from, 1), -1);
+    row = rowWith(admin, orgName);
+    await row.getByRole("button", { name: msg("AdminBilling.payment.record"), exact: true }).click();
+    dialog = openDialog(admin);
+    await expect(dialog.getByLabel(field(msg("AdminBilling.payment.amount")))).toHaveValue("1500.00");
+    await dialog.getByRole("button", { name: msg("AdminBilling.payment.submit"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    row = rowWith(admin, orgName);
+    await expect(row).toContainText(formatDay(dayMarker(to), appLocale));
+    await expect(row).toContainText(msg("AdminBilling.status.PAID_UP"));
+
+    // Its history: void it with a reason — it stays, marked, and nothing is paid any more.
+    await row.getByRole("link", { name: orgName }).click();
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminBilling.void.open"), exact: true }).click();
+    dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.void.reason"))).fill("Recorded against the wrong center");
+    await dialog.getByRole("button", { name: msg("AdminBilling.void.confirm"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(admin.getByText(msg("AdminBilling.history.voided"), { exact: true })).toBeVisible();
+    await expect(admin.getByText(msg("AdminBilling.nothingPaid"), { exact: true })).toBeVisible();
+
+    // A premium payment for one month extends premium from the day after its last day.
+    await admin.goto(`/${appLocale}/admin/billing`);
+    const teacherRow = rowWith(admin, teacherLast);
+    await expect(teacherRow).toContainText(msg("AdminBilling.status.DUE_SOON"));
+    await teacherRow.getByRole("button", { name: msg("AdminBilling.premiumPayment.record"), exact: true }).click();
+    dialog = openDialog(admin);
+    await dialog.getByLabel(field(msg("AdminBilling.payment.amount"))).fill("500");
+    await dialog.getByRole("button", { name: msg("AdminBilling.premiumPayment.submit"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const newEnd = shiftDay(addMonthsToDay(shiftDay(premiumEnd, 1), 1), -1);
+    await expect(rowWith(admin, teacherLast)).toContainText(formatDay(dayMarker(newEnd), appLocale));
+    await expect(rowWith(admin, teacherLast)).toContainText(msg("AdminBilling.status.PAID_UP"));
+  } finally {
+    const payments = await db.platformPayment.findMany({ where: { OR: [{ organizationId }, { teacherUserId: teacher.id }] }, select: { id: true } });
+    await deleteAuditRows(db, {
+      OR: [
+        { entityType: "PlatformPayment", entityId: { in: payments.map((row) => row.id) } },
+        { entityType: "Organization", entityId: organizationId },
+        { entityType: "User", entityId: teacher.id },
+      ],
+    });
+    await deletePlatformPayments(db, { id: { in: payments.map((row) => row.id) } });
+    await db.organizationBilling.deleteMany({ where: { organizationId } });
+    await db.center.deleteMany({ where: { id: founded.center.id } });
+    await db.organization.deleteMany({ where: { id: organizationId } });
+    await db.user.deleteMany({ where: { id: teacher.id } });
+    await db.$disconnect();
+  }
+});
+
+// Y21 (D-Y21): the seeded billing world (prisma/seed.ts `seedBilling`) — read
+// only. Seed-dependent: it passes once the end-of-batch reseed has run.
+test("billing: the seeded statuses, the Suspend shortcut on the overdue row, and the Owner's reminder", async ({ as, appLocale, msg }) => {
+  const admin = await as("admin");
+  await admin.goto(`/${appLocale}/admin/billing`);
+  await expectHealthy(admin, appLocale);
+  await expect(rowWith(admin, "Center 60")).toContainText(msg("AdminBilling.status.PAID_UP"));
+  await expect(rowWith(admin, "Al Nokhba Academy")).toContainText(msg("AdminBilling.status.DUE_SOON"));
+  const overdue = rowWith(admin, "Al Amal Learning Hub");
+  await expect(overdue).toContainText(msg("AdminBilling.status.OVERDUE"));
+  await expect(overdue.getByRole("button", { name: msg("AdminBilling.suspend.open"), exact: true })).toBeVisible();
+
+  // Its Owner hears about it in the app — no job, worked out when the bell is read.
+  const owner = await as("ownerOnboarding");
+  await owner.goto(`/${appLocale}/notifications`);
+  await expectHealthy(owner, appLocale);
+  await expect(owner.getByText(tPattern(appLocale, "Notifications.kinds.SUBSCRIPTION_OVERDUE")).first()).toBeVisible();
+});
+
+// Y22 (D-Y22): an announcement to all students reaches a student's bell and
+// not an Owner's (worked out when the bell is read — nothing is sent at
+// publish); unpublished before the student opens it, it is gone. The
+// announcement and its notices are removed at the end.
+test("@write announcements: publish to students, a student sees it, an Owner does not; unpublish hides it unread", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: announcement fixture");
+  const db = new PrismaClient();
+  const title = `E2E notice ${uniqueTag("Ann")}`;
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/announcements`);
+    await expectHealthy(admin, appLocale);
+    await admin.getByRole("button", { name: msg("AdminAnnouncements.form.open"), exact: true }).click();
+    const dialog = openDialog(admin);
+    // The audience is the app's Select (a Base UI combobox), not a native <select>.
+    await choose(dialog, msg("AdminAnnouncements.form.audience"), msg("AdminAnnouncements.audiences.STUDENTS"));
+    await dialog.locator('input[name="titleEn"]').fill(title);
+    await dialog.locator('textarea[name="bodyEn"]').fill("The platform will be down for 10 minutes on Friday at 06:00.");
+    await dialog.getByRole("button", { name: msg("AdminAnnouncements.form.publish"), exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.status.published"));
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.audiences.STUDENTS"));
+
+    const student = await as("studentDowntown");
+    await student.goto(`/${appLocale}/notifications`);
+    await expectHealthy(student, appLocale);
+    await expect(student.getByText(title).first()).toBeVisible();
+
+    const owner = await as("owner");
+    await owner.goto(`/${appLocale}/notifications`);
+    await expectHealthy(owner, appLocale);
+    await expect(owner.getByText(title)).toHaveCount(0);
+
+    await admin.goto(`/${appLocale}/admin/announcements`);
+    await rowWith(admin, title).getByRole("button", { name: msg("AdminAnnouncements.unpublish.open"), exact: true }).click();
+    const confirm = openDialog(admin);
+    await confirm.getByRole("button", { name: msg("AdminAnnouncements.unpublish.confirm"), exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await expect(rowWith(admin, title)).toContainText(msg("AdminAnnouncements.status.unpublished"));
+
+    await student.goto(`/${appLocale}/notifications`);
+    await expectHealthy(student, appLocale);
+    await expect(student.getByText(title)).toHaveCount(0);
+  } finally {
+    const rows = await db.platformAnnouncement.findMany({ where: { OR: [{ titleEn: title }, { titleAr: title }] }, select: { id: true } });
+    const ids = rows.map((row) => row.id);
+    await db.notification.deleteMany({ where: { kind: "PLATFORM_ANNOUNCEMENT", dedupeKey: { in: ids.map((id) => `platform-announcement:${id}`) } } });
+    await deleteAuditRows(db, { entityType: "PlatformAnnouncement", entityId: { in: ids } });
+    await db.platformAnnouncement.deleteMany({ where: { id: { in: ids } } });
+    await db.$disconnect();
+  }
+});
+
+// Y22 (D-Y22): KayEdu's internal note on an organization page — added, listed
+// with its author; a throwaway organization, removed at the end.
+test("@write internal notes: add a note on a center's admin page", async ({ as, appLocale, msg, e2eTag }) => {
+  assertSafeToWrite("e2e: note fixture");
+  const db = new PrismaClient();
+  const tag = uniqueTag("Note");
+  const orgName = `E2E Notes ${tag}`;
+  const founded = await createCenterWithSettings(db, {
+    name: orgName,
+    slug: `e2e-notes-${tag.toLowerCase()}`,
+    themeColor: "#0f766e",
+    invite: { email: e2eEmail(e2eTag, "notes-owner"), token: `e2e-notes-${tag}`, invitedBy: "e2e", expiresAt: new Date(Date.now() + 86_400_000) },
+    organization: { name: orgName },
+  });
+  if (!founded.ok) throw new Error(`e2e notes: fixture branch failed: ${founded.error}`);
+  const organizationId = founded.center.organizationId;
+  const note = `Prefers calls after 4pm — ${tag}`;
+  try {
+    const admin = await as("admin");
+    await admin.goto(`/${appLocale}/admin/organizations/${organizationId}`);
+    await expectHealthy(admin, appLocale);
+    await expect(admin.getByText(msg("AdminNotes.title"), { exact: true })).toBeVisible();
+    await expect(admin.getByText(msg("AdminNotes.empty"), { exact: true })).toBeVisible();
+    await admin.getByLabel(field(msg("AdminNotes.label"))).fill(note);
+    await admin.getByRole("button", { name: msg("AdminNotes.add"), exact: true }).click();
+    await expect(admin.getByText(note, { exact: true })).toBeVisible();
+    await expect(admin.getByLabel(field(msg("AdminNotes.label")))).toHaveValue("");
+  } finally {
+    const notes = await db.adminNote.findMany({ where: { organizationId }, select: { id: true } });
+    await deleteAuditRows(db, { entityType: "AdminNote", entityId: { in: notes.map((row) => row.id) } });
+    await db.adminNote.deleteMany({ where: { organizationId } });
+    await db.center.deleteMany({ where: { id: founded.center.id } });
+    await db.organization.deleteMany({ where: { id: organizationId } });
     await db.$disconnect();
   }
 });

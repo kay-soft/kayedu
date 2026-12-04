@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { ROUTES } from "@/lib/routes";
+import { ROUTES, safeNextPath } from "@/lib/routes";
 
 const OTP_TYPES: readonly EmailOtpType[] = ["signup", "invite", "magiclink", "recovery", "email_change", "email"];
 
@@ -10,7 +10,8 @@ const OTP_TYPES: readonly EmailOtpType[] = ["signup", "invite", "magiclink", "re
  * Where Supabase's confirmation link lands (SEC-66, SEC-2a). Handles both
  * shapes a link can take — a PKCE `code` (the @supabase/ssr default) and a
  * `token_hash` + `type` (a custom email template) — and then sends the person
- * to the app root, which routes them on: their home, the claim-pending page,
+ * to the `next` path it carries (Y3: the invitation they signed up from), or
+ * the app root, which routes them on: their home, the claim-pending page,
  * or the sign-in form. Nothing here links an account; that is
  * `syncUserFromAuth`'s job on the next request (lib/auth/identity-link.ts).
  */
@@ -36,6 +37,9 @@ export async function GET(
   }
 
   const prefix = locale ? `/${locale}` : "";
-  const target = ok ? prefix || "/" : `${prefix}${ROUTES.login}`;
+  // Y3: a sign-up from an invitation link returns to it (a same-origin path
+  // only, through `safeNextPath`), where the signed-in person accepts it.
+  const next = safeNextPath(url.searchParams.get("next"));
+  const target = ok ? (next ? `${prefix}${next}` : prefix || "/") : `${prefix}${ROUTES.login}`;
   return NextResponse.redirect(new URL(target, url.origin));
 }

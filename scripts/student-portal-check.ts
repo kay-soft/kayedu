@@ -13,6 +13,9 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
+import { readFileSync } from "node:fs";
+import { classGroupSchema, classGroupUpdateSchema } from "../lib/validation/classes.ts";
+import { DEFAULT_SESSION_BOOKING_MODE } from "../lib/db/class-sessions.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import {
@@ -31,7 +34,9 @@ import {
   confirmBooking,
   rejectBooking,
   requestBooking,
+  staffBookSession,
   upcomingBookableSessions,
+  UPCOMING_SESSIONS_SHOWN,
 } from "../lib/db/session-bookings.ts";
 import { generateFamilyCode, hashFamilyCode } from "../lib/db/parents.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -56,9 +61,21 @@ import {
   publicClassImage,
   publicClassesForBranch,
   publicTeacherAt,
+  publicBranchOptions,
   searchPublicClasses,
   EXPLORE_BRANCH_PAGE_SIZE,
+  hiddenPublicProfiles,
+  publicRevisionById,
+  publicTeacherProfile,
+  searchPublicRevisions,
 } from "../lib/db/public-catalog.ts";
+import { saveTeacherPublicProfile } from "../lib/db/teacher-profiles.ts";
+import { discoverCenter, discoverCenterLocation } from "../lib/db/discover.ts";
+import { parseMapUrl, safeMapUrl } from "../lib/map-url.ts";
+import { generalSettingsSchema } from "../lib/validation/settings.ts";
+import { parseExploreFilters } from "../lib/validation/explore.ts";
+import { classAttendanceSummary, nextClassSessions, studentActiveClass, studentActiveClasses } from "../lib/db/student-classes.ts";
+import { findStudentClashes, type BusyBooking, type BusyClass } from "../lib/student-clashes.ts";
 
 const prisma = await gatePrisma();
 
@@ -89,7 +106,11 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, ...Object.values(PUBLIC_SLUGS)] } } });
+  await prisma.center.deleteMany({
+    where: { slug: { in: [SLUG_A, SLUG_B, ...Object.values(PUBLIC_SLUGS), "student-portal-check-pub-personal"] } },
+  });
+  // The PERSONAL fixture's organization names its teacher as owner (ON DELETE RESTRICT): it goes first.
+  await prisma.organization.deleteMany({ where: { name: "student-portal-check-pub-personal" } });
   await prisma.user.deleteMany({ where: { email: { startsWith: "student-portal-check-" } } });
   // F4 fixture grades are global catalog rows — they do not cascade away with the centres.
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: "Student-Portal-Check" } } });
@@ -405,6 +426,268 @@ async function main() {
   await checkPublicCatalog();
   await checkSessionBookings(centerA, centerB, teacherA);
   await checkCalendar(centerA, centerB, teacherA);
+  await checkMyClasses(centerA, centerB, teacherA, teacherB);
+}
+
+/**
+ * Y17 (D-Y17) — My classes and the student's own clash check. The reads
+ * (`lib/db/student-classes.ts`) return only this profile's ACTIVE enrolments
+ * at this branch, the next REGULAR sessions still to come and its attendance
+ * counts; the overlap rule (`lib/student-clashes.ts`) warns on the student's
+ * own enrolments and confirmed bookings and never refuses; and the pages read
+ * only the student's own profiles — nothing staff-side imports any of it.
+ */
+async function checkMyClasses(
+  centerA: { id: string },
+  centerB: { id: string },
+  teacherA: { id: string },
+  teacherB: { id: string },
+): Promise<void> {
+  console.log("\nY17 — My classes and the student's own clash check");
+
+  // ── The overlap rule (pure) ────────────────────────────────────────────
+  const busyClass = (over: Partial<BusyClass> = {}): BusyClass => ({
+    kind: "class",
+    centerId: "c1",
+    classGroupId: "held",
+    label: "English · Grade 10",
+    place: "Downtown",
+    privateClass: false,
+    teacherName: null,
+    slots: [{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }],
+    startDate: dayMarker("2026-09-01"),
+    endDate: dayMarker("2027-06-30"),
+    ...over,
+  });
+  const booking = (over: Partial<BusyBooking> = {}): BusyBooking => ({
+    kind: "booking",
+    centerId: "c2",
+    sessionId: "booked",
+    classGroupId: null,
+    label: "Physics revision",
+    place: "Nasr City",
+    date: dayMarker("2026-12-06"), // a Sunday
+    startTime: "10:00",
+    endTime: "12:00",
+    ...over,
+  });
+  const candidateClass = (slots: { dayOfWeek: number; startTime: string; endTime: string }[], over: { startDate?: string; endDate?: string; classGroupId?: string } = {}) => ({
+    kind: "class" as const,
+    centerId: "c3",
+    classGroupId: over.classGroupId ?? "new",
+    slots,
+    startDate: dayMarker(over.startDate ?? "2026-10-01"),
+    endDate: dayMarker(over.endDate ?? "2027-05-31"),
+  });
+  const candidateSession = (date: string, startTime: string, endTime: string, classGroupId: string | null = null, sessionId = "s-new") => ({
+    kind: "session" as const,
+    centerId: "c3",
+    sessionId,
+    classGroupId,
+    date: dayMarker(date),
+    startTime,
+    endTime,
+  });
+  const busy = { classes: [busyClass()], bookings: [booking()] };
+
+  const sameSlot = findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "17:00", endTime: "19:00" }]));
+  check(
+    "A class meeting on the same weekday at an overlapping time is a clash, naming the overlapped slot",
+    sameSlot.length === 1 && sameSlot[0].kind === "class" && sameSlot[0].slots.length === 1 && sameSlot[0].slots[0].startTime === "16:00",
+    JSON.stringify(sameSlot),
+  );
+  check(
+    "Back-to-back is not a clash (16:00–18:00 then 18:00–20:00)",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "18:00", endTime: "20:00" }])).length === 0,
+  );
+  check(
+    "Another weekday is not a clash",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 1, startTime: "16:00", endTime: "18:00" }])).length === 0,
+  );
+  check(
+    "Periods that do not overlap are not a clash",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }], { startDate: "2027-07-01", endDate: "2027-09-30" })).length === 0,
+  );
+  check(
+    "A class is never a clash with itself",
+    findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }], { classGroupId: "held" })).length === 0,
+  );
+  const classOverBooking = findStudentClashes(busy, candidateClass([{ dayOfWeek: 0, startTime: "11:00", endTime: "13:00" }]));
+  check(
+    "A class whose weekly slot falls on a confirmed booking's day and time is a clash with that booking",
+    classOverBooking.length === 1 && classOverBooking[0].kind === "booking" && classOverBooking[0].item.sessionId === "booked",
+    JSON.stringify(classOverBooking),
+  );
+  const sessionOverClass = findStudentClashes(busy, candidateSession("2026-12-13", "15:00", "16:30"));
+  check(
+    "One session on a day the student's class meets, at an overlapping time, is a clash",
+    sessionOverClass.length === 1 && sessionOverClass[0].kind === "class",
+  );
+  check(
+    "One session outside the class's period is not a clash",
+    findStudentClashes(busy, candidateSession("2027-07-04", "16:00", "18:00")).length === 0,
+  );
+  check(
+    "One session overlapping a confirmed booking on the same day is a clash; on another day it is not",
+    findStudentClashes(busy, candidateSession("2026-12-06", "11:30", "12:30")).some((clash) => clash.kind === "booking") &&
+      !findStudentClashes(busy, candidateSession("2026-12-07", "11:30", "12:30")).some((clash) => clash.kind === "booking"),
+  );
+  check(
+    "A session is never a clash with its own booking, nor a revision with the student's own class",
+    findStudentClashes(busy, candidateSession("2026-12-06", "10:00", "12:00", null, "booked")).length === 0 &&
+      findStudentClashes(busy, candidateSession("2026-12-13", "16:00", "18:00", "held")).length === 0,
+  );
+  check("Nothing busy, nothing to warn about", findStudentClashes({ classes: [], bookings: [] }, candidateClass([{ dayOfWeek: 0, startTime: "16:00", endTime: "18:00" }])).length === 0);
+
+  // ── The reads (database) ───────────────────────────────────────────────
+  const DAY = 24 * 60 * 60 * 1000;
+  const utcDay = (offset: number) => {
+    const d = new Date(Date.now() + offset * DAY);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  };
+  const today = utcDay(0);
+  const now = new Date();
+
+  const mine = await makeClass(centerA.id, teacherA.id);
+  const left = await makeClass(centerA.id, teacherA.id);
+  const inactive = await makeClass(centerA.id, teacherA.id);
+  const ended = await makeClass(centerA.id, teacherA.id);
+  const notMine = await makeClass(centerA.id, teacherA.id);
+  const atB = await makeClass(centerB.id, teacherB.id);
+  const student = await makeStudentUser("y17-classes");
+  const other = await makeStudentUser("y17-other");
+  for (const klass of [mine, left, inactive, ended]) {
+    const result = await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: klass.id, studentUserId: student.id }));
+    check(`fixture: enrolled in ${klass.id === mine.id ? "the class" : "a fixture class"}`, result.ok);
+  }
+  const atBResult = await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerB.id, classGroupId: atB.id, studentUserId: student.id }));
+  check("fixture: enrolled at the other branch too", atBResult.ok);
+  await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: notMine.id, studentUserId: other.id }));
+  await prisma.$transaction((tx) => leaveClass(tx, { centerId: centerA.id, classGroupId: left.id, studentUserId: student.id }));
+  await prisma.classGroup.update({ where: { id: inactive.id }, data: { active: false } });
+  await prisma.classGroup.update({ where: { id: ended.id }, data: { endDate: utcDay(-1) } });
+  const profileA = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: student.id } });
+  const profileB = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerB.id, userId: student.id } });
+
+  const listedA = (await studentActiveClasses(prisma, centerA.id, profileA.id, today)).map((row) => row.classGroup.id);
+  check(
+    "My classes at a branch: only this profile's ACTIVE enrolments in active, running classes (not one left, deactivated, ended or another student's)",
+    listedA.length === 1 && listedA[0] === mine.id,
+    JSON.stringify(listedA),
+  );
+  check(
+    "My classes is per branch: branch A's read never returns branch B's class, and B's profile read at A returns nothing",
+    !listedA.includes(atB.id) && (await studentActiveClasses(prisma, centerA.id, profileB.id, today)).length === 0,
+  );
+  check(
+    "A class page answers only for the profile's own ACTIVE class (another student's, a left one, another branch's → null)",
+    (await studentActiveClass(prisma, centerA.id, profileA.id, mine.id, today)) !== null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, notMine.id, today)) === null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, left.id, today)) === null &&
+      (await studentActiveClass(prisma, centerA.id, profileA.id, atB.id, today)) === null,
+  );
+
+  let hour = 6;
+  const session = (offset: number, extra: { status?: "CANCELLED"; kind?: "REVISION"; startTime?: string; endTime?: string; closedAt?: Date } = {}) => {
+    hour += 1;
+    const { startTime, endTime, ...rest } = extra;
+    return prisma.session.create({
+      data: scopedData(centerA.id, {
+        classGroupId: mine.id,
+        teacherId: teacherA.id,
+        date: utcDay(offset),
+        startTime: startTime ?? `${String(hour).padStart(2, "0")}:00`,
+        endTime: endTime ?? `${String(hour).padStart(2, "0")}:45`,
+        priceSnapshot: 10_000,
+        timezone: "UTC",
+        ...(rest.kind === "REVISION" ? { seatLimit: 10, bookingMode: "INSTANT" as const } : {}),
+        ...rest,
+      }),
+    });
+  };
+  const endedToday = await session(0, { startTime: "00:00", endTime: "00:01" });
+  const cancelled = await session(1, { status: "CANCELLED" });
+  const revision = await session(2, { kind: "REVISION" });
+  const next1 = await session(3);
+  const next2 = await session(4);
+  const next3 = await session(5);
+  const next4 = await session(6);
+  const upcoming = await nextClassSessions(prisma, centerA.id, mine.id, today, now, 3, "UTC");
+  check(
+    "The next 3 sessions: REGULAR only, never cancelled, never one that already ended today, soonest first",
+    upcoming.map((row) => row.id).join() === [next1.id, next2.id, next3.id].join() &&
+      ![endedToday.id, cancelled.id, revision.id, next4.id].some((id) => upcoming.some((row) => row.id === id)),
+    JSON.stringify(upcoming.map((row) => row.id)),
+  );
+  check(
+    "As one passes, the next appears (read again after the first has ended)",
+    (await nextClassSessions(prisma, centerA.id, mine.id, utcDay(3), new Date(utcDay(4).getTime() - 60_000), 3, "UTC"))
+      .map((row) => row.id)
+      .join() === [next2.id, next3.id, next4.id].join(),
+  );
+
+  const past = (offset: number) => session(offset, { closedAt: new Date() });
+  const attend = async (offset: number, attendanceStatus: "PRESENT" | "LATE" | "ABSENT", isDropIn = false) => {
+    const row = await past(offset);
+    await prisma.sessionAttendee.create({
+      data: scopedData(centerA.id, { sessionId: row.id, studentProfileId: profileA.id, attendanceStatus, isDropIn, recordedBy: teacherA.id }),
+    });
+  };
+  await attend(-5, "PRESENT");
+  await attend(-4, "PRESENT");
+  await attend(-3, "LATE");
+  await attend(-2, "ABSENT");
+  await attend(-1, "ABSENT", true); // a drop-in's "never came" row is not a session (T5)
+  const summary = await classAttendanceSummary(prisma, centerA.id, profileA.id, mine.id);
+  check(
+    "The attendance summary counts this profile's Present, Late and Absent in this class (a drop-in no-show left out)",
+    summary.present === 2 && summary.late === 1 && summary.absent === 1,
+    JSON.stringify(summary),
+  );
+  check(
+    "The attendance summary is per branch: branch B reads nothing for branch A's class",
+    JSON.stringify(await classAttendanceSummary(prisma, centerB.id, profileA.id, mine.id)) === JSON.stringify({ present: 0, late: 0, absent: 0 }),
+  );
+
+  // ── Statics: the student's own reads only; staff never warn ────────────
+  const source = (path: string) => readFileSync(path, "utf8");
+  const studentData = source("app/[locale]/(student)/student/classes/data.ts");
+  const clashSource = source("app/[locale]/(student)/student/classes/clashes.ts");
+  check(
+    "My classes reads the student's own profiles only (studentBranches), never a centre context or a staff helper",
+    /studentBranches\(userId\)/.test(studentData) &&
+      !/getTenantContext|getStudentContexts\(|scoped\(|requireExperience|getTeacherContexts/.test(studentData + clashSource),
+  );
+  check(
+    "The clash check reads the signed-in student's own classes and own bookings (loadMyClasses, studentBookedUpcoming(prisma, user.id …))",
+    /loadMyClasses\(user\.id/.test(clashSource) && /studentBookedUpcoming\(prisma, user\.id/.test(clashSource) && /getCurrentUser\(\)/.test(clashSource),
+  );
+  check(
+    "The clash check only warns: lib/student-clashes.ts refuses nothing and no write imports it",
+    !/throw |error:|refus/.test(source("lib/student-clashes.ts").replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")) &&
+      !/student-clashes|classes\/clashes/.test(source("lib/db/reservations.ts") + source("lib/db/session-bookings.ts")),
+  );
+  const staffFiles = ["app/[locale]/(center)", "app/[locale]/(teacher)", "app/[locale]/(admin)", "app/[locale]/(assistant)"];
+  const { readdirSync, statSync } = await import("node:fs");
+  const walkTree = (dir: string): string[] => {
+    try {
+      return readdirSync(dir).flatMap((name) => {
+        const full = `${dir}/${name}`;
+        return statSync(full).isDirectory() ? walkTree(full) : /\.(ts|tsx)$/.test(name) ? [full] : [];
+      });
+    } catch {
+      return [];
+    }
+  };
+  const staffOffenders = staffFiles.flatMap(walkTree).filter((file) => /student-clashes|classes\/clashes|lib\/my-classes|db\/student-classes/.test(source(file)));
+  check("No staff, teacher, assistant or admin file reads My classes or the clash check", staffOffenders.length === 0, staffOffenders.join(", "));
+  check(
+    "My classes and the clash check select no money (no price, payment or share in the reads)",
+    !/\b(price|priceSnapshot|payments?|centerShare\w*|teacherShare\w*)\b/.test(source("lib/db/student-classes.ts").replace(/\/\*\*[\s\S]*?\*\//g, "")),
+  );
+
+  // The fixture's leave wrote an `enrollment.leave` row; the log is append-only, so the gate removes its own.
+  await deleteAuditRows(prisma, { centerId: { in: [centerA.id, centerB.id] } });
 }
 
 /**
@@ -865,6 +1148,262 @@ async function checkPublicCatalog() {
     (await publicTeacherAt(prisma, listedBranch, hiddenTeacher.id, now)) === null,
   );
 
+  // ── Y15 (D-Y15): location, the public branch shape, the Branch filter ──
+  const Y15_ADDRESS = "12 Example Street, Downtown, Cairo";
+  const Y15_MAP = "https://maps.app.goo.gl/y15StudentPortalCheck";
+  await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { address: Y15_ADDRESS, mapUrl: Y15_MAP } });
+  await prisma.centerSettings.update({
+    where: { centerId: unlisted.id },
+    data: { address: "Unlisted street", mapUrl: "https://maps.app.goo.gl/y15Unlisted" },
+  });
+  const y15Listed = await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed);
+  // OLD -> NEW (Y15): the public branch shape gains `address` and `mapUrl` — a
+  // listed branch's own choice to publish them (publicListing). Nothing else.
+  const ALLOWED_BRANCH_KEYS = [
+    "address", "id", "logoUrl", "mapUrl", "name", "nameEn", "pausedUntil", "slug", "themeColor", "timeZone",
+  ].join(",");
+  check(
+    "Y15: a public branch carries exactly the allowlisted fields (address and map link added, no phone or email)",
+    y15Listed !== null && Object.keys(y15Listed).sort().join(",") === ALLOWED_BRANCH_KEYS,
+    Object.keys(y15Listed ?? {}).sort().join(","),
+  );
+  check(
+    "Y15: a listed branch's page shows its address and map link",
+    y15Listed?.address === Y15_ADDRESS && y15Listed?.mapUrl === Y15_MAP,
+    JSON.stringify({ address: y15Listed?.address, mapUrl: y15Listed?.mapUrl }),
+  );
+  check(
+    "Y15: an unlisted branch's address never reaches a guest (the branch itself is null)",
+    (await publicBranchBySlug(prisma, PUBLIC_SLUGS.unlisted)) === null &&
+      !(await listPublicBranches(prisma, 1)).branches.some((branch) => branch.address === "Unlisted street"),
+  );
+  await prisma.$executeRaw`UPDATE "CenterSettings" SET "mapUrl" = 'https://evil.example/maps' WHERE "centerId" = ${listed.id}`;
+  check(
+    "Y15: a stored link that is not Google Maps is never rendered (mapUrl null)",
+    (await publicBranchBySlug(prisma, PUBLIC_SLUGS.listed))?.mapUrl === null,
+  );
+  await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { mapUrl: Y15_MAP } });
+  let y15HttpRefused = false;
+  try {
+    await prisma.$executeRaw`UPDATE "CenterSettings" SET "mapUrl" = 'http://maps.google.com/x' WHERE "centerId" = ${listed.id}`;
+  } catch {
+    y15HttpRefused = true;
+  }
+  let y15LongRefused = false;
+  try {
+    await prisma.centerSettings.update({ where: { centerId: listed.id }, data: { address: "x".repeat(201) } });
+  } catch {
+    y15LongRefused = true;
+  }
+  check("Y15: the database refuses an http map link and a 201-character address (CHECKs)", y15HttpRefused && y15LongRefused);
+
+  const y15OneBranch = await searchPublicClasses(prisma, now, { branch: PUBLIC_SLUGS.listed });
+  check(
+    "Y15: Explore's Branch filter returns that listed branch's classes only",
+    y15OneBranch.length > 0 && y15OneBranch.every((item) => item.branch.slug === PUBLIC_SLUGS.listed),
+  );
+  check(
+    "Y15: the Branch filter on an unlisted branch returns nothing",
+    (await searchPublicClasses(prisma, now, { branch: PUBLIC_SLUGS.unlisted })).length === 0,
+  );
+  const y15Options = new Set((await publicBranchOptions(prisma)).map((option) => option.slug));
+  check(
+    "Y15: the Branch filter lists the listed and GRACE branches, never unlisted / ONBOARDING / SUSPENDED / ARCHIVED",
+    y15Options.has(PUBLIC_SLUGS.listed) &&
+      y15Options.has(PUBLIC_SLUGS.grace) &&
+      ![PUBLIC_SLUGS.unlisted, PUBLIC_SLUGS.onboarding, PUBLIC_SLUGS.suspended, PUBLIC_SLUGS.archived].some((slug) => y15Options.has(slug)),
+  );
+  check(
+    "Y15: the Explore branch param accepts a slug and drops anything else",
+    parseExploreFilters({ branch: "Downtown-1" }).branch === "downtown-1" &&
+      parseExploreFilters({ branch: "../x" }).branch === undefined &&
+      parseExploreFilters({ branch: "" }).branch === undefined,
+  );
+
+  // Discover's branch page: any accessible branch (listed or not), never an archived one.
+  const y15Discover = await discoverCenter(prisma, unlisted.id);
+  check(
+    "Y15: Discover's branch page reads an accessible branch's location, listed on Explore or not",
+    y15Discover?.settings?.address === "Unlisted street" &&
+      (await discoverCenterLocation(prisma, unlisted.id)).address === "Unlisted street",
+  );
+  check(
+    "Y15: Discover's branch page is null for an ARCHIVED or SUSPENDED branch",
+    (await discoverCenter(prisma, archived.id)) === null &&
+      (await discoverCenter(prisma, suspended.id)) === null &&
+      (await discoverCenterLocation(prisma, archived.id)).address === null,
+  );
+  const discoverSource = readFileSync("lib/db/discover.ts", "utf8");
+  const publicSource = readFileSync("lib/db/public-catalog.ts", "utf8");
+  check(
+    "Y15: branch pages read BRANCH_ONLY branches only (Discover through ACCESSIBLE_CENTER, Explore through publicBranchWhere)",
+    /export function discoverCenter\([\s\S]*?\.\.\.ACCESSIBLE_CENTER/.test(discoverSource) &&
+      /export async function discoverCenterLocation[\s\S]*?center: ACCESSIBLE_CENTER/.test(discoverSource) &&
+      /function publicBranchWhere[\s\S]*?\.\.\.BRANCH_ONLY/.test(publicSource) &&
+      /export async function publicBranchOptions[\s\S]*?publicBranchWhere\(\)/.test(publicSource),
+  );
+
+  // The one map-link rule (lib/map-url.ts) and the settings form's schema.
+  const y15Accepts = [
+    "https://maps.google.com/?q=30.04,31.23",
+    "https://www.google.com/maps/place/Cairo",
+    "https://maps.app.goo.gl/AbC123",
+    "https://goo.gl/maps/AbC123",
+  ];
+  const y15Refuses = [
+    "http://maps.google.com/?q=1",
+    "https://maps.google.com.evil.io/x",
+    "https://evil.io/maps",
+    "https://www.google.com/search?q=maps",
+    "https://user:pw@maps.google.com/",
+    "javascript:alert(1)",
+    "maps.app.goo.gl/AbC",
+  ];
+  check(
+    "Y15: a map link must be https on a Google Maps host",
+    y15Accepts.every((url) => parseMapUrl(url).ok) && y15Refuses.every((url) => !parseMapUrl(url).ok) && safeMapUrl("https://evil.io/maps") === null,
+    JSON.stringify([...y15Accepts.filter((url) => !parseMapUrl(url).ok), ...y15Refuses.filter((url) => parseMapUrl(url).ok)]),
+  );
+  const y15Form = {
+    locale: "en", defaultShareType: "PERCENTAGE", shareValue: "15", defaultLateThreshold: "10", timezone: "Africa/Cairo",
+    centerDataVisibilityDays: "30", teacherDataVisibilityDays: "30",
+  };
+  const y15Ok = generalSettingsSchema.safeParse({ ...y15Form, address: "  1  Nile St  ", mapUrl: Y15_MAP });
+  const y15Blank = generalSettingsSchema.safeParse({ ...y15Form, address: "", mapUrl: "" });
+  const y15BadHost = generalSettingsSchema.safeParse({ ...y15Form, mapUrl: "https://evil.io/maps" });
+  const y15TooLong = generalSettingsSchema.safeParse({ ...y15Form, address: "x".repeat(201) });
+  check(
+    "Y15: Settings → General keeps a tidy address and a Google Maps link, stores blanks as null, refuses another host and 201 characters",
+    y15Ok.success && y15Ok.data.address === "1 Nile St" && y15Ok.data.mapUrl === Y15_MAP &&
+      y15Blank.success && y15Blank.data.address === null && y15Blank.data.mapUrl === null &&
+      !y15BadHost.success && y15BadHost.error.issues.some((issue) => issue.message === "mapUrlHost") &&
+      !y15TooLong.success && y15TooLong.error.issues.some((issue) => issue.message === "addressTooLong"),
+  );
+
+  // ── Y16 (D-Y16): revisions and teacher profiles on Explore ──────────────
+  const y16Day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 5));
+  const makeRevision = (centerId: string, teacherId: string, title: string) =>
+    prisma.session.create({
+      data: scopedData(centerId, {
+        classGroupId: null,
+        kind: "REVISION" as const,
+        title,
+        teacherId,
+        date: y16Day,
+        startTime: "10:00",
+        endTime: "12:00",
+        priceSnapshot: 8_000,
+        centerShareType: "PERCENTAGE" as const,
+        centerShareValue: 15,
+        isManual: true,
+        seatLimit: 60,
+        bookingMode: "INSTANT" as const,
+      }),
+    });
+  const listedRevision = await makeRevision(listed.id, teacher.id, "Y16 listed revision");
+  const unlistedRevision = await makeRevision(unlisted.id, hiddenTeacher.id, "Y16 unlisted revision");
+  // A teacher's own PERSONAL workspace (W8a) with a revision of theirs: never on a profile.
+  const personal = await prisma.center.create({
+    data: {
+      slug: "student-portal-check-pub-personal",
+      name: "student-portal-check-pub-personal",
+      kind: "PERSONAL",
+      lifecycleState: "ACTIVE",
+      // A PERSONAL centre belongs to its teacher's personal organization (W8a CHECK).
+      organization: { create: { name: "student-portal-check-pub-personal", ownerUserId: teacher.id } },
+      settings: { create: { publicListing: true } },
+    },
+  });
+  await prisma.membership.create({
+    data: scopedData(personal.id, { userId: teacher.id, role: "TEACHER", firstName: "Local", lastName: "Name", joinedAt: new Date() }),
+  });
+  const personalRevision = await makeRevision(personal.id, teacher.id, "Y16 personal revision");
+
+  const y16Search = await searchPublicRevisions(prisma, now, {});
+  const y16Ids = new Set(y16Search.map((item) => item.id));
+  check(
+    "Y16: Explore's Revisions lists a listed branch's upcoming revision, never an unlisted branch's or a PERSONAL workspace's",
+    y16Ids.has(listedRevision.id) && !y16Ids.has(unlistedRevision.id) && !y16Ids.has(personalRevision.id),
+  );
+  const ALLOWED_REVISION_KEYS = [
+    "bookingMode", "date", "endTime", "grade", "id", "price", "seats", "startTime", "subject", "teacherName",
+    "teacherUserId", "title",
+  ].join(",");
+  const y16Listed = y16Search.find((item) => item.id === listedRevision.id);
+  check(
+    "Y16: a public revision carries exactly the allowlisted fields (seats a status, no count, no cut, no student)",
+    y16Listed !== undefined &&
+      Object.keys(y16Listed).filter((key) => key !== "branch").sort().join(",") === ALLOWED_REVISION_KEYS &&
+      ["open", "few", "full"].includes(y16Listed.seats),
+    Object.keys(y16Listed ?? {}).sort().join(","),
+  );
+  check(
+    "Y16: a revision page resolves at its listed branch and is null through another branch",
+    (await publicRevisionById(prisma, listedBranch, listedRevision.id, now)) !== null &&
+      (await publicRevisionById(prisma, graceBranch, listedRevision.id, now)) === null,
+  );
+
+  const y16Profile = await publicTeacherProfile(prisma, teacher.id, now);
+  const ALLOWED_PROFILE_KEYS = ["bio", "branches", "name", "photoUrl", "rating", "teacherUserId"].join(",");
+  check(
+    "Y16: a public teacher profile carries exactly the allowlisted fields (no phone, email, student or count)",
+    y16Profile !== null && Object.keys(y16Profile).sort().join(",") === ALLOWED_PROFILE_KEYS,
+    Object.keys(y16Profile ?? {}).sort().join(","),
+  );
+  check(
+    "Y16: the profile shows the account's own name, not a branch's local record",
+    y16Profile?.name === `${teacher.firstName} ${teacher.lastName}`,
+    y16Profile?.name,
+  );
+  check(
+    "Y16: the profile lists listed branches only (BRANCH_ONLY — never the teacher's PERSONAL workspace)",
+    y16Profile !== null &&
+      y16Profile.branches.every((entry) => entry.branch.slug === PUBLIC_SLUGS.listed) &&
+      y16Profile.branches.some((entry) => entry.revisions.some((item) => item.id === listedRevision.id)) &&
+      y16Profile.branches.some((entry) => entry.classes.some((item) => item.id === open.id)),
+  );
+  check(
+    "Y16: a teacher with nothing listed has no public profile (unlisted branch only → null)",
+    (await publicTeacherProfile(prisma, hiddenTeacher.id, now)) === null,
+  );
+  const otherMembership = await prisma.membership.findFirstOrThrow({ where: { userId: hiddenTeacher.id, role: "TEACHER" } });
+  const pickOther = await saveTeacherPublicProfile(prisma, teacher.id, { visible: true, bio: "Y16", photoMembershipId: otherMembership.id });
+  check("Y16: a teacher cannot pick another teacher's photo (photoNotFound)", !pickOther.ok && pickOther.error === "photoNotFound");
+  const personalMembership = await prisma.membership.findFirstOrThrow({ where: { userId: teacher.id, centerId: personal.id } });
+  const pickPersonal = await saveTeacherPublicProfile(prisma, teacher.id, { visible: true, bio: "Y16", photoMembershipId: personalMembership.id });
+  check("Y16: …nor a PERSONAL workspace's (photoNotFound)", !pickPersonal.ok && pickPersonal.error === "photoNotFound");
+  const longBio = await saveTeacherPublicProfile(prisma, teacher.id, { visible: true, bio: "x".repeat(301), photoMembershipId: null });
+  const longBioDb = await prisma.teacherPublicProfile
+    .upsert({ where: { userId: teacher.id }, create: { userId: teacher.id, bio: "x".repeat(301) }, update: { bio: "x".repeat(301) } })
+    .then(() => "written")
+    .catch(() => "refused");
+  check("Y16: a bio over 300 characters is refused (the writer and the CHECK)", !longBio.ok && longBio.error === "bioTooLong" && longBioDb === "refused");
+  const hide = await saveTeacherPublicProfile(prisma, teacher.id, { visible: false, bio: "A short bio.", photoMembershipId: null });
+  check(
+    "Y16: a hidden profile is null (404) and its links fall back to the per-branch page",
+    hide.ok &&
+      (await publicTeacherProfile(prisma, teacher.id, now)) === null &&
+      (await hiddenPublicProfiles(prisma, [teacher.id])).has(teacher.id) &&
+      (await publicTeacherAt(prisma, listedBranch, teacher.id, now)) !== null,
+  );
+  const profileSource = readFileSync("lib/db/teacher-profiles.ts", "utf8");
+  const revisionSource = readFileSync("lib/db/revisions.ts", "utf8");
+  check(
+    "Y16: profiles list branches through BRANCH_ONLY and read each branch scoped; revisions read one branch through scopedWhere",
+    /export async function teacherBranchIds[\s\S]*?\.\.\.BRANCH_ONLY/.test(profileSource) &&
+      /export function teacherMembershipAt[\s\S]*?scopedWhere\(centerId/.test(profileSource) &&
+      /function revisionWhere[\s\S]*?return scopedWhere\(centerId/.test(revisionSource),
+  );
+  check(
+    "Y16: neither module selects a phone, an email or a student",
+    ![/\bphone\b/i, /\bemail\b/i, /\bstudentId\s*:/, /\bstudentProfiles?\s*:/].some(
+      (pattern) => pattern.test(profileSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")) ||
+        pattern.test(revisionSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")),
+    ),
+  );
+  await prisma.center.delete({ where: { id: personal.id } });
+  await prisma.teacherPublicProfile.deleteMany({ where: { userId: teacher.id } });
+
   await deleteAuditRows(prisma, {
     centerId: { in: [listed.id, grace.id, unlisted.id, onboarding.id, suspended.id, archived.id] },
   });
@@ -1040,6 +1579,32 @@ async function checkSessionBookings(
   const book = (sessionId: string, studentUserId: string, centerId = centerA.id) =>
     prisma.$transaction((tx) => requestBooking(tx, { centerId, sessionId, studentUserId }));
 
+  // Y6 (D-Y06): a NEW class takes single-session bookings Instantly unless its
+  // writer says otherwise; existing classes keep theirs (OLD -> NEW: the
+  // default for a newly created class was OFF).
+  const y6Default = await makeClass(centerA.id, teacherA.id);
+  check("Y6: a class created without a booking mode is INSTANT (the column default)", y6Default.sessionBookingMode === "INSTANT");
+  const y6Base = {
+    locale: "en", teacherId: "t", roomId: "r", price: "100", centerShareType: "PERCENTAGE", shareValue: "10",
+    startDate: "2026-12-01", endDate: "2027-01-01",
+  };
+  const y6Create = classGroupSchema.safeParse(y6Base);
+  const y6Update = classGroupUpdateSchema.safeParse({ ...y6Base, id: "c" });
+  check(
+    "Y6: the New class schema defaults to INSTANT; the Edit schema leaves an unposted mode unchanged (undefined)",
+    y6Create.success && y6Create.data.sessionBookingMode === "INSTANT" && y6Update.success && y6Update.data.sessionBookingMode === undefined,
+  );
+  const y6Migration = readFileSync("prisma/migrations/20261130100000_y6_holiday_tags_over_capacity/migration.sql", "utf8");
+  check(
+    "Y6: the migration changes the column default only — no existing class's mode is rewritten",
+    /ALTER COLUMN "sessionBookingMode" SET DEFAULT 'INSTANT'/.test(y6Migration) && !/UPDATE\s+"ClassGroup"/i.test(y6Migration),
+  );
+  check(
+    "Y6: the engine's and the New class form's default is INSTANT",
+    DEFAULT_SESSION_BOOKING_MODE === "INSTANT" &&
+      /sessionBookingMode: "INSTANT"/.test(readFileSync("app/[locale]/(center)/classes/class-form.tsx", "utf8")),
+  );
+
   // OFF — every pre-F6 class.
   const off = await bookingClass("OFF");
   const offSession = await session(off.id);
@@ -1123,6 +1688,21 @@ async function checkSessionBookings(
     "The class page shows the full session as a status, never a count",
     tinySeats.find((row) => row.id === tinySession.id)?.seats === "full" &&
       tinySeats.every((row) => Object.keys(row).sort().join(",") === "date,endTime,id,seats,startTime"),
+  );
+
+  // Y15 (D-Y15): the class page lists the next 3 sessions only, earliest first.
+  const y15Many = await bookingClass("INSTANT", { capacity: 10 });
+  const y15Sessions = [];
+  for (const offset of [6, 2, 5, 3, 4]) y15Sessions.push(await session(y15Many.id, offset));
+  const y15Room = y15Many.roomId
+    ? await prisma.room.findFirst({ where: { id: y15Many.roomId }, select: { id: true, name: true, capacity: true } })
+    : null;
+  const y15Upcoming = await upcomingBookableSessions(prisma, centerA.id, { ...y15Many, room: y15Room, extraRooms: [] });
+  const y15Expected = [...y15Sessions].sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 3).map((row) => row.id);
+  check(
+    "Y15: the class page lists the next 3 upcoming sessions only, earliest first",
+    UPCOMING_SESSIONS_SHOWN === 3 && y15Upcoming.map((row) => row.id).join(",") === y15Expected.join(","),
+    JSON.stringify(y15Upcoming.map((row) => row.date)),
   );
 
   // maxBookingSeats caps CONFIRMED bookings under a roomy seat limit.
@@ -1228,6 +1808,81 @@ async function checkSessionBookings(
   check(
     "A cancelled booking can be booked again (the same row is reused)",
     rebook.ok && toCancel.ok && rebook.booking.id === toCancel.booking.id,
+  );
+
+  // ── Y16 (D-Y16) — a revision books with its own settings ─────────────────
+  const revisionSession = (seatLimit: number | null, bookingMode: "OFF" | "INSTANT" | "APPROVAL", maxBookingSeats: number | null = null, classGroupId: string | null = null) =>
+    prisma.session.create({
+      data: scopedData(centerA.id, {
+        classGroupId,
+        kind: "REVISION" as const,
+        title: classGroupId ? null : "Y16 booking revision",
+        teacherId: teacherA.id,
+        date: utcDay(4),
+        startTime: `${String(8 + (slot % 12)).padStart(2, "0")}:${String((slot++ * 5) % 60).padStart(2, "0")}`,
+        endTime: "22:00",
+        priceSnapshot: 10_000,
+        centerShareType: "PERCENTAGE" as const,
+        centerShareValue: 10,
+        isManual: true,
+        seatLimit,
+        bookingMode,
+        maxBookingSeats,
+      }),
+    });
+  const y16LastSeat = await revisionSession(1, "INSTANT");
+  const [y16RaceA, y16RaceB] = await Promise.all([
+    book(y16LastSeat.id, (await makeStudentUser("y16-race-a")).id),
+    book(y16LastSeat.id, (await makeStudentUser("y16-race-b")).id),
+  ]);
+  check(
+    "Y16: two requests for a revision's last seat — exactly one wins (the session row lock), the other is sessionFull",
+    [y16RaceA, y16RaceB].filter((row) => row.ok).length === 1 &&
+      [y16RaceA, y16RaceB].some((row) => !row.ok && row.error === "sessionFull") &&
+      (await prisma.sessionBooking.count({ where: { sessionId: y16LastSeat.id, status: "CONFIRMED" } })) === 1,
+  );
+  // A class revision of a class that does not accept new students, with 60 seats over a 1-seat room.
+  const y16Closed = await makeClass(centerA.id, teacherA.id, { capacity: 1, acceptsNewStudents: false });
+  const y16Hall = await revisionSession(60, "INSTANT", null, y16Closed.id);
+  const y16Enrolled = await makeStudentUser("y16-enrolled");
+  await prisma.classGroup.update({ where: { id: y16Closed.id }, data: { acceptsNewStudents: true } });
+  check(
+    "fixture: y16 enrolled student",
+    (await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: y16Closed.id, studentUserId: y16Enrolled.id }))).ok,
+  );
+  await prisma.classGroup.update({ where: { id: y16Closed.id }, data: { acceptsNewStudents: false } });
+  const y16HallResults = [
+    await book(y16Hall.id, y16Enrolled.id),
+    await book(y16Hall.id, (await makeStudentUser("y16-hall-1")).id),
+    await book(y16Hall.id, (await makeStudentUser("y16-hall-2")).id),
+  ];
+  check(
+    "Y16: a class revision takes bookings past the room (its own 60 seats), from an enrolled student and from people who are not enrolled, even when the class takes no new students",
+    y16HallResults.every((row) => row.ok && row.kind === "confirmed"),
+    JSON.stringify(y16HallResults.map((row) => (row.ok ? row.kind : row.error))),
+  );
+  const y16Approval = await revisionSession(null, "APPROVAL");
+  const y16Pending = await book(y16Approval.id, (await makeStudentUser("y16-approval")).id);
+  const y16Queue = await prisma.sessionBooking.findMany({
+    where: { centerId: centerA.id, status: "PENDING", session: { kind: "REVISION", id: y16Approval.id } },
+  });
+  check(
+    "Y16: a Needs-approval revision waits PENDING (its own mode, not a class's)",
+    y16Pending.ok && y16Pending.kind === "pending" && y16Queue.length === 1,
+  );
+  const y16Confirm = y16Pending.ok
+    ? await prisma.$transaction((tx) => confirmBooking(tx, centerA.id, y16Pending.booking.id, teacherA.id, { teacherId: teacherA.id }))
+    : null;
+  check("Y16: the revision's own teacher confirms it from their queue", y16Confirm !== null && y16Confirm.ok, JSON.stringify(y16Confirm));
+  const y16Blocked = await makeStudentUser("y16-blocked");
+  await prisma.studentBlock.create({
+    data: scopedData(centerA.id, { scope: TEACHER_SCOPE, refId: teacherA.id, blockedUserId: y16Blocked.id }),
+  });
+  const y16BlockedResult = await book(y16LastSeat.id, y16Blocked.id);
+  check(
+    "Y16: a TEACHER block reaches a revision taught by that teacher (studentBlocked before seats)",
+    !y16BlockedResult.ok && y16BlockedResult.error === "studentBlocked",
+    JSON.stringify(y16BlockedResult),
   );
 
   // ── T7 — bookings on the schedule, staff cancel, confirm after OFF ────────
@@ -1342,6 +1997,7 @@ async function checkSessionBookings(
       session: {
         select: {
           classGroupId: true,
+          kind: true,
           status: true,
           closedAt: true,
           rescheduledToId: true,
@@ -1435,6 +2091,111 @@ async function checkSessionBookings(
   check(
     "...and a booking confirmed before the switch is unaffected (still CONFIRMED, still on the schedule)",
     standing?.status === "CONFIRMED" && (await scheduleOf(standingUser.id)).length === 1,
+  );
+
+  // ── Y8 — staff book one future session for a student (D-Y08) ─────────────
+  console.log(`
+Y8 — a staff-made booking: seats, no money, any booking mode, staff cancel`);
+  const y8Profile = async (tag: string) => {
+    const user = await makeStudentUser(tag);
+    const profile = await prisma.studentProfile.create({
+      data: scopedData(centerA.id, { userId: user.id, studentCode: `Y8-${tag}`, firstName: "S", lastName: tag }),
+    });
+    return { user, profile };
+  };
+  const staffBook = (sessionId: string, studentProfileId: string, centerId = centerA.id) =>
+    prisma.$transaction((tx) => staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: teacherA.id }));
+
+  // Allowed whatever the class's booking mode — staff decide (OFF included).
+  const y8Off = await bookingClass("OFF", { capacity: 2 });
+  const y8Session = await session(y8Off.id, 5);
+  const y8A = await y8Profile("y8-a");
+  const paymentsBefore = await prisma.payment.count({ where: { centerId: centerA.id } });
+  const y8Booked = await staffBook(y8Session.id, y8A.profile.id);
+  check(
+    "Y8: staff book a session of a class with booking OFF — CONFIRMED at once, stamped createdByStaffId",
+    y8Booked.ok &&
+      y8Booked.booking.status === "CONFIRMED" &&
+      y8Booked.booking.createdByStaffId === teacherA.id &&
+      y8Booked.booking.studentId === y8A.user.id,
+    JSON.stringify(y8Booked),
+  );
+  check(
+    "Y8: a staff booking records no money (no payment row anywhere)",
+    (await prisma.payment.count({ where: { centerId: centerA.id } })) === paymentsBefore,
+  );
+  const y8BookedId = y8Booked.ok ? y8Booked.booking.id : "";
+  const y8Audit = await prisma.auditLog.findFirst({
+    where: { centerId: centerA.id, action: "sessionBooking.staffCreate", entityId: y8BookedId },
+  });
+  check(
+    "Y8: audited sessionBooking.staffCreate on the same transaction — status and session id only (D-20)",
+    y8Audit !== null &&
+      y8Audit.actorUserId === teacherA.id &&
+      JSON.stringify(y8Audit.after) === JSON.stringify({ status: "CONFIRMED", sessionId: y8Session.id }) &&
+      forbiddenAuditKey(y8Audit.after) === null,
+  );
+  check(
+    "Y8: it reads like any CONFIRMED booking — on the student's schedule",
+    (await scheduleOf(y8A.user.id)).some((row) => row.session.id === y8Session.id),
+  );
+  check("Y8: booking the same student twice is refused (alreadyBooked)", !(await staffBook(y8Session.id, y8A.profile.id)).ok);
+
+  // F6's seat rule: the class's seat limit (room of 2) — enrolments + confirmed bookings.
+  const y8B = await y8Profile("y8-b");
+  const y8C = await y8Profile("y8-c");
+  const y8SecondSeat = await staffBook(y8Session.id, y8B.profile.id);
+  const y8NoSeat = await staffBook(y8Session.id, y8C.profile.id);
+  check(
+    "Y8: F6's seats apply — the second seat books, the third is refused (sessionFull)",
+    y8SecondSeat.ok && !y8NoSeat.ok && y8NoSeat.error === "sessionFull",
+    JSON.stringify(y8NoSeat),
+  );
+  const y8Capped = await bookingClass("INSTANT", { maxBookingSeats: 1 });
+  const y8CappedSession = await session(y8Capped.id, 5);
+  await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-1")).profile.id);
+  const y8CapRefused = await staffBook(y8CappedSession.id, (await y8Profile("y8-cap-2")).profile.id);
+  check(
+    "Y8: …and the class's single-session seat cap (bookingSeatsFull)",
+    !y8CapRefused.ok && y8CapRefused.error === "bookingSeatsFull",
+  );
+
+  // Staff cancel (T7) frees the seat.
+  const y8Cancelled = await prisma.$transaction((tx) => cancelBookingByStaff(tx, centerA.id, y8BookedId, teacherA.id));
+  const y8AfterCancel = await staffBook(y8Session.id, y8C.profile.id);
+  check(
+    "Y8: staff can cancel a staff-made booking (T7: STAFF, audited) and the seat is free again",
+    y8Cancelled.ok &&
+      y8Cancelled.booking.cancelReason === "STAFF" &&
+      (await prisma.auditLog.count({ where: { centerId: centerA.id, action: "sessionBooking.cancel", entityId: y8BookedId } })) === 1 &&
+      y8AfterCancel.ok,
+    JSON.stringify(y8AfterCancel),
+  );
+
+  // Refusals: enrolled, blocked, started, another branch.
+  const y8Enrolled = await y8Profile("y8-enrolled");
+  await prisma.enrollment.create({
+    data: scopedData(centerA.id, { classGroupId: y8Off.id, studentProfileId: y8Enrolled.profile.id, status: "ACTIVE" }),
+  });
+  const y8EnrolledResult = await staffBook(y8Session.id, y8Enrolled.profile.id);
+  check("Y8: an enrolled student is not booked (alreadyEnrolled)", !y8EnrolledResult.ok && y8EnrolledResult.error === "alreadyEnrolled");
+  const y8Blocked = await y8Profile("y8-blocked");
+  await prisma.studentBlock.create({
+    data: scopedData(centerA.id, { scope: "CLASS", refId: y8Off.id, blockedUserId: y8Blocked.user.id }),
+  });
+  const y8BlockedResult = await staffBook(y8Session.id, y8Blocked.profile.id);
+  check("Y8: a blocked student is refused (studentBlocked)", !y8BlockedResult.ok && y8BlockedResult.error === "studentBlocked");
+  const y8Past = await session(y8Off.id, -2);
+  const y8PastResult = await staffBook(y8Past.id, (await y8Profile("y8-past")).profile.id);
+  check("Y8: a session that has started is not bookable (sessionUnavailable)", !y8PastResult.ok && y8PastResult.error === "sessionUnavailable");
+  const y8Foreign = await staffBook(y8Session.id, (await y8Profile("y8-foreign")).profile.id, centerB.id);
+  check("Y8: another branch cannot book this branch's session (notFound)", !y8Foreign.ok && y8Foreign.error === "notFound");
+
+  // The column itself: additive, no backfill.
+  const y8Migration = readFileSync("prisma/migrations/20261130140000_y8_staff_session_booking/migration.sql", "utf8");
+  check(
+    "Y8: the migration adds SessionBooking.createdByStaffId only — no table, column or row is dropped or rewritten",
+    /ADD COLUMN\s+"createdByStaffId" TEXT/.test(y8Migration) && !/DROP|UPDATE\s+"SessionBooking"/i.test(y8Migration),
   );
 
   // ── G1 — "today" is the centre's day, not the UTC day ─────────────────────

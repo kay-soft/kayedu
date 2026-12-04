@@ -6,6 +6,7 @@ import { centreTimeZone, dateKey, todayInTimezone, weekRangeUtc } from "../sched
 import { sessionDisplayName } from "../session-label.ts";
 import { earningsRange, type EarningsPeriodChoice } from "../validation/earnings.ts";
 import {
+  discountTotals,
   paidOutTeacherShare,
   refundTotals,
   revenueTotals,
@@ -89,6 +90,12 @@ export type SourceEarnings = {
   refundCount: number;
   /** teacherShare − refunds: the money that stayed (= the dashboard's figure). */
   net: number;
+  /**
+   * Y11 (D-Y11 item 8) — the discount parts this teacher's share absorbed
+   * (`discountTeacherPartSnapshot`, non-voided payments). Already out of
+   * `teacherShare`: shown so the teacher sees why, never subtracted again.
+   */
+  discountsBorne: number;
   paymentCount: number;
   paidSessions: number;
   attendance: EarningsAttendance;
@@ -159,6 +166,7 @@ function emptySource(source: EarningsSource, clampedFrom: Date | null): SourceEa
     refunds: 0,
     refundCount: 0,
     net: 0,
+    discountsBorne: 0,
     paymentCount: 0,
     paidSessions: 0,
     attendance: { ...NO_ATTENDANCE },
@@ -179,7 +187,7 @@ export async function sourceEarnings(
   const { range, clampedFrom } = sourceRange(choice, source, now);
   if (!range) return emptySource(source, clampedFrom);
   const dates = { from: range.start, to: range.end };
-  const [totals, refunds, byClass, byDay, attendance, paidOut] = await Promise.all([
+  const [totals, refunds, byClass, byDay, attendance, paidOut, discounts] = await Promise.all([
     revenueTotals(db, source.centerId, dates, teacherId),
     refundTotals(db, source.centerId, dates, teacherId),
     teacherMoneyByClass(db, source.centerId, teacherId, dates),
@@ -187,6 +195,7 @@ export async function sourceEarnings(
     teacherAttendanceByClass(db, source.centerId, teacherId, range),
     // A workspace is never settled (D-W24): no claim is ever read for one.
     source.kind === "BRANCH" && source.withSettlements ? paidOutTeacherShare(db, source.centerId, teacherId, dates) : Promise.resolve(0),
+    discountTotals(db, source.centerId, dates, teacherId),
   ]);
 
   const classIds = new Set<string>([...byClass.map((row) => row.classGroupId ?? ""), ...attendance.keys()]);
@@ -216,6 +225,7 @@ export async function sourceEarnings(
     refunds: refunded,
     refundCount: sumMoney(byClass.map((row) => row.refundCount)),
     net,
+    discountsBorne: discounts.teacherPart,
     paymentCount: totals.paymentCount,
     paidSessions: sumMoney(classes.map((line) => line.paidSessions)),
     attendance: {
@@ -234,7 +244,15 @@ export type EarningsTrendRow = { weekStart: string; teacherShare: number; refund
 export type EarningsSummary = {
   /** The one figure summed across branches and workspaces — labelled "collected" (item 3). */
   collected: number;
-  branches: { teacherShare: number; refunds: number; net: number; paidOut: number | null; notPaidOut: number | null };
+  branches: {
+    teacherShare: number;
+    refunds: number;
+    net: number;
+    paidOut: number | null;
+    notPaidOut: number | null;
+    /** Y11 — discounts the teacher's share absorbed at their branches. */
+    discountsBorne: number;
+  };
   workspaces: { teacherShare: number; refunds: number; net: number };
   attendance: EarningsAttendance;
   paidSessions: number;
@@ -268,6 +286,7 @@ export function summarizeEarnings(sources: SourceEarnings[]): EarningsSummary {
       net: sumMoney(branches.map((entry) => entry.net)),
       paidOut: withSettlements.length > 0 ? sumMoney(withSettlements.map((entry) => entry.settlement!.paidOut)) : null,
       notPaidOut: withSettlements.length > 0 ? sumMoney(withSettlements.map((entry) => entry.settlement!.notPaidOut)) : null,
+      discountsBorne: sumMoney(branches.map((entry) => entry.discountsBorne)),
     },
     workspaces: {
       teacherShare: sumMoney(workspaces.map((entry) => entry.teacherShare)),

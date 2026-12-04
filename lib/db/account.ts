@@ -44,6 +44,16 @@ export function updateAccountProfile(db: Db, userId: string, input: AccountProfi
   });
 }
 
+/**
+ * The language toggle's write (Y1, D-Y01): the person's own `User.locale`
+ * alone, so sign-in lands in the language they last used. Own row only,
+ * never audited (it is a preference, not money, a role or attendance).
+ * Skips the write when nothing changes.
+ */
+export async function saveUserLocale(db: Db, userId: string, locale: "ar" | "en"): Promise<void> {
+  await db.user.updateMany({ where: { id: userId, NOT: { locale } }, data: { locale } });
+}
+
 /** One branch's record of this person — read-only on the account page. */
 export type RecordOnFile = {
   id: string;

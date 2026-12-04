@@ -1,10 +1,13 @@
 import type { Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
 
-import { uniqueTag } from "./support/accounts";
+import { E2E_USER_PREFIX, e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { classRequestPayload } from "../lib/teacher-requests";
+import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t } from "./support/i18n";
-import { choose, dayFromToday, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -59,7 +62,9 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   const dialog = openDialog(page);
   await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
-  await choose(dialog, tr("Classes.fields.teacher"), /.+/);
+  // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
+  // journey running at the same time may have just made its own throwaway account a Downtown teacher.
+  await choose(dialog, tr("Classes.fields.teacher"), /Yasser Abdelrahman/);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), day);
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).fill("06:00");
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).press("Tab");
@@ -109,8 +114,23 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   const tag = uniqueTag();
   const lastName = `Teach${tag}`;
   await page.goto(`/${appLocale}/classes`);
+
+  // Y6: holidays are managed from Classes — the header's Holidays button opens
+  // the month view (holidays marked) beside the list. Looked at only: adding
+  // one here would cancel the branch's real sessions that day.
+  await page.getByRole("button", { name: msg("Classes.holidays.button"), exact: true }).click();
+  const holidays = openDialog(page);
+  await expect(holidays.getByRole("grid")).toBeVisible();
+  await expect(holidays.getByRole("heading", { name: msg("Classes.holidays.addTitle"), exact: true })).toBeVisible();
+  await expect(holidays.getByText(msg("Classes.holidays.pickDate"), { exact: true })).toBeVisible();
+  await holidays.getByRole("button", { name: msg("Classes.holidays.close"), exact: true }).first().click();
+  await expect(holidays).toBeHidden();
+
   await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
   const dialog = openDialog(page);
+
+  // Y6: a new class takes single-session bookings Instantly by default.
+  await expect(dialog.locator('input[name="sessionBookingMode"]')).toHaveValue("INSTANT");
 
   // Teacher: New teacher (R6) — created in the same transaction as the class.
   await dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true }).click();
@@ -132,7 +152,32 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   const end = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
   await end.fill("06:30");
   await end.press("Tab");
+
+  // Y5: the compact picker — hour, minute (5-minute steps) and AM/PM; opening
+  // and leaving it (Escape) keeps what was typed. The 00/15/30/45 quick row
+  // and the Done button are gone (old assertions on them removed).
+  await dialog.getByRole("button", { name: msg("Shared.timePicker.open"), exact: true }).first().click();
+  const minutes = page.getByRole("group", { name: msg("Shared.timePicker.minutes"), exact: true });
+  await expect(minutes.getByRole("button")).toHaveCount(12);
+  await expect(page.getByRole("group", { name: msg("Shared.timePicker.hours"), exact: true }).getByRole("button")).toHaveCount(12);
+  await page.keyboard.press("Escape");
+  await expect(dialog.locator('input[type="hidden"][name="class-create-slot-start-0"]')).toHaveValue("06:00");
+
   await dialog.getByLabel(field(msg("Classes.fields.price"))).fill("120");
+
+  // Y6: "Allow more students than the room holds" (off by default) reveals
+  // "Maximum students"; 0 means no limit, whatever the room holds.
+  const overCapacity = dialog.getByRole("switch", { name: new RegExp(escapeRegExp(msg("Classes.fields.overCapacity"))) });
+  await expect(overCapacity).not.toBeChecked();
+  await expect(dialog.getByLabel(field(msg("Classes.fields.maxStudents")))).toHaveCount(0);
+  await overCapacity.click();
+  await dialog.getByLabel(field(msg("Classes.fields.maxStudents"))).fill("0");
+
+  // Y5: a conflict line, when there is one, links to what clashes in a new tab.
+  const conflictLinks = dialog.locator('a[target="_blank"][href*="/sessions/"], a[target="_blank"][href*="/classes/"]');
+  if ((await conflictLinks.count()) > 0) {
+    await expect(conflictLinks.first()).toHaveAttribute("rel", /noopener/);
+  }
 
   // Under WARN a double-booking is saved only after the explicit tick (R3).
   await submitConfirmingConflicts(dialog, appLocale, msg("Classes.add"));
@@ -144,6 +189,9 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   // DES: the row's name is its link (the separate "Open" button is gone).
   await row.locator('a[href*="/classes/"]').first().click();
   await expect(page).toHaveURL(/\/classes\/[0-9a-f-]{36}$/);
+  // Y6: the class page shows its maximum (0 = no limit).
+  await expect(page.getByText(msg("Classes.fields.maxStudents"), { exact: true })).toBeVisible();
+  await expect(page.getByText(msg("Classes.fields.maxStudentsNone"), { exact: true })).toBeVisible();
   await page.getByRole("button", { name: msg("Classes.edit"), exact: true }).click();
   const edit = openDialog(page);
   await edit.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
@@ -156,6 +204,94 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await page.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
   await page.getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/teachers(\\?.*)?$`));
+});
+
+// Y9 (D-Y09) — approve with edits: a teacher who is not a member here asks
+// Downtown for a class (a fixture request, as the teach-here form writes it);
+// the manager filters the queue to that teacher, opens Approve (the New class
+// dialog, prefilled), edits the time and saves — the class is created with the
+// edited time, the request APPROVED and the teacher added, in one step.
+test("@write approvals: a non-member's class request is approved with an edited time", async ({ as, appLocale, msg }) => {
+  const tag = uniqueTag(E2E_USER_PREFIX).toLowerCase();
+  const db = new PrismaClient();
+  let classGroupId: string | null = null;
+  try {
+    const manager = await db.membership.findFirstOrThrow({
+      where: { user: { email: ACCOUNTS.manager.email }, role: "MANAGER", active: true },
+      select: { centerId: true },
+    });
+    const teacher = await db.user.create({
+      data: { firstName: "Rana", lastName: `Requester ${tag}`, email: e2eEmail(tag, "teacher"), locale: "en" },
+    });
+    const day = dayFromToday(2);
+    const request = await db.changeRequest.create({
+      data: {
+        centerId: manager.centerId,
+        type: "NEW_CLASS",
+        requestedBy: teacher.id,
+        payload: classRequestPayload({
+          educationSystemId: null,
+          subjectId: null,
+          gradeId: null,
+          slots: [{ dayOfWeek: day.getUTCDay(), startTime: "05:00", endTime: "05:30" }],
+          startDate: isoDayFromToday(2),
+          endDate: isoDayFromToday(16),
+          proposedPrice: 12_000,
+          lateThresholdMinutes: 10,
+          requiresConfirmation: false,
+          sessionBookingMode: "INSTANT",
+          maxBookingSeats: null,
+          note: `e2e ${tag}`,
+          contactPhone: "+201001112233",
+        }) as never,
+      },
+    });
+
+    const page = await as("manager");
+    await page.goto(`/${appLocale}/approvals?type=classRequests&teacher=${teacher.id}`);
+    await expectHealthy(page, appLocale);
+    const card = page.locator("article").filter({ hasText: `Requester ${tag}` }).first();
+    await expect(card).toBeVisible();
+    // Who asked (decision 5): not a member here.
+    await expect(card.getByText(msg("Approvals.teacherRequests.notMember"), { exact: true })).toBeVisible();
+    await card.getByRole("button", { name: msg("Approvals.approve"), exact: true }).click();
+    const dialog = openDialog(page);
+    await expect(dialog.getByText(msg("Classes.request.teacherNew"), { exact: true })).toBeVisible();
+    // The proposed price arrives prefilled; staff edit the time and pick a room.
+    await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
+    await start.fill("06:00");
+    await start.press("Tab");
+    const end = dialog.getByLabel(field(msg("Classes.schedule.end"))).first();
+    await end.fill("06:45");
+    await end.press("Tab");
+    await choose(dialog, msg("RoomSets.room"), /.+/);
+    await submitConfirmingConflicts(dialog, appLocale, msg("Classes.request.submit"));
+    await expect(dialog).toBeHidden();
+
+    const after = await db.changeRequest.findUniqueOrThrow({ where: { id: request.id } });
+    expect(after.status, "the request is approved").toBe("APPROVED");
+    const created = await db.classGroup.findFirst({
+      where: { centerId: manager.centerId, teacherId: teacher.id },
+      include: { schedules: true },
+    });
+    classGroupId = created?.id ?? null;
+    expect(created?.schedules[0]?.startTime, "the class carries the EDITED time").toBe("06:00");
+    const membership = await db.membership.findFirst({ where: { centerId: manager.centerId, userId: teacher.id, role: "TEACHER" } });
+    expect(Boolean(membership?.active && membership.isTrustedTeacher), "the requester is now a trusted teacher here").toBe(true);
+  } finally {
+    try {
+      if (classGroupId) {
+        await db.session.deleteMany({ where: { classGroupId } });
+        await db.classGroup.delete({ where: { id: classGroupId } });
+      }
+      const users = await db.user.findMany({ where: { email: e2eEmail(tag, "teacher") }, select: { id: true } });
+      await db.changeRequest.deleteMany({ where: { requestedBy: { in: users.map((user) => user.id) } } });
+      await removeE2eUsers(db, tag);
+    } finally {
+      await db.$disconnect();
+    }
+  }
 });
 
 test("@write expense: add one, then void it with a reason", async ({ as, appLocale, msg }) => {

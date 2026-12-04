@@ -23,10 +23,12 @@ import { CENTER_TIMEZONES } from "@/lib/branch-setup";
 import { formatMoney } from "@/lib/format";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
 import { IDLE_ACTION_STATE } from "@/lib/validation/form";
+import { ADDRESS_MAX, MAP_URL_MAX } from "@/lib/map-url";
 import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalSettingsSchema } from "@/lib/validation/settings";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { cn } from "@/lib/utils";
 
 /** The session price the cut preview is worked out against: 120.00 EGP. */
 const PREVIEW_AMOUNT = 12_000;
@@ -45,7 +47,11 @@ export type GeneralSettingsValues = {
   centerDataVisibilityDays: number;
   teacherDataVisibilityDays: number;
   publicListing: boolean;
-  allowTeacherAssistants: boolean;
+  /** Y9 (D-Y09) — "Any teacher can send class and session requests". */
+  openToTeacherRequests: boolean;
+  /** Y15 (D-Y15) — the branch's address and Google Maps link ("" = not set). */
+  address: string;
+  mapUrl: string;
 };
 
 export function GeneralSettingsForm({
@@ -98,7 +104,7 @@ export function GeneralSettingsForm({
     if (!check(event.currentTarget, formData)) return;
         startTransition(() => formAction(formData));
       }}
-      className="flex flex-col gap-6"
+      className="@container flex flex-col gap-6"
       noValidate
     >
       <input type="hidden" name="locale" value={locale} />
@@ -107,13 +113,17 @@ export function GeneralSettingsForm({
 
       <ErrorSummary fieldErrors={fieldErrors} />
 
+      {/* Y23 (D-Y23): cards side by side where the form is wide enough (48rem —
+          a 1366px+ screen with the settings nav beside it), one column below;
+          the last card, a single switch, takes the row. */}
+      <div className="grid items-start gap-4 @3xl:grid-cols-2">
       <Card>
         <CardHeader>
           <CardTitle>{t("cutTitle")}</CardTitle>
           <CardDescription>{t("cutDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <CardContent className="@container flex flex-col gap-4">
+          <div className="grid gap-4 @md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="defaultShareType">{t("shareType")}</Label>
               <Select
@@ -187,7 +197,7 @@ export function GeneralSettingsForm({
           <CardTitle>{t("operationsTitle")}</CardTitle>
           <CardDescription>{t("operationsDescription")}</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className="@container flex flex-col gap-4">
           <ToggleRow
             name="teacherTimeoutEnabled"
             label={t("timeoutLabel")}
@@ -195,7 +205,7 @@ export function GeneralSettingsForm({
             checked={timeoutEnabled}
             onCheckedChange={setTimeoutEnabled}
             note={
-              <div className="flex min-w-0 flex-col gap-1.5 sm:max-w-56">
+              <div className="flex min-w-0 flex-col gap-1.5 @md:max-w-56">
                 <Label htmlFor="teacherTimeoutDays">{t("timeoutDays")}</Label>
                 <Input
                   id="teacherTimeoutDays"
@@ -221,7 +231,7 @@ export function GeneralSettingsForm({
             }
           />
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label htmlFor="defaultLateThreshold">
                 {t("lateThreshold")}
@@ -273,7 +283,7 @@ export function GeneralSettingsForm({
             checked={editDeadlineEnabled}
             onCheckedChange={setEditDeadlineEnabled}
             note={
-              <div className="flex min-w-0 flex-col gap-1.5 sm:max-w-56">
+              <div className="flex min-w-0 flex-col gap-1.5 @md:max-w-56">
                 <Label htmlFor="teacherEditDeadlineHours">
                   {t("editDeadlineHours")}
                 </Label>
@@ -308,9 +318,9 @@ export function GeneralSettingsForm({
           <CardTitle>{t("visibilityTitle")}</CardTitle>
           <CardDescription>{t("visibilityDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           {/* U6: two windows, each with its cap and one line on what it covers. */}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 @md:grid-cols-2">
             {(
               [
                 ["centerDataVisibilityDays", MAX_CENTER_VISIBILITY_DAYS, "visibilityCenter"],
@@ -330,7 +340,7 @@ export function GeneralSettingsForm({
                   step={1}
                   defaultValue={values[name]}
                   aria-invalid={fieldErrors?.[name] ? true : undefined}
-                  className="sm:max-w-56"
+                  className="@md:max-w-56"
                 />
                 <p className="text-xs text-text-muted">{t(`${key}.hint`, { max })}</p>
                 {fieldErrors?.[name] ? <FieldError>{tErrors(fieldErrors[name])}</FieldError> : null}
@@ -346,13 +356,87 @@ export function GeneralSettingsForm({
           <CardTitle>{t("schedulingTitle")}</CardTitle>
           <CardDescription>{t("schedulingDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
-          <ToggleRow
-            name="denyScheduleConflicts"
-            label={t("denyConflictsLabel")}
-            description={t("denyConflictsDescription")}
-            defaultChecked={values.scheduleConflictPolicy === "DENY"}
-          />
+        <CardContent className="@container">
+          {/* Y5 (D-Y05): Warn / Block — the stored values stay WARN and DENY. */}
+          <fieldset className="flex min-w-0 flex-col gap-2">
+            <legend className="mb-2 text-sm font-medium text-text-primary">{t("conflictPolicyLabel")}</legend>
+            <div className="flex h-11 w-full items-center gap-0.5 rounded-lg border border-border bg-surface-subtle p-0.5 @md:w-72">
+              {(
+                [
+                  ["WARN", t("policyWarn")],
+                  ["DENY", t("policyBlock")],
+                ] as const
+              ).map(([value, label]) => (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex h-full min-w-11 flex-1 cursor-pointer items-center justify-center rounded-md px-3 text-sm font-medium whitespace-nowrap transition-ui",
+                    "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
+                    "has-checked:bg-surface has-checked:text-text-primary has-checked:shadow-card",
+                    "has-focus-visible:ring-3 has-focus-visible:ring-brand/25",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="scheduleConflictPolicy"
+                    value={value}
+                    defaultChecked={values.scheduleConflictPolicy === value}
+                    className="sr-only"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-text-muted">{t("policyExplanation")}</p>
+          </fieldset>
+        </CardContent>
+      </Card>
+
+      {/* Y15 (D-Y15): where the branch is — shown on its Discover page, and on
+          Explore while it is listed. */}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("locationTitle")}</CardTitle>
+          <CardDescription>{t("locationDescription")}</CardDescription>
+        </CardHeader>
+        <CardContent className="@container">
+          <div className="grid gap-4 @md:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="address">{t("addressLabel")}</Label>
+              <Input
+                id="address"
+                name="address"
+                maxLength={ADDRESS_MAX}
+                autoComplete="street-address"
+                defaultValue={values.address}
+                aria-invalid={fieldErrors?.address ? true : undefined}
+                aria-describedby="address-hint"
+              />
+              <p id="address-hint" className="text-xs text-text-muted">
+                {t("addressHint", { max: ADDRESS_MAX })}
+              </p>
+              {fieldErrors?.address ? <FieldError>{tErrors(fieldErrors.address)}</FieldError> : null}
+            </div>
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <Label htmlFor="mapUrl">{t("mapUrlLabel")}</Label>
+              <Input
+                id="mapUrl"
+                name="mapUrl"
+                type="url"
+                dir="ltr"
+                inputMode="url"
+                maxLength={MAP_URL_MAX}
+                placeholder="https://maps.app.goo.gl/…"
+                defaultValue={values.mapUrl}
+                aria-invalid={fieldErrors?.mapUrl ? true : undefined}
+                aria-describedby="mapUrl-hint"
+              />
+              <p id="mapUrl-hint" className="text-xs text-text-muted">
+                {t("mapUrlHint")}
+              </p>
+              {fieldErrors?.mapUrl ? <FieldError>{tErrors(fieldErrors.mapUrl)}</FieldError> : null}
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -361,7 +445,7 @@ export function GeneralSettingsForm({
           <CardTitle>{t("publicListingTitle")}</CardTitle>
           <CardDescription>{t("publicListingDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           <ToggleRow
             name="publicListing"
             label={t("publicListingLabel")}
@@ -371,21 +455,25 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      {/* W7b (D-W19, D-W37): off removes this branch from every assistant page and read. */}
-      <Card>
+      <Card className="@3xl:col-span-2">
         <CardHeader>
-          <CardTitle>{t("assistantsTitle")}</CardTitle>
-          <CardDescription>{t("assistantsDescription")}</CardDescription>
+          <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
+          <CardDescription>{t("teacherRequestsDescription")}</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="@container">
           <ToggleRow
-            name="allowTeacherAssistants"
-            label={t("assistantsLabel")}
-            description={t("assistantsHint")}
-            defaultChecked={values.allowTeacherAssistants}
+            name="openToTeacherRequests"
+            label={t("teacherRequestsLabel")}
+            description={t("teacherRequestsHint")}
+            defaultChecked={values.openToTeacherRequests}
           />
         </CardContent>
       </Card>
+
+      </div>
+
+      {/* Y5 (D-Y05): "Allow teacher assistants" is a platform-admin setting now —
+          /admin/centers/[id] → Settings. This form never posts it. */}
 
       {/* The save bar stays at the foot of the screen on a long page and says
           what happened where the press was (the success is also a toast). */}

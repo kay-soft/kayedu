@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
+import { SUPPORT_READ_ONLY_MONEY, moneyReadOnly } from "@/lib/auth/support";
 import {
   createAttendance,
   findAttendee,
@@ -14,6 +15,11 @@ import {
 import { prisma } from "@/lib/db/client";
 import { recordPayment, writePaymentRecordAudit } from "@/lib/db/payments";
 import {
+  discountNeedsPermission,
+  paymentDiscountChoiceFrom,
+  paymentDiscountFieldsSchema,
+} from "@/lib/validation/discounts";
+import {
   resolveStudentInput,
   studentSessionState,
   validateReceptionSession,
@@ -22,9 +28,19 @@ import {
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
 import { WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
+import {
+  describeSessionSales,
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+  type SessionSalesOutcome,
+} from "@/lib/db/session-workbooks";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
+import { enrolAndCheckIn } from "@/lib/db/staff-add";
+import { runGradeStep } from "@/lib/staff-add-step";
+import type { GradeChanged } from "@/lib/grade-warning";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
-import { formatClockTime } from "@/lib/format";
+import { formatClockTime, formatDate } from "@/lib/format";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
@@ -69,6 +85,11 @@ const NOT_FOUND: SessionActionState = { error: "notFound" };
 
 function revalidateReception(locale: string): void {
   revalidatePath(`/${locale}${ROUTES.centerReception}`);
+}
+
+/** Y14 — a sale at check-in moves the workbook's stock and the teacher's position. */
+function revalidateWorkbooks(locale: string): void {
+  revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`, "layout");
 }
 
 function revalidateAffectedSession(locale: string, sessionId: string): void {
@@ -133,6 +154,12 @@ export type ReceptionResolution =
       enrolled: boolean;
       /** F6 — booked this session online: "Booked" instead of Drop-in. */
       booked: boolean;
+      /**
+       * Y8 — the "This session only / Enrol in the class" choice: hidden for an
+       * enrolled student and a one-time session; shown but disabled for a role
+       * that may not enrol (`class.manage`).
+       */
+      joinChoice: JoinChoice;
     }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "already"; name: string; time: string; status: "PRESENT" | "LATE" | "ABSENT" }
@@ -146,6 +173,19 @@ export type ReceptionResolution =
   | { kind: "forbidden" };
 
 const MAX_INPUT_LENGTH = 200;
+
+/** Y8 — whether the confirm panel offers "Enrol in the class". */
+export type JoinChoice = "hidden" | "enabled" | "noPermission";
+
+function joinChoiceFor(
+  ctx: TenantContext,
+  enrolled: boolean,
+  session: { classGroupId: string | null; kind: string },
+): JoinChoice {
+  // Y16 (D-Y16): a revision is optional — nobody enrols through one.
+  if (enrolled || !session.classGroupId || session.kind === "REVISION") return "hidden";
+  return ctxCan(ctx, "class.manage") ? "enabled" : "noPermission";
+}
 
 async function describeStudent(
   ctx: TenantContext,
@@ -178,6 +218,7 @@ async function describeStudent(
     student: { id: student.id, name: student.name, code: student.code, photoUrl },
     enrolled: state.enrolled,
     booked: state.booked,
+    joinChoice: joinChoiceFor(ctx, state.enrolled, session),
   };
 }
 
@@ -279,9 +320,37 @@ export async function checkInAction(
   const db = scoped(ctx);
   const centerId = ctx.center.id;
 
-  const parsed = receptionCheckInSchema.safeParse(Object.fromEntries(formData));
+  const fields = Object.fromEntries(formData);
+  const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, paymentMethodId } = parsed.data;
+  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision } = parsed.data;
+  // Y20 (D-Y20): a check-in with a payment is money — read-only in support
+  // mode, refused before anything is written. A check-in alone is allowed.
+  if (paymentMethodId && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
+
+  // Y11 (D-Y11) — the payment's discount: the session's own (default, checked
+  // against the stamp the desk saw), removed, or this student's. Anything but
+  // the session's default needs `payment.discount`. Refused before anything
+  // is written.
+  const discountFields = paymentDiscountFieldsSchema.safeParse(fields);
+  if (!discountFields.success) return { error: "invalidDiscount" };
+  const discountChoice = paymentDiscountChoiceFrom(discountFields.data);
+  if (!discountChoice.ok) {
+    return { error: discountChoice.error === "required" ? "discountReasonRequired" : discountChoice.error };
+  }
+  const discount = discountChoice.choice;
+  if (paymentMethodId && discountNeedsPermission(discount) && !ctxCan(ctx, "payment.discount")) return FORBIDDEN;
+
+  // Y14 (D-Y14) — the "Bought <title>" rows ticked. Buying needs
+  // `workbook.sell` as well as `payment.record`, and a method (the sale is
+  // paid with the payment's). Refused before anything is written.
+  const workbookChoice = workbookPurchasesFrom(formData);
+  if (!workbookChoice.ok) return { error: sessionSaleErrorKey(workbookChoice.error) };
+  const purchases = workbookChoice.purchases;
+  if (purchases.length > 0) {
+    if (!ctxCan(ctx, "workbook.sell") || !ctxCan(ctx, "payment.record")) return FORBIDDEN;
+    if (!paymentMethodId) return { error: "workbook.methodRequired" };
+  }
 
   // R7: the desk only ever checks in to *today's* open sessions of this
   // centre — re-checked here for every submit, not just hidden in the UI.
@@ -300,6 +369,68 @@ export async function checkInAction(
   let attendee = await findAttendee(prisma, centerId, sessionId, studentProfileId);
   let alreadyCheckedIn = attendee !== null && attendee.attendanceStatus !== "ABSENT";
 
+  // A one-time session (R5) has no class: everyone is a drop-in.
+  const enrollment = session.classGroupId
+    ? await db.enrollments.findExisting(session.classGroupId, studentProfileId)
+    : null;
+  const enrolled = enrollment?.status === "ACTIVE";
+
+  // Y8 — "Enrol in the class": only for a student who isn't enrolled, on a
+  // class session, not already checked in. Enrolment, check-in and payment in
+  // one transaction (`enrolAndCheckIn`); every refusal rolls all of it back.
+  if (joinAs === "enrol" && session.kind === "REVISION") return { error: "revisionNoEnrol" };
+  if (joinAs === "enrol" && !enrolled && session.classGroupId && !alreadyCheckedIn) {
+    if (!ctxCan(ctx, "attendance.record") || !ctxCan(ctx, "class.manage")) return FORBIDDEN;
+    if (paymentMethodId && !ctxCan(ctx, "payment.record")) return FORBIDDEN;
+    if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
+      return { error: "studentBlocked" };
+    }
+    let enrolGradeChanged: GradeChanged | null = null;
+    if (!attendee) {
+      const step = await runGradeStep(ctx, {
+        studentProfileId,
+        targetGradeId: session.gradeId,
+        targetKind: "class",
+        decision: gradeDecision,
+        locale,
+      });
+      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+      enrolGradeChanged = step.changed;
+    }
+    const result = await enrolAndCheckIn(prisma, {
+      centerId,
+      session,
+      studentProfileId,
+      actorUserId: ctx.user.id,
+      paymentMethodId,
+      discount,
+      purchases,
+    });
+    revalidateReception(locale);
+    revalidateAffectedSession(locale, sessionId);
+    revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+    const changed = enrolGradeChanged ? { gradeChanged: enrolGradeChanged } : {};
+    if (!result.ok) {
+      if (result.error === "sessionFull") {
+        return { error: "sessionFull", errorDate: formatDate(result.date, locale), ...changed };
+      }
+      if (result.error === "payment") return { error: result.paymentError, ...changed };
+      if (result.error === "alreadyCheckedIn") return { error: "alreadyOnRoster", ...changed };
+      if (result.error === "workbook") return { error: sessionSaleErrorKey(result.workbookError), ...changed };
+      return { error: result.error, ...changed };
+    }
+    if (result.workbooks && result.workbooks.sales.length > 0) revalidateWorkbooks(locale);
+    return {
+      status: "saved",
+      attendanceStatus: result.attendee.attendanceStatus,
+      added: "enrolledCheckedIn",
+      ...changed,
+      ...(await describeSessionSales(prisma, centerId, result.workbooks)),
+    };
+  }
+
+  let gradeChanged: GradeChanged | null = null;
   if (attendee && attendee.attendanceStatus === "ABSENT") {
     // T5 — "Not arrived" (a void or refund reset them, or a drop-in who never
     // came): the same row is checked in again, Present or Late decided by the
@@ -330,24 +461,34 @@ export async function checkInAction(
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    // A one-time session (R5) has no class: everyone is a drop-in.
-    const enrollment = session.classGroupId
-      ? await db.enrollments.findExisting(session.classGroupId, studentProfileId)
-      : null;
-    const active = enrollment?.status === "ACTIVE";
+    // Y8 — a student who isn't enrolled is being added to this session: the
+    // grade check runs first (an enrolled student is not "added").
+    if (!enrolled) {
+      const step = await runGradeStep(ctx, {
+        studentProfileId,
+        targetGradeId: session.gradeId,
+        targetKind: session.classGroupId ? "class" : "session",
+        decision: gradeDecision,
+        locale,
+      });
+      if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
+      gradeChanged = step.changed;
+    }
     try {
       attendee = await createAttendance(prisma, {
         centerId,
         sessionId,
         studentProfileId,
-        enrollmentId: active ? enrollment!.id : null,
-        isDropIn: !active,
+        enrollmentId: enrolled ? enrollment!.id : null,
+        isDropIn: !enrolled,
         recordedBy: ctx.user.id,
       });
     } catch (error) {
       // Cancelled, rescheduled or closed session (M15/R2) — refused
       // server-side here too, not just hidden in the Reception UI.
-      if (error instanceof SessionClosedError) return { error: error.reason };
+      if (error instanceof SessionClosedError) {
+        return { error: error.reason, ...(gradeChanged ? { gradeChanged } : {}) };
+      }
       // Two desks scanned the same card at once: the unique (session, student)
       // key let one row in. The other is a duplicate — report it, never a 500.
       const raced = await findAttendee(prisma, centerId, sessionId, studentProfileId);
@@ -362,26 +503,61 @@ export async function checkInAction(
   // closed session on its own; this check just avoids an unnecessary
   // transaction when it plainly cannot apply).
   const payable = attendee.attendanceStatus === "PRESENT" || attendee.attendanceStatus === "LATE";
+  let workbooks: SessionSalesOutcome | null = null;
   if (paymentMethodId && payable) {
     if (!ctxCan(ctx, "payment.record")) return FORBIDDEN;
 
-    // The audit row commits with the payment or not at all (SEC-60).
-    const result = await prisma.$transaction(async (tx) => {
-      const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id);
-      if (recorded.ok) await writePaymentRecordAudit(tx, centerId, ctx.user.id, recorded.payment);
-      return recorded;
-    }, WRITE_TRANSACTION_OPTIONS);
+    // The audit row commits with the payment or not at all (SEC-60). Y14
+    // (D-Y14): the ticked workbooks are sold on the SAME transaction, after
+    // the payment — a workbook refusal other than stock throws and rolls the
+    // payment back with it; a workbook that ran out is skipped and reported.
+    let result: Awaited<ReturnType<typeof recordPayment>>;
+    try {
+      const done = await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendee.id, paymentMethodId, ctx.user.id, { discount });
+        if (recorded.ok) await writePaymentRecordAudit(tx, centerId, ctx.user.id, recorded.payment);
+        const sold =
+          purchases.length > 0 && (recorded.ok || recorded.error === "alreadyPaid")
+            ? await sellSessionWorkbooksOrThrow(tx, {
+                centerId,
+                sessionId,
+                purchases,
+                paymentMethodId,
+                buyer: { kind: "student", studentProfileId },
+                sessionAttendeeId: attendee.id,
+                actorUserId: ctx.user.id,
+              })
+            : null;
+        return { recorded, sold };
+      }, WRITE_TRANSACTION_OPTIONS);
+      result = done.recorded;
+      workbooks = done.sold;
+    } catch (error) {
+      if (!(error instanceof SessionWorkbookRefusal)) throw error;
+      revalidateReception(locale);
+      revalidateAffectedSession(locale, sessionId);
+      return { error: sessionSaleErrorKey(error.error), ...(gradeChanged ? { gradeChanged } : {}) };
+    }
 
     if (!result.ok && result.error !== "alreadyPaid") {
       // "alreadyPaid" is fine to swallow — the check-in itself still
       // succeeded, they simply already have an active payment on file.
       revalidateReception(locale);
       revalidateAffectedSession(locale, sessionId);
-      return { error: result.error };
+      return { error: result.error, ...(gradeChanged ? { gradeChanged } : {}) };
     }
   }
 
   revalidateReception(locale);
   revalidateAffectedSession(locale, sessionId);
-  return { status: "saved", attendanceStatus: attendee.attendanceStatus, alreadyCheckedIn };
+  if (workbooks && workbooks.sales.length > 0) revalidateWorkbooks(locale);
+  if (gradeChanged) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+  return {
+    status: "saved",
+    attendanceStatus: attendee.attendanceStatus,
+    alreadyCheckedIn,
+    added: "checkedIn",
+    ...(gradeChanged ? { gradeChanged } : {}),
+    ...(await describeSessionSales(prisma, centerId, workbooks)),
+  };
 }
