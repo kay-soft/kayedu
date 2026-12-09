@@ -170,21 +170,30 @@ export async function claimClassSeat(
   // @@unique([studentProfileId, classGroupId]): a removed enrolment still
   // owns this pair's row — reactivate it rather than insert a second one.
   // U8: a reactivated row starts afresh — `enrolledAt` is the moment they came
-  // back (so a session that closed late, from the gap, never marks them Absent)
-  // and `leftByStudentAt` is cleared (it describes the REMOVED state only).
+  // back and `leftByStudentAt` is cleared (it describes the REMOVED state
+  // only). Z4 (D-Z04): `activeSince` starts the new ACTIVE period, so the
+  // student is expected only at sessions that start from now on
+  // (lib/expected-at.ts) — the gap and everything before it expect nothing.
   const existing = await tx.enrollment.findFirst({
     where: scopedWhere(centerId, { classGroupId, studentProfileId }),
   });
+  const now = new Date();
   const enrollment = existing
     ? await tx.enrollment.update({
         where: { id: existing.id },
         data:
           existing.status === ACTIVE_ENROLLMENT
             ? { status: ACTIVE_ENROLLMENT }
-            : { status: ACTIVE_ENROLLMENT, enrolledAt: new Date(), leftByStudentAt: null },
+            : { status: ACTIVE_ENROLLMENT, enrolledAt: now, activeSince: now, leftByStudentAt: null },
       })
     : await tx.enrollment.create({
-        data: scopedData(centerId, { classGroupId, studentProfileId, status: ACTIVE_ENROLLMENT }),
+        data: scopedData(centerId, {
+          classGroupId,
+          studentProfileId,
+          status: ACTIVE_ENROLLMENT,
+          enrolledAt: now,
+          activeSince: now,
+        }),
       });
   return { ok: true, enrollment };
 }
@@ -471,8 +480,8 @@ export type LeaveClassResult =
  * "not found" — nothing in the request names an enrolment to end. Conditional
  * on still ACTIVE, so two taps end it once. No money, no attendance row, no
  * session is touched: a session already recorded keeps its rows, and
- * `materializeAbsences` only counts ACTIVE enrolments, so no later close
- * marks them Absent. Audited `enrollment.leave` — ids only (D-20) — in the
+ * nothing expects a REMOVED enrolment (Z4, `lib/expected-at.ts`), so no later
+ * close marks them Absent and no later roster lists them. Audited `enrollment.leave` — ids only (D-20) — in the
  * caller's transaction.
  */
 export async function leaveClass(

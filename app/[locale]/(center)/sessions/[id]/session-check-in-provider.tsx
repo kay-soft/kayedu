@@ -13,6 +13,7 @@ import type { PaymentDiscountSetup } from "@/components/center/payment-discount-
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
+import { useGradeChangedText } from "@/components/center/grade-warning-step";
 import type { SessionActionState } from "@/lib/validation/sessions";
 
 /** Who the confirm panel is about — everything it shows, already on the page. */
@@ -82,7 +83,7 @@ export function SessionCheckInProvider({
 }) {
   const t = useTranslations("Reception");
   const tAttendance = useTranslations("Sessions.attendance");
-  const tGrade = useTranslations("Reception.gradeWarning");
+  const gradeChangedText = useGradeChangedText();
   const workbookText = useWorkbookOutcomeText();
 
   const [open, setOpen] = useState(false);
@@ -122,16 +123,9 @@ export function SessionCheckInProvider({
       // Y14 — a ticked workbook that ran out was not sold; the rest was recorded.
       for (const line of workbooks.outOfStock) notify("info", line);
       // Y8 — after a grade change here: the account grade is the student's to change.
-      if (result.gradeChanged) {
-        notify(
-          "info",
-          result.gradeChanged.askAccount
-            ? tGrade("changedAskAccount", { name: result.gradeChanged.name })
-            : tGrade("changed", { name: result.gradeChanged.name }),
-        );
-      }
+      if (result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
     },
-    [t, tAttendance, tGrade, workbookText],
+    [t, tAttendance, gradeChangedText, workbookText],
   );
 
   return (

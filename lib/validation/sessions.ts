@@ -16,7 +16,7 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
-import { gradeDecisionField, joinAsField } from "./staff-add.ts";
+import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 
 /**
@@ -502,6 +502,7 @@ export const receptionCheckInSchema = z.object({
   joinAs: joinAsField,
   /** Y8 — the answer to the grade warning, once staff have seen it. */
   gradeDecision: gradeDecisionField,
+  moveClassIds: moveClassIdsField,
 });
 
 /**
@@ -515,6 +516,7 @@ export const futureSessionAddSchema = z.object({
   studentProfileId: recordId,
   joinAs: joinAsField,
   gradeDecision: gradeDecisionField,
+  moveClassIds: moveClassIdsField,
 });
 
 // ── Action state ────────────────────────────────────────────────────────────

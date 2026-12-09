@@ -295,6 +295,8 @@ async function enrolDowntown(ctx: Ctx, classGroupId: string, profileIds: string[
       classGroupId,
       status: "ACTIVE" as const,
       enrolledAt: addDays(ctx.today, -30),
+      // Z4 (D-Z04): the roster's period too, so the class's past sessions expect them.
+      activeSince: addDays(ctx.today, -30),
     })),
     skipDuplicates: true,
   });

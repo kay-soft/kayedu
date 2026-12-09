@@ -813,6 +813,12 @@ async function checkLeaveClass(
       rejoinedRow.enrolledAt.getTime() >= (leaverRow.leftByStudentAt?.getTime() ?? Infinity),
     JSON.stringify(rejoined),
   );
+  check(
+    "Z4: the rejoin starts a new period — activeSince is the rejoin, after the moment they left",
+    rejoinedRow.activeSince.getTime() >= (leaverRow.leftByStudentAt?.getTime() ?? Infinity) &&
+      rejoinedRow.activeSince.getTime() > leaverRow.activeSince.getTime(),
+    JSON.stringify({ left: leaverRow.leftByStudentAt, activeSince: rejoinedRow.activeSince }),
+  );
 
   // A class that needs approval: the old CONFIRMED request is finished, so a
   // fresh request is allowed and is confirmed like any other.
@@ -894,6 +900,12 @@ async function checkCalendar(
   );
   check("fixture: the calendar student is enrolled", enrol.ok);
   const profile = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: student.id } });
+  // Z4 (D-Z04): the enrolment's period begins four days ago, so today's live
+  // session (whatever the clock says) is theirs and a session before it is not.
+  await prisma.enrollment.updateMany({
+    where: { centerId: centerA.id, studentProfileId: profile.id, classGroupId: enrolledClass.id },
+    data: { enrolledAt: utcDay(-4), activeSince: utcDay(-4) },
+  });
 
   let hour = 7;
   const session = (classGroupId: string, offset: number, extra: { status?: "CANCELLED"; closedAt?: Date; rescheduledToId?: string } = {}) => {
@@ -932,6 +944,9 @@ async function checkCalendar(
   const upcoming = await session(enrolledClass.id, 3);
   const replacement = await session(enrolledClass.id, 5);
   const moved = await session(enrolledClass.id, 4, { rescheduledToId: replacement.id });
+  // Z4 — a session of the class from before their period began (cancelled, so
+  // the schedule's own read would otherwise list it in the month).
+  const beforeJoining = await session(enrolledClass.id, -6, { status: "CANCELLED" });
 
   const entries = await studentCalendarMonth(prisma, centerA.id, profile.id, range, today);
   const status = new Map(entries.map((entry) => [entry.sessionId, entry.status]));
@@ -941,6 +956,11 @@ async function checkCalendar(
   check("A live session the enrolled student has not arrived at is still Upcoming", status.get(live.id) === "UPCOMING");
   check("A cancelled session is Cancelled; a future one Upcoming", status.get(cancelled.id) === "CANCELLED" && status.get(upcoming.id) === "UPCOMING");
   check("A moved original never shows; its replacement does (U2)", !status.has(moved.id) && status.get(replacement.id) === "UPCOMING");
+  check(
+    "Z4: a session of the class from before the student joined is not on their calendar or schedule",
+    !status.has(beforeJoining.id) &&
+      !(await studentUpcomingSessions(prisma, centerA.id, profile.id, utcDay(-10), { includeCancelled: true })).some((row) => row.id === beforeJoining.id),
+  );
   check("Every entry names its own branch", entries.every((entry) => entry.centerId === centerA.id));
   check(
     "Another branch's read of this profile returns nothing (centerId-scoped)",

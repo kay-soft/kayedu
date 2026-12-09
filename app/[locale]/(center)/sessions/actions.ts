@@ -33,11 +33,11 @@ import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { validateReceptionSession } from "@/lib/db/reception";
 import { staffBookSession } from "@/lib/db/session-bookings";
-import { enrolAndCheckIn, enrolStudent } from "@/lib/db/staff-add";
+import { enrolAndCheckIn, enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { CONFLICT_POLICY, DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { runGradeStep } from "@/lib/staff-add-step";
+import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
@@ -570,7 +570,7 @@ export async function addToFutureSessionAction(
 
   const parsed = futureSessionAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, joinAs, gradeDecision } = parsed.data;
+  const { locale, sessionId, studentProfileId, joinAs, gradeDecision, moveClassIds } = parsed.data;
 
   // The scoped, windowed reader (rule 9) — never a direct prisma.session read on a centre page.
   const session = await db.sessions.findDetailById(sessionId);
@@ -598,30 +598,51 @@ export async function addToFutureSessionAction(
     targetGradeId: session.classGroup?.gradeId ?? session.gradeId ?? null,
     targetKind: revision ? "session" : "class",
     decision: gradeDecision,
+    moveClassIds,
     locale,
   });
   if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-  const changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
+  let changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
   if (step.changed) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
 
-  if (enrol) {
-    const result = await runInTransaction(prisma, (tx) =>
-      enrolStudent(tx, {
-        centerId,
-        classGroupId: session.classGroupId!,
-        studentProfileId,
-        actorUserId: ctx.user.id,
-        source: "session",
-        sessionId,
-      }),
-    );
+  const enrolHere = (tx: Prisma.TransactionClient) =>
+    enrolStudent(tx, {
+      centerId,
+      classGroupId: session.classGroupId!,
+      studentProfileId,
+      actorUserId: ctx.user.id,
+      source: "session",
+      sessionId,
+    });
+  const bookHere = (tx: Prisma.TransactionClient) =>
+    staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id });
+
+  if (step.move) {
+    // Z4 (D-Z04) — "Move them up", then the add (enrol or book), as one
+    // transaction: a refused add moves nothing.
+    const plan = step.move.plan;
+    const mover = { centerId, studentProfileId, actorUserId: ctx.user.id, plan };
+    let done: { left: number; accountGradeId: string | null };
+    if (enrol) {
+      const moved = await moveThenAdd(prisma, mover, enrolHere);
+      if (!moved.ok) return moved.refused === "move" ? { error: moved.error } : futureOrDeskError(moved.result, locale);
+      done = moved.move;
+    } else {
+      const moved = await moveThenAdd(prisma, mover, bookHere);
+      if (!moved.ok) return moved.refused === "move" ? { error: moved.error } : { error: moved.result.error };
+      done = moved.move;
+    }
+    changed = { gradeChanged: movedNote(step.move, done) };
+    for (const leftId of plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+    if (enrol) revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
+  } else if (enrol) {
+    const result = await runInTransaction(prisma, enrolHere);
     if (!result.ok) return { ...futureOrDeskError(result, locale), ...changed };
     revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
     revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
   } else {
-    const result = await runInTransaction(prisma, (tx) =>
-      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
-    );
+    const result = await runInTransaction(prisma, bookHere);
     if (!result.ok) return { error: result.error, ...changed };
   }
 

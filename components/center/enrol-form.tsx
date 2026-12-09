@@ -5,7 +5,7 @@ import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { enrollStudentAction } from "@/app/[locale]/(center)/classes/actions";
-import { GradeWarningStep } from "@/components/center/grade-warning-step";
+import { GradeWarningStep, useGradeChangedText } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Label } from "@/components/ui/label";
@@ -43,7 +43,7 @@ export function EnrolForm({
   const tStudent = useTranslations("Students.enrol");
   const tErrors = useTranslations("Classes.errors");
   const tToast = useTranslations("Toasts");
-  const tGrade = useTranslations("Reception.gradeWarning");
+  const gradeChangedText = useGradeChangedText();
   const locale = useLocale();
 
   const [state, formAction] = useGuardedActionState(enrollStudentAction, IDLE_CLASS_STATE);
@@ -52,19 +52,17 @@ export function EnrolForm({
   useActionFeedback(state, { success: tToast("enrolled") });
 
   const warning = state.gradeWarning && dismissed !== state ? state.gradeWarning : null;
-  const refusal = state.error === "gradeHasClasses" || state.error === "gradeNotOffered" ? state.error : null;
+  const refusal =
+    state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
+      ? state.error
+      : null;
   // After a grade change here: the account grade is the student's to change.
   const noted = useRef<object | null>(null);
   useEffect(() => {
     if (!state.gradeChanged || noted.current === state) return;
     noted.current = state;
-    notify(
-      "info",
-      state.gradeChanged.askAccount
-        ? tGrade("changedAskAccount", { name: state.gradeChanged.name })
-        : tGrade("changed", { name: state.gradeChanged.name }),
-    );
-  }, [state, tGrade]);
+    notify("info", gradeChangedText(state.gradeChanged));
+  }, [state, gradeChangedText]);
 
   return (
     <form action={formAction} className={cn("flex flex-col gap-3", className)}>

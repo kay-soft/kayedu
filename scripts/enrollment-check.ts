@@ -22,6 +22,7 @@
  * center. Needs a reachable database and cleans up after itself.
  */
 import { sameJson } from "./lib/same-json.ts";
+import { readSource } from "./lib/source.ts";
 import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { type BlockScope } from "@prisma/client";
@@ -48,8 +49,16 @@ import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { cancelBookingByStaff, requestBooking } from "../lib/db/session-bookings.ts";
 import { approveClassRequest, resolveChangeRequest } from "../lib/db/approvals.ts";
 import { readClassRequest } from "../lib/teacher-requests.ts";
-import { changeStudentGradeHere, enrolAndCheckIn, enrolStudent, studentGradeCheck } from "../lib/db/staff-add.ts";
-import { gradeMismatches } from "../lib/grade-warning.ts";
+import {
+  changeStudentGradeHere,
+  describeGradeWarning,
+  enrolAndCheckIn,
+  enrolStudent,
+  moveThenAdd,
+  planGradeMove,
+  studentGradeCheck,
+} from "../lib/db/staff-add.ts";
+import { gradeMismatches, isHigherGrade } from "../lib/grade-warning.ts";
 import { DEFAULT_TIMEZONE, addDays, todayInTimezone } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
@@ -1213,6 +1222,190 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
     actorUserId: managerId,
   });
   check("changeStudentGradeHere: a grade this branch doesn't offer is refused (gradeNotOffered)", !notOffered.ok && notOffered.error === "gradeNotOffered");
+
+  // ── Z4 (D-Z04) — "Move them to <grade>": leave, change, add — one transaction ──
+  const stamp = new Date("2026-01-01T00:00:00.000Z");
+  const [g5, g6] = await Promise.all(
+    [5, 6].map((order) =>
+      prisma.catalogGrade.create({
+        data: { nameAr: `${GRADE_PREFIX} Z4-${order}`, nameEn: `${GRADE_PREFIX} Z4-${order}`, sortOrder: order, createdAt: stamp },
+      }),
+    ),
+  );
+  for (const grade of [g5, g6]) {
+    await prisma.centerCatalogSelection.create({ data: scopedData(centerId, { kind: "GRADE", gradeId: grade.id }) });
+  }
+  check(
+    "isHigherGrade: later in the same system's order is higher; earlier, the same grade or another system is not",
+    isHigherGrade(g6, g5) && !isHigherGrade(g5, g6) && !isHigherGrade(g5, g5) && !isHigherGrade({ ...g6, educationSystemId: "other" }, g5),
+  );
+  const mover = await makeStudentProfile(centerId, "z4-mover");
+  await prisma.studentProfile.update({ where: { id: mover.profile.id }, data: { gradeId: g5.id } });
+  await prisma.user.update({ where: { id: mover.user.id }, data: { gradeId: g5.id } });
+  const [old1, old2] = await Promise.all([openClass(), openClass()]);
+  for (const klass of [old1, old2]) await prisma.classGroup.update({ where: { id: klass.id }, data: { gradeId: g5.id } });
+  await enrol(old1.id, mover.profile.id);
+  await enrol(old2.id, mover.profile.id);
+  const newClass = await prisma.classGroup.update({ where: { id: (await openClass()).id }, data: { gradeId: g6.id } });
+
+  const plan = await planGradeMove(prisma, centerId, mover.profile.id, g5.id, g6.id);
+  check(
+    "planGradeMove: a higher class grade with classes of the grade here → the move names exactly those classes",
+    plan !== null && plan.fromGradeId === g5.id && plan.toGradeId === g6.id && plan.classGroupIds.slice().sort().join() === [old1.id, old2.id].sort().join(),
+    JSON.stringify(plan),
+  );
+  check(
+    "planGradeMove: a lower grade, no grade here, or the same grade → no move",
+    (await planGradeMove(prisma, centerId, mover.profile.id, g6.id, g5.id)) === null &&
+      (await planGradeMove(prisma, centerId, mover.profile.id, null, g6.id)) === null &&
+      (await planGradeMove(prisma, centerId, mover.profile.id, g5.id, g5.id)) === null,
+  );
+  const moverLayers = await studentGradeCheck(prisma, centerId, mover.profile.id, g6.id);
+  const described = moverLayers
+    ? await describeGradeWarning(prisma, {
+        centerId,
+        locale: "en",
+        studentProfileId: mover.profile.id,
+        targetGradeId: g6.id,
+        targetKind: "class",
+        layers: moverLayers,
+        canChange: true,
+        canMove: false,
+      })
+    : null;
+  check(
+    "The warning lists the classes of the grade here (Change refused over them) and offers the move — disabled without class.manage + student.promote",
+    described !== null &&
+      described.currentClasses?.length === 2 &&
+      described.move !== undefined &&
+      described.move.allowed === false,
+    JSON.stringify(described),
+  );
+  const sessionWarning = moverLayers
+    ? await describeGradeWarning(prisma, {
+        centerId,
+        locale: "en",
+        studentProfileId: mover.profile.id,
+        targetGradeId: g6.id,
+        targetKind: "session",
+        layers: moverLayers,
+        canChange: true,
+        canMove: true,
+      })
+    : null;
+  check("…a one-time or revision session's grade never offers the move", sessionWarning !== null && sessionWarning.move === undefined);
+
+  // A refused add rolls the whole move back: the new class is full.
+  await prisma.classGroup.update({
+    where: { id: newClass.id },
+    data: { roomId: (await prisma.room.create({ data: scopedData(centerId, { name: "Z4 full room", capacity: 1 }) })).id },
+  });
+  const filler = await makeStudentProfile(centerId, "z4-filler");
+  await enrol(newClass.id, filler.profile.id);
+  const auditBefore = await prisma.auditLog.count({ where: { centerId, entityId: mover.profile.id, action: "student.promote" } });
+  const refusedMove = await moveThenAdd(prisma, { centerId, studentProfileId: mover.profile.id, actorUserId: managerId, plan: plan! }, (tx) =>
+    enrolStudent(tx, { centerId, classGroupId: newClass.id, studentProfileId: mover.profile.id, actorUserId: managerId, source: "class" }),
+  );
+  const stillThere = await prisma.enrollment.findMany({ where: { studentProfileId: mover.profile.id, status: "ACTIVE" } });
+  check(
+    "moveThenAdd: a refused add (classFull) rolls everything back — both old classes ACTIVE, the grade here unchanged, no audit row",
+    !refusedMove.ok &&
+      refusedMove.refused === "add" &&
+      refusedMove.result.error === "classFull" &&
+      stillThere.length === 2 &&
+      (await prisma.studentProfile.findUniqueOrThrow({ where: { id: mover.profile.id } })).gradeId === g5.id &&
+      (await prisma.auditLog.count({ where: { centerId, entityId: mover.profile.id, action: "student.promote" } })) === auditBefore,
+    JSON.stringify(refusedMove),
+  );
+
+  // A stale confirmation (a class it did not name) moves nothing.
+  const staleMove = await moveThenAdd(
+    prisma,
+    { centerId, studentProfileId: mover.profile.id, actorUserId: managerId, plan: { ...plan!, classGroupIds: [old1.id] } },
+    (tx) => enrolStudent(tx, { centerId, classGroupId: newClass.id, studentProfileId: mover.profile.id, actorUserId: managerId, source: "class" }),
+  );
+  check(
+    "moveThenAdd: classes that are no longer exactly the ones the confirmation named → gradeMoveChanged, nothing written",
+    !staleMove.ok && staleMove.refused === "move" && staleMove.error === "gradeMoveChanged" &&
+      (await prisma.enrollment.count({ where: { studentProfileId: mover.profile.id, status: "ACTIVE" } })) === 2,
+  );
+
+  // Room for one more: the move goes through in one step.
+  await prisma.enrollment.updateMany({ where: { classGroupId: newClass.id, studentProfileId: filler.profile.id }, data: { status: "REMOVED" } });
+  const movedOk = await moveThenAdd(prisma, { centerId, studentProfileId: mover.profile.id, actorUserId: managerId, plan: plan! }, (tx) =>
+    enrolStudent(tx, { centerId, classGroupId: newClass.id, studentProfileId: mover.profile.id, actorUserId: managerId, source: "class" }),
+  );
+  const moverRows = await prisma.enrollment.findMany({ where: { studentProfileId: mover.profile.id } });
+  const statusOf = (classGroupId: string) => moverRows.find((row) => row.classGroupId === classGroupId)?.status;
+  check(
+    "moveThenAdd: both old classes REMOVED (like staff Remove — not marked as the student's own leave), the new one ACTIVE",
+    movedOk.ok &&
+      movedOk.move.left === 2 &&
+      statusOf(old1.id) === "REMOVED" &&
+      statusOf(old2.id) === "REMOVED" &&
+      statusOf(newClass.id) === "ACTIVE" &&
+      moverRows.every((row) => row.leftByStudentAt === null),
+    JSON.stringify(moverRows.map((row) => [row.classGroupId, row.status])),
+  );
+  const moverAfter = await prisma.studentProfile.findUniqueOrThrow({ where: { id: mover.profile.id }, include: { user: true } });
+  check(
+    "…the grade here is the class's, the ACCOUNT grade untouched (askAccount: the student updates it)",
+    moverAfter.gradeId === g6.id && moverAfter.user.gradeId === g5.id && movedOk.ok && movedOk.move.accountGradeId === g5.id,
+  );
+  const moveAudits = await prisma.auditLog.findMany({
+    where: { centerId, OR: [{ entityId: mover.profile.id, action: "student.promote" }, { action: "enrollment.remove", after: { path: ["studentProfileId"], equals: mover.profile.id } }] },
+  });
+  check(
+    "…audited: student.promote ({ gradeId } before/after) and one enrollment.remove per class left (ids, source gradeMove), on the same transaction",
+    moveAudits.filter((row) => row.action === "student.promote" && sameJson(row.after, { gradeId: g6.id })).length === 1 &&
+      moveAudits.filter((row) => row.action === "enrollment.remove" && (row.after as { source?: string } | null)?.source === "gradeMove").length === 2 &&
+      moveAudits.every((row) => row.actorUserId === managerId),
+    JSON.stringify(moveAudits.map((row) => [row.action, row.after])),
+  );
+
+  // The desk path: the move rides enrolAndCheckIn's own transaction.
+  const deskMover = await makeStudentProfile(centerId, "z4-desk");
+  await prisma.studentProfile.update({ where: { id: deskMover.profile.id }, data: { gradeId: g5.id } });
+  const deskOld = await prisma.classGroup.update({ where: { id: (await openClass()).id }, data: { gradeId: g5.id } });
+  await enrol(deskOld.id, deskMover.profile.id);
+  const deskNew = await prisma.classGroup.update({ where: { id: (await openClass()).id }, data: { gradeId: g6.id } });
+  const deskMoveSession = await todaySession(deskNew.id);
+  const deskPlan = await planGradeMove(prisma, centerId, deskMover.profile.id, g5.id, g6.id);
+  const deskMoved = await enrolAndCheckIn(prisma, {
+    centerId,
+    session: { id: deskMoveSession.id, classGroupId: deskNew.id },
+    studentProfileId: deskMover.profile.id,
+    actorUserId: managerId,
+    paymentMethodId: null,
+    move: deskPlan!,
+  });
+  check(
+    "enrolAndCheckIn with a move: the old class REMOVED, the grade changed, enrolled and checked in — one transaction",
+    deskMoved.ok &&
+      deskMoved.moved?.left === 1 &&
+      (await prisma.enrollment.findFirstOrThrow({ where: { classGroupId: deskOld.id, studentProfileId: deskMover.profile.id } })).status === "REMOVED" &&
+      (await prisma.studentProfile.findUniqueOrThrow({ where: { id: deskMover.profile.id } })).gradeId === g6.id,
+    JSON.stringify(deskMoved),
+  );
+
+  // Permissions and the one-transaction wiring (static: the step and the actions are Next modules).
+  const step = readSource("lib/staff-add-step.ts");
+  check(
+    "runGradeStep: \"move\" needs class.manage AND student.promote, re-plans and compares the posted moveClassIds, writes nothing itself",
+    /const canMove = ctxCan\(ctx, "class\.manage"\) && ctxCan\(ctx, "student\.promote"\);/.test(step) &&
+      /if \(decision === "move"\) \{\s*if \(!canMove\) return \{ proceed: false, error: "forbidden" \};/.test(step) &&
+      /gradeMoveChanged/.test(step) &&
+      !/applyGradeMove|moveThenAdd/.test(step),
+  );
+  const callers = ["app/[locale]/(center)/classes/actions.ts", "app/[locale]/(center)/sessions/actions.ts", "app/[locale]/(center)/reception/actions.ts"].map(readSource);
+  check(
+    "Every add that runs the grade step posts moveClassIds and runs a move with its add in one transaction (moveThenAdd, or enrolAndCheckIn's move)",
+    callers.every((source) => /moveClassIds,/.test(source)) &&
+      /moveThenAdd\(/.test(callers[0]) &&
+      (callers[1].match(/moveThenAdd\(prisma, mover,/g) ?? []).length === 2 &&
+      /moveThenAdd\(/.test(callers[2]) &&
+      /move: enrolMove\.plan/.test(callers[2]),
+  );
 }
 
 main()

@@ -609,19 +609,29 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
       create: (data: Omit<Prisma.EnrollmentUncheckedCreateInput, "centerId">) =>
         prisma.enrollment.create({ data: scopedData(centerId, data) }),
 
-      reactivate: (id: string) =>
-        prisma.enrollment.updateMany({
+      reactivate: (id: string) => {
+        const now = new Date();
+        return prisma.enrollment.updateMany({
           where: scopedWhere(centerId, { id }),
-          data: { status: ACTIVE_ENROLLMENT, enrolledAt: new Date(), leftByStudentAt: null },
-        }),
+          data: { status: ACTIVE_ENROLLMENT, enrolledAt: now, activeSince: now, leftByStudentAt: null },
+        });
+      },
 
       // `leftByStudentAt` (U8) describes a student-ended REMOVED row only, so
       // any other status clears it; a staff removal of a live row leaves it null.
+      // Z4 (D-Z04): ending (REMOVED, BLOCKED) expects them at nothing from now
+      // on; becoming ACTIVE again (an unblock) starts a new period — only for a
+      // row that was not already ACTIVE, so a live period is never moved.
       setStatus: (id: string, status: Prisma.EnrollmentUncheckedUpdateManyInput["status"]) =>
-        prisma.enrollment.updateMany({
-          where: scopedWhere(centerId, { id }),
-          data: status === "REMOVED" ? { status } : { status, leftByStudentAt: null },
-        }),
+        status === ACTIVE_ENROLLMENT
+          ? prisma.enrollment.updateMany({
+              where: scopedWhere(centerId, { id, status: { not: ACTIVE_ENROLLMENT } }),
+              data: { status: ACTIVE_ENROLLMENT, activeSince: new Date(), leftByStudentAt: null },
+            })
+          : prisma.enrollment.updateMany({
+              where: scopedWhere(centerId, { id }),
+              data: status === "REMOVED" ? { status } : { status, leftByStudentAt: null },
+            }),
     },
 
     attendees: {

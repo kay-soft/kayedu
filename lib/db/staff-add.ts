@@ -3,7 +3,7 @@ import type { Enrollment, Payment, Prisma, PrismaClient, SessionAttendee } from 
 // Relative imports on purpose — `check:enrollment` and `check:reception`
 // exercise this module directly, outside the Next.js runtime.
 import { catalogLabel } from "../catalog.ts";
-import { gradeMismatches, type GradeWarning } from "../grade-warning.ts";
+import { gradeMismatches, isHigherGrade, type GradeWarning } from "../grade-warning.ts";
 import { localName } from "../identity.ts";
 import { sessionDisplayName } from "../session-label.ts";
 import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
@@ -107,7 +107,22 @@ export async function classLabels(db: Db, centerId: string, locale: string, clas
   return classGroupIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 }
 
-/** The warning step's content for a mismatch `studentGradeCheck` found. */
+/** The same names paired with their ids, in the order given (Z4: the move's confirmation posts the ids back). */
+async function classLabelPairs(
+  db: Db,
+  centerId: string,
+  locale: string,
+  classGroupIds: string[],
+): Promise<{ id: string; label: string }[]> {
+  const labels = await Promise.all(classGroupIds.map((id) => classLabels(db, centerId, locale, [id])));
+  return classGroupIds.flatMap((id, index) => (labels[index][0] ? [{ id, label: labels[index][0] }] : []));
+}
+
+/**
+ * The warning step's content for a mismatch `studentGradeCheck` found. Z4:
+ * plus the classes of the grade here the student holds (Change is refused
+ * while there are any) and, for a class of a higher grade, the move.
+ */
 export async function describeGradeWarning(
   db: Db,
   params: {
@@ -118,16 +133,24 @@ export async function describeGradeWarning(
     targetKind: GradeWarning["targetKind"];
     layers: StudentGradeLayers;
     canChange: boolean;
+    /** Z4 — `class.manage` and `student.promote`: the move is offered enabled. */
+    canMove: boolean;
     blockingClassIds?: string[];
   },
 ): Promise<GradeWarning> {
   const { centerId, locale, layers } = params;
-  const [branchGrade, accountGrade, targetGrade, blockingClasses] = await Promise.all([
+  const branchDiffers = layers.branchGradeId !== null && layers.branchGradeId !== params.targetGradeId;
+  const [branchGrade, accountGrade, targetGrade, blockingClasses, currentIds, plan] = await Promise.all([
     layers.branchGradeId ? gradeLabel(db, centerId, locale, layers.branchGradeId) : null,
     layers.accountGradeId ? gradeLabel(db, centerId, locale, layers.accountGradeId) : null,
     gradeLabel(db, centerId, locale, params.targetGradeId),
     params.blockingClassIds ? classLabels(db, centerId, locale, params.blockingClassIds) : undefined,
+    branchDiffers ? currentGradeClassIds(db, centerId, params.studentProfileId, layers.branchGradeId!) : [],
+    params.targetKind === "class"
+      ? planGradeMove(db, centerId, params.studentProfileId, layers.branchGradeId, params.targetGradeId)
+      : null,
   ]);
+  const currentClasses = await classLabelPairs(db, centerId, locale, currentIds);
   return {
     studentProfileId: params.studentProfileId,
     name: layers.firstName,
@@ -137,6 +160,8 @@ export async function describeGradeWarning(
     targetKind: params.targetKind,
     canChange: params.canChange,
     ...(blockingClasses ? { blockingClasses } : {}),
+    ...(currentClasses.length > 0 ? { currentClasses } : {}),
+    ...(plan && branchGrade ? { move: { fromGrade: branchGrade, allowed: params.canMove } } : {}),
   };
 }
 
@@ -176,18 +201,8 @@ export async function changeStudentGradeHere(
     if (!offered || !offered.active || !offered.catalogActive) return { ok: false, error: "gradeNotOffered" };
 
     if (profile.gradeId) {
-      const holding = await tx.enrollment.findMany({
-        where: scopedWhere(centerId, {
-          studentProfileId,
-          status: "ACTIVE" as const,
-          classGroup: { gradeId: profile.gradeId, active: true },
-        }),
-        select: { classGroupId: true },
-        orderBy: { enrolledAt: "asc" },
-      });
-      if (holding.length > 0) {
-        return { ok: false, error: "gradeHasClasses", classGroupIds: holding.map((row) => row.classGroupId) };
-      }
+      const holding = await currentGradeClassIds(tx, centerId, studentProfileId, profile.gradeId);
+      if (holding.length > 0) return { ok: false, error: "gradeHasClasses", classGroupIds: holding };
     }
 
     await tx.studentProfile.update({ where: { id: studentProfileId }, data: { gradeId: toGradeId } });
@@ -202,6 +217,177 @@ export async function changeStudentGradeHere(
     });
     return { ok: true, changed: true, accountGradeId };
   });
+}
+
+/**
+ * The classes of `gradeId` this student is ACTIVE in here — active classes
+ * only, oldest enrolment first. What "Change their grade here" is refused
+ * over (Y8), and what "Move them up" leaves (Z4).
+ */
+export async function currentGradeClassIds(
+  db: Db,
+  centerId: string,
+  studentProfileId: string,
+  gradeId: string,
+): Promise<string[]> {
+  const rows = await db.enrollment.findMany({
+    where: scopedWhere(centerId, {
+      studentProfileId,
+      status: "ACTIVE" as const,
+      classGroup: { gradeId, active: true },
+    }),
+    select: { classGroupId: true },
+    orderBy: [{ enrolledAt: "asc" }, { id: "asc" }],
+  });
+  return rows.map((row) => row.classGroupId);
+}
+
+// ── "Move them up" (Z4, D-Z04) ──────────────────────────────────────────────
+
+/** What "Move them to <grade>" will do: leave these classes of `fromGradeId`, then `toGradeId`. */
+export type GradeMovePlan = { fromGradeId: string; toGradeId: string; classGroupIds: string[] };
+
+/**
+ * The move the warning may offer, or null: the student has a grade here, the
+ * target is a **higher** grade of the same system (`isHigherGrade`), and they
+ * hold classes of the grade here (with none, "Change their grade here" does
+ * the same thing and is not refused).
+ */
+export async function planGradeMove(
+  db: Db,
+  centerId: string,
+  studentProfileId: string,
+  branchGradeId: string | null,
+  targetGradeId: string,
+): Promise<GradeMovePlan | null> {
+  if (!branchGradeId || branchGradeId === targetGradeId) return null;
+  const grades = await db.catalogGrade.findMany({
+    where: { id: { in: [branchGradeId, targetGradeId] } },
+    select: { id: true, educationSystemId: true, sortOrder: true, createdAt: true },
+  });
+  const from = grades.find((grade) => grade.id === branchGradeId);
+  const to = grades.find((grade) => grade.id === targetGradeId);
+  if (!from || !to || !isHigherGrade(to, from)) return null;
+  const classGroupIds = await currentGradeClassIds(db, centerId, studentProfileId, branchGradeId);
+  if (classGroupIds.length === 0) return null;
+  return { fromGradeId: branchGradeId, toGradeId: targetGradeId, classGroupIds };
+}
+
+export type GradeMoveError = "notFound" | "gradeNotOffered" | "gradeMoveChanged";
+
+export type GradeMoveResult =
+  | { ok: true; accountGradeId: string | null; left: number }
+  | { ok: false; error: GradeMoveError };
+
+/**
+ * The move itself, on the caller's transaction (before the add, which shares
+ * it): the profile row locked; the grade here still `fromGradeId` and the
+ * classes of it exactly the ones the confirmation named (else
+ * `gradeMoveChanged` — the step is shown again); `toGradeId` offered here.
+ * Each listed enrolment is ended the way staff **Remove** ends one (REMOVED,
+ * `leftByStudentAt` left null — Z4: no later session expects them, rows
+ * already written untouched), audited `enrollment.remove` (ids, source
+ * `gradeMove`); then `StudentProfile.gradeId` → `toGradeId`, audited
+ * `student.promote` with the student page's payload. Never `User.gradeId`.
+ */
+export async function applyGradeMove(
+  tx: Prisma.TransactionClient,
+  params: { centerId: string; studentProfileId: string; actorUserId: string; plan: GradeMovePlan },
+): Promise<GradeMoveResult> {
+  const { centerId, studentProfileId, actorUserId, plan } = params;
+  const locked = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "StudentProfile" WHERE "id" = ${studentProfileId} AND "centerId" = ${centerId} FOR UPDATE`;
+  if (locked.length === 0) return { ok: false, error: "notFound" };
+  const profile = await tx.studentProfile.findUniqueOrThrow({
+    where: { id: studentProfileId },
+    select: { gradeId: true, user: { select: { gradeId: true } } },
+  });
+  if (profile.gradeId !== plan.fromGradeId) return { ok: false, error: "gradeMoveChanged" };
+
+  const offered = await centerGradeById(tx, centerId, plan.toGradeId);
+  if (!offered || !offered.active || !offered.catalogActive) return { ok: false, error: "gradeNotOffered" };
+
+  const holding = await currentGradeClassIds(tx, centerId, studentProfileId, plan.fromGradeId);
+  const named = new Set(plan.classGroupIds);
+  if (holding.length !== named.size || holding.some((id) => !named.has(id))) {
+    return { ok: false, error: "gradeMoveChanged" };
+  }
+
+  const removed = "REMOVED" as const;
+  for (const classGroupId of holding) {
+    const row = await tx.enrollment.findFirstOrThrow({
+      where: scopedWhere(centerId, { classGroupId, studentProfileId }),
+      select: { id: true },
+    });
+    const ended = await tx.enrollment.updateMany({
+      where: scopedWhere(centerId, { id: row.id, status: "ACTIVE" as const }),
+      data: { status: removed },
+    });
+    if (ended.count !== 1) return { ok: false, error: "gradeMoveChanged" };
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId,
+      action: "enrollment.remove",
+      entityType: "Enrollment",
+      entityId: row.id,
+      before: { status: "ACTIVE" },
+      after: { status: removed, classGroupId, studentProfileId, source: "gradeMove" },
+    });
+  }
+
+  await tx.studentProfile.update({ where: { id: studentProfileId }, data: { gradeId: plan.toGradeId } });
+  await writeAuditRow(tx, {
+    centerId,
+    actorUserId,
+    action: "student.promote",
+    entityType: "StudentProfile",
+    entityId: studentProfileId,
+    before: { gradeId: plan.fromGradeId },
+    after: { gradeId: plan.toGradeId },
+  });
+  return { ok: true, accountGradeId: profile.user.gradeId, left: holding.length };
+}
+
+// A plain field, not a constructor parameter property (Node's type stripping).
+class MoveRollBack<R> extends Error {
+  readonly result: R;
+  constructor(result: R) {
+    super("staff-add: grade move rolled back");
+    this.result = result;
+  }
+}
+
+/**
+ * Z4 — "Move them up" and then the add, as ONE transaction: `applyGradeMove`,
+ * then `add` on the same transaction. A refused move, or an add that answers
+ * `ok: false`, rolls the whole thing back — nothing moved, nothing added —
+ * and that refusal is returned as it is.
+ */
+export async function moveThenAdd<R extends { ok: boolean }>(
+  db: PrismaClient,
+  params: { centerId: string; studentProfileId: string; actorUserId: string; plan: GradeMovePlan },
+  add: (tx: Prisma.TransactionClient) => Promise<R>,
+): Promise<
+  | { ok: true; result: Extract<R, { ok: true }>; move: Extract<GradeMoveResult, { ok: true }> }
+  | { ok: false; refused: "move"; error: GradeMoveError }
+  | { ok: false; refused: "add"; result: Extract<R, { ok: false }> }
+> {
+  type Refusal = { ok: false; refused: "move"; error: GradeMoveError } | { ok: false; refused: "add"; result: Extract<R, { ok: false }> };
+  try {
+    return await db.$transaction(
+      async (tx) => {
+        const move = await applyGradeMove(tx, params);
+        if (!move.ok) throw new MoveRollBack<Refusal>({ ok: false, refused: "move", error: move.error });
+        const result = await add(tx);
+        if (!result.ok) throw new MoveRollBack<Refusal>({ ok: false, refused: "add", result: result as Extract<R, { ok: false }> });
+        return { ok: true as const, result: result as Extract<R, { ok: true }>, move };
+      },
+      { maxWait: 10_000, timeout: 20_000 },
+    );
+  } catch (error) {
+    if (error instanceof MoveRollBack) return error.result as Refusal;
+    throw error;
+  }
 }
 
 // ── Enrolment ───────────────────────────────────────────────────────────────
@@ -280,7 +466,15 @@ export async function enrolStudent(
 // ── Enrol and check in (the desk, today's session) ──────────────────────────
 
 export type EnrolAndCheckInResult =
-  | { ok: true; attendee: SessionAttendee; payment: Payment | null; workbooks: SessionSalesOutcome | null }
+  | {
+      ok: true;
+      attendee: SessionAttendee;
+      payment: Payment | null;
+      workbooks: SessionSalesOutcome | null;
+      /** Z4 — set when a grade move ran first: how many classes they left. */
+      moved: { left: number; accountGradeId: string | null } | null;
+    }
+  | { ok: false; error: "gradeNotOffered" | "gradeMoveChanged" }
   | ({ ok: false } & EnrolError)
   | { ok: false; error: SessionClosedReason | "branchPaused" | "alreadyCheckedIn" | "noClass" }
   | { ok: false; error: "payment"; paymentError: string }
@@ -320,6 +514,8 @@ export async function enrolAndCheckIn(
     discount?: PaymentDiscountChoice;
     /** Y14 (D-Y14) — workbooks bought with the check-in, sold on this same transaction. */
     purchases?: readonly WorkbookPurchase[];
+    /** Z4 — "Move them up": leave the grade here's classes and change it, first, in the same transaction. */
+    move?: GradeMovePlan;
   },
 ): Promise<EnrolAndCheckInResult> {
   const { centerId, session, studentProfileId, actorUserId, paymentMethodId, discount, purchases = [] } = params;
@@ -328,6 +524,14 @@ export async function enrolAndCheckIn(
   try {
     return await db.$transaction(
       async (tx): Promise<EnrolAndCheckInResult> => {
+        // Z4 (D-Z04) — "Move them up" first, on this same transaction: a refused
+        // move, or any refusal after it, rolls everything back.
+        let moved: { left: number; accountGradeId: string | null } | null = null;
+        if (params.move) {
+          const move = await applyGradeMove(tx, { centerId, studentProfileId, actorUserId, plan: params.move });
+          if (!move.ok) throw new RollBack({ ok: false, error: move.error });
+          moved = { left: move.left, accountGradeId: move.accountGradeId };
+        }
         const enrolled = await enrolStudent(tx, {
           centerId,
           classGroupId,
@@ -404,7 +608,7 @@ export async function enrolAndCheckIn(
             throw error;
           }
         }
-        return { ok: true, attendee, payment, workbooks };
+        return { ok: true, attendee, payment, workbooks, moved };
       },
       { maxWait: 10_000, timeout: 20_000 },
     );

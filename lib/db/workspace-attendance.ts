@@ -3,6 +3,7 @@ import type { AttendanceStatus, EnrollmentStatus, Payment, Prisma, PrismaClient,
 // Relative imports on purpose: `npm run check:workspaces` runs this module
 // directly, outside the Next.js runtime. The client is injected.
 import { attendanceDisplay } from "../attendance-rules.ts";
+import { expectedAt } from "../expected-at.ts";
 import { changeAttendanceStatus, createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit, type RecordPaymentResult } from "./payments.ts";
@@ -10,6 +11,7 @@ import { WORKSPACE_PAYMENT_METHOD_NAME } from "./platform.ts";
 import { refundPayment } from "./refunds.ts";
 import {
   closeSession,
+  sessionTimeZone,
   SessionClosedError,
   type SessionClosedReason,
   WRITE_TRANSACTION_OPTIONS,
@@ -563,25 +565,29 @@ export type WorkspaceSessionRosterRow = {
 };
 
 /**
- * The session's roster (D-W40 item 9): the class's ACTIVE enrolments, marked
- * or not, plus any roster row whose enrolment has since ended (its history
- * stays). Names are the workspace's own local record (rule 4). Ordered by name.
+ * The session's roster (D-W40 item 9): the students expected at it — the
+ * class's ACTIVE enrolments whose period had begun by its start (Z4, D-Z04,
+ * `expectedAt`, the one rule) — marked or not, plus any roster row whose
+ * enrolment has since ended (its history stays). Names are the workspace's
+ * own local record (rule 4). Ordered by name.
  */
 export async function workspaceSessionRoster(
   db: Db,
   centerId: string,
-  session: { id: string; classGroupId: string | null; closedAt: Date | null },
+  session: { id: string; classGroupId: string | null; closedAt: Date | null; date: Date; startTime: string; timezone: string | null },
   readOnly: boolean,
   options: { withPhones?: boolean } = {},
 ): Promise<WorkspaceSessionRosterRow[]> {
   const withPhones = options.withPhones === true;
   const profileSelect = { id: true, firstName: true, lastName: true, studentCode: true, phone: withPhones } as const;
+  const zone = sessionTimeZone(session, null);
   const [enrollments, attendees] = await Promise.all([
     session.classGroupId
-      ? db.enrollment.findMany({
-          where: scopedWhere(centerId, { classGroupId: session.classGroupId, status: ACTIVE, studentProfile: { active: true } }),
-          select: { studentProfile: { select: profileSelect } },
-        })
+      ? db.enrollment
+          .findMany({
+            where: scopedWhere(centerId, { classGroupId: session.classGroupId, status: ACTIVE, studentProfile: { active: true } }),
+            select: { status: true, activeSince: true, studentProfile: { select: profileSelect } },
+          })
       : Promise.resolve([]),
     db.sessionAttendee.findMany({
       where: scopedWhere(centerId, { sessionId: session.id, studentProfileId: { not: null } }),
@@ -602,7 +608,7 @@ export async function workspaceSessionRoster(
   const enrolledIds = new Set(enrollments.map((row) => row.studentProfile.id));
   const byStudent = new Map(attendees.map((row) => [row.studentProfile!.id, row]));
   const profiles = new Map<string, { id: string; firstName: string | null; lastName: string | null; studentCode: string; phone?: string | null }>();
-  for (const row of enrollments) profiles.set(row.studentProfile.id, row.studentProfile);
+  for (const row of enrollments) if (expectedAt(row, session, zone)) profiles.set(row.studentProfile.id, row.studentProfile);
   for (const row of attendees) if (row.studentProfile) profiles.set(row.studentProfile.id, row.studentProfile);
 
   const rows = [...profiles.values()].map((profile): WorkspaceSessionRosterRow => {

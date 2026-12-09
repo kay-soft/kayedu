@@ -1394,6 +1394,13 @@ model Enrollment {
   // reactivated (rejoin, or staff re-enrol), so it never outlives the REMOVED
   // state it describes.
   leftByStudentAt  DateTime?
+  // Z4 (D-Z04) — the start of this enrolment's current ACTIVE period: set to
+  // now at every activation (a new row, a rejoin, a staff re-enrol, an
+  // unblock). A session is on the student's roster only when the enrolment is
+  // ACTIVE and `activeSince` ≤ the session's start (lib/expected-at.ts's
+  // `expectedAt`, the one rule). A database trigger stamps it when a writer
+  // flips the status to ACTIVE without setting it. Backfilled from enrolledAt.
+  activeSince      DateTime         @default(now())
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -1402,6 +1409,8 @@ model Enrollment {
   @@unique([studentProfileId, classGroupId])
   @@index([centerId])
   @@index([classGroupId])
+  // Z4 — the roster reads: a class's ACTIVE enrolments up to a session's start.
+  @@index([classGroupId, status, activeSince])
 }
 
 model StudentBlock {

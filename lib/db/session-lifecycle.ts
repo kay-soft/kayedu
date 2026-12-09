@@ -22,6 +22,7 @@ import {
   todayInTimezone,
   zonedClock,
 } from "../scheduling.ts";
+import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
 
 /**
@@ -462,20 +463,21 @@ export async function ensureSessionOpenOrAutoClose(
 }
 
 /**
- * Every ACTIVE enrolled student with no roster row gets an ABSENT row
- * (`isDropIn: false`, `enrollmentId` set, `recordedBy: "system"`).
- * Idempotent: `createMany({ skipDuplicates: true })` against the
+ * Every student **expected** at the session (Z4, D-Z04: an ACTIVE enrolment
+ * whose `activeSince` ≤ the session's start — `lib/expected-at.ts`, the one
+ * rule) with no roster row gets an ABSENT row (`isDropIn: false`,
+ * `enrollmentId` set, `recordedBy: "system"`). Idempotent:
+ * `createMany({ skipDuplicates: true })` against the
  * `(sessionId, studentProfileId)` unique index, so closing twice — or two
- * closes racing — never duplicates a row. Only enrolments that existed
- * before the session's day ended count: a student who enrols next week is
- * not absent from a session that a late lazy close happens to touch.
+ * closes racing — never duplicates a row. A student who enrolled after the
+ * session started, or whose enrolment has ended, is not absent from it.
  * A student never enrolled and never checked in gets nothing — which is
  * everyone at a one-time session (R5): it has no class, so nobody is enrolled
  * and nobody is marked absent.
  */
 export async function materializeAbsences(
   tx: Db,
-  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date },
+  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date; startTime: string },
   recordedAt: Date,
   timeZone: string,
 ): Promise<number> {
@@ -487,8 +489,7 @@ export async function materializeAbsences(
     where: {
       centerId: session.centerId,
       classGroupId: session.classGroupId,
-      status: "ACTIVE",
-      enrolledAt: { lt: endOfSessionDay(session.date, timeZone) },
+      ...expectedEnrolmentWhere(sessionStartsAt(session, timeZone)),
     },
     select: { id: true, studentProfileId: true },
   });

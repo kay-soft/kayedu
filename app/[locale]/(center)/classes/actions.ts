@@ -21,8 +21,10 @@ import {
   type SessionSyncReport,
 } from "@/lib/db/class-sessions";
 import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
-import { enrolStudent } from "@/lib/db/staff-add";
-import { runGradeStep } from "@/lib/staff-add-step";
+import type { Prisma } from "@prisma/client";
+import { enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
+import type { GradeChanged } from "@/lib/grade-warning";
+import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { RoomSetError } from "@/lib/db/room-sets";
 import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
@@ -782,7 +784,7 @@ export async function enrollStudentAction(
   const parsed = enrollmentCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
 
-  const { locale, classGroupId, studentProfileId, gradeDecision, source } = parsed.data;
+  const { locale, classGroupId, studentProfileId, gradeDecision, moveClassIds, source } = parsed.data;
 
   const classGroup = await scope.db.classGroups.findById(classGroupId);
   if (!classGroup) return NOT_FOUND;
@@ -814,10 +816,11 @@ export async function enrollStudentAction(
     targetGradeId: classGroup.gradeId,
     targetKind: "class",
     decision: gradeDecision,
+    moveClassIds,
     locale,
   });
   if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-  const changed = step.changed ? { gradeChanged: step.changed } : {};
+  let changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
 
   // Hard-capped by the class's seat limit (M15, revised R3 and Y6, spec §5.1
   // "Seats — the rule") — staff cannot manually add past it. Enrolments
@@ -825,15 +828,32 @@ export async function enrollStudentAction(
   // class's row lock, in a transaction, through the one staff enrolment
   // (`enrolStudent` → `claimClassSeat`, reactivating this pair's removed row,
   // if any), audited `enrollment.create` with where it was pressed (Y8).
-  const seat = await runInTransaction(prisma, (tx) =>
+  const enrol = (tx: Prisma.TransactionClient) =>
     enrolStudent(tx, {
       centerId: scope.ctx.center.id,
       classGroupId,
       studentProfileId,
       actorUserId: scope.ctx.user.id,
       source,
-    }),
-  );
+    });
+  let seat: Awaited<ReturnType<typeof enrolStudent>>;
+  if (step.move) {
+    // Z4 (D-Z04) — "Move them up": leave the old grade's classes, change the
+    // grade, then enrol — one transaction; a refused enrolment moves nothing.
+    const moved = await moveThenAdd(
+      prisma,
+      { centerId: scope.ctx.center.id, studentProfileId, actorUserId: scope.ctx.user.id, plan: step.move.plan },
+      enrol,
+    );
+    if (!moved.ok && moved.refused === "move") return { error: moved.error };
+    seat = moved.result;
+    if (moved.ok) {
+      changed = { gradeChanged: movedNote(step.move, moved.move) };
+      for (const leftId of step.move.plan.classGroupIds) revalidateClassDetail(locale, leftId);
+    }
+  } else {
+    seat = await runInTransaction(prisma, enrol);
+  }
   revalidateStudentDetail(locale, studentProfileId);
   if (!seat.ok) {
     if (seat.error === "sessionFull") {

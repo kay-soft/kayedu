@@ -627,7 +627,7 @@ async function main() {
 
   // An extra class session: enrolled students are its roster; auto-absent at close.
   const enrolled = await prisma.enrollment.create({
-    data: scopedData(A, { classGroupId: C1, studentProfileId: s4.profile.id, enrolledAt: new Date("2026-10-01T00:00:00.000Z") }),
+    data: scopedData(A, { classGroupId: C1, studentProfileId: s4.profile.id, enrolledAt: new Date("2026-10-01T00:00:00.000Z"), activeSince: new Date("2026-10-01T00:00:00.000Z") }),
   });
   const E5 = await createManualSession(prisma, A, { classGroupId: C1, ...slot(t1.id, r2.id, "2026-10-12", "10:00", "11:00") }, { confirmConflicts: true, now: NOW });
   const e5Closed = E5.ok ? await closeSession(prisma, A, E5.sessionId, { closedBy: t1.id, now: NOW }) : null;
@@ -903,7 +903,7 @@ async function main() {
     check("An enrolled student may book a revision of their own class (no alreadyEnrolled)", enrolledBooking.ok, JSON.stringify(enrolledBooking));
   }
   const crAbsences = CR.ok
-    ? await materializeAbsences(prisma, { id: CR.sessionId, centerId: A, classGroupId: C1, kind: "REVISION", date: day("2026-11-25") }, NOW, TZ)
+    ? await materializeAbsences(prisma, { id: CR.sessionId, centerId: A, classGroupId: C1, kind: "REVISION", date: day("2026-11-25"), startTime: "16:00" }, NOW, TZ)
     : -1;
   check("Closing a class revision marks nobody Absent (a revision is optional)", crAbsences === 0);
   const blockedDelete = RV1.ok ? await deleteManualSession(prisma, A, RV1.sessionId, { now: NOW }) : null;

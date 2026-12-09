@@ -175,11 +175,20 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 | Where | What | Use it to test |
 |---|---|---|
-| Center 60 — Downtown (`manager.downtown@…`) | **The grade-warning student**: the lowest-numbered generated **Secondary 1** student (the seed prints the name — "grade warning: <name> — Secondary 1 here, Secondary 2 on the account"), enrolled in **Arabic · Secondary 1** like every Secondary 1 student, whose own account grade is **Secondary 2** | Classes → **Physics · Secondary 3** → search the student → **Enroll**: "Is this the right student?" names both grades; **Change their grade here to Secondary 3 and continue** is refused, listing Arabic · Secondary 1; **Continue anyway** enrols. The same from the student's page → **Enrol in a class**. On Students the chip **Grade differs from account** counts one more. |
+| Center 60 — Downtown (`manager.downtown@…`) | **The grade-warning student**: the lowest-numbered generated **Secondary 1** student (the seed prints the name — "grade warning: <name> — Secondary 1 here, Secondary 2 on the account"), enrolled in **Arabic · Secondary 1** like every Secondary 1 student, whose own account grade is **Secondary 2** | Classes → **Physics · Secondary 3** → search the student → **Enroll**: "Is this the right student?" names both grades; **Change their grade here to Secondary 3 and continue** shows disabled (they are still in Arabic · Secondary 1); **Move them to Secondary 3: leave their Secondary 1 classes and continue** (Z4) opens a confirmation listing Arabic · Secondary 1 — confirming moves them (this fixture is then used up until the next reseed); **Continue anyway** enrols. The same from the student's page → **Enrol in a class**. On Students the chip **Grade differs from account** counts one more. |
 | Center 60 — Downtown (`receptionist.downtown@…` / `manager.downtown@…`) | Any student who isn't enrolled, at the desk (session mode) on today's class session | The confirm panel shows **This session only / Enrol in the class** beside the payment method; the receptionist sees Enrol disabled ("needs the Manage classes permission"); the manager's Enrol enrols, checks in as **Enrolled** and takes the payment. A one-time session shows no choice. |
 | Center 60 — Downtown (`manager.downtown@…`) | Any class session on a later day (Sessions → a future date) | Add a student → the panel reads **Book this session** (no price, no method) or **Enrol**; a booked student appears under **Booked — not arrived** with **Cancel booking**, whatever the class's booking mode (try **Physics · Secondary 3**, booking Off). |
 
 - The seed sets the account grade through the student's own writer (`setAccountGrade`) and only when the account has none, so a re-run is a no-op. `seed:verify` checks the student (both grades, in Arabic · Secondary 1, not in Physics · Secondary 3).
+
+## Expected only while enrolled (Z4)
+
+| Where | What | Use it to test |
+|---|---|---|
+| Center 60 — Downtown (`manager.downtown@…`) | **The late joiner**: the highest-numbered generated **Primary 6** student (the seed prints "late joiner: <key> in dt-english-p6 from <date>"), whose **English · Primary 6** enrolment began **14 days into the seeded history** (`activeSince` = the history's first day + 14). Their other Primary 6 class is unchanged. | Sessions → filter English · Primary 6, open a closed session from the first two weeks: the student is not on the roster (no Absent, no check-in) and the "/ expected" count on the list is one lower than on later sessions; a closed session after the date has their row. As that student (or on their page), the schedule/calendar starts from the date. Classes → remove a student, then open a later session of that class: they are not on it; re-enrol them: they are expected again from now. |
+| Center 60 — Downtown (`manager.downtown@…`) | The grade-warning student above | The fourth answer, **Move them to Secondary 3**, from Physics · Secondary 3 (class page, student page, the desk, the session page). |
+
+- `seed:verify` checks exactly one such enrolment in English · Primary 6, that the class has closed sessions on both sides of it, and that the student has no row before and one on every closed session after.
 
 ## Teacher requests from any teacher; approve with edits (Y9)
 

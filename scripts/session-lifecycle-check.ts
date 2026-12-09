@@ -20,7 +20,8 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { scopedData, scopedFindById } from "../lib/db/tenant-scope.ts";
-import { leaveClass } from "../lib/db/reservations.ts";
+import { claimClassSeat, leaveClass } from "../lib/db/reservations.ts";
+import { expectedAt, sessionStartsAt } from "../lib/expected-at.ts";
 import {
   changeAttendanceStatus,
   consecutiveAbsenceCount,
@@ -50,6 +51,7 @@ import {
 import {
   cancelSession,
   deriveSessionDisplayStatus,
+  expectedCountsForSessions,
   rescheduleSession,
   SESSION_MOVE_LINKS_SELECT,
   sessionListSelect,
@@ -517,8 +519,8 @@ async function main() {
   // s3, s4 enrolled ACTIVE; s5 enrolled but REMOVED; s6 never enrolled.
   await prisma.enrollment.createMany({
     data: [
-      { centerId: centerA.id, studentProfileId: s3, classGroupId: classA.id, status: "ACTIVE" },
-      { centerId: centerA.id, studentProfileId: s4, classGroupId: classA.id, status: "ACTIVE" },
+      { centerId: centerA.id, studentProfileId: s3, classGroupId: classA.id, status: "ACTIVE", enrolledAt: day(1), activeSince: day(1) },
+      { centerId: centerA.id, studentProfileId: s4, classGroupId: classA.id, status: "ACTIVE", enrolledAt: day(1), activeSince: day(1) },
       { centerId: centerA.id, studentProfileId: s5, classGroupId: classA.id, status: "REMOVED" },
     ],
   });
@@ -1079,7 +1081,7 @@ async function main() {
       ["T5V", "T5R", "T5E", "T5N", "T5B", "T5C"].map(t5Student),
     );
     await prisma.enrollment.create({
-      data: { centerId: centerA.id, studentProfileId: enrolledReset.id, classGroupId: classT5.id, status: "ACTIVE" },
+      data: { centerId: centerA.id, studentProfileId: enrolledReset.id, classGroupId: classT5.id, status: "ACTIVE", activeSince: day(1) },
     });
     const enrolledRow = await prisma.enrollment.findFirstOrThrow({ where: { studentProfileId: enrolledReset.id } });
     const live = await makeSession(day(16), "16:00", "18:00", classT5.id);
@@ -1420,7 +1422,7 @@ async function checkRescheduleFreesSlot(centerId: string, studentProfileId: stri
     }),
   });
   await prisma.enrollment.create({
-    data: scopedData(centerId, { studentProfileId, classGroupId: classU.id, status: "ACTIVE" }),
+    data: scopedData(centerId, { studentProfileId, classGroupId: classU.id, status: "ACTIVE", activeSince: day(1) }),
   });
   await prisma.$transaction((tx) =>
     materializeClassSessions(tx, centerId, classU.id, { from: now, confirmConflicts: false }),
@@ -1623,7 +1625,7 @@ async function checkLeftStudentNotAbsent(centerId: string, teacherId: string, st
   const leaverUser = await prisma.studentProfile.findUniqueOrThrow({ where: { id: leaver.id }, select: { userId: true } });
   const enrollments = await Promise.all(
     [leaver, stayer].map((p) =>
-      prisma.enrollment.create({ data: scopedData(centerId, { studentProfileId: p.id, classGroupId: klass.id, status: "ACTIVE" }) }),
+      prisma.enrollment.create({ data: scopedData(centerId, { studentProfileId: p.id, classGroupId: klass.id, status: "ACTIVE", activeSince: day(1) }) }),
     ),
   );
   const live = await prisma.session.create({
@@ -1663,6 +1665,123 @@ async function checkLeftStudentNotAbsent(centerId: string, teacherId: string, st
     "A student who stayed is still marked Absent at that close",
     laterRows.some((row) => row.studentProfileId === stayer.id && row.attendanceStatus === "ABSENT") && laterRows.length === 1,
     JSON.stringify(laterRows.map((row) => row.attendanceStatus)),
+  );
+
+  // ── Z4 (D-Z04) — expected only while enrolled (lib/expected-at.ts) ──────
+  const tenThirty = cairo(10, 16, 30);
+  check(
+    "expectedAt: ACTIVE and activeSince ≤ the session's start (in its zone); later, or ended, is not expected",
+    sessionStartsAt({ date: day(10), startTime: "16:00" }, TZ).toISOString() === cairo(10, 16, 0).toISOString() &&
+      !expectedAt({ status: "ACTIVE", activeSince: tenThirty }, { date: day(10), startTime: "16:00" }, TZ) &&
+      expectedAt({ status: "ACTIVE", activeSince: tenThirty }, { date: day(10), startTime: "16:30" }, TZ) &&
+      expectedAt({ status: "ACTIVE", activeSince: tenThirty }, { date: day(11), startTime: "08:00" }, TZ) &&
+      !expectedAt({ status: "REMOVED", activeSince: day(1) }, { date: day(11), startTime: "08:00" }, TZ) &&
+      !expectedAt({ status: "BLOCKED", activeSince: day(1) }, { date: day(11), startTime: "08:00" }, TZ),
+  );
+
+  // A mid-term joiner: enrolled at 12:00 on the 24th — the 10:00 session that
+  // day and the 23rd's are before them; the 16:00 one is theirs.
+  const z4User = await prisma.user.create({
+    data: { firstName: "joiner", lastName: "Z4", email: `${EMAIL_PREFIX}z4-joiner@kayedu.test`, locale: "en" },
+  });
+  const joiner = await prisma.studentProfile.create({
+    data: scopedData(centerId, { userId: z4User.id, studentCode: "Z4joiner", firstName: "joiner", lastName: "Z4" }),
+    select: { id: true },
+  });
+  const joinedAt = cairo(24, 12, 0);
+  await prisma.enrollment.create({
+    data: scopedData(centerId, { studentProfileId: joiner.id, classGroupId: klass.id, status: "ACTIVE", enrolledAt: joinedAt, activeSince: joinedAt }),
+  });
+  const z4Session = (date: Date, startTime: string, endTime: string) =>
+    prisma.session.create({
+      data: scopedData(centerId, { classGroupId: klass.id, teacherId, date, startTime, endTime, priceSnapshot: PRICE }),
+    });
+  const before23 = await z4Session(day(23), "16:00", "18:00");
+  const before24 = await z4Session(day(24), "10:00", "11:00");
+  const after24 = await z4Session(day(24), "16:00", "18:00");
+  const afterAll = cairo(26, 0, 5);
+  for (const s of [before23, before24, after24]) await closeSessionIfDayOver(prisma, centerId, s.id, afterAll);
+  const joinerRows = await prisma.sessionAttendee.findMany({
+    where: { studentProfileId: joiner.id, sessionId: { in: [before23.id, before24.id, after24.id] } },
+  });
+  check(
+    "A mid-term joiner gets no Absent at sessions that started before they joined (the day before, the same morning)",
+    !joinerRows.some((row) => row.sessionId === before23.id || row.sessionId === before24.id),
+    JSON.stringify(joinerRows.map((row) => row.sessionId)),
+  );
+  check(
+    "…and is Absent at the first session that started after they joined",
+    joinerRows.some((row) => row.sessionId === after24.id && row.attendanceStatus === "ABSENT") && joinerRows.length === 1,
+  );
+  const before24Rows = await prisma.sessionAttendee.count({ where: { sessionId: before24.id } });
+  check("The earlier session's close still marks the students who were expected (the stayer)", before24Rows === 1, String(before24Rows));
+  const z4Counts = await expectedCountsForSessions(
+    prisma,
+    centerId,
+    [before24, after24].map((s) => ({ ...s, timezone: s.timezone ?? null })),
+    TZ,
+  );
+  check(
+    "The sessions list's expected count follows the same rule (the joiner counts only after joining)",
+    z4Counts.get(before24.id) === 1 && z4Counts.get(after24.id) === 2,
+    JSON.stringify([...z4Counts.entries()]),
+  );
+  const joinerUpcoming = await studentUpcomingSessions(prisma, centerId, joiner.id, day(23), { toDate: day(24), includeCancelled: true });
+  check(
+    "The student's schedule and calendar list only the sessions they are expected at",
+    joinerUpcoming.map((row) => row.id).join() === after24.id,
+    JSON.stringify(joinerUpcoming.map((row) => row.id)),
+  );
+
+  // Rejoin: the leaver comes back — a new period from now; the gap expected
+  // nothing (the 22nd's close above wrote nothing for them) and their old
+  // rows are untouched.
+  const leaverRowsBefore = await prisma.sessionAttendee.count({ where: { studentProfileId: leaver.id } });
+  const rejoined = await prisma.$transaction((tx) => claimClassSeat(tx, centerId, klass.id, leaver.id));
+  check(
+    "A rejoin reactivates the row with a fresh activeSince (now), leftByStudentAt cleared",
+    rejoined.ok &&
+      rejoined.enrollment.status === "ACTIVE" &&
+      rejoined.enrollment.leftByStudentAt === null &&
+      rejoined.enrollment.activeSince.getTime() >= (left.ok ? left.enrollment.leftByStudentAt!.getTime() : Infinity),
+    JSON.stringify(rejoined),
+  );
+  check(
+    "…and the rows written before the gap stay exactly as they were",
+    (await prisma.sessionAttendee.count({ where: { studentProfileId: leaver.id } })) === leaverRowsBefore,
+  );
+
+  // The database stamps activeSince on any flip to ACTIVE whose writer did not
+  // set it; a writer's own value wins.
+  const stayerRow = enrollments[1];
+  await prisma.enrollment.update({ where: { id: stayerRow.id }, data: { status: "REMOVED" } });
+  await prisma.enrollment.update({ where: { id: stayerRow.id }, data: { status: "ACTIVE" } });
+  const stamped = await prisma.enrollment.findUniqueOrThrow({ where: { id: stayerRow.id } });
+  await prisma.enrollment.update({ where: { id: stayerRow.id }, data: { status: "BLOCKED" } });
+  await prisma.enrollment.update({ where: { id: stayerRow.id }, data: { status: "ACTIVE", activeSince: day(1) } });
+  const own = await prisma.enrollment.findUniqueOrThrow({ where: { id: stayerRow.id } });
+  check(
+    "The Enrollment_active_since trigger stamps a reactivation that set no activeSince; an explicit one is kept",
+    stamped.activeSince.getTime() > day(1).getTime() && own.activeSince.getTime() === day(1).getTime(),
+    JSON.stringify({ stamped: stamped.activeSince, own: own.activeSince }),
+  );
+
+  // The streak counts the current period only: Absent on the 24th (16:00) as
+  // the joiner, then a new period from the 27th — the 28th's Absent is 1 in a row.
+  await prisma.enrollment.updateMany({
+    where: { studentProfileId: joiner.id, classGroupId: klass.id },
+    data: { status: "REMOVED" },
+  });
+  await prisma.enrollment.updateMany({
+    where: { studentProfileId: joiner.id, classGroupId: klass.id },
+    data: { status: "ACTIVE", activeSince: cairo(27, 12, 0) },
+  });
+  const after28 = await z4Session(day(28), "16:00", "18:00");
+  await closeSessionIfDayOver(prisma, centerId, after28.id, cairo(29, 0, 5));
+  check(
+    "consecutiveAbsenceCount restarts with the new period (absences before the gap stay, not in a row)",
+    (await consecutiveAbsenceCount(prisma, centerId, klass.id, joiner.id, day(28))) === 1 &&
+      (await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.id, attendanceStatus: "ABSENT" } })) === 2,
   );
 }
 

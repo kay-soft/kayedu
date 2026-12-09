@@ -140,7 +140,9 @@ export function CheckInConfirmPanel({
   const [joinAs, setJoinAs] = useState<JoinAs>(future && !canBook && joinChoice === "enabled" ? "enrol" : "session");
   const [error, setError] = useState<{ key: string; date?: string } | null>(null);
   const [warning, setWarning] = useState<GradeWarning | null>(null);
-  const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | null>(null);
+  const [refusal, setRefusal] = useState<"gradeHasClasses" | "gradeNotOffered" | "gradeMoveChanged" | null>(null);
+  // Z4 — the classes the move's confirmation named, sent with "move" (and with a retry of it).
+  const moveIds = useRef<string[]>([]);
   const [gradeChanged, setGradeChanged] = useState<GradeChanged | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
@@ -168,6 +170,7 @@ export function CheckInConfirmPanel({
     confirming.current = true;
     const formData = new FormData(formRef.current);
     if (decision) formData.set("gradeDecision", decision);
+    if (decision === "move") formData.set("moveClassIds", moveIds.current.join(","));
     const methodId = String(formData.get("paymentMethodId") ?? "");
 
     startTransition(async () => {
@@ -185,7 +188,10 @@ export function CheckInConfirmPanel({
           setError(null);
           return;
         }
-        if ((result.error === "gradeHasClasses" || result.error === "gradeNotOffered") && result.gradeWarning) {
+        if (
+          (result.error === "gradeHasClasses" || result.error === "gradeNotOffered" || result.error === "gradeMoveChanged") &&
+          result.gradeWarning
+        ) {
           setWarning(result.gradeWarning);
           setRefusal(result.error);
           return;
@@ -266,6 +272,10 @@ export function CheckInConfirmPanel({
             onCancel={onCancel}
             onContinue={() => answer("continue")}
             onChange={() => answer("change")}
+            onMove={(ids) => {
+              moveIds.current = ids;
+              answer("move");
+            }}
           />
         ) : null}
 

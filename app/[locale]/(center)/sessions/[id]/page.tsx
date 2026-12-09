@@ -35,6 +35,7 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
+import { expectedAt } from "@/lib/expected-at";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import {
@@ -173,7 +174,12 @@ export default async function SessionDetailPage({
   const rosterReadOnly =
     closed || displayStatus === "CANCELLED" || displayStatus === "RESCHEDULED";
 
-  const activeEnrollments = enrollments.filter((e) => e.status === "ACTIVE");
+  // Z4 (D-Z04) — the roster lists who is expected at THIS session: ACTIVE, and
+  // enrolled by its start (`expectedAt`). A student who joined later, or whose
+  // enrolment has ended, shows only through a row already written.
+  const expectedEnrollments = enrollments.filter((e) => expectedAt(e, session, timeZone));
+  // Still enrolled now (whatever the session) — a written row of theirs reads as enrolled, not a drop-in.
+  const activeStudentIds = new Set(enrollments.filter((e) => e.status === "ACTIVE").map((e) => e.studentProfileId));
   const attendeeByStudentId = new Map(
     session.attendees
       .filter((a) => a.studentProfileId)
@@ -242,7 +248,7 @@ export default async function SessionDetailPage({
     };
   };
 
-  for (const enrollment of activeEnrollments) {
+  for (const enrollment of expectedEnrollments) {
     rosterMap.set(
       enrollment.studentProfileId,
       toRow(enrollment.studentProfileId, enrollment.studentProfile, true),
@@ -250,7 +256,10 @@ export default async function SessionDetailPage({
   }
   for (const attendee of session.attendees) {
     if (!attendee.studentProfileId || rosterMap.has(attendee.studentProfileId)) continue;
-    rosterMap.set(attendee.studentProfileId, toRow(attendee.studentProfileId, attendee.studentProfile!, false));
+    rosterMap.set(
+      attendee.studentProfileId,
+      toRow(attendee.studentProfileId, attendee.studentProfile!, activeStudentIds.has(attendee.studentProfileId)),
+    );
   }
 
   const roster = [...rosterMap.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -263,7 +272,9 @@ export default async function SessionDetailPage({
   // The streaks and the add-student search both need only the roster, so they
   // share one stage (docs/08 §4.6.2).
   const streakClassId = session.classGroupId;
-  const rosterStudentIds = new Set(roster.map((row) => row.studentProfileId));
+  // Not offered to add: the roster, and (Z4) anyone enrolled in the class now —
+  // a student who joined after this session started is enrolled, not a drop-in.
+  const rosterStudentIds = new Set([...roster.map((row) => row.studentProfileId), ...activeStudentIds]);
   const [, candidateProfiles] = await Promise.all([
     streakClassId
       ? Promise.all(

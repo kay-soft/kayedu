@@ -501,7 +501,23 @@ export const DEV_Y_GRADE_WARNING = {
   holdingClassKey: "dt-arabic-s1",
 } as const;
 
-export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
+/**
+ * Z4 (D-Z04): a Downtown student who joined a running class two weeks into the
+ * seeded history — the highest-numbered generated Primary 6 student, whose
+ * English · Primary 6 enrolment (`activeSince` and `enrolledAt`) begins
+ * `joinedAfterDays` after the history's first day. The class's sessions
+ * before that day show nothing for them (no Absent, no check-in, not in the
+ * expected count); the ones after do. Their other classes are unchanged.
+ */
+export const DEV_Z_LATE_JOINER = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  grade: "Primary 6",
+  classKey: "dt-english-p6",
+  joinedAfterDays: 14,
+} as const;
+
+export const DEV_Y_OVER_CAPACITY ={ branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
 
 /**
  * Y17 (D-Y17): a Downtown class that clashes with student.downtown's own

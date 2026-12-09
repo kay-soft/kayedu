@@ -171,7 +171,11 @@ export function CheckInForm({
       {warning ? (
         <GradeWarningStep
           warning={warning}
-          refusal={state.error === "gradeHasClasses" || state.error === "gradeNotOffered" ? state.error : null}
+          refusal={
+            state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
+              ? state.error
+              : null
+          }
           pending={false}
           asSubmit
           onCancel={() => setDismissedWarning(state)}

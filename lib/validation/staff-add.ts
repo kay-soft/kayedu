@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // Relative imports on purpose (the gates parse the real schemas outside Next).
-import { GRADE_DECISIONS } from "../grade-warning.ts";
+import { GRADE_DECISIONS, MAX_MOVE_CLASSES } from "../grade-warning.ts";
 
 /**
  * Y8 (D-Y08) — the two fields every "add a student who isn't enrolled" form
@@ -16,5 +16,14 @@ export const joinAsField = z.preprocess(blankToUndefined, z.enum(["session", "en
 
 export type JoinAs = z.infer<typeof joinAsField>;
 
-/** Absent until staff have seen the grade warning; then "continue" or "change". */
+/** Absent until staff have seen the grade warning; then "continue", "change" or (Z4) "move". */
 export const gradeDecisionField = z.preprocess(blankToUndefined, z.enum(GRADE_DECISIONS).optional());
+
+/**
+ * Z4 (D-Z04) — with "move": the classes the confirmation named, comma
+ * separated. The server moves only when they are still exactly these.
+ */
+export const moveClassIdsField = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() !== "" ? value.split(",").map((id) => id.trim()) : []),
+  z.array(z.string().uuid()).max(MAX_MOVE_CLASSES),
+);

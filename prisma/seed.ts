@@ -127,6 +127,7 @@ import {
   zonedClock,
   zonedDateTimeToUtc,
 } from "../lib/scheduling.ts";
+import { expectedAt } from "../lib/expected-at.ts";
 import { cardLayoutDocumentSchema } from "../lib/validation/settings.ts";
 import { ADDRESS_MAX, parseMapUrl } from "../lib/map-url.ts";
 import { MAX_TEACHER_VISIBILITY_DAYS } from "../lib/db/visibility.ts";
@@ -152,6 +153,7 @@ import {
   DEV_Y_NOTE,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
+  DEV_Z_LATE_JOINER,
   DEV_Y_YEAR_END,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
@@ -918,24 +920,50 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
   line(`  classes: ${ctx.classes.length}`);
 
   // Enrolments: every student joins each class of their own grade. Backdated
-  // to when the class began so a closed session counts them as enrolled.
+  // to when the class began so a closed session counts them as enrolled —
+  // Z4 (D-Z04): `activeSince` too, the start of the period a session's roster
+  // reads (lib/expected-at.ts).
   const enrolledAt = addDays(today, -60);
+  // Z4 — the late joiner: their English · Primary 6 period starts two weeks
+  // into the history, so the sessions before it expect nothing of them.
+  const lateJoiner = lateJoinerOf(ctx, catalog);
+  const lateJoinedAt = addDays(historyStart, DEV_Z_LATE_JOINER.joinedAfterDays);
   let enrolled = 0;
   for (const row of ctx.classes) {
     const roster = ctx.students.filter((student) => student.gradeId === row.group.gradeId);
     const result = await prisma.enrollment.createMany({
-      data: roster.map((student) => ({
-        centerId,
-        studentProfileId: student.profileId,
-        classGroupId: row.group.id,
-        status: "ACTIVE" as const,
-        enrolledAt,
-      })),
+      data: roster.map((student) => {
+        const late = lateJoiner?.profileId === student.profileId && row.def.key === DEV_Z_LATE_JOINER.classKey;
+        return {
+          centerId,
+          studentProfileId: student.profileId,
+          classGroupId: row.group.id,
+          status: "ACTIVE" as const,
+          enrolledAt: late ? lateJoinedAt : enrolledAt,
+          activeSince: late ? lateJoinedAt : enrolledAt,
+        };
+      }),
       skipDuplicates: true,
     });
     enrolled += result.count;
   }
   line(`  enrolments: ${enrolled} new`);
+  if (lateJoiner) line(`  late joiner: ${lateJoiner.key} in ${DEV_Z_LATE_JOINER.classKey} from ${dateKey(lateJoinedAt)}`);
+}
+
+/**
+ * Z4 (D-Z04): the highest-numbered generated Primary 6 student at Downtown
+ * (`DEV_Z_LATE_JOINER`) — null elsewhere, or when there is none.
+ */
+function lateJoinerOf(ctx: Centre, catalog: Catalog) {
+  if (ctx.branch.key !== DEV_Z_LATE_JOINER.branch) return null;
+  const gradeId = catalog.grade(DEV_Z_LATE_JOINER.system, DEV_Z_LATE_JOINER.grade).id;
+  return (
+    ctx.students
+      .filter((row) => row.gradeId === gradeId && row.key.startsWith(`${ctx.branch.key}:student:`))
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .at(-1) ?? null
+  );
 }
 
 // ── History: the last five weeks, closed ─────────────────────────────────────
@@ -1029,11 +1057,14 @@ async function seedHistory(ctx: Centre, today: Date, historyStart: Date, holiday
       const rng = makeRng(hashString(`${row.group.id}:${dayKey}`));
       const checkInAt = new Date(startAt.getTime() + 5 * 60_000);
       const paymentAudit: Prisma.AuditLogCreateManyInput[] = [];
+      // Z4 (D-Z04): only the students expected at this session (enrolled by
+      // its start) come — the late joiner is not on the earlier rosters.
+      const expected = roster.filter((enrollment) => expectedAt(enrollment, { date, startTime: slot.start }, tz));
 
       // Every roll is drawn up front, in roster order, so a run is reproducible
       // however the check-ins below interleave.
-      const rolls = roster.map(() => ({ attend: rng.next(), method: rng.next(), mistake: rng.next() }));
-      await pool(roster, 5, async (enrollment, position) => {
+      const rolls = expected.map(() => ({ attend: rng.next(), method: rng.next(), mistake: rng.next() }));
+      await pool(expected, 5, async (enrollment, position) => {
         const { attend: roll, method: methodRoll, mistake } = rolls[position];
         // ~10% never come (the close writes their ABSENT), ~10% are late, the rest on time.
         if (roll < 0.1) return;

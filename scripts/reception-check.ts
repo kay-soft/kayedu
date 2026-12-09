@@ -59,6 +59,7 @@ import {
   studentQrPayload,
 } from "../lib/id-card.ts";
 import { splitShare } from "../lib/money.ts";
+import { GRADE_DECISIONS } from "../lib/grade-warning.ts";
 import { dayMarker, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -356,6 +357,37 @@ function staticChecks() {
       !/user\.update\(/.test(staffAdd),
   );
 
+  // Z4 (D-Z04) — the warning's fourth choice: "Move them to <grade>".
+  const stepSource = read("components/center/grade-warning-step.tsx");
+  check(
+    "Z4: the warning offers Cancel · Continue anyway · Change their grade here · Move them up (three answers the server accepts, plus Cancel)",
+    GRADE_DECISIONS.join() === "continue,change,move" &&
+      stepSource.includes('t("cancel")') &&
+      stepSource.includes('t("continue")') &&
+      stepSource.includes('t("change", { grade: warning.targetGrade })') &&
+      stepSource.includes('t("move", { grade: warning.targetGrade, from: warning.move!.fromGrade })'),
+  );
+  check(
+    "Z4: the move opens a confirmation naming every class they'll leave and saying attendance and payments stay; its confirm posts the classes (moveClassIds)",
+    /confirmingMove && warning\.move/.test(stepSource) &&
+      /currentClasses\.map\(\(entry\) => \(\s*<li key=\{entry\.id\}>\{entry\.label\}<\/li>/.test(stepSource) &&
+      stepSource.includes('t("moveConfirmKeeps")') &&
+      stepSource.includes('name="moveClassIds"') &&
+      panelSource.includes('formData.set("moveClassIds"'),
+  );
+  check(
+    "Z4: without class.manage + student.promote the move shows disabled with the reason; Change shows disabled while classes of the current grade are held",
+    /disabled=\{pending \|\| !moveEnabled\}/.test(stepSource) &&
+      stepSource.includes('t("moveNoPermission")') &&
+      /disabled=\{pending \|\| !changeEnabled\}/.test(stepSource) &&
+      stepSource.includes('t("changeBlocked"'),
+  );
+  check(
+    "Z4: the move writes StudentProfile.gradeId only — never User.gradeId — and ends enrolments as staff Remove does (REMOVED)",
+    staffAdd.includes("tx.studentProfile.update({ where: { id: studentProfileId }, data: { gradeId: plan.toGradeId } })") &&
+      /export async function applyGradeMove[\s\S]*?data: \{ status: removed \}/.test(staffAdd),
+  );
+
   // Wiring.
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
   check("package.json wires check:reception", (pkg.scripts["check:reception"] ?? "").includes("scripts/reception-check.ts"));
@@ -547,7 +579,7 @@ async function sessionOf(classGroupId: string, date: string) {
 async function enroll(centerId: string, studentProfileId: string, classGroupId: string) {
   // Enrolled before the session day: an absence is only written for someone enrolled by then (R2).
   await prisma.enrollment.create({
-    data: scopedData(centerId, { studentProfileId, classGroupId, status: "ACTIVE", enrolledAt: day("2026-10-01") }),
+    data: scopedData(centerId, { studentProfileId, classGroupId, status: "ACTIVE", enrolledAt: day("2026-10-01"), activeSince: day("2026-10-01") }),
   });
 }
 

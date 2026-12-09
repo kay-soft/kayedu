@@ -30,7 +30,7 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { deriveSessionDisplayStatus, sessionListWhere } from "@/lib/db/sessions";
+import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
@@ -189,6 +189,15 @@ export default async function SessionsPage({
     time: formatTime(slot.startTime, locale),
   });
 
+  // Z4 (D-Z04) — each row's expected count: who is expected at that session
+  // (enrolled by its start, still enrolled). One query for the page.
+  const expectedBySession = await expectedCountsForSessions(
+    prisma,
+    ctx.center.id,
+    pageEntries.map(({ row }) => row),
+    timeZone,
+  );
+
   const tableRows: SessionRowData[] = pageEntries.map(({ row, displayStatus }) => ({
     sessionId: row.id,
     className: sessionDisplayName(locale, row),
@@ -200,8 +209,8 @@ export default async function SessionsPage({
     endTime: row.endTime,
     price: row.priceSnapshot,
     attendeeCount: row._count.attendees,
-    // A one-time session (R5) has no class, so nobody is enrolled in it.
-    enrolledCount: row.classGroup?._count.enrollments ?? 0,
+    // A one-time session (R5) has no class, so nobody is expected at it.
+    enrolledCount: expectedBySession.get(row.id) ?? 0,
     displayStatus,
     // U2 — "Moved to …" on a moved original (greyed), "Moved from …" on its replacement.
     movedTo: row.rescheduledTo ? slotLabel(row.rescheduledTo) : null,

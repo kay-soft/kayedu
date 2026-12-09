@@ -242,6 +242,14 @@ function check(name: string, passed: boolean, detail = "") {
   }
 }
 
+/** Z4 — the session fields a roster read needs (its start, for `expectedAt`). */
+async function rosterSession(id: string) {
+  return prisma.session.findUniqueOrThrow({
+    where: { id },
+    select: { id: true, date: true, startTime: true, timezone: true },
+  });
+}
+
 async function fixtureUserIds(): Promise<string[]> {
   return (await prisma.user.findMany({ where: { email: { startsWith: EMAIL_PREFIX } }, select: { id: true } })).map((row) => row.id);
 }
@@ -1656,7 +1664,8 @@ async function workspaceMoney(fx: {
   const past = await prisma.session.create({
     data: { centerId: ws, classGroupId: classId, teacherId: owner.id, roomId, date: yesterday, startTime: "08:00", endTime: "09:00", priceSnapshot: 15_000, timezone: TZ, isManual: true },
   });
-  await prisma.enrollment.updateMany({ where: { centerId: ws, classGroupId: classId }, data: { enrolledAt: addDays(today, -3) } });
+  // Z4 — enrolled (period begun) before yesterday's session, so its close expects them.
+  await prisma.enrollment.updateMany({ where: { centerId: ws, classGroupId: classId }, data: { enrolledAt: addDays(today, -3), activeSince: addDays(today, -3) } });
   const lazy = await workspaceCheckIn(prisma, actor, ws, { sessionId: past.id, studentProfileId: s1 });
   const pastAfter = await prisma.session.findUniqueOrThrow({ where: { id: past.id } });
   check(
@@ -1689,7 +1698,7 @@ async function workspaceMoney(fx: {
   // request's time).
   await setPremium(owner.id, addDays(today, -2));
   const lapsed = await everyWrite(actor, ws);
-  const lapsedRoster = await workspaceSessionRoster(prisma, ws, { id: freshId, classGroupId: classId, closedAt: null }, false);
+  const lapsedRoster = await workspaceSessionRoster(prisma, ws, { ...(await rosterSession(freshId)), classGroupId: classId, closedAt: null }, false);
   check(
     "Lapsed premium: check-in, correction, record, void, refund and close all answer premiumRequired",
     lapsed.every((result) => refusedWith(result, "premiumRequired")),
@@ -2474,7 +2483,7 @@ async function workspaceAssistants(fx: W8dFixture & { earnings: NonNullable<Awai
   );
 
   // ── 16f. Phones hidden unless students.phones ────────────────────────────
-  const session = { id: sessionId, classGroupId: wcId, closedAt: null };
+  const session = { ...(await rosterSession(sessionId)), classGroupId: wcId, closedAt: null };
   const hidden = await workspaceSessionRoster(prisma, ws, session, false);
   const shown = await workspaceSessionRoster(prisma, ws, session, false, { withPhones: true });
   const classHidden = await assistantWorkspaceClassRoster(prisma, ws, wcId, { withPhones: false });

@@ -116,7 +116,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await expect(warning.getByText(msg("Reception.gradeWarning.title"), { exact: true })).toBeVisible();
   await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
   // No class of Primary 4 holds them, so changing their grade here is offered.
-  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeVisible();
+  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeEnabled();
+  // Z4 (D-Z04): "Move them to …" is offered only while they hold classes of their grade here — none yet.
+  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.move") })).toHaveCount(0);
   await warning.getByRole("button", { name: msg("Reception.gradeWarning.cancel"), exact: true }).click();
   await expect(warning).toBeHidden();
   // Cancel wrote nothing: still no enrolment.

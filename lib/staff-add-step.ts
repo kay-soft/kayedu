@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db/client";
 import {
   changeStudentGradeHere,
   describeGradeWarning,
+  planGradeMove,
   studentGradeCheck,
+  type GradeMovePlan,
 } from "@/lib/db/staff-add";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
 
@@ -17,14 +19,25 @@ import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warn
  * active) and then goes on. The grade change commits on its own: if the add
  * is refused afterwards, the grade stays changed (the warning would not come
  * back for the branch layer) and the step says so through `gradeChanged`.
+ *
+ * Z4 (D-Z04) — "move": for a class of a **higher** grade than the grade here,
+ * "Move them to <grade>: leave their <grade here> classes and continue". The
+ * step writes nothing for it: it checks `class.manage` and `student.promote`
+ * and that the classes are still exactly the ones the confirmation named
+ * (`moveClassIds`), and hands back the plan — the caller runs the move and
+ * the add as ONE transaction (`moveThenAdd`, or `enrolAndCheckIn`'s `move`),
+ * so a refused add moves nothing.
  */
 export type GradeStepResult =
-  | { proceed: true; changed: GradeChanged | null }
+  | { proceed: true; changed: GradeChanged | null; move: GradeStepMove | null }
   | {
       proceed: false;
-      error: "gradeMismatch" | "gradeHasClasses" | "gradeNotOffered" | "forbidden" | "notFound";
+      error: "gradeMismatch" | "gradeHasClasses" | "gradeNotOffered" | "gradeMoveChanged" | "forbidden" | "notFound";
       gradeWarning?: GradeWarning;
     };
+
+/** A move the caller must run, with the add, in one transaction. */
+export type GradeStepMove = { plan: GradeMovePlan; name: string };
 
 export async function runGradeStep(
   ctx: TenantContext,
@@ -33,17 +46,21 @@ export async function runGradeStep(
     targetGradeId: string | null;
     targetKind: GradeWarning["targetKind"];
     decision: GradeDecision | undefined;
+    /** Z4 — the classes the move's confirmation named (posted back with "move"). */
+    moveClassIds?: string[];
     locale: string;
   },
 ): Promise<GradeStepResult> {
   const { studentProfileId, targetGradeId, targetKind, decision, locale } = params;
   const centerId = ctx.center.id;
   const layers = await studentGradeCheck(prisma, centerId, studentProfileId, targetGradeId);
-  if (!layers || !targetGradeId) return { proceed: true, changed: null };
+  if (!layers || !targetGradeId) return { proceed: true, changed: null, move: null };
 
   // "Change their grade here" only with `student.promote` (the student page's
   // own gate), and only when the branch's grade is the one that differs.
   const canChange = ctxCan(ctx, "student.promote") && layers.branchGradeId !== targetGradeId;
+  // Z4 — the move ends enrolments (`class.manage`) and changes the grade (`student.promote`).
+  const canMove = ctxCan(ctx, "class.manage") && ctxCan(ctx, "student.promote");
   const describe = (blockingClassIds?: string[]) =>
     describeGradeWarning(prisma, {
       centerId,
@@ -53,11 +70,28 @@ export async function runGradeStep(
       targetKind,
       layers,
       canChange,
+      canMove,
       blockingClassIds,
     });
 
   if (!decision) return { proceed: false, error: "gradeMismatch", gradeWarning: await describe() };
-  if (decision === "continue") return { proceed: true, changed: null };
+  if (decision === "continue") return { proceed: true, changed: null, move: null };
+
+  if (decision === "move") {
+    if (!canMove) return { proceed: false, error: "forbidden" };
+    const plan =
+      targetKind === "class"
+        ? await planGradeMove(prisma, centerId, studentProfileId, layers.branchGradeId, targetGradeId)
+        : null;
+    const named = new Set(params.moveClassIds ?? []);
+    const same =
+      plan !== null &&
+      plan.classGroupIds.length === named.size &&
+      plan.classGroupIds.every((id) => named.has(id));
+    // Nothing to move any more, or not what the confirmation named: show the step again.
+    if (!same) return { proceed: false, error: "gradeMoveChanged", gradeWarning: await describe() };
+    return { proceed: true, changed: null, move: { plan, name: layers.firstName } };
+  }
 
   if (!ctxCan(ctx, "student.promote")) return { proceed: false, error: "forbidden" };
   const result = await changeStudentGradeHere(prisma, {
@@ -75,8 +109,14 @@ export async function runGradeStep(
   }
   return {
     proceed: true,
+    move: null,
     changed: result.changed
       ? { name: layers.firstName, askAccount: result.accountGradeId !== targetGradeId }
       : null,
   };
+}
+
+/** Z4 — after a move committed with its add: the same hint as a change, plus how many classes they left. */
+export function movedNote(move: GradeStepMove, done: { left: number; accountGradeId: string | null }): GradeChanged {
+  return { name: move.name, askAccount: done.accountGradeId !== move.plan.toGradeId, leftClasses: done.left };
 }

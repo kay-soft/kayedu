@@ -14,7 +14,7 @@ import {
 import { dateOnlyField, withPeriodRule } from "./class-period.ts";
 import { MAX_CLASS_STUDENTS } from "../rooms.ts";
 import type { MatchCandidate } from "./people.ts";
-import { gradeDecisionField } from "./staff-add.ts";
+import { gradeDecisionField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 import type { HolidayAddPreview, HolidayRemovalPreview } from "../db/holidays.ts";
 
@@ -358,6 +358,7 @@ export const enrollmentCreateSchema = z.object({
   studentProfileId: recordId,
   /** Y8 — the answer to the grade warning, once staff have seen it. */
   gradeDecision: gradeDecisionField,
+  moveClassIds: moveClassIdsField,
   /** Y8 — where the Enrol was pressed (the audit row's `source`). */
   source: z.enum(["class", "student"]).default("class"),
 });

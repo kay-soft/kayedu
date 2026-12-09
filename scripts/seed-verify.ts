@@ -98,12 +98,14 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
+  DEV_Z_LATE_JOINER,
   EXPIRED_WORKSPACE,
   PREMIUM_WORKSPACE,
   seedAccounts,
   type StaffRole,
 } from "../prisma/seed-data/plan.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
+import { sessionStartsAt } from "../lib/expected-at.ts";
 import { isPremium } from "../lib/auth/premium.ts";
 import { ASSISTANT_PERMISSIONS, detectPreset, sortPermissions } from "../lib/assistant-catalog.ts";
 import { assistantNavItems } from "../lib/assistant-nav.ts";
@@ -927,6 +929,52 @@ async function main() {
       "Downtown: exactly one student who is Secondary 1 here and Secondary 2 on their account, in Arabic · Secondary 1 and not in Physics · Secondary 3",
       warned.length === 1 && isIn("Arabic", "Secondary 1") && !isIn("Physics", "Secondary 3"),
       warned.map((row) => row.studentCode).join(", ") || "missing",
+    );
+  }
+
+  // ── Z4 ────────────────────────────────────────────────────────────────────
+  console.log("  Z4 — the late joiner (expected only from the day they joined)");
+  {
+    const classRow = await prisma.classGroup.findFirst({
+      where: {
+        center: { slug: Y_DOWNTOWN },
+        subject: { nameEn: "English" },
+        grade: { nameEn: DEV_Z_LATE_JOINER.grade },
+      },
+      select: { id: true },
+    });
+    const enrolments = classRow
+      ? await prisma.enrollment.findMany({ where: { classGroupId: classRow.id, status: "ACTIVE" }, orderBy: { activeSince: "asc" } })
+      : [];
+    const earliest = enrolments[0]?.activeSince.getTime() ?? 0;
+    // Enrolments some later fixture made through a real writer start at seed time (now); the joiner's is weeks back.
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const late = enrolments.filter((row) => row.activeSince.getTime() > earliest && row.activeSince.getTime() < weekAgo);
+    const joiner = late[0];
+    const closed = classRow && joiner
+      ? await prisma.session.findMany({
+          where: { classGroupId: classRow.id, closedAt: { not: null }, status: "COMPLETED" },
+          select: { id: true, date: true, startTime: true, timezone: true },
+        })
+      : [];
+    const startOf = (session: (typeof closed)[number]) => sessionStartsAt(session, session.timezone ?? "Africa/Cairo");
+    const before = joiner ? closed.filter((session) => startOf(session).getTime() < joiner.activeSince.getTime()) : [];
+    const after = joiner ? closed.filter((session) => startOf(session).getTime() >= joiner.activeSince.getTime()) : [];
+    const rowsBefore = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: before.map((s) => s.id) } } })
+      : -1;
+    const rowsAfter = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: after.map((s) => s.id) } } })
+      : -1;
+    check(
+      `Downtown English · ${DEV_Z_LATE_JOINER.grade}: exactly one student joined ${DEV_Z_LATE_JOINER.joinedAfterDays} days into the history (activeSince after the class's first closed sessions)`,
+      late.length === 1 && before.length > 0 && after.length > 0,
+      JSON.stringify({ late: late.length, before: before.length, after: after.length }),
+    );
+    check(
+      "…no roster row (no Absent, no check-in) on the sessions before they joined; one on every closed session after",
+      rowsBefore === 0 && rowsAfter === after.length,
+      JSON.stringify({ rowsBefore, rowsAfter, after: after.length }),
     );
   }
 
