@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarSearch, ChevronDown } from "lucide-react";
+import { CalendarClock, CalendarSearch } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { TeacherSessionFilters } from "@/app/[locale]/(teacher)/teacher/sessions/session-filters";
@@ -12,6 +12,7 @@ import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { StatCard } from "@/components/shared/stat-card";
+import { RequestDialog } from "@/components/teacher/request-dialog";
 import { StatGrid } from "@/components/shared/stat-grid";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -224,7 +225,25 @@ export default async function TeacherSessionsPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("title")} description={t("subtitle", { count: total })} />
+      {/* Z3 (D-Z03 item 6): a request is occasional — a header button opens the form in a dialog. */}
+      <PageHeader
+        title={t("title")}
+        description={t("subtitle", { count: total })}
+        action={
+          requestOptions.length > 0 ? (
+            <RequestDialog
+              label={t("request.button")}
+              title={t("request.title")}
+              description={t("request.description")}
+              cancelLabel={tCommon("cancel")}
+            >
+              {({ close, sent }) => (
+                <SessionRequestForm branches={requestOptions} contact={contact} onCancel={close} onSent={sent} />
+              )}
+            </RequestDialog>
+          ) : undefined
+        }
+      />
 
       <StatGrid count={2}>
         <StatCard
@@ -238,29 +257,6 @@ export default async function TeacherSessionsPage({
           icon={<CalendarClock className="size-4" />}
         />
       </StatGrid>
-
-      {/* A request is occasional; the list is what a teacher came for. The
-          form is a disclosure, closed until asked for (DES, docs/04 §14.9) —
-          it had sat fully open above the list. */}
-      {requestOptions.length > 0 ? (
-        <Card className="gap-0 py-0">
-          <details className="group">
-            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-ring md:px-5 [&::-webkit-details-marker]:hidden">
-              <span className="flex min-w-0 flex-col">
-                <span className="text-base font-semibold text-text-primary">{t("request.title")}</span>
-                <span className="text-sm text-text-secondary">{t("request.description")}</span>
-              </span>
-              <ChevronDown
-                className="size-5 shrink-0 text-text-secondary transition-transform duration-(--motion-base) group-open:rotate-180"
-                aria-hidden
-              />
-            </summary>
-            <div className="border-t border-border px-4 py-4 md:px-5">
-              <SessionRequestForm branches={requestOptions} contact={contact} />
-            </div>
-          </details>
-        </Card>
-      ) : null}
 
       <Card>
         <CardHeader>

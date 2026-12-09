@@ -293,10 +293,9 @@ function HolidaysBody({ holidays, todayIso }: { holidays: HolidayRow[]; todayIso
         <SlotConflictNotice
           idPrefix="holiday-restore"
           conflicts={step.conflicts}
-          policy={preview.policy}
           confirmed={confirmed}
           onConfirmedChange={setConfirmed}
-          labels={{ confirm: t("restoreConfirm"), denyHint: t("restoreDenyHint") }}
+          labels={{ confirm: t("restoreConfirm") }}
         />
         {preview.keptOther > 0 ? (
           <FormMessage tone="info">{t("keptOther", { count: preview.keptOther })}</FormMessage>

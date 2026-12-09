@@ -444,11 +444,11 @@ async function main() {
     { date: rescheduleDate, startTime: "16:00", endTime: "17:00" },
     "DENY",
     "en",
-    { now: LIFECYCLE_NOW, confirmConflicts: true },
+    { now: LIFECYCLE_NOW, confirmConflicts: false },
   );
   check(
-    "A target free at 16:00 but with the room busy from 16:30 (inside the 16:00–17:00 window) is refused under DENY",
-    !denyResult.ok && denyResult.error === "conflict",
+    "A target free at 16:00 but with the room busy from 16:30 (inside the 16:00–17:00 window) is refused until confirmed (Z3: a DENY policy reads as WARN)",
+    !denyResult.ok && denyResult.error === "conflictsNeedConfirmation",
     JSON.stringify(denyResult),
   );
 

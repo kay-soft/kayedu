@@ -386,13 +386,10 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     await expect(options).toHaveCount(4);
     for (let option = 0; option < 4; option += 1) await options.nth(option).fill(`Option ${option + 1}`);
     await card.getByRole("radio").first().check();
-    await assistantPage.getByRole("button", { name: msg("TeacherAssessments.builder.save"), exact: true }).click();
+    // Z3 (D-Z03 item 5): the builder's primary button validates, saves and publishes in one action.
+    await assistantPage.getByRole("button", { name: msg("TeacherAssessments.builder.publish"), exact: true }).click();
     await assistantPage.waitForURL(new RegExp(`/assistant/${teacher.id}/assessments/[0-9a-f-]{36}`));
     const assessmentId = /assessments\/([0-9a-f-]{36})/.exec(assistantPage.url())![1];
-    const publish = assistantPage.getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true });
-    await expect(publish).toBeEnabled();
-    await publish.click();
-    await openDialog(assistantPage).getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true }).click();
     await expect(assistantPage.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toBeVisible();
 
     const row = await db.assessment.findUniqueOrThrow({ where: { id: assessmentId }, select: { status: true, teacherMembershipId: true, createdByUserId: true } });

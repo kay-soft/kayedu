@@ -112,14 +112,11 @@ test("@write a teacher publishes an exam, a student takes it, and no correct ans
       for (let option = 0; option < 4; option += 1) await options.nth(option).fill(`Option ${option + 1}`);
       await card.getByRole("radio").first().check();
     }
-    await teacherPage.getByRole("button", { name: msg("TeacherAssessments.builder.save"), exact: true }).click();
+    // Z3 (D-Z03 item 5): the builder's primary button validates, saves and publishes in one action.
+    await teacherPage.getByRole("button", { name: msg("TeacherAssessments.builder.publish"), exact: true }).click();
     await teacherPage.waitForURL(/\/teacher\/assessments\/[0-9a-f-]{36}/);
     const assessmentId = /assessments\/([0-9a-f-]{36})/.exec(teacherPage.url())![1];
 
-    const publish = teacherPage.getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true });
-    await expect(publish).toBeEnabled();
-    await publish.click();
-    await openDialog(teacherPage).getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true }).click();
     await expect(teacherPage.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toBeVisible();
 
     // ── W3b: the bell rises, the panel opens it, the calendar shows it ─────
@@ -274,7 +271,8 @@ test("@write reveal: the score, the correct answers and the window decide what a
     const bodies: string[] = [];
     watchResponses(page, bodies);
     const submitted = page.getByRole("paragraph").filter({ hasText: new RegExp(`^${msg("StudentAssessments.result.submitted")}$`) });
-    const score = page.locator("p.text-2xl");
+    // Z3 (D-Z03 item 7): the score is the percentage first, large, with the points under it.
+    const score = page.locator("[data-score-display]");
     const correctLabel = page.getByText(msg("StudentAssessments.reveal.correct"), { exact: true });
 
     // 1. showScore on, showCorrectAnswers off: the score, and no correctness.
@@ -393,7 +391,7 @@ test("@write other roles cannot open a student's assessment, and a student canno
     await expectNothing(await as("receptionist"), `/student/assessments/${exam.id}`, start);
 
     // A student opening the teacher's builder and viewer.
-    const save = msg("TeacherAssessments.builder.save");
+    const save = msg("TeacherAssessments.builder.saveDraft");
     await expectNothing(student, `/teacher/assessments/${exam.id}`, save, "/teacher/centers");
     await expectNothing(
       student,
@@ -494,7 +492,7 @@ test("@write W9: a Co-teacher assistant creates a homework in the teacher's work
     await expectHealthy(page, appLocale);
     await page.locator("#assessment-title").fill(title);
     await fillBuilderQuestions(page, msg, ["Homework question"]);
-    await page.getByRole("button", { name: msg("TeacherAssessments.builder.save"), exact: true }).click();
+    await page.getByRole("button", { name: msg("TeacherAssessments.builder.saveDraft"), exact: true }).click();
     await page.waitForURL(new RegExp(`/assistant/${teacherRow.id}/assessments/[0-9a-f-]{36}`));
     await expectHealthy(page, appLocale);
     await expect(page.getByText(msg("TeacherAssessments.privateTag"), { exact: true }).first()).toBeVisible();

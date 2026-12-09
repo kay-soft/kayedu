@@ -562,7 +562,7 @@ async function main() {
     JSON.stringify(conflictsForC),
   );
 
-  // ── 5. Generation-time conflicts + DENY policy ───────────────────────────
+  // ── 5. Generation-time conflicts (Z3: a stray DENY row reads as WARN) ────
   // classA's own sessions must actually exist in the database for the
   // conflict check below to have something to collide with.
   const classARegen = await materialize(centerA.id, classA.id);
@@ -600,8 +600,8 @@ async function main() {
     data: { scheduleConflictPolicy: "WARN" },
   });
   check(
-    "Under DENY, the conflicting occurrence is skipped but still reported",
-    denyRun.created === 0 && denyRun.conflicts.length > 0,
+    "Z3: a DENY row behaves as WARN — the conflicting occurrence is still created (confirmed) and reported",
+    denyRun.created === 6 && denyRun.conflicts.length > 0,
     JSON.stringify(denyRun),
   );
 
@@ -799,11 +799,11 @@ async function main() {
     { date: conflictDate, startTime: "14:15", endTime: "15:15" },
     "DENY",
     "en",
-    { now: LIFECYCLE_NOW, confirmConflicts: true },
+    { now: LIFECYCLE_NOW, confirmConflicts: false },
   );
   check(
-    "Under DENY, rescheduling into a teacher conflict is refused",
-    !rescheduleIntoDenyConflict.ok && rescheduleIntoDenyConflict.error === "conflict",
+    "Z3: a DENY policy behaves as WARN — rescheduling into a teacher conflict is refused until confirmed",
+    !rescheduleIntoDenyConflict.ok && rescheduleIntoDenyConflict.error === "conflictsNeedConfirmation",
     JSON.stringify(rescheduleIntoDenyConflict),
   );
 

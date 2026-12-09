@@ -83,7 +83,7 @@ export function BranchSwitcher({
     <Popover>
       <PopoverTrigger
         className={cn(
-          "group flex h-11 max-w-[14rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2",
+          "group flex min-h-11 max-w-[18rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
           "text-sm font-medium text-text-primary transition-ui outline-none",
           "hover:border-border hover:bg-surface-hover active:bg-surface-active",
           "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
@@ -109,10 +109,15 @@ export function BranchSwitcher({
           <span className="truncate text-[11px] leading-tight font-medium text-text-muted">
             {activeRollup ? t("wholeManagementLabel") : t("branchLabel")}
           </span>
-          <span className="truncate text-sm leading-tight">
+          <span
+            title={activeRollup ? activeRollup.organizationName : activeName}
+            className={cn("text-sm leading-tight", FULL_NAME)}
+          >
             {activeRollup ? activeRollup.organizationName : activeName}
           </span>
         </span>
+        {/* Below sm only the mark shows; the button still says what it holds. */}
+        <span className="sr-only sm:hidden">{activeRollup ? activeRollup.organizationName : activeName}</span>
         <ChevronDown
           className="size-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-fast)] group-data-[popup-open]:rotate-180"
           aria-hidden
@@ -149,7 +154,7 @@ export function BranchSwitcher({
                     <Layers className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">
+                    <span className={cn("block text-sm font-medium", FULL_NAME)}>
                       {t("wholeManagement", {
                         organization: group.organizationName,
                       })}
@@ -191,7 +196,7 @@ export function BranchSwitcher({
                 themeColor={branch.themeColor}
                 size="sm"
               />
-              <span className="min-w-0 flex-1 truncate text-sm">
+              <span title={branch.name} className={cn("min-w-0 flex-1 text-sm", FULL_NAME)}>
                 {branch.name}
               </span>
               {/* The slot is reserved whether or not this is the active
@@ -209,8 +214,15 @@ export function BranchSwitcher({
   );
 }
 
+/**
+ * A branch's name in full (Z3, D-Z03 item 2): it wraps — never an ellipsis —
+ * and is cut with one (and a tooltip, `title`) only on a screen narrower than
+ * 375px, the floor.
+ */
+const FULL_NAME = "min-w-0 [overflow-wrap:anywhere] max-[374px]:truncate";
+
 const TRIGGER = cn(
-  "group flex h-11 max-w-[14rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2",
+  "group flex min-h-11 max-w-[18rem] min-w-0 items-center gap-2 rounded-lg border border-transparent px-2 py-0.5",
   "text-sm font-medium text-text-primary transition-ui outline-none",
   "hover:border-border hover:bg-surface-hover active:bg-surface-active",
   "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
@@ -254,7 +266,9 @@ function TeacherSwitcher({
         )}
         <span className="hidden min-w-0 flex-col text-start sm:flex">
           <span className="truncate text-[11px] leading-tight font-medium text-text-muted">{t("branchLabel")}</span>
-          <span className="truncate text-sm leading-tight">{all ? t("allBranches") : activeName}</span>
+          <span title={all ? t("allBranches") : activeName} className={cn("text-sm leading-tight", FULL_NAME)}>
+            {all ? t("allBranches") : activeName}
+          </span>
         </span>
         {/* Below sm the label is hidden; the button still says what it holds. */}
         <span className="sr-only sm:hidden">{all ? t("allBranches") : activeName}</span>
@@ -292,7 +306,7 @@ function TeacherSwitcher({
             <NextPathInput />
             <button type="submit" aria-current={activeId === branch.id ? true : undefined} className={ROW}>
               <BrandAvatar name={branch.name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-sm">{branch.name}</span>
+              <span title={branch.name} className={cn("min-w-0 flex-1 text-sm", FULL_NAME)}>{branch.name}</span>
               <span className="flex size-4 shrink-0 items-center justify-center">
                 {activeId === branch.id ? <Check className="size-4" aria-hidden /> : null}
               </span>

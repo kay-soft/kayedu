@@ -16,6 +16,7 @@ import { isPairOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
+import { CONFLICT_POLICY } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
 import { approvalIdSchema, declineRequestSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
 import { classGroupSchema, classSlotsSchema, type ClassActionState } from "@/lib/validation/classes";
@@ -154,9 +155,9 @@ export async function approveClassRequestAction(
   if (!result.ok) {
     if ("conflicts" in result) {
       return {
-        error: result.error === "conflict" ? "scheduleConflict" : "conflictsNeedConfirmation",
+        error: "conflictsNeedConfirmation",
         conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
-        conflictPolicy: result.error === "conflict" ? "DENY" : "WARN",
+        conflictPolicy: "WARN",
       };
     }
     return classFieldError(result.error);
@@ -189,7 +190,7 @@ export async function approveSessionRequestAction(
   const raw = Object.fromEntries(formData);
   const request = approvalIdSchema.safeParse({ locale: raw.locale, id: raw.requestId });
   if (!request.success) return { error: "notFound" };
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const withPlaceholders = { ...raw, teacherId: FROM_REQUEST, classGroupId: FROM_REQUEST };
 
   let approved: Awaited<ReturnType<typeof approveSessionRequest>>;
@@ -326,7 +327,7 @@ export async function approveRescheduleRequestAction(
   const parsed = rescheduleSessionSchema.safeParse({ ...raw, sessionId: FROM_REQUEST });
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, date, startTime, endTime, roomId, extraRoomIds, confirmConflicts } = parsed.data;
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
 
   const result = await approveRescheduleRequest(
     prisma,

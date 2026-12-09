@@ -60,6 +60,11 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await page.goto(`/${locale}/sessions`);
   await page.getByRole("button", { name: tr("Sessions.newSession.button"), exact: true }).click();
   const dialog = openDialog(page);
+  // Z3 (D-Z03 item 3): in "For a class" the Teacher field comes before the Class field.
+  if (await dialog.locator("#new-session-class").count()) {
+    const order = await dialog.locator("#new-session-teacher, #new-session-class").evaluateAll((nodes) => nodes.map((node) => node.id));
+    expect(order[0]).toBe("new-session-teacher");
+  }
   await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
   // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
@@ -72,7 +77,7 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await dialog.getByLabel(tr("Sessions.newSession.endTime"), { exact: true }).press("Tab");
   await choose(dialog, tr("RoomSets.room"), /.+/);
   await dialog.getByLabel(tr("Classes.fields.price"), { exact: true }).fill("150");
-  // A WARN-policy double-booking needs the explicit tick (R3); DENY would refuse.
+  // A double-booking needs the explicit tick (R3) — every branch warns since Z3.
   await submitConfirmingConflicts(dialog, locale, tr("Sessions.newSession.submit"));
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
   await expectHealthy(page, locale);

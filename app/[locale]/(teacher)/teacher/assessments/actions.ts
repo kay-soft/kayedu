@@ -10,11 +10,13 @@ import {
   findOwnClassForExam,
   findOwnSessionForHomework,
   findTeacherAssessment,
+  publishAssessment,
   resolveAssessmentTeacher,
   saveAssessmentDraft,
   sessionZone,
   type AssessmentWriteResult,
 } from "@/lib/db/assessments";
+import { publishBlocker } from "@/lib/assessments";
 import { prisma } from "@/lib/db/client";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -54,7 +56,12 @@ function revalidateAssessmentPages(
   if (ids.sessionId) revalidatePath(`/${locale}${ROUTES.teacherSession(ids.sessionId)}`);
 }
 
-/** "Save draft" — creates the draft on its first save, then updates it. */
+/**
+ * The builder's one write: "Save as draft" creates the draft on its first save,
+ * then updates it; "Publish" (Z3, D-Z03 item 5) does the same and then publishes
+ * it — the publish checks run first, so a draft that could not be published is
+ * not written, and the publish itself is `publishAssessment` unchanged.
+ */
 export async function saveAssessmentAction(
   _state: AssessmentActionState,
   formData: FormData,
@@ -63,7 +70,7 @@ export async function saveAssessmentAction(
   // malformed post is answered as "not found", never as an invisible field error.
   const parsed = assessmentFormSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "notFound" };
-  const { locale, centerId, assessmentId, type, classGroupId, sessionId } = parsed.data;
+  const { locale, centerId, assessmentId, type, classGroupId, sessionId, intent } = parsed.data;
 
   // W9 (D-W42 item 1): a branch of the actor's, or a PERSONAL workspace they own — never trusted.
   const ctx = (await teacherBranchContext(centerId)) ?? (await getWorkspaceContext(centerId));
@@ -83,10 +90,12 @@ export async function saveAssessmentAction(
   // Times are typed in the session's frozen timezone, else the branch's (D-14).
   const branchZone = centreTimeZone(ctx.settings);
   let zone = branchZone;
+  let rowType = type;
   let target: { classGroupId: string | null; sessionId: string | null };
   if (assessmentId) {
     const current = await findTeacherAssessment(prisma, teacher, assessmentId);
     if (!current) return { error: "notFound" };
+    rowType = current.type;
     if (current.session) zone = sessionZone(current.session, branchZone);
     target = { classGroupId: current.classGroupId, sessionId: current.sessionId };
   } else if (type === "HOMEWORK") {
@@ -105,11 +114,25 @@ export async function saveAssessmentAction(
     return { error: "invalid", fieldErrors: Object.fromEntries(badFields.map((field) => [field, "badTime"])) };
   }
 
+  const publishing = intent === "publish";
+  if (publishing) {
+    const blocker = publishBlocker(rowType, draft, new Date());
+    if (blocker) return blocker.error === "invalid" ? { error: "invalid", draftErrors: blocker.errors } : { error: blocker.error };
+  }
+
   const actor = { userId: ctx.user.id };
+  const workspace = ctx.center.kind === "PERSONAL";
   if (assessmentId) {
     const result = await saveAssessmentDraft(prisma, actor, teacher, assessmentId, draft);
     if (!result.ok) return refusal(result);
-    revalidateAssessmentPages(locale, { assessmentId, ...target, workspace: ctx.center.kind === "PERSONAL" });
+    if (publishing) {
+      const published = await publishAssessment(prisma, actor, teacher, assessmentId, new Date());
+      revalidateAssessmentPages(locale, { assessmentId, ...target, workspace });
+      // The draft is saved either way; a refusal here names why it stayed a draft.
+      if (!published.ok) return { error: published.error, savedAt: Date.now() };
+      return { status: "published", savedAt: Date.now() };
+    }
+    revalidateAssessmentPages(locale, { assessmentId, ...target, workspace });
     return { status: "saved", savedAt: Date.now() };
   }
 
@@ -118,7 +141,9 @@ export async function saveAssessmentAction(
       ? await createAssessment(prisma, actor, teacher, { type, sessionId: target.sessionId!, draft })
       : await createAssessment(prisma, actor, teacher, { type, classGroupId: target.classGroupId!, draft });
   if (!result.ok) return refusal(result);
-  revalidateAssessmentPages(locale, { assessmentId: result.id, ...target, workspace: ctx.center.kind === "PERSONAL" });
+  // A publish that is refused after the create leaves the saved draft; its page says what is left.
+  if (publishing) await publishAssessment(prisma, actor, teacher, result.id, new Date());
+  revalidateAssessmentPages(locale, { assessmentId: result.id, ...target, workspace });
   redirect({ href: ROUTES.teacherAssessment(result.id), locale });
   return { status: "saved", savedAt: Date.now() };
 }

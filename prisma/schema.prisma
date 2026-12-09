@@ -726,7 +726,9 @@ model CenterSettings {
   timezone                 String         @default("Africa/Cairo")
   // Teacher/room double-booking (docs/02-architecture.md §11): WARN refuses
   // the write with the conflict list until it is explicitly confirmed (R3,
-  // then saved and audited); DENY refuses it outright.
+  // then saved and audited). Z3 (D-Z03): every branch warns — nothing reads
+  // this column any more (a DENY row behaves as WARN); the column and enum
+  // stay (additive-only), and the Z3 migration set every row to WARN.
   scheduleConflictPolicy   ConflictPolicy @default(WARN)
   // A teacher's deadline to edit their own session description, in hours
   // after the session date (M10, closing the gap flagged at M5/M7). Null =

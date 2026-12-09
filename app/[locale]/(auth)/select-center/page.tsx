@@ -15,7 +15,7 @@ import { ForgetStaleExperience } from "@/components/shell/forget-stale-experienc
 import { WorkspaceInvitationCard } from "@/components/shell/workspace-invitation-card";
 import { Badge } from "@/components/ui/badge";
 import { getActiveCenterId, getLastExperienceCookie } from "@/lib/auth/active-center";
-import { resolveLastExperience, type ExperienceEntry } from "@/lib/auth/experiences";
+import { offersPrivateClassJoin, resolveLastExperience, type ExperienceEntry } from "@/lib/auth/experiences";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getUserCenterRelations, listExperiences } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
@@ -251,17 +251,20 @@ export default async function SelectCenterPage({
             ),
           )}
 
-          {/* W10 (D-W43): a teacher's share code links a private class — every account. */}
-          <a href={`/${locale}${ROUTES.workspaceJoin}`} className={cn(CHOICE_CARD, CHOICE_IDLE)}>
-            <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
-              <GraduationCap className="size-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">{t("joinPrivateClass")}</span>
-              <span className="block text-xs text-text-secondary">{t("joinPrivateClassHint")}</span>
-            </span>
-            <ChoiceMark selected={false} />
-          </a>
+          {/* W10 (D-W43), Z3 (D-Z03 item 1): a teacher's share code links a private
+              class — offered to students and parents only; the route stays open by link. */}
+          {offersPrivateClassJoin(experiences, user!.signupIntent === "STUDENT") ? (
+            <a href={`/${locale}${ROUTES.workspaceJoin}`} className={cn(CHOICE_CARD, CHOICE_IDLE)}>
+              <span aria-hidden className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand/10 text-brand">
+                <GraduationCap className="size-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">{t("joinPrivateClass")}</span>
+                <span className="block text-xs text-text-secondary">{t("joinPrivateClassHint")}</span>
+              </span>
+              <ChoiceMark selected={false} />
+            </a>
+          ) : null}
         </div>
       </AuthCard>
 

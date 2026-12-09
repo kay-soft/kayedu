@@ -1021,14 +1021,11 @@ test("@write workspace assessments: the owner builds and publishes an exam for a
     await page.locator("#windowEnd-time").fill("23:00");
     await page.locator("#windowEnd-time").press("Tab");
     await fillBuilderQuestions(page, msg, ["First question", "Second question"]);
-    await page.getByRole("button", { name: msg("TeacherAssessments.builder.save"), exact: true }).click();
+    // Z3 (D-Z03 item 5): the builder's primary button validates, saves and publishes in one action.
+    await page.getByRole("button", { name: msg("TeacherAssessments.builder.publish"), exact: true }).click();
     await page.waitForURL(/\/teacher\/assessments\/[0-9a-f-]{36}/);
     const assessmentId = /assessments\/([0-9a-f-]{36})/.exec(page.url())![1];
     await expect(page.getByText(msg("TeacherAssessments.privateTag"), { exact: true }).first()).toBeVisible();
-    const publish = page.getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true });
-    await expect(publish).toBeEnabled();
-    await publish.click();
-    await openDialog(page).getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true }).click();
     await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toBeVisible();
     const stored = await db.assessment.findUniqueOrThrow({ where: { id: assessmentId } });
     expect(stored.centerId, "the exam lives in the workspace").toBe(workspaceId);

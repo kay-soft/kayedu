@@ -807,7 +807,7 @@ async function main() {
   check("None of them wrote anything", (await snapshot(A)) === beforePerm);
 
   // ── 8. Conflicts: DENY refuses, WARN needs the confirmation ───────────────
-  console.log("\n8. Conflicts keep R3/R4's contract — DENY refuses everything, WARN refuses until confirmed");
+  console.log("\n8. Conflicts keep R3/R4's contract — Z3 - a stray DENY row behaves as WARN; refused until confirmed");
   const clash: ClassSlot[] = [{ dayOfWeek: 1, startTime: "17:00", endTime: "19:00" }];
   const preview = await previewNewClassSessions(prisma, A, { teacherId: null, roomId: roomA1.id, extraRoomIds: [], startDate: START, endDate: END, slots: clash }, { now: NOW, locale: "en" });
   check("The live preview lists the clash with Room 1's Monday classes (new teacher: rooms only)", preview.conflicts.length > 0 && preview.conflicts.every((c) => c.type === "room"), `${preview.conflicts.length}`);
@@ -870,10 +870,12 @@ async function main() {
 
   await prisma.centerSettings.update({ where: { centerId: A }, data: { scheduleConflictPolicy: "DENY" } });
   const beforeDeny = await snapshot(A);
-  const denied = await createClassWithNewTeacher(prisma, A, newTeacherInput("deny", `${PHONE_PREFIX}3001`, roomA1.id, clash), withTeacherOptions(actor.id, true));
+  // Z3 (D-Z03 item 4): a DENY row is never read — it behaves as WARN, so the request is
+  // refused with the list until the double-booking is confirmed, and nothing is written.
+  const denied = await createClassWithNewTeacher(prisma, A, newTeacherInput("deny", `${PHONE_PREFIX}3001`, roomA1.id, clash), withTeacherOptions(actor.id, false));
   check(
-    "DENY refuses even a confirmed request, with the conflict list",
-    !denied.ok && denied.part === "class" && denied.error === "conflict" && "conflicts" in denied && denied.conflicts.length > 0,
+    "Z3: a DENY row behaves as WARN — an unconfirmed request is refused with the conflict list",
+    !denied.ok && denied.part === "class" && denied.error === "conflictsNeedConfirmation" && "conflicts" in denied && denied.conflicts.length > 0,
     JSON.stringify(denied).slice(0, 200),
   );
   check("…and NOTHING is written — no teacher, membership, user, class, session or audit row", (await snapshot(A)) === beforeDeny && (await prisma.user.count({ where: { phone: `${PHONE_PREFIX}3001` } })) === 0);

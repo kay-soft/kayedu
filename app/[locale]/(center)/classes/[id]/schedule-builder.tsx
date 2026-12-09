@@ -220,7 +220,6 @@ function ScheduleRow({
         <SlotConflictNotice
           idPrefix={`slot-${slot.id}`}
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
@@ -349,7 +348,6 @@ function AddSlotForm({ classGroupId, busyByDay }: { classGroupId: string; busyBy
         <SlotConflictNotice
           idPrefix={`slot-new-${classGroupId}`}
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

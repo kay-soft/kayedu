@@ -72,6 +72,11 @@ function worst(tones: Tone[]): Tone {
  * clash are tinted — red "taken", amber "clashes on N dates" — with a dot, an
  * accessible name that says so, and a legend under the columns. Picking one
  * is still allowed: the form's conflict notice and the server decide.
+ *
+ * **A picked busy time marks the field too (Z3, D-Z03 item 4)** — not only the
+ * open popover: the field takes the same red (taken) or amber (some dates)
+ * tint, a dot beside the clock, and a one-line caption under it, so the mark
+ * is never colour alone and is still there once the popover is closed.
  */
 export function TimePicker({
   id,
@@ -180,6 +185,7 @@ export function TimePicker({
   }
 
   const invalid = ariaInvalid || parseError !== null;
+  const toneId = React.useId();
 
   // Busy marks (Y5): a row's tone at the time it would pick.
   const marks = busy && busy.length > 0 ? busy : null;
@@ -200,6 +206,8 @@ export function TimePicker({
       ? text
       : `${text}, ${tone.tone === "taken" ? t("taken") : t("someDates", { count: tone.dates })}`;
   const rowClass = (tone: Tone) => cn(ROW, tone ? ROW_TONE[tone.tone] : null);
+  // Z3: the field itself carries the chosen time's mark (never over a parse error).
+  const fieldTone: Tone = parseError === null ? chosenTone : null;
   const dot = (tone: Tone) =>
     tone ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT_TONE[tone.tone])} /> : null;
   // Enter on a row commits the pick and closes the popover (Y5).
@@ -228,7 +236,7 @@ export function TimePicker({
           value={text}
           placeholder={placeholder ?? t("placeholder")}
           aria-invalid={invalid ? true : undefined}
-          aria-describedby={parseError ? errorId : undefined}
+          aria-describedby={parseError ? errorId : fieldTone ? toneId : undefined}
           onChange={(event) => setText(event.currentTarget.value)}
           onBlur={commitText}
           onKeyDown={(event) => {
@@ -244,8 +252,20 @@ export function TimePicker({
             "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
             "disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
             "aria-invalid:border-danger aria-invalid:ring-3 aria-invalid:ring-danger/20",
+            fieldTone && "pe-14",
+            fieldTone?.tone === "taken" && "border-danger bg-danger-bg text-danger-fg hover:border-danger",
+            fieldTone?.tone === "someDates" && "border-warning bg-warning-bg text-warning-fg hover:border-warning",
           )}
         />
+        {fieldTone ? (
+          <span
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute end-11 top-1/2 size-2 -translate-y-1/2 rounded-full md:dense:end-10",
+              DOT_TONE[fieldTone.tone],
+            )}
+          />
+        ) : null}
         <Popover open={open} onOpenChange={onOpenChange}>
           <PopoverTrigger
             disabled={disabled}
@@ -339,6 +359,13 @@ export function TimePicker({
       {parseError ? (
         <p id={errorId} role="alert" className="text-xs text-danger-fg">
           {parseError === "outOfRange" ? t("outOfRange") : t("invalid")}
+        </p>
+      ) : fieldTone ? (
+        <p
+          id={toneId}
+          className={cn("text-xs", fieldTone.tone === "taken" ? "text-danger-fg" : "text-warning-fg")}
+        >
+          {fieldTone.tone === "taken" ? t("fieldTaken") : t("fieldSomeDates", { count: fieldTone.dates })}
         </p>
       ) : null}
     </div>

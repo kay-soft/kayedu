@@ -8,6 +8,7 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 |---|---|---|---|
 | Z1 | Every page failed on Vercel; the Next.js advisory; production errors in the log | done (`check:security` on staging not completed cleanly — network; to re-run once) | — |
 | Z2 | Every stored image in Cloudinary, private | done (`check:cloudinary` 16/16 on `kayedu/dev`; `check:security` on staging 81/81) | — |
+| Z3 | Eight small fixes from testing (private-class entry, branch name, New session order, conflicts always warn, Publish first, request dialogs, score percentage) | done (tsc + eslint + prisma validate; gates and specs edited, not run) | `20261209100000_z3_conflicts_always_warn` |
 
 ## Log template (append one section per prompt)
 
@@ -104,3 +105,42 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
   - `MEDIA_UPLOADS_ENABLED` is still empty in `.env` and `.env.staging` — set it (and redeploy Vercel with it and the three variables).
   - Local `npm install` with npm 11.6.2 drops the lockfile's optional `@emnapi` entries (Z1); I re-synced with npm 11.21.3 after adding `cloudinary`. Upgrading your local npm ends this.
 
+---
+
+## Z3 — Eight small fixes from testing
+- Status: done
+- Testing items: 4 (Join a private class), 17 (branch name in the top bar), 18 (New session, teacher first), 19 and 20 (conflicts always warn; the busy-time marks), 22 (publish directly), 25 (request dialogs), 27 (quiz percentage).
+- What changed:
+  - **"Join a private class" only for students and parents.** The hub card and Account → Private classes show only for an account with the Student or Parent (active family link) experience; staff, teachers, assistants and admins no longer see them. `/workspace-join` is unchanged.
+  - **The full branch name in the top bar.** It wraps (a step smaller on a phone) instead of truncating; the branch switcher's trigger and list wrap too. An ellipsis and a tooltip only below 375px.
+  - **New session: Teacher first.** In "For a class", Teacher then Class; picking a teacher narrows the classes to theirs, picking a class fills the teacher, clearing the teacher shows every class.
+  - **Conflicts always warn.** The Warn / Block control and its card are gone from Settings → General; every branch gets the clash list and "I understand". A picked busy time now also marks the time field itself (red / amber tint, a dot and a caption), not only the open picker.
+  - **Publish directly.** The builder's primary button is **Publish** (checks, saves, publishes); **Save as draft** is secondary — for teachers, assistants and workspaces. The draft page's separate Publish card is gone.
+  - **Request a session / Request a class** are header buttons opening the form in a dialog (a full-screen sheet on a phone); a sent request closes it and toasts.
+  - **The score is the percentage first, large** ("70%"), with "7 / 10 points" under it: the student's result and list, the teacher's results rows and an attempt's page.
+- Decisions taken (D-Z03): (1)–(8) in `docs/00` §5.1 "Z-batch". The choices the prompt left open: a brand-new "student" sign-up with no experience still sees the join card (the sign-up value is read only in `lib/auth/tenant.ts` and the hub, the readers `check:account` allows); below `sm` a multi-branch switcher shows only the branch mark (name as its accessible name and tooltip, full in the list); a class picked before a substitute teacher stays in the narrowed list, and Teacher is required only for a one-time session; the policy column is kept but unread (`CONFLICT_POLICY`, `decideConflicts` with no refusing outcome, no `policy` prop on the notice); publish checks run before any write and a publish refused after the save leaves the saved draft; the draft page's Publish card and its two actions were removed (one path; two "Publish" buttons on a page would be ambiguous); `DialogShell` gained `hideFooter`; `ScoreDisplay` / `formatPercent` are the one place a quiz percentage is rounded and written; the teacher's score and percentage columns became one.
+- Migration: `20261209100000_z3_conflicts_always_warn` — applied to staging and dev (data only: `UPDATE "CenterSettings" SET "scheduleConflictPolicy" = 'WARN'`; the read-only `migrate diff` against dev showed no schema change). `npx prisma generate` run.
+- Seed: none
+- Checks run: `npx tsc --noEmit` -> pass; `npx eslint .` -> pass; `npx prisma validate` -> pass; `npm run db:deploy:staging` and `npx prisma migrate deploy` (dev) -> applied. Edited, not run: `check:approvals`, `check:branches`, `check:class-creation`, `check:class-periods`, `check:classes`, `check:enrollment`, `check:one-off-sessions`, `check:rooms`, `check:assessments`; e2e `owner.spec`, `manager.spec`, `teacher.spec`, `assessments.spec`, `assistants.spec`, `workspaces.spec`. Not edited (no assertion touched): `check:design`, `check:workspaces`, `student.spec`.
+- Assertions changed (all within the prompt's OLD -> NEW list, none about money, reveal rules or audit content except as noted):
+  - `check:approvals` — "Under DENY … refused as conflict" -> a DENY policy behaves as WARN: the unconfirmed request is refused as `conflictsNeedConfirmation` (the call now passes `confirmConflicts: false`, so the request stays PENDING for the cross-centre check after it).
+  - `check:branches` — the "conflict policy" copy is no longer asserted (the setting is no longer copied; the fixture no longer sets DENY).
+  - `check:class-creation`, `check:one-off-sessions`, `check:enrollment`, `check:classes` (reschedule), `check:rooms` (request approval, generator, `decideConflicts`) — "DENY refuses even a confirmed request" -> "a DENY row behaves as WARN": the same call without the flag is refused as `conflictsNeedConfirmation` with the list and nothing written; `decideConflicts(…, "DENY", …)` now proceeds or asks. Every "WARN refuses until confirmed" assertion is unchanged.
+  - `check:classes` generator — "Under DENY, the conflicting occurrence is skipped" -> a DENY row behaves as WARN: created (confirmed) and reported (`created === 6`).
+  - `check:class-periods` — DENY class create -> unconfirmed is refused; DENY holiday restore (skip the clashing session) -> unconfirmed is refused, confirmed brings back **both** sessions (`restored === 2`, `keptConflicts === 0`).
+  - `check:assessments` — publish actions: 3 -> 2 (the publish action left `publish-actions.ts`), workspace-fallback count 3 -> 2. Added: `publishBlocker` cases and "the save actions run `publishBlocker` before any write, then `publishAssessment`".
+  - e2e: `owner.spec` (the scheduling card -> no `scheduleConflictPolicy` input), `teacher.spec` (the request card -> the header button opens the dialog), `assessments.spec` / `assistants.spec` / `workspaces.spec` (Save + Publish dialog -> the builder's Publish; Save draft key renamed `saveDraft`; the score locator -> `[data-score-display]`), `manager.spec` (Teacher before Class in New session; comment).
+- Docs changed: `docs/00` (§4.1 item 10, §4.2 items 2 and 4, 4.3 item 1c, §5.1 R3 note, Reservation/conflict lines, acceptance 7, D-Z03), `docs/01` (CenterSettings), `docs/02` §11 (the policy, `decideConflicts`), `docs/03` (Z3), `docs/04` (§5 branch switcher, §11.12 notice, the Settings → General control, §11.14, §11.15 time control and request dialogs, §11.33 builder, §11.35 score, the join card, disclosures), this log.
+- Manual checks (EN and AR; 375px and 1280px):
+  1. Sign in as `manager.downtown`, `teacher.downtown`, `admin`: no "Join a private class" on the hub (if shown) or in Account settings. Sign in as `student.downtown` and `parent.family`: both show it, and it opens `/workspace-join`.
+  2. A branch with a long name, centre shell and teacher shell (one branch and several): the name shows in full (two lines at 375px, a step smaller); open the switcher: the list rows wrap; below 375px (DevTools 340px) an ellipsis and a tooltip.
+  3. Sessions → New session ("For a class"): Teacher is first and optional; pick a teacher — the classes narrow to theirs; clear it — all classes return; pick a class first — the teacher fills in; a one-time session still requires a teacher.
+  4. Settings → General (as owner): no scheduling-conflicts card. A New class / New session / Reschedule that clashes shows the amber list and "I understand"; Save stays disabled until ticked. Pick a busy start time: the field itself turns red (taken) or amber with a dot and caption, with the picker closed.
+  5. Teacher → Exams & homework → New: the primary button is Publish, Save as draft beside it. With the list incomplete, Publish says how many items are left and sends nothing; complete it and Publish lands on the published page. Repeat as an assistant with `assessments.manage` and in a PERSONAL workspace. A draft's page has no separate Publish card.
+  6. Teacher → Sessions → Request a session; Classes → My requests → Request a class: header buttons open dialogs (full-screen sheets at 375px); send one: it closes, a toast says so, and the request is in the list.
+  7. Student → Exams & homework: a finished quiz shows "70%" large with "7 / 10 points" under it (list and result page). Teacher → results: one Score column on desktop, a headline on the cards at 375px; the attempt page leads with it. Arabic shows Arabic digits and "٪".
+- For review:
+  - The draft page lost its confirm-before-publish dialog (it said students are notified); Publish now notifies at once, as decided. Say if you want a confirmation back on the new button.
+  - `ConflictPolicy` and the column are dead weight now (kept for additive-only); a later cleanup migration can drop them.
+  - Below `sm` a multi-branch switcher shows only the branch mark — there is no room beside five controls at 375px; the full name is in its list, tooltip and accessible name.
+  - `messages` still carry `Classes.errors.scheduleConflict` (the `CONFLICT_ERRORS` sets still list the code); nothing produces it any more.

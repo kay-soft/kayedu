@@ -371,7 +371,6 @@ export function NewClassDialogContent({
               <SlotConflictNotice
                 idPrefix="class-create"
                 conflicts={slotConflicts.conflicts}
-                policy={slotConflicts.policy}
                 confirmed={slotConflicts.confirmed}
                 onConfirmedChange={slotConflicts.setConfirmed}
               />

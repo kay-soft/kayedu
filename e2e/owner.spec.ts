@@ -72,11 +72,12 @@ test("a manager is refused the owner-only permissions matrix, by nav and by URL"
   await expect(page).not.toHaveURL(/\/settings\/permissions$/);
 });
 
-test("@write general settings save as they are (conflict policy, late threshold, both windows)", async ({ as, appLocale, msg }) => {
+test("@write general settings save as they are (late threshold, both windows; Z3: no conflict-policy control any more)", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
   await selectBranch(page, appLocale);
   await page.goto(`/${appLocale}/settings`);
-  await expect(page.getByText(msg("Settings.general.schedulingTitle"), { exact: true })).toBeVisible();
+  // Z3 (D-Z03 item 4): conflicts always warn — the scheduling-conflicts card is gone from General.
+  await expect(page.locator(`input[name="scheduleConflictPolicy"]`)).toHaveCount(0);
   await expect(page.getByLabel(msg("Settings.general.lateThreshold"))).toBeVisible();
   // U6: two windows, each with its cap.
   await expect(page.getByLabel(msg("Settings.general.visibilityCenter.label"))).toHaveAttribute("max", "365");

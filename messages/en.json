@@ -61,6 +61,9 @@
     "empty": {
       "noResults": "Nothing matched this filter"
     },
+    "score": {
+      "points": "{scoreText} / {maxText} {max, plural, one {point} other {points}}"
+    },
     "timePicker": {
       "placeholder": "e.g. 4:30 PM",
       "open": "Pick a time",
@@ -74,6 +77,8 @@
       "endAfterStart": "The end time must be after the start time.",
       "taken": "taken",
       "someDates": "clashes on {count, plural, one {# date} other {# dates}}",
+      "fieldTaken": "Already booked",
+      "fieldSomeDates": "Clashes on {count, plural, one {# date} other {# dates}}",
       "chosenTaken": "{time} is taken",
       "chosenSomeDates": "{time} clashes on {count, plural, one {# date} other {# dates}}",
       "legendTaken": "Red: taken in this room or by this teacher",
@@ -1038,7 +1043,6 @@
       "restoreDescription": "Removing the holiday on {date}. These are the sessions it cancelled that are still ahead.",
       "clashes": "Clashes",
       "restoreConfirm": "I understand, restore anyway",
-      "restoreDenyHint": "This branch does not allow double-booking, so the sessions that clash stay cancelled.",
       "keptOther": "{count, plural, one {# session it cancelled can't come back — it changed since, has started, falls in a pause, or its class ended.} other {# sessions it cancelled can't come back — they changed since, have started, fall in a pause, or their class ended.}}",
       "bookingsNotRestored": "Bookings are not restored; students can book again.",
       "restore": "{count, plural, one {Restore # session} other {Restore # sessions}}",
@@ -1200,8 +1204,6 @@
     "choosePrimaryFirst": "Choose a room first.",
     "conflicts": {
       "warnTitle": "This double-books a room or a teacher",
-      "denyTitle": "This branch does not allow double-booking",
-      "denyHint": "Choose another day, time, room or teacher.",
       "roomOnDate": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} on {date}",
       "roomWeekly": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} every {day}",
       "roomPlain": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}",
@@ -1562,6 +1564,8 @@
       "titleField": "Title",
       "titleHint": "What students and staff will see, e.g. \"Exam revision day\". Up to 80 characters.",
       "substituteHint": "Substitute — not the class's usual teacher.",
+      "teacherFirstHint": "Optional — pick a teacher to see only their classes.",
+      "noClassesForTeacher": "This teacher has no active classes at this branch.",
       "date": "Date",
       "dateHint": "Today or later. A time earlier today is fine.",
       "startTime": "Start time",
@@ -2421,16 +2425,10 @@
         "hint": "The by-teacher breakdown and Analytics filtered to one teacher. 1–{max} days."
       },
       "visibilityHint": "A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly. Settlements and the activity log are never limited. A platform admin can also override these.",
-      "schedulingTitle": "Scheduling conflicts",
-      "schedulingDescription": "What happens when a class's sessions, or a single session, would double-book a teacher or a room.",
       "publicListingTitle": "Public listing",
       "publicListingDescription": "Whether people without an account can find this branch on Explore — its name, logo, classes open to new students, their prices and teachers. Contact details and students are never shown.",
       "publicListingLabel": "List this branch on Explore",
       "publicListingHint": "On by default. Turn it off and the branch's public pages disappear at once; signed-in students can still find its classes in Discover.",
-      "conflictPolicyLabel": "When there is a clash",
-      "policyWarn": "Warn",
-      "policyBlock": "Block",
-      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved.",
       "teacherRequestsTitle": "Teacher requests",
       "teacherRequestsDescription": "Who can ask this branch for a new class or session.",
       "teacherRequestsLabel": "Any teacher can send class and session requests",
@@ -2836,6 +2834,7 @@
       "all": "All"
     },
     "request": {
+      "button": "Request a session",
       "title": "Request a new session",
       "description": "An extra session on one of your classes, or a one-time session. The branch reviews it before it's added to the calendar.",
       "class": "Class",
@@ -3001,8 +3000,11 @@
       "noQuestionsHint": "Add your first question below.",
       "maxQuestions": "You've reached the limit of 200 questions.",
       "totalPoints": "{count, plural, one {# point} other {# points}} in total",
-      "save": "Save draft",
+      "saveDraft": "Save as draft",
       "saving": "Saving…",
+      "publish": "Publish",
+      "publishing": "Publishing…",
+      "publishNotReady": "Not ready to publish yet. Finish the Ready to publish list ({count} left).",
       "saved": "Draft saved.",
       "unsaved": "Unsaved changes",
       "unsavedPreview": "Unsaved changes. Preview shows the last saved version.",
@@ -3084,15 +3086,6 @@
       "start": "Start",
       "startDisabled": "Students can start once it's published."
     },
-    "publish": {
-      "sectionTitle": "Publish",
-      "sectionHint": "Publishes the last saved version. Students enrolled in the class can then see it and start it when it opens.",
-      "label": "Publish",
-      "title": "Publish this now?",
-      "body": "Students enrolled in the class will see it and get a notification. You can unpublish until the first student starts. After that the questions are locked, and you can only extend the time.",
-      "notReadyHint": "Finish the Ready to publish list and save your draft first.",
-      "done": "Published."
-    },
     "unpublish": {
       "label": "Back to draft",
       "title": "Unpublish this?",
@@ -3171,7 +3164,6 @@
         "branch": "Branch",
         "status": "Status",
         "score": "Score",
-        "percentage": "Percentage",
         "timeTaken": "Time taken",
         "ended": "How it ended",
         "startedAt": "Started",
@@ -3287,6 +3279,7 @@
       "CANCELLED": "Withdrawn"
     },
     "request": {
+      "button": "Request a class",
       "title": "Request a new class",
       "description": "Everything you'd set for the class — the branch reviews it, sets the rooms and price, and can change anything before it becomes a real class.",
       "subject": "Subject",
@@ -5214,7 +5207,6 @@
     },
     "dueOn": "Due {date}",
     "windowLine": "{start} – {end}",
-    "scoreLine": "{score} / {max} ({percent}%)",
     "windowLabel": "Open",
     "deadlineLabel": "Deadline",
     "durationLabel": "Time limit",

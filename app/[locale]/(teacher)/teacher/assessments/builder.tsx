@@ -68,11 +68,13 @@ function toPayload(state: EditState): AssessmentPayload {
 
 /**
  * The exam / homework builder (W2, docs/04 §11.33). Everything is held in the
- * client until **Save draft** posts it as one `payload` — the server re-reads
+ * client until a button posts it as one `payload` — the server re-reads
  * every limit (lib/assessments.ts `draftErrors`) and the "Ready to publish"
  * list here is the same pure `readiness` it will enforce at publish (W3).
- * A first save creates the draft and lands on its edit page. Leaving with
- * unsaved changes asks the browser to confirm.
+ * **Publish** (the primary button, Z3 D-Z03 item 5) validates, saves and
+ * publishes in one action; **Save as draft** only saves. A first save creates
+ * the row and lands on its page. Leaving with unsaved changes asks the
+ * browser to confirm.
  */
 export function AssessmentBuilder({
   mode,
@@ -111,7 +113,7 @@ export function AssessmentBuilder({
   const tErrors = useTranslations("TeacherAssessments.errors");
   const locale = useLocale();
 
-  const [state, formAction] = useGuardedActionState(
+  const [state, formAction, pending] = useGuardedActionState(
     surface.kind === "assistant" ? assistantSaveAssessmentAction : saveAssessmentAction,
     IDLE_ASSESSMENT_STATE,
   );
@@ -127,6 +129,9 @@ export function AssessmentBuilder({
     setBaseline(posted);
   }
   const dirty = payloadJson !== baseline;
+  // Z3 (D-Z03 item 5): which of the two buttons was pressed, and whether Publish was pressed while the list was incomplete.
+  const [pressed, setPressed] = useState<"publish" | "draft">("publish");
+  const [triedPublish, setTriedPublish] = useState(false);
 
   useEffect(() => {
     if (!dirty) return;
@@ -590,6 +595,11 @@ export function AssessmentBuilder({
                 : t("noChanges")}
           </span>
           {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
+          {triedPublish && !isReady(items) ? (
+            <FormMessage className="text-xs">
+              {t("publishNotReady", { count: items.filter((item) => !item.ok).length })}
+            </FormMessage>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {mode === "edit" && assessmentId ? (
@@ -600,7 +610,34 @@ export function AssessmentBuilder({
               {t("preview")}
             </LinkButton>
           ) : null}
-          <SubmitButton pendingLabel={t("saving")}>{t("save")}</SubmitButton>
+          <SubmitButton
+            name="intent"
+            value="draft"
+            variant="outline"
+            disabled={pending}
+            pending={pending && pressed === "draft"}
+            pendingLabel={t("saving")}
+            onClick={() => setPressed("draft")}
+          >
+            {t("saveDraft")}
+          </SubmitButton>
+          <SubmitButton
+            name="intent"
+            value="publish"
+            disabled={pending}
+            pending={pending && pressed === "publish"}
+            pendingLabel={t("publishing")}
+            onClick={(event) => {
+              setPressed("publish");
+              // The same list the server enforces: nothing is sent until it is done.
+              if (!isReady(items)) {
+                event.preventDefault();
+                setTriedPublish(true);
+              }
+            }}
+          >
+            {t("publish")}
+          </SubmitButton>
         </div>
       </div>
     </form>

@@ -5,6 +5,7 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 // lib/db/assistants.ts and lib/db/platform.ts). The client is injected.
 import { requirePremium } from "../auth/premium.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
+import { CONFLICT_POLICY } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isWorkspacePairOffered } from "./catalog.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
@@ -716,12 +717,12 @@ export async function rescheduleWorkspaceSession(
   const gate = await authorizeWrite(db, actorUserId, workspaceId, "workspace.sessions.manage", now);
   if (!gate.ok) return gate;
   const centerId = gate.access.centerId;
-  const [before, settings] = await Promise.all([
-    db.session.findFirst({ where: { id: sessionId, centerId }, select: { date: true, startTime: true, endTime: true, roomId: true } }),
-    db.centerSettings.findUnique({ where: { centerId }, select: { scheduleConflictPolicy: true } }),
-  ]);
+  const before = await db.session.findFirst({
+    where: { id: sessionId, centerId },
+    select: { date: true, startTime: true, endTime: true, roomId: true },
+  });
   if (!before) return { ok: false as const, error: "notFound" as const };
-  const policy = settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await rescheduleSession(db, centerId, sessionId, next, policy, options.locale ?? "en", {
     confirmConflicts: options.confirmConflicts,
     actorUserId,

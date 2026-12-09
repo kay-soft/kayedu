@@ -69,11 +69,10 @@ async function refusal(
   result: { ok: false; error: string; conflicts?: DatedConflict[]; policy?: "WARN" | "DENY"; blockers?: unknown; active?: number },
 ): Promise<WorkspaceActionState> {
   if (result.conflicts) {
-    const policy = result.error === "conflict" ? "DENY" : (result.policy ?? "WARN");
     return {
-      error: result.error === "conflict" ? "scheduleConflict" : "conflictsNeedConfirmation",
+      error: "conflictsNeedConfirmation",
       conflicts: await describeConflicts(prisma, workspaceId, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
-      conflictPolicy: policy,
+      conflictPolicy: "WARN",
     };
   }
   if (PERIOD_ERRORS.has(result.error)) return { fieldErrors: { endDate: result.error } };

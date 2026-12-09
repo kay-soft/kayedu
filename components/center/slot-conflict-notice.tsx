@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, Ban, ExternalLink } from "lucide-react";
+import { AlertTriangle, ExternalLink } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -19,14 +19,13 @@ import { cn } from "@/lib/utils";
  * SlotConflictNotice (R3, docs/04-design-system.md §11.12) — the one way a
  * double-booked room or teacher is shown, in every form that writes a slot.
  *
- * Under the centre's WARN policy: an amber notice (`--warning` /
- * `--warning-bg`, the "attention" pair) listing each clash in full — "Room 1
- * is already booked by Maths · Grade 5, 4:00–6:00 PM on 12 Nov" — and an "I
- * understand, create anyway" checkbox posted as `confirmConflicts`; the form
- * keeps its submit disabled until it is ticked. Under DENY ("Block" in
- * Settings): a red notice (`--danger`) with no override at all. Purely
- * presentational — the server re-checks on submit and refuses an unconfirmed
- * conflict whatever this showed.
+ * An amber notice (`--warning` / `--warning-bg`, the "attention" pair) listing
+ * each clash in full — "Room 1 is already booked by Maths · Grade 5,
+ * 4:00–6:00 PM on 12 Nov" — and an "I understand, create anyway" checkbox
+ * posted as `confirmConflicts`; the form keeps its submit disabled until it is
+ * ticked. Z3 (D-Z03 item 4): every branch warns — there is no Block mode and
+ * no red variant any more. Purely presentational — the server re-checks on
+ * submit and refuses an unconfirmed conflict whatever this showed.
  *
  * Y5 (D-Y05): each line names the other booking — its class or session, its
  * teacher (a room line) or room (a teacher line), date and time — and the
@@ -36,7 +35,6 @@ import { cn } from "@/lib/utils";
  */
 export function SlotConflictNotice({
   conflicts,
-  policy,
   confirmed,
   onConfirmedChange,
   idPrefix,
@@ -45,7 +43,6 @@ export function SlotConflictNotice({
   labels,
 }: {
   conflicts: SlotConflictInfo[];
-  policy: "WARN" | "DENY";
   confirmed: boolean;
   onConfirmedChange: (confirmed: boolean) => void;
   idPrefix: string;
@@ -54,16 +51,15 @@ export function SlotConflictNotice({
   workspaceId?: string;
   /**
    * Y6 — wording for a write that is not a create (restoring a holiday's
-   * sessions): what DENY means for it and what the WARN tick says.
+   * sessions): what the tick says.
    */
-  labels?: { denyHint?: string; confirm?: string };
+  labels?: { confirm?: string };
 }) {
   const t = useTranslations("RoomSets.conflicts");
   const tDays = useTranslations("Classes");
   const locale = useLocale();
 
   if (conflicts.length === 0) return null;
-  const denied = policy === "DENY";
   const dayNames = tDays.raw("dayNames") as string[];
 
   const hrefFor = (conflict: SlotConflictInfo): string | null => {
@@ -125,22 +121,15 @@ export function SlotConflictNotice({
 
   return (
     <div
-      role={denied ? "alert" : "status"}
+      role="status"
       className={cn(
-        "flex flex-col gap-2 rounded-lg border p-3 text-sm",
-        denied
-          ? "border-danger/30 bg-danger-bg text-danger-fg"
-          : "border-warning/30 bg-warning-bg text-warning-fg",
+        "flex flex-col gap-2 rounded-lg border border-warning/30 bg-warning-bg p-3 text-sm text-warning-fg",
         className,
       )}
     >
       <p className="flex items-start gap-2 font-medium">
-        {denied ? (
-          <Ban className="mt-0.5 size-4 shrink-0" />
-        ) : (
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        )}
-        <span className="min-w-0">{denied ? t("denyTitle") : t("warnTitle")}</span>
+        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+        <span className="min-w-0">{t("warnTitle")}</span>
       </p>
       <ul className="flex flex-col gap-1 ps-6">
         {conflicts.map((conflict, index) => (
@@ -149,25 +138,21 @@ export function SlotConflictNotice({
           </li>
         ))}
       </ul>
-      {denied ? (
-        <p className="ps-6 text-xs">{labels?.denyHint ?? t("denyHint")}</p>
-      ) : (
-        <label
-          htmlFor={`${idPrefix}-confirm-conflicts`}
-          className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md ps-1 text-text-primary"
-        >
-          <Checkbox
-            id={`${idPrefix}-confirm-conflicts`}
-            name="confirmConflicts"
-            checked={confirmed}
-            onCheckedChange={(checked) => onConfirmedChange(checked === true)}
-          />
-          <span className="flex flex-col">
-            <span className="font-medium">{labels?.confirm ?? t("confirm")}</span>
-            <span className="text-xs text-text-secondary">{t("confirmHint")}</span>
-          </span>
-        </label>
-      )}
+      <label
+        htmlFor={`${idPrefix}-confirm-conflicts`}
+        className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md ps-1 text-text-primary"
+      >
+        <Checkbox
+          id={`${idPrefix}-confirm-conflicts`}
+          name="confirmConflicts"
+          checked={confirmed}
+          onCheckedChange={(checked) => onConfirmedChange(checked === true)}
+        />
+        <span className="flex flex-col">
+          <span className="font-medium">{labels?.confirm ?? t("confirm")}</span>
+          <span className="text-xs text-text-secondary">{t("confirmHint")}</span>
+        </span>
+      </label>
     </div>
   );
 }
@@ -231,7 +216,7 @@ export function useSlotConflicts(
     policy,
     confirmed,
     setConfirmed: (value: boolean) => setConfirmedKey(value ? key : null),
-    blocked: conflicts.length > 0 && (policy === "DENY" || !confirmed),
+    blocked: conflicts.length > 0 && !confirmed,
     /** R5 — the previewed date is a holiday (a non-blocking notice). */
     holiday: Boolean(inputKey && preview.holiday),
   };

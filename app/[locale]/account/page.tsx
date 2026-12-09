@@ -25,7 +25,7 @@ import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { emailChangeMode } from "@/lib/auth/auth-config";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
-import { resolveAccountExperience } from "@/lib/auth/tenant";
+import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
 import { fullName, localName } from "@/lib/identity";
@@ -58,13 +58,15 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records, experiences] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
     recordsOnFile(prisma, user.id),
     // Y3 (D-Y03): the switcher's own list — present only with two or more experiences.
     shellExperiences(user.id, null),
+    // Z3 (D-Z03 item 1): who is offered "Join a private class".
+    offersPrivateClassJoinTo(user),
   ]);
   const defaultRow = experiences?.defaultKey
     ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
@@ -133,8 +135,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
 
         {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
         <AssistantSection user={user} />
-        {/* W10 (D-W43): "Join a private class" — every account. */}
-        <PrivateClassSection />
+        {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
+        {joinsPrivateClass ? <PrivateClassSection /> : null}
 
         {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
         <StudyDetailsSection user={user} />

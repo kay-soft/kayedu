@@ -471,15 +471,27 @@ export function AppShell({
             {/* Below lg the sidebar's own branding is behind the drawer, so
                 the bar carries the name (KayEdu's logo where there is no
                 branch) — unless the switcher already does. */}
+            {/* Z3 (D-Z03 item 2): the full name — it wraps to a second line and
+                shrinks one step on a phone before anything is cut; an ellipsis
+                (and the tooltip) only below 375px. */}
             <span
               className={cn(
-                "flex min-w-0 flex-1 items-center truncate text-sm font-semibold",
+                "flex min-w-0 flex-1 items-center text-sm font-semibold",
                 scope && (scope.branches.length > 1 || scope.rollups.length > 0)
                   ? "hidden"
                   : "lg:hidden",
               )}
             >
-              {brand.platform ? <KayEduLogo size="sm" /> : brand.name}
+              {brand.platform ? (
+                <KayEduLogo size="sm" />
+              ) : (
+                <span
+                  title={brand.name}
+                  className="block min-w-0 text-xs leading-tight [overflow-wrap:anywhere] max-[374px]:truncate sm:text-sm"
+                >
+                  {brand.name}
+                </span>
+              )}
             </span>
 
             <div className="content-edge-end ms-auto flex items-center gap-2">

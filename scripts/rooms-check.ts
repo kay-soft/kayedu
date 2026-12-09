@@ -318,10 +318,11 @@ function pureChecks() {
     JSON.stringify(both),
   );
   check(
-    "decideConflicts: WARN without the flag needs confirmation; with it proceeds; DENY refuses regardless",
+    "decideConflicts: without the flag needs confirmation; with it proceeds; a DENY policy reads as WARN (Z3) — never refused outright",
     decideConflicts(1, "WARN", false) === "needsConfirmation" &&
       decideConflicts(1, "WARN", true) === "proceed" &&
-      decideConflicts(1, "DENY", true) === "denied" &&
+      decideConflicts(1, "DENY", false) === "needsConfirmation" &&
+      decideConflicts(1, "DENY", true) === "proceed" &&
       decideConflicts(0, "DENY", false) === "proceed",
   );
 }
@@ -684,12 +685,12 @@ async function main() {
     JSON.stringify(unconfirmed),
   );
   const denied = await resolveSessionRequest(prisma, A, request.id, "APPROVED", teacher1.id, "DENY", "en", {
-    confirmConflicts: true,
+    confirmConflicts: false,
     actorUserId: teacher1.id,
   });
   check(
-    "DENY with confirmConflicts: still refused, with the list",
-    !denied.ok && denied.error === "conflict" && "conflicts" in denied && denied.conflicts.length > 0,
+    "Z3: a DENY policy behaves as WARN — without confirmConflicts still refused, with the list",
+    !denied.ok && denied.error === "conflictsNeedConfirmation" && "conflicts" in denied && denied.conflicts.length > 0,
     JSON.stringify(denied),
   );
   const confirmed = await resolveSessionRequest(prisma, A, request.id, "APPROVED", teacher1.id, "WARN", "en", {
@@ -766,11 +767,11 @@ async function main() {
   });
   const genSessionCount = () => prisma.session.count({ where: { centerId: A, classGroupId: genSecond.id } });
   await setPolicy("DENY");
-  const genDenied = await materialize(genSecond.id, true);
+  const genDenied = await materialize(genSecond.id, false);
   await setPolicy("WARN");
   check(
-    "Generator under DENY: the class's extra room clashes, nothing created even with the flag",
-    "error" in genDenied && genDenied.error === "conflict" && genDenied.conflicts.length > 0 && (await genSessionCount()) === 0,
+    "Z3: generator under a DENY row behaves as WARN — the class's extra room clashes, nothing created without the flag",
+    "error" in genDenied && genDenied.error === "conflictsNeedConfirmation" && genDenied.conflicts.length > 0 && (await genSessionCount()) === 0,
     JSON.stringify({ ...genDenied, conflicts: genDenied.conflicts.length }),
   );
   const genHeld = await materialize(genSecond.id, false);

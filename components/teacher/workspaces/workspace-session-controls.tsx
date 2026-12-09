@@ -171,7 +171,6 @@ function NewSessionDialog({
           workspaceId={workspaceId}
           idPrefix="ws-session"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
@@ -275,7 +274,6 @@ function RescheduleDialog({
           workspaceId={workspaceId}
           idPrefix={`ws-reschedule-${sessionId}`}
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

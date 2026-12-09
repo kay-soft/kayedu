@@ -6,13 +6,12 @@ import { DeleteAssessment } from "@/app/[locale]/(teacher)/teacher/assessments/d
 import { payloadFromRow } from "@/app/[locale]/(teacher)/teacher/assessments/initial";
 import {
   ExtendAssessment,
-  PublishAssessment,
   UnpublishAssessment,
 } from "@/app/[locale]/(teacher)/teacher/assessments/publish-controls";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { assessmentClosesAt, hasClosed, isReady, readiness, totalPoints } from "@/lib/assessments";
+import { assessmentClosesAt, hasClosed, totalPoints } from "@/lib/assessments";
 import type { TeacherAssessment } from "@/lib/db/assessments";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
@@ -187,15 +186,6 @@ export async function AssessmentDetailBody({
             initial={payloadFromRow(row, zone)}
             surface={surface}
           />
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("publish.sectionTitle")}</CardTitle>
-              <CardDescription>{t("publish.sectionHint")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <PublishAssessment centerId={centerId} assessmentId={row.id} ready={isReady(readiness(row.type, row, now))} surface={surface} />
-            </CardContent>
-          </Card>
           <Card>
             <CardHeader>
               <CardTitle>{t("builder.delete.sectionTitle")}</CardTitle>

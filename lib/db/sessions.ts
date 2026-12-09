@@ -401,7 +401,6 @@ export async function rescheduleSession(
   }));
 
   const decision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
-  if (decision === "denied") return { ok: false, error: "conflict", conflicts };
   if (decision === "needsConfirmation") {
     return { ok: false, error: "conflictsNeedConfirmation", conflicts };
   }
@@ -552,7 +551,6 @@ export async function updateSessionRooms(
   ).map((conflict) => ({ ...conflict, date: dateKey(session.date) }));
 
   const decision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
-  if (decision === "denied") return { ok: false, error: "conflict", conflicts };
   if (decision === "needsConfirmation") {
     return { ok: false, error: "conflictsNeedConfirmation", conflicts };
   }

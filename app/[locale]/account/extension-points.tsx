@@ -331,7 +331,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
 }
 
 /**
- * Account → Private classes (W10, D-W43, docs/04 §11.37): every account. One
+ * Account → Private classes (W10, D-W43, docs/04 §11.37): students and parents only (Z3, D-Z03) — the page decides. One
  * card, "Join a private class", opening `/workspace-join`, where a teacher's
  * share code is redeemed after a confirmation. It lists nothing: a linked
  * private class is on the student's Sessions and Calendar, and its record is

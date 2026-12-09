@@ -47,7 +47,10 @@ test("one centre: every teacher page renders; a session opens with its note card
   // The request forms are on their pages (trusted teacher, M10).
   await page.goto(`/${appLocale}/teacher/classes?tab=requests`);
   await expectHealthy(page, appLocale);
-  await expect(page.getByText(msg("TeacherClasses.request.title"), { exact: false }).first()).toBeVisible();
+  // Z3 (D-Z03 item 6): a header button opens the request form in a dialog.
+  await page.getByRole("button", { name: msg("TeacherClasses.request.button"), exact: true }).click();
+  await expect(page.getByRole("dialog").getByText(msg("TeacherClasses.request.title"), { exact: false }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
   // The seed's pending reschedule request (Y10) is listed, with Withdraw.
   await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();

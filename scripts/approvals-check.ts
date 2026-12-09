@@ -13,7 +13,7 @@
  * `resolveChangeRequest` (a plain decline; it refuses to approve a NEW_CLASS
  * without its class), `resolveSessionRequest`
  * (M10, the NEW_SESSION status flip that also creates the `Session` —
- * approve/decline, duplicate-slot, WARN/DENY conflict handling and
+ * approve/decline, duplicate-slot, conflict handling (always warn — Z3) and
  * cross-center isolation) and `lib/db/reservations.ts`'s
  * `confirmReservation`/`rejectReservation` (M8, reused as-is) — against two
  * throwaway centers, plus a direct assertion against
@@ -358,18 +358,20 @@ async function main() {
     managerA.id,
     "DENY",
     "en",
-    { confirmConflicts: true },
+    { confirmConflicts: false },
   );
+  // Z3 (D-Z03 item 4): DENY is never read — a DENY policy behaves as WARN, so the
+  // unconfirmed request is refused until the double-booking is confirmed (nothing created).
   check(
-    "Under DENY, a teacher-conflicting session request is refused as conflict, no Session created",
-    !sessionConflictDeny.ok && sessionConflictDeny.error === "conflict",
+    "Z3: a DENY policy behaves as WARN — an unconfirmed teacher-conflicting session request needs confirmation, no Session created",
+    !sessionConflictDeny.ok && sessionConflictDeny.error === "conflictsNeedConfirmation",
     JSON.stringify(sessionConflictDeny),
   );
 
   const crossCenterSessionApprove = await resolveSessionRequest(
     prisma,
     centerB.id,
-    sessionRequestConflictDeny.id, // still PENDING at Center A — the DENY refusal above left it untouched
+    sessionRequestConflictDeny.id, // still PENDING at Center A — the unconfirmed refusal above left it untouched
     "APPROVED",
     managerA.id,
     "WARN",

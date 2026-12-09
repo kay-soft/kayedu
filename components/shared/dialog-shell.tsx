@@ -46,6 +46,7 @@ export function DialogShell({
   submitDisabled,
   submitVariant = "default",
   footerExtra,
+  hideFooter,
   children,
 }: {
   open: boolean;
@@ -65,6 +66,11 @@ export function DialogShell({
   submitVariant?: "default" | "destructive";
   /** Extra footer content on the start side (e.g. a hint beside the buttons). */
   footerExtra?: ReactNode;
+  /**
+   * Z3 — no footer band: the dialog's content carries its own actions (a
+   * request form with its Send and Cancel). Never for a confirmation.
+   */
+  hideFooter?: boolean;
   children: ReactNode;
 }) {
   // Hidden inputs (the record's id, the locale) are not a body: a confirmation
@@ -86,6 +92,7 @@ export function DialogShell({
           ) : (
             children
           )}
+          {hideFooter ? null : (
           <DialogFooter className="shrink-0 flex-col-reverse bg-surface sm:items-center">
             {footerExtra ? <div className="min-w-0 sm:me-auto">{footerExtra}</div> : null}
             <Button
@@ -111,6 +118,7 @@ export function DialogShell({
               </Button>
             ) : null}
           </DialogFooter>
+          )}
     </>
   );
 

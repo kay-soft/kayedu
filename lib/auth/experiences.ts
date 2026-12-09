@@ -94,6 +94,21 @@ export type ExperienceSources = {
   studentInWorkspace?: boolean;
 };
 
+/**
+ * Who is offered "Join a private class" after sign-in (Z3, D-Z03 item 1): an
+ * account that is a student (the Student entry — a branch enrolment or a linked
+ * workspace profile), or a parent with an ACTIVE family link (the Parent entry,
+ * for their child). A brand-new account that declared itself a student at
+ * sign-up and holds nothing else yet is one too — it is who the share code is
+ * for (`declaredStudent`: the account's sign-up said so — read by the caller,
+ * never here). Staff, teachers, assistants and admins are not offered it. Only
+ * the offer: `/workspace-join` itself stays reachable by link and re-checks the code.
+ */
+export function offersPrivateClassJoin(entries: readonly Pick<ExperienceEntry, "kind">[], declaredStudent: boolean): boolean {
+  if (entries.some((entry) => entry.kind === "student" || entry.kind === "parent")) return true;
+  return declaredStudent && entries.length === 0;
+}
+
 export function staffExperienceKey(centerId: string): string {
   return `staff:${centerId}`;
 }

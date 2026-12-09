@@ -224,7 +224,6 @@ export async function resolveSessionRequest(
       existingSessions,
     );
     const conflictDecision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
-    if (conflictDecision === "denied") return { ok: false, error: "conflict", conflicts };
     if (conflictDecision === "needsConfirmation") {
       return { ok: false, error: "conflictsNeedConfirmation", conflicts };
     }

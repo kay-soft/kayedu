@@ -7,6 +7,7 @@ import { StartAttempt } from "@/app/[locale]/(student)/student/assessments/start
 import { AssessmentTaker } from "@/app/[locale]/(student)/student/assessments/taker";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
+import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -150,13 +151,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
               {view.finished.score ? (
-                <p className="text-2xl font-semibold tabular-nums text-text-primary">
-                  {t("scoreLine", {
-                    score: formatNumber(view.finished.score.score, locale),
-                    max: formatNumber(view.finished.score.maxScore, locale),
-                    percent: formatNumber(view.finished.score.percentage, locale),
-                  })}
-                </p>
+                <ScoreDisplay score={view.finished.score.score} maxScore={view.finished.score.maxScore} />
               ) : (
                 <p className="font-medium text-text-primary">{t("result.submitted")}</p>
               )}

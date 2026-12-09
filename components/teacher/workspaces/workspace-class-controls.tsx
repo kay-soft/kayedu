@@ -94,7 +94,6 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
         workspaceId={workspaceId}
         idPrefix="ws-slot"
         conflicts={conflicts.conflicts}
-        policy={conflicts.policy}
         confirmed={conflicts.confirmed}
         onConfirmedChange={conflicts.setConfirmed}
       />
@@ -174,7 +173,6 @@ export function ClassActiveControl({ workspaceId, classId, active }: { workspace
         workspaceId={workspaceId}
         idPrefix={`ws-reactivate-${classId}`}
         conflicts={conflicts.conflicts}
-        policy={conflicts.policy}
         confirmed={conflicts.confirmed}
         onConfirmedChange={conflicts.setConfirmed}
       />

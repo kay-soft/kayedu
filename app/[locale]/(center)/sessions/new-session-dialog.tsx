@@ -178,6 +178,10 @@ export function NewSessionDialogContent({
   // here yet; the live preview then checks nothing for them (the save, which
   // adds them first, still checks the rooms and refuses with the list).
   const [teacherId, setTeacherId] = useState(request?.teacher.userId ?? "");
+  // Z3 (D-Z03 item 3): a teacher *picked in the Teacher field* narrows the class
+  // list to their classes; a class picked first fills the teacher in without
+  // narrowing anything (as before), and clearing the teacher shows every class.
+  const [teacherFilters, setTeacherFilters] = useState(false);
   const [date, setDate] = useState(request?.date || todayIso);
   const [time, setTime] = useState({ start: request?.startTime ?? "", end: request?.endTime ?? "" });
   const [roomSet, setRoomSet] = useState<{ roomId: string | null; extraRoomIds: string[] }>({
@@ -211,8 +215,14 @@ export function NewSessionDialogContent({
     router.push(ROUTES.centerSession(state.newSessionId));
   }, [state.status, state.newSessionId, onOpenChange, router]);
 
+  function pickTeacher(id: string) {
+    setTeacherId(id);
+    setTeacherFilters(id !== "");
+  }
+
   function pickClass(id: string) {
     setClassGroupId(id);
+    setTeacherFilters(false);
     const option = classes.find((row) => row.id === id);
     if (!option) return;
     setTeacherId(option.teacherId);
@@ -264,7 +274,12 @@ export function NewSessionDialogContent({
   const error = (name: string) =>
     state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined;
 
-  const classOptions: ComboboxOption[] = classes.map((option) => ({
+  // The picked class always stays listed, even when a substitute teacher is chosen after it.
+  const filteredClasses =
+    teacherFilters && teacherId !== ""
+      ? classes.filter((option) => option.teacherId === teacherId || option.id === classGroupId)
+      : classes;
+  const classOptions: ComboboxOption[] = filteredClasses.map((option) => ({
     value: option.id,
     label: option.label,
   }));
@@ -298,7 +313,9 @@ export function NewSessionDialogContent({
       hint={
         mode === "class" && selectedClass && teacherId && teacherId !== selectedClass.teacherId
           ? t("substituteHint")
-          : undefined
+          : mode === "class" && !selectedClass
+            ? t("teacherFirstHint")
+            : undefined
       }
       error={error("teacherId")}
     >
@@ -306,8 +323,9 @@ export function NewSessionDialogContent({
         id="new-session-teacher"
         teachers={teachers}
         value={teacherId}
-        onValueChange={setTeacherId}
-        required
+        onValueChange={pickTeacher}
+        // A class fills the teacher in, so only a one-time session needs one picked.
+        required={mode === "oneOff"}
         invalid={Boolean(state.fieldErrors?.teacherId)}
       />
     </Field>
@@ -376,6 +394,8 @@ export function NewSessionDialogContent({
               teacherField
             ) : mode === "class" ? (
               <FieldGrid>
+              {/* Z3 (D-Z03 item 3): the teacher comes first, and narrows the classes. */}
+              {teacherField}
               <Field id="new-session-class" label={t("class")} error={error("classGroupId")}>
                 <Combobox
                   id="new-session-class"
@@ -384,14 +404,13 @@ export function NewSessionDialogContent({
                   value={classGroupId}
                   onValueChange={pickClass}
                   placeholder={tPickers("placeholder")}
-                  emptyLabel={tPickers("empty")}
+                  emptyLabel={teacherFilters ? t("noClassesForTeacher") : tPickers("empty")}
                   clearLabel={tPickers("clear")}
                   openLabel={tPickers("open")}
                   required
                   aria-invalid={state.fieldErrors?.classGroupId ? true : undefined}
                 />
               </Field>
-              {teacherField}
               </FieldGrid>
             ) : (
               <FieldGrid cols={3}>
@@ -662,7 +681,6 @@ export function NewSessionDialogContent({
         <SlotConflictNotice
           idPrefix="new-session"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

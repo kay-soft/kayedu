@@ -13,6 +13,9 @@ export function SubmitButton({
   disabled,
   pendingLabel,
   pending: pendingProp,
+  name,
+  value,
+  onClick,
 }: {
   children: React.ReactNode;
   /** Shown instead of the label while the form submits ("Signing in…"). */
@@ -27,6 +30,10 @@ export function SubmitButton({
    * it: that form passes its action's pending flag here.
    */
   pending?: boolean;
+  /** A form with two submit buttons (Z3: Publish / Save as draft) tells the action which was pressed. */
+  name?: string;
+  value?: string;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   const status = useFormStatus();
   const pending = pendingProp ?? status.pending;
@@ -34,6 +41,9 @@ export function SubmitButton({
   return (
     <Button
       type="submit"
+      name={name}
+      value={value}
+      onClick={onClick}
       variant={variant}
       disabled={pending || disabled}
       aria-busy={pending || undefined}

@@ -1,3 +1,4 @@
+import type { SignupIntent } from "@prisma/client";
 import { cache } from "react";
 import { getLocale } from "next-intl/server";
 import type {
@@ -17,7 +18,7 @@ import {
   type PermissionGrants,
   type TenantRole,
 } from "@/lib/auth/permissions";
-import { assistantExperienceSources, loadExperiences, type ExperienceEntry } from "@/lib/auth/experiences";
+import { assistantExperienceSources, loadExperiences, offersPrivateClassJoin, type ExperienceEntry } from "@/lib/auth/experiences";
 import {
   resolveCenterRelations,
   resolveOwnerOrgGroups,
@@ -187,6 +188,11 @@ export const listExperiences = cache(
       studentInWorkspace: (id) => hasWorkspaceStudentProfile(prisma, id),
     }),
 );
+
+/** Z3 (D-Z03 item 1): whether "Join a private class" is offered to this account — see `offersPrivateClassJoin`. */
+export async function offersPrivateClassJoinTo(user: { id: string; signupIntent: SignupIntent | null }): Promise<boolean> {
+  return offersPrivateClassJoin(await listExperiences(user.id), user.signupIntent === "STUDENT");
+}
 
 async function redirectTo(href: string): Promise<never> {
   redirect({ href, locale: await getLocale() });

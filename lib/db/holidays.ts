@@ -2,7 +2,7 @@ import { Prisma, type ConflictPolicy, type PrismaClient, type SessionStatus } fr
 
 // Relative imports on purpose — `npm run check:class-periods` exercises this
 // module directly, outside the Next.js runtime. The client is injected.
-import { dateKey, DEFAULT_TIMEZONE, type SlotConflictInfo } from "../scheduling.ts";
+import { CONFLICT_POLICY, dateKey, DEFAULT_TIMEZONE, type SlotConflictInfo } from "../scheduling.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { branchTodayKey, livePauseWhere } from "./branch-pauses.ts";
@@ -64,11 +64,9 @@ async function inTransaction<T>(db: Db, fn: (tx: Prisma.TransactionClient) => Pr
 }
 
 async function branchScheduling(db: Db, centerId: string): Promise<{ timeZone: string; policy: ConflictPolicy }> {
-  const settings = await db.centerSettings.findUnique({
-    where: { centerId },
-    select: { timezone: true, scheduleConflictPolicy: true },
-  });
-  return { timeZone: settings?.timezone ?? DEFAULT_TIMEZONE, policy: settings?.scheduleConflictPolicy ?? "WARN" };
+  const settings = await db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } });
+  // Z3 (D-Z03 item 4): the stored policy is never read — every branch warns.
+  return { timeZone: settings?.timezone ?? DEFAULT_TIMEZONE, policy: CONFLICT_POLICY };
 }
 
 /** One session as the holiday dialog lists it. */

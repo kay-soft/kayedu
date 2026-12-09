@@ -642,11 +642,12 @@ async function main() {
     JSON.stringify({ error: !warnNoFlag.ok ? warnNoFlag.error : null, conflicts: "conflicts" in warnNoFlag ? warnNoFlag.conflicts.length : 0, overlapDates }),
   );
   await setPolicy(A, "DENY");
-  const denyFlag = await createClassWithSessions(prisma, A, { ...clashInput, slots: clashing }, { confirmConflicts: true, now: NOW });
+  // Z3 (D-Z03 item 4): a DENY row is never read — it behaves as WARN.
+  const denyFlag = await createClassWithSessions(prisma, A, { ...clashInput, slots: clashing }, { confirmConflicts: false, now: NOW });
   await setPolicy(A, "WARN");
   check(
-    "DENY even with confirmConflicts: refused with the list, nothing written",
-    !denyFlag.ok && denyFlag.error === "conflict" && "conflicts" in denyFlag && denyFlag.conflicts.length === overlapDates &&
+    "Z3: a DENY row behaves as WARN — without confirmConflicts: refused with the list, nothing written",
+    !denyFlag.ok && denyFlag.error === "conflictsNeedConfirmation" && "conflicts" in denyFlag && denyFlag.conflicts.length === overlapDates &&
       (await t5Classes()) === 0 && (await t5Sessions()) === 0,
   );
   const warnFlag = await createClassWithSessions(prisma, A, { ...clashInput, slots: clashing }, { confirmConflicts: true, actorUserId: staff.id, now: NOW });
@@ -891,7 +892,7 @@ async function main() {
   const onDay = async (classGroupId: string, key: string) =>
     prisma.session.findFirstOrThrow({ where: { classGroupId, date: day(key) } });
 
-  // DENY: D1 — a clash appears while the holiday stands; the clash stays cancelled.
+  // D1 (a DENY row, which Z3 reads as WARN) — a clash appears while the holiday stands.
   const D1 = "2026-11-17";
   const h3Manual = await onDay(classH3.classGroupId, D1);
   await cancelSession(prisma, C, h3Manual.id, { now: NOW });
@@ -928,19 +929,30 @@ async function main() {
     JSON.stringify(preview1),
   );
   await setPolicy(C, "DENY");
-  const removed1 = await removeHoliday(
+  const unconfirmed1 = await removeHoliday(
     prisma,
     { centerId: C, holidayId: hol1.holidayId, restore: true, confirmConflicts: false, actorUserId: staff.id, locale: "en" },
+    NOW,
+  );
+  check(
+    "Z3: a DENY row behaves as WARN — Restore without the tick is refused with the list, nothing written",
+    !unconfirmed1.ok && unconfirmed1.error === "conflictsNeedConfirmation" &&
+      (await prisma.holiday.count({ where: { id: hol1.holidayId } })) === 1,
+    JSON.stringify(unconfirmed1),
+  );
+  const removed1 = await removeHoliday(
+    prisma,
+    { centerId: C, holidayId: hol1.holidayId, restore: true, confirmConflicts: true, actorUserId: staff.id, locale: "en" },
     NOW,
   );
   const [h1After, h2After, h3After] = await Promise.all(
     [h1.id, h2.id, h3Manual.id].map((id) => prisma.session.findUniqueOrThrow({ where: { id } })),
   );
   check(
-    "DENY: Restore brings back the clear session and SKIPS the clashing one (it stays cancelled, untagged)",
-    removed1.ok && removed1.restored === 1 && removed1.keptConflicts === 1 &&
+    "Z3: confirmed, Restore brings back the clear session AND the clashing one (a DENY row no longer skips it)",
+    removed1.ok && removed1.restored === 2 && removed1.keptConflicts === 0 &&
       h2After.status === "SCHEDULED" && h2After.holidayId === null &&
-      h1After.status === "CANCELLED" && h1After.holidayId === null,
+      h1After.status === "SCHEDULED" && h1After.holidayId === null,
     JSON.stringify({ removed1, h1: h1After.status, h2: h2After.status }),
   );
   check(

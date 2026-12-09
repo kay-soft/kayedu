@@ -209,7 +209,6 @@ function WorkspaceClassDialog({
           workspaceId={workspaceId}
           idPrefix="ws-class"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

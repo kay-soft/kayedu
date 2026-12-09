@@ -20,6 +20,15 @@ export function formatNumber(value: number, locale: string): string {
   return new Intl.NumberFormat(NUMBER_LOCALE[locale] ?? "en-US").format(value);
 }
 
+/**
+ * A percentage as a whole number (Z3, D-Z03 item 7): 69.6 → "70%" in `en`,
+ * "٧٠٪" in `ar` — the same signs as the `percent` messages. The one place a
+ * quiz percentage is rounded and written.
+ */
+export function formatPercent(value: number, locale: string): string {
+  return `${formatNumber(Math.round(value), locale)}${locale === "ar" ? "٪" : "%"}`;
+}
+
 /** A span of time, split for a label: 3_725_000 ms → 1 h 2 min 5 s (W4). */
 export function elapsedParts(ms: number): { hours: number; minutes: number; seconds: number } {
   const total = Math.max(0, Math.round(ms / 1_000));

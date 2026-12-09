@@ -128,13 +128,13 @@ async function conflictRefusal(
   refusal: ConflictRefusal,
 ): Promise<ClassActionState> {
   return {
-    error: refusal.error === "conflict" ? "scheduleConflict" : "conflictsNeedConfirmation",
+    error: "conflictsNeedConfirmation",
     conflicts: await describeConflicts(
       prisma,
       ctx.center.id,
       refusal.conflicts.slice(0, MAX_SHOWN_CONFLICTS),
     ),
-    conflictPolicy: refusal.error === "conflict" ? "DENY" : "WARN",
+    conflictPolicy: "WARN",
   };
 }
 

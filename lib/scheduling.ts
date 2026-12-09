@@ -464,25 +464,34 @@ export function findSessionConflicts(
 
 // ── The confirmation contract (R3, docs/02 §11 "confirmConflicts") ─────────
 
+/**
+ * Z3 (D-Z03 item 4, reversing R3's DENY option): **every branch warns**. The
+ * stored `CenterSettings.scheduleConflictPolicy` (and its enum) stays, but
+ * nothing reads it — `DENY` is never consulted again, so a stray `DENY` row
+ * behaves as `WARN`. The type stays wide only because the column's enum is.
+ */
 export type ConflictPolicyValue = "WARN" | "DENY";
+
+/** The one policy every branch has: warn, and let the person confirm. */
+export const CONFLICT_POLICY = "WARN" as const;
 
 /**
  * What a slot-writing action does with the conflicts it found:
- * - `proceed` — no conflicts, or WARN with the double-booking explicitly
- *   confirmed (`confirmConflicts`), which the writer audits;
- * - `needsConfirmation` — WARN, conflicts, no confirmation: refuse and
- *   return the list so the form can show it with a confirm checkbox;
- * - `denied` — DENY: refused whatever the flag says.
+ * - `proceed` — no conflicts, or the double-booking explicitly confirmed
+ *   (`confirmConflicts`), which the writer audits;
+ * - `needsConfirmation` — conflicts, no confirmation: refuse and return the
+ *   list so the form can show it with its "I understand" tick.
+ * There is no third outcome: a conflict is never refused outright (Z3).
  */
-export type ConflictDecision = "proceed" | "needsConfirmation" | "denied";
+export type ConflictDecision = "proceed" | "needsConfirmation";
 
 export function decideConflicts(
   conflictCount: number,
-  policy: ConflictPolicyValue,
+  // Kept in the signature for the writers' options; never consulted (Z3).
+  _policy: ConflictPolicyValue,
   confirmConflicts: boolean,
 ): ConflictDecision {
   if (conflictCount === 0) return "proceed";
-  if (policy === "DENY") return "denied";
   return confirmConflicts ? "proceed" : "needsConfirmation";
 }
 

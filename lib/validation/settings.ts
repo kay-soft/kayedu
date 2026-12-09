@@ -192,10 +192,6 @@ export const generalSettingsSchema = z
     teacherTimeoutDays: z.string().trim().optional(),
     defaultLateThreshold: wholeNumber(MAX_LATE_THRESHOLD),
     timezone: z.string().trim().min(1, "required").max(64, "tooLong"),
-    // Whether a teacher/room double-booking is refused (DENY, "Block") or
-    // saved after an explicit confirmation (WARN, "Warn") — docs/02 §11.
-    // Y5: two labelled options; a missing value is WARN, the default.
-    scheduleConflictPolicy: z.enum(["WARN", "DENY"], { error: "required" }).default("WARN"),
     // A teacher's deadline to edit their own session description, in hours
     // after the session date (M10, closing the gap flagged at M5/M7). Off by
     // default — editable any time, the M7 behavior.
@@ -290,7 +286,6 @@ export const generalSettingsSchema = z
       teacherTimeoutDays,
       defaultLateThreshold: value.defaultLateThreshold,
       timezone: value.timezone,
-      scheduleConflictPolicy: value.scheduleConflictPolicy,
       teacherEditDeadlineHours,
       centerDataVisibilityDays: value.centerDataVisibilityDays,
       teacherDataVisibilityDays: value.teacherDataVisibilityDays,

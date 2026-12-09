@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { privateTeacherNames, studentBranches } from "@/app/[locale]/(student)/student/assessments/scope";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
@@ -14,7 +15,7 @@ import {
   type StudentAssessmentListItem,
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
@@ -108,13 +109,7 @@ export default async function StudentAssessmentsPage() {
                             </span>
                             <span className="text-xs text-text-muted">{timeLine(item, group.zone)}</span>
                             {item.score ? (
-                              <span className="text-sm font-medium tabular-nums text-text-primary">
-                                {t("scoreLine", {
-                                  score: formatNumber(item.score.score, locale),
-                                  max: formatNumber(item.score.maxScore, locale),
-                                  percent: formatNumber(item.score.percentage, locale),
-                                })}
-                              </span>
+                              <ScoreDisplay score={item.score.score} maxScore={item.score.maxScore} size="sm" className="mt-1" />
                             ) : null}
                           </Link>
                         </li>

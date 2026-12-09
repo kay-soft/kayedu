@@ -42,7 +42,6 @@ export default async function GeneralSettingsPage() {
           teacherTimeoutDays: settings?.teacherTimeoutDays ?? null,
           defaultLateThreshold: settings?.defaultLateThreshold ?? 10,
           timezone: settings?.timezone ?? "Africa/Cairo",
-          scheduleConflictPolicy: settings?.scheduleConflictPolicy ?? "WARN",
           teacherEditDeadlineHours: settings?.teacherEditDeadlineHours ?? null,
           centerDataVisibilityDays: settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
           teacherDataVisibilityDays: settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS,

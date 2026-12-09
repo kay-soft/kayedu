@@ -17,6 +17,7 @@ import {
   unpublishAssessment,
   type AssessmentWriteResult,
 } from "@/lib/db/assessments";
+import { publishBlocker } from "@/lib/assessments";
 import { prisma } from "@/lib/db/client";
 import { redirect } from "@/lib/i18n/navigation";
 import { assessmentRoutes } from "@/lib/routes";
@@ -84,7 +85,7 @@ export async function assistantSaveAssessmentAction(
   const parsed = assessmentFormSchema.safeParse(entries);
   if (!who.success || !parsed.success) return NOT_FOUND;
   const { teacherId } = who.data;
-  const { locale, assessmentId, type, classGroupId, sessionId } = parsed.data;
+  const { locale, assessmentId, type, classGroupId, sessionId, intent } = parsed.data;
 
   const managed = await manageScope(teacherId);
   if (!managed) return FORBIDDEN;
@@ -99,12 +100,14 @@ export async function assistantSaveAssessmentAction(
   if (!payload.success) return { error: "invalid" };
 
   let branch: AssistantAssessmentBranch | undefined;
+  let rowType = type;
   let zone: string;
   let target: { classGroupId: string | null; sessionId: string | null };
   if (assessmentId) {
     const hit = await findManagedRow(managed.branches, assessmentId);
     if (!hit) return NOT_FOUND;
     branch = hit.branch;
+    rowType = hit.row.type;
     zone = hit.row.session ? sessionZone(hit.row.session, branch.zone) : branch.zone;
     target = { classGroupId: hit.row.classGroupId, sessionId: hit.row.sessionId };
   } else if (type === "HOMEWORK") {
@@ -138,10 +141,23 @@ export async function assistantSaveAssessmentAction(
     return { error: "invalid", fieldErrors: Object.fromEntries(badFields.map((field) => [field, "badTime"])) };
   }
 
+  // Z3 (D-Z03 item 5): "Publish" saves and publishes in one action, the publish checks first.
+  const publishing = intent === "publish";
+  if (publishing) {
+    const blocker = publishBlocker(rowType, draft, new Date());
+    if (blocker) return blocker.error === "invalid" ? { error: "invalid", draftErrors: blocker.errors } : { error: blocker.error };
+  }
+
   const actor = { userId: managed.scope.user.id };
   if (assessmentId) {
     const result = await saveAssessmentDraft(prisma, actor, branch.teacher, assessmentId, draft);
     if (!result.ok) return refusal(result);
+    if (publishing) {
+      const published = await publishAssessment(prisma, actor, branch.teacher, assessmentId, new Date());
+      revalidateAssistant(locale, teacherId, assessmentId);
+      if (!published.ok) return { error: published.error, savedAt: Date.now() };
+      return { status: "published", savedAt: Date.now() };
+    }
     revalidateAssistant(locale, teacherId, assessmentId);
     return { status: "saved", savedAt: Date.now() };
   }
@@ -151,6 +167,7 @@ export async function assistantSaveAssessmentAction(
       ? await createAssessment(prisma, actor, branch.teacher, { type, sessionId: target!.sessionId!, draft })
       : await createAssessment(prisma, actor, branch.teacher, { type, classGroupId: target!.classGroupId!, draft });
   if (!result.ok) return refusal(result);
+  if (publishing) await publishAssessment(prisma, actor, branch.teacher, result.id, new Date());
   revalidateAssistant(locale, teacherId, result.id);
   redirect({ href: assessmentRoutes({ kind: "assistant", teacherId }).detail(result.id), locale });
   return { status: "saved", savedAt: Date.now() };
@@ -177,28 +194,6 @@ export async function assistantDeleteAssessmentAction(
   revalidateAssistant(locale, teacherId);
   redirect({ href: assessmentRoutes({ kind: "assistant", teacherId }).list, locale });
   return { status: "deleted" };
-}
-
-/** DRAFT → PUBLISHED, refused unless "Ready to publish" is all done. */
-export async function assistantPublishAssessmentAction(
-  _state: AssessmentActionState,
-  formData: FormData,
-): Promise<AssessmentActionState> {
-  const entries = Object.fromEntries(formData);
-  const who = assistantTeacherRefSchema.safeParse(entries);
-  const parsed = assessmentDeleteSchema.safeParse(entries);
-  if (!who.success || !parsed.success) return NOT_FOUND;
-  const { teacherId } = who.data;
-  const { locale, assessmentId } = parsed.data;
-
-  const managed = await manageScope(teacherId);
-  if (!managed) return FORBIDDEN;
-  const hit = await findManagedRow(managed.branches, assessmentId);
-  if (!hit) return NOT_FOUND;
-  const result = await publishAssessment(prisma, { userId: managed.scope.user.id }, hit.branch.teacher, assessmentId, new Date());
-  if (!result.ok) return { error: result.error };
-  revalidateAssistant(locale, teacherId, assessmentId);
-  return { status: "published" };
 }
 
 /** PUBLISHED → DRAFT, only while no student has started. */

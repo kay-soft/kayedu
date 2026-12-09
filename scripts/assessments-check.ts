@@ -80,6 +80,7 @@ import {
   draftErrors,
   isReady,
   newDraftQuestion,
+  publishBlocker,
   readiness,
   sessionInstant,
   toStudentAssessment,
@@ -429,6 +430,19 @@ function checkLimits() {
       codes("EXAM", examDraft({ windowStart: start, windowEnd: new Date(start.getTime() + 30 * MINUTE), durationMinutes: 30 })).length === 0,
   );
   check("An exam draft without a window is savable", codes("EXAM", examDraft({ windowStart: null, windowEnd: null })).length === 0);
+  // Z3 (D-Z03 item 5): "Publish" saves and publishes in one action — the same rules, checked before any write.
+  const publishNow = new Date();
+  check("Z3: publishBlocker clears a ready exam", publishBlocker("EXAM", examDraft(), publishNow) === null);
+  const blockedNoWindow = publishBlocker("EXAM", examDraft({ windowStart: null, windowEnd: null }), publishNow);
+  check("Z3: …refuses an exam with no window as notReady (the publish rule)", blockedNoWindow?.error === "notReady");
+  const blockedNoCorrect = publishBlocker("EXAM", examDraft({ questions: [question(4, -1)] }), publishNow);
+  check("Z3: …and a question with no correct option as notReady", blockedNoCorrect?.error === "notReady");
+  const blockedTitle = publishBlocker("EXAM", examDraft({ title: "" }), publishNow);
+  check("Z3: …and a draft that breaks a limit as invalid, with the draft errors", blockedTitle?.error === "invalid" && blockedTitle.errors.some((e) => e.code === "titleRequired"));
+  check(
+    "Z3: …and a homework whose deadline has passed as notReady",
+    publishBlocker("HOMEWORK", homeworkDraft(new Date(Date.now() - DAY)), publishNow)?.error === "notReady",
+  );
   check("A homework without a deadline is refused", codes("HOMEWORK", homeworkDraft(new Date(), { deadline: null })).includes("deadlineRequired"));
   check(
     "A homework with a window or one sitting, or an exam with a deadline, is refused",
@@ -868,12 +882,26 @@ function checkStatics() {
   );
   check("No builder action reads a teacher id from the form", !/formData\.get\("teacher|teacherMembershipId:\s*parsed/.test(actions));
 
+  // Z3 (D-Z03 item 5): the builder's Publish — the checks run before any write, then publishAssessment unchanged.
+  const saveBody = bodies.find((fn) => fn.name === "saveAssessmentAction")?.body ?? "";
+  const assistantSaveBody =
+    functionBodies(readSource(join(ROOT, "app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"))).find((fn) => fn.name === "assistantSaveAssessmentAction")?.body ?? "";
+  check(
+    "Z3: the teacher's and the assistant's save action run publishBlocker before saveAssessmentDraft/createAssessment, then publishAssessment",
+    [saveBody, assistantSaveBody].every(
+      (body) =>
+        body.indexOf("publishBlocker(") > -1 &&
+        body.indexOf("publishBlocker(") < body.indexOf("saveAssessmentDraft(") &&
+        body.indexOf("publishBlocker(") < body.indexOf("createAssessment(") &&
+        body.indexOf("publishAssessment(") > body.indexOf("saveAssessmentDraft("),
+    ),
+  );
   // W9 (D-W42 items 1, 5): workspaces join through the owner's own context and the fixed capability.
   const publishSource = readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"));
   check(
     "W9: every teacher action falls back from the branch to the actor's own workspace only (teacherBranchContext ?? getWorkspaceContext)",
     (actions.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2 &&
-      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 3,
+      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2, // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here
   );
   const dataSource = readSource(join(ROOT, "lib/db/assessments.ts"));
   check(
@@ -1562,7 +1590,7 @@ async function checkAttemptTablesAndStatics() {
   const publishActions = functionBodies(readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"))).filter((fn) => /Action$/.test(fn.name));
   check(
     `Every publish action re-resolves the branch, then the owning teacher (${publishActions.map((fn) => fn.name).join(", ")})`,
-    publishActions.length === 3 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
+    publishActions.length === 2 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
   );
 
   const groups = ["(center)", "(parent)", "(admin)"];

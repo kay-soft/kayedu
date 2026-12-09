@@ -53,6 +53,7 @@ export function ClassRequestForm({
   teacherId,
   contact,
   onCancel,
+  onSent,
 }: {
   branches: ClassRequestBranch[];
   /** W7b: set on an assistant's page — the request is filed for this teacher (D-W37). */
@@ -60,6 +61,8 @@ export function ClassRequestForm({
   /** The signed-in teacher's own account details, for a branch where they are not a member. */
   contact?: RequestContact;
   onCancel?: () => void;
+  /** Z3: told the confirmation when a request is sent — a dialog closes on it instead of showing it inline. */
+  onSent?: (message: string) => void;
 }) {
   const t = useTranslations("TeacherRequests.class");
   const tShared = useTranslations("TeacherRequests");
@@ -74,7 +77,10 @@ export function ClassRequestForm({
   const [state, formAction] = useGuardedActionState(async (previous: TeacherActionState, formData: FormData) => {
     const next = await send(previous, formData);
     // A sent request clears the form (a fresh mount); a refusal keeps it.
-    if (next.status === "created") setRound((value) => value + 1);
+    if (next.status === "created") {
+      setRound((value) => value + 1);
+      onSent?.(branch && !branch.member ? t("submittedTeachHere") : t("submitted"));
+    }
     return next;
   }, IDLE_TEACHER_STATE);
 
@@ -94,7 +100,7 @@ export function ClassRequestForm({
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-      {state.status === "created" ? (
+      {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
 

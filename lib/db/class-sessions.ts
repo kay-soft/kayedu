@@ -15,6 +15,7 @@ import type {
 import { MAX_PRICE_PIASTRES, centerCutError, type CenterCutError } from "../money.ts";
 import { classSeatSettingsError, effectiveCapacity, effectiveRoomIds, type ClassSeatSettingsError } from "../rooms.ts";
 import {
+  CONFLICT_POLICY,
   DEFAULT_TIMEZONE,
   classPeriodError,
   dateKey,
@@ -186,12 +187,10 @@ async function centreScheduling(
 ): Promise<{ timeZone: string; policy: ConflictPolicy }> {
   const settings = await db.centerSettings.findUnique({
     where: { centerId },
-    select: { timezone: true, scheduleConflictPolicy: true },
+    select: { timezone: true },
   });
-  return {
-    timeZone: settings?.timezone ?? DEFAULT_TIMEZONE,
-    policy: settings?.scheduleConflictPolicy ?? "WARN",
-  };
+  // Z3 (D-Z03 item 4): the stored policy is never read — every branch warns.
+  return { timeZone: settings?.timezone ?? DEFAULT_TIMEZONE, policy: CONFLICT_POLICY };
 }
 
 function centreClock(now: Date, timeZone: string): CentreClock {
@@ -579,7 +578,6 @@ export async function resyncClassSessions(
   const sync = await computeSync(tx, centerId, plan, baseline, options);
   const { conflicts } = sync;
   const decision = decideConflicts(conflicts.length, sync.policy, options.confirmConflicts);
-  if (decision === "denied") throw new ClassSessionsRefusedError({ ok: false, error: "conflict", conflicts });
   if (decision === "needsConfirmation") {
     throw new ClassSessionsRefusedError({ ok: false, error: "conflictsNeedConfirmation", conflicts });
   }
@@ -2001,7 +1999,6 @@ async function writeManualSession(
       if (!check.ok) throw new ManualSessionRefusal(check);
       const { conflicts, policy, holiday, extraRoomIds } = check.checked;
       const decision = decideConflicts(conflicts.length, policy, options.confirmConflicts);
-      if (decision === "denied") throw new ManualSessionRefusal({ ok: false, error: "conflict", conflicts });
       if (decision === "needsConfirmation") {
         throw new ManualSessionRefusal({ ok: false, error: "conflictsNeedConfirmation", conflicts });
       }

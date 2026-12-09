@@ -492,7 +492,7 @@ async function main() {
     JSON.stringify({ earlyToday, earlyYesterday }),
   );
 
-  // ── 3. Conflicts: R3's contract, WARN and DENY ───────────────────────────
+  // ── 3. Conflicts: R3's contract — always warn since Z3 (a DENY row reads as WARN) ─
   console.log("\n3. Conflict contract");
   const C3 = await createClass(A, classInput(t4.id, r3.id, day("2026-10-12"), day("2026-11-30")), [{ dayOfWeek: 5, startTime: "16:00", endTime: "18:00" }]);
   const before = await prisma.session.count({ where: { centerId: A, classGroupId: null } });
@@ -524,13 +524,13 @@ async function main() {
     JSON.stringify(ownClass),
   );
   await prisma.centerSettings.update({ where: { centerId: A }, data: { scheduleConflictPolicy: "DENY" } });
-  const denied = await createOneOffSession(prisma, A, oneOff(slot(t5.id, r3.id, "2026-10-23", "16:30", "17:30")), { confirmConflicts: true, now: NOW });
-  const deniedExtra = await createManualSession(prisma, A, { classGroupId: C1, ...slot(t1.id, r3.id, "2026-10-23", "16:30", "17:30") }, { confirmConflicts: true, now: NOW });
+  const denied = await createOneOffSession(prisma, A, oneOff(slot(t5.id, r3.id, "2026-10-23", "16:30", "17:30")), { confirmConflicts: false, now: NOW });
+  const deniedExtra = await createManualSession(prisma, A, { classGroupId: C1, ...slot(t1.id, r3.id, "2026-10-23", "16:30", "17:30") }, { confirmConflicts: false, now: NOW });
   await prisma.centerSettings.update({ where: { centerId: A }, data: { scheduleConflictPolicy: "WARN" } });
   check(
-    "DENY: refused whatever the flag, with the list — both modes",
-    !denied.ok && denied.error === "conflict" && "conflicts" in denied && denied.conflicts.length > 0 &&
-      !deniedExtra.ok && deniedExtra.error === "conflict",
+    "Z3: a DENY row behaves as WARN — refused until confirmed, with the list, in both modes",
+    !denied.ok && denied.error === "conflictsNeedConfirmation" && "conflicts" in denied && denied.conflicts.length > 0 &&
+      !deniedExtra.ok && deniedExtra.error === "conflictsNeedConfirmation",
     JSON.stringify({ denied, deniedExtra }),
   );
   const duplicate = await createManualSession(prisma, A, { classGroupId: C3, ...slot(t4.id, r3.id, "2026-10-30", "16:00", "18:00") }, { confirmConflicts: true, now: NOW });

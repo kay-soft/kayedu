@@ -36,7 +36,7 @@ import { staffBookSession } from "@/lib/db/session-bookings";
 import { enrolAndCheckIn, enrolStudent } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { CONFLICT_POLICY, DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
@@ -1007,7 +1007,7 @@ function roomSetFieldErrors(error: string): SessionActionState {
 /**
  * Reschedule (M15) — R3: the replacement takes the original's room set
  * unless the form picks another valid one, and the whole window is
- * re-checked. A conflict is refused with the list (DENY always; WARN until
+ * re-checked. A conflict is refused with the list (until
  * `confirmConflicts`), and a confirmed one is audited by the data layer.
  */
 export async function rescheduleSessionAction(
@@ -1026,7 +1026,7 @@ export async function rescheduleSessionAction(
 
   const before = await db.sessions.findForEdit(sessionId);
 
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await rescheduleSession(
     prisma,
     ctx.center.id,
@@ -1101,7 +1101,7 @@ export async function updateSessionRoomsAction(
   const before = await db.sessions.findForEdit(sessionId);
   if (!before) return NOT_FOUND;
 
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await updateSessionRooms(
     prisma,
     ctx.center.id,
@@ -1234,7 +1234,7 @@ export async function createSessionAction(
 
   const raw = Object.fromEntries(formData);
   const centerId = ctx.center.id;
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   let locale: string;
   let result: CreateManualSessionResult;
 
