@@ -7,6 +7,7 @@ import {
   type SessionReceiptTotals,
 } from "@/lib/db/payments";
 import { sessionChangeLog, sessionClosure, type ChangeLogEvent } from "@/lib/db/session-lifecycle";
+import { expectedCountsForSessions } from "@/lib/db/sessions";
 import {
   sessionWorkbookSales,
   sessionWorkbookTotals,
@@ -90,6 +91,9 @@ export type ReceiptDiscount = {
   discount: number;
   centerPart: number;
   teacherPart: number;
+  /** Z5 — a SPLIT as entered (null for Branch / Teacher, and a split before Z5). */
+  splitKind: "PERCENT" | "AMOUNT" | null;
+  splitValue: number | null;
   amount: number;
   refunded: boolean;
 };
@@ -130,6 +134,12 @@ export type ReceiptWorkbooks = {
 
 export type SessionReceiptView = {
   totals: SessionReceiptTotals;
+  /**
+   * Z5 (D-Z05 item 3) — the summary's "attended / expected": attended is
+   * Present + Late; expected is who the class expects at this session (Z4's
+   * one rule, `expectedCountsForSessions`), null for a session with no class.
+   */
+  attendance: { attended: number; expected: number | null };
   closure: ReceiptClosure;
   changes: ReceiptChange[];
   voids: ReceiptVoid[];
@@ -157,19 +167,30 @@ export async function loadSessionReceiptView(
     closedAt: Date | null;
     closeMode: SessionCloseMode | null;
     closedBy: string | null;
+    classGroupId: string | null;
+    date: Date;
+    startTime: string;
+    timezone: string | null;
   },
+  /** The branch's timezone — a session without its own frozen zone reads in it. */
+  centreZone: string,
 ): Promise<SessionReceiptView> {
-  const [totals, closure, changes, lines, workbookLines, workbookTotals] = await Promise.all([
+  const [totals, closure, changes, lines, workbookLines, workbookTotals, expected] = await Promise.all([
     sessionReceiptTotals(prisma, centerId, session.id),
     sessionClosure(prisma, centerId, session),
     sessionChangeLog(prisma, centerId, session.id),
     sessionReceiptLines(prisma, centerId, session.id),
     sessionWorkbookSales(prisma, centerId, session.id),
     sessionWorkbookTotals(prisma, centerId, session.id),
+    expectedCountsForSessions(prisma, centerId, [session], centreZone),
   ]);
 
   return {
     totals,
+    attendance: {
+      attended: totals.presentCount + totals.lateCount,
+      expected: session.classGroupId ? (expected.get(session.id) ?? 0) : null,
+    },
     closure: closure
       ? {
           closedAt: closure.closedAt,

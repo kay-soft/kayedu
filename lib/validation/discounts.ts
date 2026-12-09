@@ -14,9 +14,10 @@ import { localeSchema } from "./auth.ts";
  * them all. Messages are i18n keys under `Sessions.errors`.
  *
  * What the form posts is **what staff typed** — a whole percent or an EGP
- * amount, a bearer, the branch's part in EGP for a split. The piastres taken
- * off and the shares are never posted: the server computes them
- * (lib/money.ts `discountedSplit`).
+ * amount, a bearer, and for a split how it was entered (Z5, D-Z05 item 1:
+ * `discountSplitKind` PERCENT or AMOUNT) with the branch's part — a percent
+ * of the discount, or EGP. The piastres taken off and the shares are never
+ * posted: the server computes them (lib/money.ts `discountedSplit`).
  */
 
 export const DISCOUNT_REASON_MAX = 200;
@@ -26,6 +27,8 @@ const blank = (value: unknown) => (typeof value === "string" && value.trim() ===
 
 const discountKind = z.preprocess(blank, z.enum(["PERCENT", "FIXED"], { error: "invalidDiscount" }).optional());
 const discountBearer = z.preprocess(blank, z.enum(["BRANCH", "TEACHER", "SPLIT"], { error: "invalidDiscount" }).optional());
+/** Z5 — how the split's branch part was typed. Not sent = AMOUNT (Y11's form). */
+const discountSplitKind = z.preprocess(blank, z.enum(["PERCENT", "AMOUNT"], { error: "invalidSplit" }).optional());
 const shortText = z.preprocess(blank, z.string().trim().max(20, "invalidDiscount").optional());
 
 /** The discount fields a payment form carries. */
@@ -37,6 +40,7 @@ export const paymentDiscountFieldsSchema = z.object({
   discountKind,
   discountValue: shortText,
   discountBearer,
+  discountSplitKind,
   discountBranchPart: shortText,
   discountReason: z.preprocess(blank, z.string().trim().max(DISCOUNT_REASON_MAX, "tooLong").optional()),
 });
@@ -56,6 +60,7 @@ export function discountInputFrom(fields: {
   discountKind?: "PERCENT" | "FIXED";
   discountValue?: string;
   discountBearer?: "BRANCH" | "TEACHER" | "SPLIT";
+  discountSplitKind?: "PERCENT" | "AMOUNT";
   discountBranchPart?: string;
 }): InputResult {
   const kind = fields.discountKind;
@@ -74,6 +79,13 @@ export function discountInputFrom(fields: {
   const bearer = fields.discountBearer;
   if (!bearer) return { ok: false, field: "discountValue", error: "invalidDiscount" };
   if (bearer !== "SPLIT") return { ok: true, input: { kind, value, bearer } };
+  // Z5 (D-Z05 item 1) — the branch's part as a whole percent of the discount (0–100).
+  if (fields.discountSplitKind === "PERCENT") {
+    const digits = toAsciiDigits(fields.discountBranchPart ?? "").trim();
+    const percent = /^\d{1,3}$/.test(digits) ? Number(digits) : null;
+    if (percent === null || percent > 100) return { ok: false, field: "discountBranchPart", error: "invalidSplit" };
+    return { ok: true, input: { kind, value, bearer, branchPercent: percent } };
+  }
   const part = fields.discountBranchPart ? parseEgpToPiastres(fields.discountBranchPart, MAX_PRICE_PIASTRES) : null;
   if (part === null) return { ok: false, field: "discountBranchPart", error: "invalidSplit" };
   return { ok: true, input: { kind, value, bearer, branchPart: part } };
@@ -111,6 +123,7 @@ export const sessionDiscountSchema = z.object({
   discountKind,
   discountValue: shortText,
   discountBearer,
+  discountSplitKind,
   discountBranchPart: shortText,
   discountReason: z.preprocess(blank, z.string().trim().max(DISCOUNT_REASON_MAX, "tooLong").optional()),
 });
@@ -121,6 +134,7 @@ export const discountPreviewSchema = z.object({
   discountKind,
   discountValue: shortText,
   discountBearer,
+  discountSplitKind,
   discountBranchPart: shortText,
 });
 
@@ -135,6 +149,12 @@ export type DiscountPreviewState =
       collected: number;
       centerPart: number;
       teacherPart: number;
+      /**
+       * Z5 (D-Z05 item 1) — each side's part as a percent of the discount, for
+       * the preview's "in money and in percent" (one decimal, server-computed).
+       */
+      centerPartPercent: number;
+      teacherPartPercent: number;
       centerShare: number | null;
       teacherShare: number | null;
     }

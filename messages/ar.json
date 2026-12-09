@@ -1402,7 +1402,7 @@
       "discountLine": "السعر {price} · الخصم {discount} · المُحصَّل {collected}",
       "discountBorneBranch": "يتحمّله الفرع",
       "discountBorneTeacher": "يتحمّله المعلّم",
-      "discountBorneSplit": "مقسوم: الفرع {branch}، المعلّم {teacher}",
+      "discountBorneSplit": "مقسوم: الفرع {branch} ({branchPercent})، المعلّم {teacher} ({teacherPercent})",
       "discountRefunded": "تم استرداده لاحقًا",
       "workbooksTitle": "المذكرات",
       "workbooksApart": "بيعت في هذه الحصة. منفصلة عن أموال الحضور أعلاه.",
@@ -1412,7 +1412,14 @@
       "workbooksCollected": "المُحصَّل من المذكرات ({copies, plural, one {نسخة واحدة} two {نسختان} few {{copies, number, arab} نسخ} many {{copies, number, arab} نسخة} other {{copies, number, arab} نسخة}})",
       "workbooksBranchShare": "المذكرات — حصة الفرع",
       "workbooksTeacherShare": "المذكرات — حصة المدرس",
-      "workbooksVoidedLine": "مبيعات مذكرات مُلغاة — غير محسوبة ({count, plural, one {عملية واحدة} two {عمليتان} few {{count, number, arab} عمليات} many {{count, number, arab} عملية} other {{count, number, arab} عملية}})"
+      "workbooksVoidedLine": "مبيعات مذكرات مُلغاة — غير محسوبة ({count, plural, one {عملية واحدة} two {عمليتان} few {{count, number, arab} عمليات} many {{count, number, arab} عملية} other {{count, number, arab} عملية}})",
+      "attended": "الحضور",
+      "attendedOfExpected": "الحضور / المتوقَّع",
+      "attendedValue": "{attended} / {expected}",
+      "summaryDiscounts": "الخصومات",
+      "summaryRefunds": "المستردات",
+      "totalsTitle": "الإجماليات",
+      "discountsLine": "الخصومات ({count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}})"
     },
     "settlement": {
       "notClosedHint": "يمكن تسوية حصة المدرس بعد إنهاء الحصة.",
@@ -1858,11 +1865,7 @@
       "gross": "بالسعر الكامل: {amount}",
       "branch": "يتحمّلها الفرع",
       "teacher": "يتحمّلها المعلّمون",
-      "byStaffTitle": "حسب من منحها",
-      "byStaffHint": "الموظف الذي سجّل كل دفعة مخصومة.",
-      "unknownStaff": "موظف سابق",
-      "staffCount": "{count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}}",
-      "staffParts": "تحمّل الفرع {branch} · تحمّل المعلّمون {teacher}"
+      "seeDetails": "تفاصيل الخصومات"
     },
     "workbooks": {
       "title": "المذكرات",
@@ -1870,6 +1873,49 @@
       "total": "مبيعات المذكرات",
       "branchShare": "حصة الفرع",
       "teacherShare": "حصة المدرس"
+    },
+    "discountsPage": {
+      "title": "الخصومات",
+      "subtitle": "من منح الخصومات ومن تحمّلها، من الدفعات كما سُجّلت.",
+      "back": "العودة إلى التحليلات",
+      "rollupBadge": "الإدارة الكاملة — {organization}",
+      "filters": {
+        "branch": "الفرع",
+        "allBranches": "كل الفروع"
+      },
+      "emptyTitle": "لا خصومات في هذه الفترة",
+      "emptyDescription": "لم تُخصم أي دفعة في {period}.",
+      "totals": {
+        "title": "الإجماليات",
+        "description": "{count, plural, zero {لا دفعات مخصومة} one {دفعة مخصومة واحدة} two {دفعتان مخصومتان} few {# دفعات مخصومة} many {# دفعة مخصومة} other {# دفعة مخصومة}} · {period}",
+        "total": "الخصومات الممنوحة",
+        "gross": "بالسعر الكامل: {amount}",
+        "branch": "يتحمّلها الفرع",
+        "teacher": "يتحمّلها المعلّمون"
+      },
+      "byStaff": {
+        "title": "حسب من منحها",
+        "description": "الموظف الذي سجّل كل دفعة مخصومة."
+      },
+      "byTeacher": {
+        "title": "حسب المعلّم",
+        "description": "الخصومات على حصص كل معلّم ومن تحمّلها · {period}",
+        "empty": "لا دفعة مخصومة على حصة معلّم في هذه الفترة."
+      },
+      "bySession": {
+        "title": "الحصص الأكثر خصمًا",
+        "description": "{shown} من {total} {count, plural, zero {حصة} one {حصة} two {حصة} few {حصص} many {حصة} other {حصة}} عليها خصم، الأكبر أولًا."
+      },
+      "sessionWide": {
+        "title": "خصومات على مستوى الحصة",
+        "description": "حصص هذه الفترة التي عليها خصم تبدأ به كل دفعة.",
+        "meta": "حدّده {name} · {count, plural, =0 {لم تستخدمه أي دفعة بعد} one {استخدمته دفعة واحدة} two {استخدمته دفعتان} few {استخدمته # دفعات} many {استخدمته # دفعة} other {استخدمته # دفعة}} · خصم {amount}"
+      },
+      "sessionWhen": "{day} · {time}",
+      "payments": "{count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}}",
+      "parts": "تحمّل الفرع {branch} · تحمّل المعلّم {teacher}",
+      "unknownStaff": "موظف سابق",
+      "unknownTeacher": "معلّم سابق"
     }
   },
   "Expenses": {
@@ -4206,7 +4252,8 @@
       "name": "الطالب",
       "code": "الكود",
       "status": "الحضور"
-    }
+    },
+    "detailsTitle": "تفاصيل الإيصال"
   },
   "Pickers": {
     "teacher": {
@@ -4275,7 +4322,8 @@
       "PERCENT": "نسبة مئوية",
       "BRANCH": "الفرع",
       "TEACHER": "المعلّم",
-      "SPLIT": "مقسوم"
+      "SPLIT": "مقسوم",
+      "AMOUNT": "مبلغ"
     },
     "actions": {
       "payment": {
@@ -4466,7 +4514,8 @@
       "discountSnapshot": "الخصم",
       "discountCenterPartSnapshot": "نصيب الفرع",
       "discountTeacherPartSnapshot": "نصيب المعلّم",
-      "capacity": "السعة"
+      "capacity": "السعة",
+      "discountSplitKind": "القسمة مُدخلة كـ"
     },
     "unknownAction": "تغيير آخر",
     "diffSet": "{field}: {after}",
@@ -6393,7 +6442,7 @@
       "bearerHint": {
         "BRANCH": "يُخصم من حصة الفرع. حصة المعلّم كما هي.",
         "TEACHER": "يُخصم من حصة المعلّم. حصة الفرع كما هي.",
-        "SPLIT": "اكتب نصيب الفرع، ويتحمّل المعلّم الباقي."
+        "SPLIT": "أدخل نصيب الفرع — نسبة من الخصم أو مبلغًا. ويتحمّل المعلّم الباقي."
       },
       "branchPart": "نصيب الفرع (ج.م)",
       "branchPartHint": "يتحمّل المعلّم باقي الخصم.",
@@ -6412,12 +6461,20 @@
       "cancel": "إلغاء",
       "apply": "تطبيق الخصم",
       "save": "حفظ الخصم",
-      "remove": "إزالة الخصم"
+      "remove": "إزالة الخصم",
+      "splitAs": "نصيب الفرع",
+      "splitPercent": "نسبة مئوية",
+      "splitAmount": "مبلغ",
+      "branchPercent": "نصيب الفرع من الخصم (٪)",
+      "branchPercentHint": "من ٠ إلى ١٠٠. ويتحمّل المعلّم باقي الخصم.",
+      "partWithPercent": "{amount} · {percent}"
     },
     "toast": {
       "set": "تم حفظ خصم الحصة. الدفعات الجديدة هنا تبدأ به.",
       "cleared": "تمت إزالة خصم الحصة. الدفعات المسجّلة تحتفظ بخصمها."
-    }
+    },
+    "bearerSplitPercent": "مقسوم، يتحمّل الفرع {percent} منه",
+    "bearerSplitAmount": "مقسوم، يتحمّل الفرع {amount}"
   },
   "Workbooks": {
     "title": "المذكرات",

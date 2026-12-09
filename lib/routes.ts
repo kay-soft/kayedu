@@ -85,6 +85,8 @@ export const ROUTES = {
   centerReception: "/reception",
   // Analytics & expenses (M6).
   centerAnalytics: "/analytics",
+  // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.
+  centerAnalyticsDiscounts: "/analytics/discounts",
   centerExpenses: "/expenses",
   centerApprovals: "/approvals",
   centerRefunds: "/refunds",

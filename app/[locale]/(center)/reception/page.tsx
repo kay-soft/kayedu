@@ -253,7 +253,7 @@ export default async function ReceptionPage({
     : undefined;
   const receiptSession = receiptCard ? await db.sessions.findById(receiptCard.id) : null;
   const receiptView =
-    receiptCard && receiptSession ? await loadSessionReceiptView(centerId, receiptSession) : null;
+    receiptCard && receiptSession ? await loadSessionReceiptView(centerId, receiptSession, timeZone) : null;
 
   const gradeOptions = grades
     .filter((grade) => grade.catalogActive)
@@ -440,6 +440,7 @@ export default async function ReceptionPage({
         >
           <SessionReceipt
             totals={receiptView.totals}
+            attendance={receiptView.attendance}
             showProfit={ctxCan(ctx, "center.profit.view")}
             locale={locale}
             timeZone={timeZone}

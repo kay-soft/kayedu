@@ -1448,7 +1448,10 @@ async function seedSpecialSessions(ctx: Centre, catalog: Catalog, today: Date) {
  * - "Revision clinic (discounts)": one discount per bearer — the branch bears
  *   10 %, the teacher bears 20 EGP, and a 30 EGP split (branch 10, teacher 20);
  * - "Mock exam (session discount)": a session-wide 10 % the branch bears, two
- *   students paying with it (source SESSION).
+ *   students paying with it (source SESSION);
+ * - Z5 (D-Z05 item 1) "Exam prep (percent split)": one student, 20 % off
+ *   (EGP 30) split by percent — the branch bears 25 % of it (7.50), the
+ *   teacher the rest (22.50); frozen with its split kind and value.
  * Both are closed at the end of their slot. RESUMABLE: a closed session is
  * finished; an open one is picked up (existing payments are kept).
  */
@@ -1483,6 +1486,20 @@ async function seedDiscounts(ctx: Centre, today: Date) {
       daysAgo: 8,
       sessionDiscount: { input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason: "Mock exam week" },
       payers: [{ profileId: students[3].profileId }, { profileId: students[4].profileId }],
+    },
+    {
+      title: "Exam prep (percent split)",
+      daysAgo: 10,
+      payers: [
+        {
+          profileId: students[0].profileId,
+          discount: {
+            mode: "custom",
+            input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 },
+            reason: "Scholarship — branch bears a quarter",
+          },
+        },
+      ],
     },
   ];
 

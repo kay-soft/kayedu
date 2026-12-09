@@ -108,7 +108,7 @@ export default async function TeacherSessionDetailPage({
 
   // D-14 — the session's own frozen timezone.
   const timeZone = sessionTimeZone(session, ctx.settings?.timezone ?? DEFAULT_TIMEZONE);
-  const receipt = await loadSessionReceiptView(ctx.center.id, session);
+  const receipt = await loadSessionReceiptView(ctx.center.id, session, timeZone);
 
   const closed = session.closedAt !== null;
   const roster = await Promise.all(
@@ -448,6 +448,7 @@ export default async function TeacherSessionDetailPage({
                   a centre that revokes the cell hides the money. */}
               <SessionReceipt
                 totals={receipt.totals}
+                attendance={receipt.attendance}
                 showProfit={ctxCan(ctx, "analytics.own.view")}
                 locale={locale}
                 timeZone={timeZone}

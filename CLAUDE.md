@@ -55,7 +55,7 @@ If the docs are silent on something that touches **money, permissions, or tenant
      : Math.round(amount * shareValue / 100);
    teacherShare = amount - centerShare;
    ```
-   **The discount step lives here too (Y11, D-Y11): `discountedSplit`** — the base shares of the full price as above, then each side's part of the discount off its own share, refused (never clamped) when a part exceeds that share. Server only; the dialog's preview asks the server.
+   **The discount step lives here too (Y11, D-Y11): `discountedSplit`** — the base shares of the full price as above, then each side's part of the discount off its own share, refused (never clamped) when a part exceeds that share. **A Split's branch part is typed as an amount or, since Z5 (D-Z05), as a percent q of the discount: branch part = `Math.round(D × q / 100)` (one rounding, piastres), teacher part = D − branch part**; the split as entered is frozen beside the parts. Server only; the dialog's preview asks the server.
    **A workbook sale's split lives here too (Y13, D-Y13): `workbookSaleSplit`** — the same cut on the unit price (per copy), then × copies; frozen on the `WorkbookSale`, never recomputed.
    `FIXED` is framed **centre-side**. A teacher-side "flat EGP per session regardless of headcount" is **not expressible in this model** and is not supported — see `docs/00-master-product-spec.md` §5.1 "Center cut". An education system's `defaultFixedCenterShare` (M13) is a **configuration-time default only**; it is never consulted at payment time.
 

@@ -710,7 +710,8 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     await page.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Sessions.endSession.confirm"), exact: true }).click();
     await expect(page.getByText(msg("Sessions.closure.locked"))).toBeVisible();
-    const receipt = page.locator("dl").filter({ hasText: msg("Sessions.receipt.collected") }).first();
+    // Z5 (D-Z05 item 3, layout only): the figures are in the receipt's summary block.
+    const receipt = page.locator("[data-receipt-summary]").first();
     const line = (label: string) => receipt.locator("div").filter({ hasText: label }).first();
     await expect(line(msg("Sessions.receipt.collected"))).toContainText(formatMoney(price, locale));
     await expect(line(msg("Sessions.receipt.teacherShare"))).toContainText(formatMoney(price, locale));

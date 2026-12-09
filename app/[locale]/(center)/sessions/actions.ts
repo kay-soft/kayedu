@@ -86,6 +86,7 @@ import {
   type DiscountPreviewState,
 } from "@/lib/validation/discounts";
 import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
+import { discountPartPercents } from "@/lib/money";
 import {
   describeSessionSales,
   sellSessionWorkbooksOrThrow,
@@ -748,6 +749,8 @@ export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<
   const preview = await previewSessionDiscount(prisma, ctx.center.id, visible.id, input.input);
   if (!preview.ok) return { ok: false, error: preview.error };
   const showProfit = ctxCan(ctx, "center.profit.view");
+  // Z5 (D-Z05 item 1) — the parts in money and in percent of the discount.
+  const percents = discountPartPercents(preview.split);
   return {
     ok: true,
     price: preview.price,
@@ -755,6 +758,8 @@ export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<
     collected: preview.split.amount,
     centerPart: preview.split.centerPart,
     teacherPart: preview.split.teacherPart,
+    centerPartPercent: percents.center,
+    teacherPartPercent: percents.teacher,
     centerShare: showProfit ? preview.split.centerShare : null,
     teacherShare: showProfit ? preview.split.teacherShare : null,
   };

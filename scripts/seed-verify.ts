@@ -420,6 +420,8 @@ async function main() {
       discountTeacherPartSnapshot: true,
       discountKind: true,
       discountValue: true,
+      discountSplitKind: true,
+      discountSplitValue: true,
       session: {
         select: {
           centerShareType: true,
@@ -435,20 +437,29 @@ async function main() {
     const value = payment.session.centerShareValue ?? payment.session.classGroup?.centerShareValue;
     if (!type || value === null || value === undefined) continue;
     // Y11 — a discounted payment is recomputed from its own frozen entry: the
-    // kind and value as entered, and the bearer read off its two parts.
+    // kind and value as entered, and the bearer read off its two parts. Z5 —
+    // a split entered as a percent is recomputed from that percent, so its
+    // one rounding is checked too.
     const discount: DiscountInput | null =
       payment.discountSnapshot > 0 && payment.discountKind && payment.discountValue !== null
-        ? {
-            kind: payment.discountKind,
-            value: payment.discountValue,
-            bearer:
-              payment.discountTeacherPartSnapshot === 0
-                ? "BRANCH"
-                : payment.discountCenterPartSnapshot === 0
-                  ? "TEACHER"
-                  : "SPLIT",
-            branchPart: payment.discountCenterPartSnapshot,
-          }
+        ? payment.discountSplitKind === "PERCENT" && payment.discountSplitValue !== null
+          ? {
+              kind: payment.discountKind,
+              value: payment.discountValue,
+              bearer: "SPLIT",
+              branchPercent: payment.discountSplitValue,
+            }
+          : {
+              kind: payment.discountKind,
+              value: payment.discountValue,
+              bearer:
+                payment.discountTeacherPartSnapshot === 0
+                  ? "BRANCH"
+                  : payment.discountCenterPartSnapshot === 0
+                    ? "TEACHER"
+                    : "SPLIT",
+              branchPart: payment.discountCenterPartSnapshot,
+            }
         : null;
     const result = discountedSplit(payment.priceSnapshot, type, value, discount);
     if (
@@ -1104,6 +1115,8 @@ async function main() {
         [13_500, 1_500, 12_000, 1_500, "SESSION"],
         [13_500, 1_500, 12_000, 1_500, "SESSION"],
       ],
+      // Z5 — 20% off (EGP 30), the branch bears 25% of it (7.50), the teacher 22.50.
+      "Exam prep (percent split)": [[12_000, 2_250, 9_750, 3_000, "STUDENT"]],
     };
     const shape = (rows: [number, number, number, number, string][]) => rows.map((row) => row.join("/")).sort().join(" | ");
     for (const [title, rows] of Object.entries(expected)) {
@@ -1131,10 +1144,21 @@ async function main() {
         check("…the session-wide discount is 10% (PERCENT)", session?.discountKind === "PERCENT" && session.discountValue === 10, `${session?.discountKind} ${session?.discountValue}`);
       }
     }
+    // Z5 (D-Z05 item 1) — the percent split is frozen as entered, beside its parts.
+    const percentSplit = await prisma.payment.findFirst({
+      where: { voided: false, session: { title: "Exam prep (percent split)", classGroupId: null, center: { slug: Y_DOWNTOWN } } },
+      select: { discountSplitKind: true, discountSplitValue: true, discountCenterPartSnapshot: true, discountTeacherPartSnapshot: true },
+    });
+    check(
+      "…the percent split is frozen as PERCENT 25, parts EGP 7.50 / 22.50",
+      percentSplit?.discountSplitKind === "PERCENT" && percentSplit.discountSplitValue === 25 &&
+        percentSplit.discountCenterPartSnapshot === 750 && percentSplit.discountTeacherPartSnapshot === 2_250,
+      JSON.stringify(percentSplit),
+    );
     const discounted = await prisma.payment.findMany({ where: { voided: false, discountSnapshot: { gt: 0 }, ...seedCenterWhere }, select: { id: true, center: { select: { slug: true } } } });
     check(
-      "Exactly these 5 discounted payments in the seed world, all at Downtown",
-      discounted.length === 5 && discounted.every((p) => p.center.slug === Y_DOWNTOWN),
+      "Exactly these 6 discounted payments in the seed world, all at Downtown",
+      discounted.length === 6 && discounted.every((p) => p.center.slug === Y_DOWNTOWN),
       `${discounted.length}: ${[...new Set(discounted.map((p) => p.center.slug))].join(", ")}`,
     );
     const discountAudits = await prisma.auditLog.count({ where: { action: "payment.discount", entityId: { in: discounted.map((p) => p.id) } } });

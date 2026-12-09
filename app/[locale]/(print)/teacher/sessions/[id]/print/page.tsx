@@ -55,7 +55,7 @@ export default async function TeacherSessionPrintPage({
   const tCommon = await getTranslations("Settings.common");
   const timeZone = ctx.settings?.timezone ?? DEFAULT_TIMEZONE;
 
-  const receipt = await loadSessionReceiptView(ctx.center.id, session);
+  const receipt = await loadSessionReceiptView(ctx.center.id, session, timeZone);
   const roster = session.attendees
     .filter((attendee) => attendee.studentProfileId)
     .map((attendee) => ({

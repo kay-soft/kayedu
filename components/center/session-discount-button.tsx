@@ -8,6 +8,7 @@ import { setSessionDiscountAction } from "@/app/[locale]/(center)/sessions/actio
 import {
   DiscountDialog,
   EMPTY_DISCOUNT_DRAFT,
+  draftFromDiscount,
   type DiscountDraft,
 } from "@/components/center/discount-dialog";
 import {
@@ -20,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
-import { piastresToInputValue } from "@/lib/money";
+
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
@@ -76,15 +77,7 @@ export function SessionDiscountButton({
     if (state.status === "discountCleared") notify("success", t("toast.cleared"));
   }, [state, t]);
 
-  const initial: DiscountDraft = discount
-    ? {
-        kind: discount.kind,
-        value: discount.kind === "PERCENT" ? String(discount.value) : piastresToInputValue(discount.value),
-        bearer: discount.bearer,
-        branchPart: discount.branchPart !== null ? piastresToInputValue(discount.branchPart) : "",
-        reason: discount.reason,
-      }
-    : EMPTY_DISCOUNT_DRAFT;
+  const initial: DiscountDraft = discount ? draftFromDiscount(discount, discount.reason) : EMPTY_DISCOUNT_DRAFT;
 
   const clearAction = (formData: FormData) => {
     formData.set("intent", "clear");

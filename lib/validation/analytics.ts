@@ -41,6 +41,14 @@ export const analyticsFilterSchema = dateFilterSchema.extend({
   teacherId: optionalRef,
 });
 
+/**
+ * Z5 (D-Z05 item 2) — the Discounts page: the shared date filter plus, under
+ * the organization roll-up, one branch (blank = every branch the viewer may read).
+ */
+export const discountsFilterSchema = dateFilterSchema.extend({
+  branch: optionalRef,
+});
+
 /** Expenses reuse the exact same date filter, with no teacher dimension. */
 export const expenseFilterSchema = dateFilterSchema;
 

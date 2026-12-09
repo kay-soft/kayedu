@@ -177,16 +177,43 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
   await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
 
-  // The roster: both paid rows carry the green Discount badge, the amount in its name.
+  // Z5 (D-Z05 item 1) — a third student: 20 %, split by percent (the default
+  // for a percent discount), the branch bears 25 % of it; the preview shows
+  // each part in money and in percent.
+  const lastThree = uniqueTag("Dsc");
+  await registerStudent(manager, appLocale, lastThree);
+  await openDeskPanel(manager, appLocale, title, lastThree);
+  await manager.getByRole("button", { name: msg("Discounts.control.change"), exact: true }).click();
+  const split = openDialog(manager);
+  await split.getByLabel(msg("Discounts.dialog.valuePercent")).fill("20");
+  await split.getByRole("button", { name: msg("Discounts.dialog.bearerSplit"), exact: true }).click();
+  await expect(split.getByRole("button", { name: msg("Discounts.dialog.splitPercent"), exact: true })).toHaveAttribute("aria-pressed", "true");
+  await split.getByLabel(msg("Discounts.dialog.branchPercent")).fill("25");
+  await split.getByLabel(msg("Discounts.dialog.reason")).fill("e2e: split by percent");
+  await expect(split.getByText(tPattern(appLocale, "Discounts.dialog.partWithPercent")).first()).toBeVisible();
+  await split.getByRole("button", { name: msg("Discounts.dialog.apply"), exact: true }).click();
+  await expect(split).toBeHidden();
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The roster: every paid row carries the green Discount badge, the amount in its name.
   await manager.goto(sessionPath);
-  for (const last of [lastOne, lastTwo]) {
+  for (const last of [lastOne, lastTwo, lastThree]) {
     const row = manager.getByRole("listitem").filter({ hasText: last }).first();
     await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
   }
-  // The receipt: gross, then the discounts the teacher bore.
+  // Z5 (D-Z05 item 3) — the receipt reads at a glance: the summary block
+  // first (Collected, large; a Discounts figure), then the totals table with
+  // a bold Collected row — gross, the discounts each side bore.
+  await expect(manager.locator("[data-receipt-collected]").first()).toBeVisible();
+  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(msg("Sessions.receipt.summaryDiscounts"));
+  await expect(manager.locator("[data-receipt-total-row]").first()).toContainText(msg("Sessions.receipt.collected"));
   await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
-  await expect(manager.getByText(msg("Sessions.receipt.discountsTitle"), { exact: true })).toBeVisible();
+  await expect(manager.getByText(msg("Sessions.receipt.discountsBranch"), { exact: true })).toBeVisible();
+  await expect(manager.getByRole("heading", { name: msg("Sessions.receipt.discountsTitle"), exact: true })).toBeVisible();
+  // The split line: each part in money and in percent of the discount.
+  await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.discountBorneSplit")).first()).toBeVisible();
 });
 
 test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk, the roster's badge and the receipt's Workbooks section", async ({ as, appLocale, msg }) => {

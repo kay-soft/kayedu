@@ -78,6 +78,14 @@ enum DiscountBearer {
   SPLIT
 }
 
+// Z5 (D-Z05 item 1) — how a SPLIT discount was entered: the branch's share of
+// the discount as a whole percent, or as an amount in piastres (Y11's). A
+// SPLIT row from before Z5 has none and reads as AMOUNT with its stored part.
+enum DiscountSplitKind {
+  PERCENT
+  AMOUNT
+}
+
 enum ShareType {
   FIXED // centerShareValue is piastres taken by the center
   PERCENTAGE // centerShareValue is a whole-number percent (e.g. 15)
@@ -1510,6 +1518,12 @@ model Session {
   discountValue      Int?
   discountBearer     DiscountBearer?
   discountBranchPart Int?
+  // Z5 (D-Z05 item 1) — a SPLIT as entered: PERCENT (the branch's share of the
+  // discount, 0–100; `discountBranchPart` stays null, the part depends on each
+  // payment's price) or AMOUNT (= `discountBranchPart`). Set together, SPLIT
+  // only (`Session_discount_shape`); null on a SPLIT set before Z5 (AMOUNT).
+  discountSplitKind  DiscountSplitKind?
+  discountSplitValue Int?
   discountReason     String?
   discountSetBy      String?
   discountSetAt      DateTime?
@@ -1711,6 +1725,13 @@ model Payment {
   discountKind                DiscountKind?
   discountValue               Int? // as entered: a whole percent, or piastres
   discountSource              DiscountSource?
+  // Z5 (D-Z05 item 1) — a SPLIT discount's split as entered, beside the two
+  // frozen parts: PERCENT (the branch's share of the discount, 0–100; the
+  // centre part is round(D × value / 100)) or AMOUNT (= the centre part).
+  // Set together, on a discounted row only (`Payment_discount_split_shape`);
+  // null for Branch / Teacher and on every row before Z5.
+  discountSplitKind           DiscountSplitKind?
+  discountSplitValue          Int?
   discountReason              String?
   receiptRef           String?
   voided               Boolean                   @default(false)

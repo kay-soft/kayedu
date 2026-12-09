@@ -123,7 +123,7 @@ export default async function SessionDetailPage({
   const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
-    loadSessionReceiptView(ctx.center.id, session),
+    loadSessionReceiptView(ctx.center.id, session, timeZone),
     // Y12 (D-Y12): this session's row of the settlements day view — the same
     // figures and state, so the two screens never disagree.
     ctxCan(ctx, "settlement.manage")
@@ -397,6 +397,7 @@ export default async function SessionDetailPage({
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
       <SessionReceipt
         totals={receipt.totals}
+        attendance={receipt.attendance}
         showProfit={ctxCan(ctx, "center.profit.view")}
         locale={locale}
         timeZone={timeZone}

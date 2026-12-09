@@ -95,7 +95,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const writable = workspaceOffersWrites(ctx);
   const [rows, receipt] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
-    loadSessionReceiptView(centerId, session),
+    loadSessionReceiptView(centerId, session, timeZone),
   ]);
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
@@ -104,6 +104,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     <DetailCard title={t("receiptTitle")} description={t("receiptDescription")}>
       <SessionReceipt
         totals={receipt.totals}
+        attendance={receipt.attendance}
         showProfit
         locale={locale}
         timeZone={timeZone}

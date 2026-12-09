@@ -1402,7 +1402,7 @@
       "discountLine": "Price {price} · discount {discount} · collected {collected}",
       "discountBorneBranch": "Borne by the branch",
       "discountBorneTeacher": "Borne by the teacher",
-      "discountBorneSplit": "Split: branch {branch}, teacher {teacher}",
+      "discountBorneSplit": "Split: branch {branch} ({branchPercent}), teacher {teacher} ({teacherPercent})",
       "discountRefunded": "refunded since",
       "workbooksTitle": "Workbooks",
       "workbooksApart": "Sold at this session. Separate from the attendance money above.",
@@ -1412,7 +1412,14 @@
       "workbooksCollected": "Workbooks collected ({copies, plural, one {# copy} other {# copies}})",
       "workbooksBranchShare": "Workbooks — branch share",
       "workbooksTeacherShare": "Workbooks — teacher share",
-      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})"
+      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})",
+      "attended": "Attended",
+      "attendedOfExpected": "Attended / expected",
+      "attendedValue": "{attended} / {expected}",
+      "summaryDiscounts": "Discounts",
+      "summaryRefunds": "Refunds",
+      "totalsTitle": "Totals",
+      "discountsLine": "Discounts ({count, plural, one {# payment} other {# payments}})"
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -1858,11 +1865,7 @@
       "gross": "At full price: {amount}",
       "branch": "Borne by the branch",
       "teacher": "Borne by teachers",
-      "byStaffTitle": "By who gave them",
-      "byStaffHint": "The staff member who recorded each discounted payment.",
-      "unknownStaff": "Former staff member",
-      "staffCount": "{count, plural, one {# payment} other {# payments}}",
-      "staffParts": "Branch bore {branch} · teachers bore {teacher}"
+      "seeDetails": "See discount details"
     },
     "workbooks": {
       "title": "Workbooks",
@@ -1870,6 +1873,49 @@
       "total": "Workbook sales",
       "branchShare": "Branch share",
       "teacherShare": "Teacher share"
+    },
+    "discountsPage": {
+      "title": "Discounts",
+      "subtitle": "Who gave discounts and who bore them, from the payments as they were recorded.",
+      "back": "Back to Analytics",
+      "rollupBadge": "Whole Management — {organization}",
+      "filters": {
+        "branch": "Branch",
+        "allBranches": "All branches"
+      },
+      "emptyTitle": "No discounts in this period",
+      "emptyDescription": "No payment in {period} was discounted.",
+      "totals": {
+        "title": "Totals",
+        "description": "{count, plural, one {# discounted payment} other {# discounted payments}} · {period}",
+        "total": "Discounts given",
+        "gross": "At full price: {amount}",
+        "branch": "Borne by the branch",
+        "teacher": "Borne by teachers"
+      },
+      "byStaff": {
+        "title": "By who gave them",
+        "description": "The staff member who recorded each discounted payment."
+      },
+      "byTeacher": {
+        "title": "By teacher",
+        "description": "The discounts on each teacher's sessions, and who bore them · {period}",
+        "empty": "No discounted payment on a teacher's session in this period."
+      },
+      "bySession": {
+        "title": "Sessions with the most discount",
+        "description": "{shown} of {total} {count, plural, one {session} other {sessions}} with a discount, the largest first."
+      },
+      "sessionWide": {
+        "title": "Session-wide discounts",
+        "description": "Sessions in this period with a discount every payment starts with.",
+        "meta": "Set by {name} · {count, plural, =0 {no payment used it yet} one {# payment used it} other {# payments used it}} · {amount} off"
+      },
+      "sessionWhen": "{day} · {time}",
+      "payments": "{count, plural, one {# payment} other {# payments}}",
+      "parts": "Branch bore {branch} · teacher bore {teacher}",
+      "unknownStaff": "Former staff member",
+      "unknownTeacher": "Former teacher"
     }
   },
   "Expenses": {
@@ -4206,7 +4252,8 @@
       "name": "Student",
       "code": "Code",
       "status": "Attendance"
-    }
+    },
+    "detailsTitle": "Receipt details"
   },
   "Pickers": {
     "teacher": {
@@ -4275,7 +4322,8 @@
       "PERCENT": "Percent",
       "BRANCH": "Branch",
       "TEACHER": "Teacher",
-      "SPLIT": "Split"
+      "SPLIT": "Split",
+      "AMOUNT": "Amount"
     },
     "actions": {
       "payment": {
@@ -4466,7 +4514,8 @@
       "discountSnapshot": "Discount",
       "discountCenterPartSnapshot": "Branch's part",
       "discountTeacherPartSnapshot": "Teacher's part",
-      "capacity": "Capacity"
+      "capacity": "Capacity",
+      "discountSplitKind": "Split entered as"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -6393,7 +6442,7 @@
       "bearerHint": {
         "BRANCH": "Taken off the branch's share. The teacher's share stays as it is.",
         "TEACHER": "Taken off the teacher's share. The branch's share stays as it is.",
-        "SPLIT": "Type the branch's part. The teacher bears the rest."
+        "SPLIT": "Enter the branch's part — a percent of the discount or an amount. The teacher bears the rest."
       },
       "branchPart": "Branch's part (EGP)",
       "branchPartHint": "The teacher bears the rest of the discount.",
@@ -6412,12 +6461,20 @@
       "cancel": "Cancel",
       "apply": "Apply discount",
       "save": "Save discount",
-      "remove": "Remove discount"
+      "remove": "Remove discount",
+      "splitAs": "Branch's part as",
+      "splitPercent": "Percent",
+      "splitAmount": "Amount",
+      "branchPercent": "Branch's share of the discount (%)",
+      "branchPercentHint": "0–100. The teacher bears the rest of the discount.",
+      "partWithPercent": "{amount} · {percent}"
     },
     "toast": {
       "set": "Session discount saved. New payments here start with it.",
       "cleared": "Session discount removed. Payments already recorded keep theirs."
-    }
+    },
+    "bearerSplitPercent": "split, the branch bears {percent} of it",
+    "bearerSplitAmount": "split, the branch bears {amount}"
   },
   "Workbooks": {
     "title": "Workbooks",

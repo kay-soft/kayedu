@@ -1,4 +1,4 @@
-import { BadgePercent, Banknote, GraduationCap, NotebookText, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
+import { ArrowRight, BadgePercent, Banknote, GraduationCap, NotebookText, TrendingDown, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { BranchRevenueTable } from "@/app/[locale]/(center)/analytics/branch-revenue-table";
@@ -24,7 +24,6 @@ import { can } from "@/lib/auth/permissions";
 import { roleForExperience } from "@/lib/auth/relations";
 import { loadPermissionGrants } from "@/lib/db/permissions";
 import {
-  discountsByStaff,
   discountTotals,
   expenseTotals,
   revenueByTeacher,
@@ -34,7 +33,6 @@ import {
   workbookSalesTotals,
 } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
-import { actorNames } from "@/lib/db/payments";
 import {
   discountTotalsRollup,
   expenseTotalsRollup,
@@ -165,7 +163,7 @@ export default async function AnalyticsPage({
   const rollupBranchIds = rollupBranches?.map((row) => row.branch.id) ?? null;
   const rollupRanges = new Map(rollupBranches?.map((row) => [row.branch.id, row.range]) ?? []);
 
-  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, byStaff, workbooks] =
+  const [revenue, expenses, students, teachers, byTeacher, teacherMemberships, byBranch, discounts, workbooks] =
     await Promise.all([
       rollupBranchIds
         ? revenueTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
@@ -186,12 +184,11 @@ export default async function AnalyticsPage({
       rollupBranchIds
         ? revenueByBranch(prisma, rollupBranches!.map((row) => row.branch), rollupRanges)
         : Promise.resolve([]),
-      // Y11 (D-Y11 item 8) — the Discounts line, from the frozen columns. The
-      // by-staff list is one branch's (names are that branch's staff).
+      // Y11 (D-Y11 item 8) — the Discounts summary, from the frozen columns.
+      // Z5 (D-Z05 item 2): who gave them and the rest live on /analytics/discounts.
       rollupBranchIds
         ? discountTotalsRollup(prisma, rollupBranchIds, rollupRanges, filters.teacherId)
         : discountTotals(prisma, centerId, range, filters.teacherId),
-      rollupBranchIds ? Promise.resolve([]) : discountsByStaff(prisma, centerId, range, filters.teacherId),
       // Y13 (D-Y13 item 5) — workbook sales from their frozen snapshots, each
       // branch on its own calendar day; the branch share is branch revenue.
       rollupBranches
@@ -203,7 +200,16 @@ export default async function AnalyticsPage({
           )
         : workbookSalesTotals(prisma, centerId, range, timeZone, filters.teacherId),
     ]);
-  const staffNames = await actorNames(prisma, centerId, byStaff.map((row) => row.userId));
+  // The same period on the Discounts page (its own filters: period and branch).
+  const discountsHref = (() => {
+    const params = new URLSearchParams();
+    for (const key of ["range", "date", "from", "to"] as const) {
+      const value = filters[key];
+      if (value) params.set(key, String(value));
+    }
+    const query = params.toString();
+    return query ? `${ROUTES.centerAnalyticsDiscounts}?${query}` : ROUTES.centerAnalyticsDiscounts;
+  })();
 
   // Net: the branch's share of sessions and of workbook sales, less expenses (D-Y13 item 5).
   const net = revenue.centerShare + workbooks.branchShare - expenses.total;
@@ -355,13 +361,20 @@ export default async function AnalyticsPage({
         </StatGrid>
         </PageSection>
 
-        {/* Y11 — discounts given in the period: the total, who bore them, and
-            who gave them (the guard against a discount recorded while full
-            cash was taken). Only when there is one. */}
+        {/* Y11 — discounts given in the period: the total and who bore them.
+            Z5 (D-Z05 item 2): one summary card here; who gave them, by
+            teacher and by session are on the Discounts page. Only when there
+            is one. */}
         {discounts.count > 0 ? (
           <PageSection
             title={t("discounts.title")}
             description={t("discounts.description", { count: discounts.count })}
+            action={
+              <LinkButton href={discountsHref} variant="ghost" className="w-full sm:w-auto">
+                {t("discounts.seeDetails")}
+                <ArrowRight className="size-4 rtl:rotate-180" aria-hidden />
+              </LinkButton>
+            }
           >
             <StatGrid count={3}>
               <StatCard
@@ -373,41 +386,6 @@ export default async function AnalyticsPage({
               <StatCard label={t("discounts.branch")} value={formatMoney(discounts.centerPart, locale)} />
               <StatCard label={t("discounts.teacher")} value={formatMoney(discounts.teacherPart, locale)} />
             </StatGrid>
-            {byStaff.length > 0 ? (
-              <Card>
-                <CardContent className="flex flex-col gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-text-primary">{t("discounts.byStaffTitle")}</h3>
-                    <p className="text-xs text-text-secondary">{t("discounts.byStaffHint")}</p>
-                  </div>
-                  {/* Stacked rows at every width (docs/04 §6: no horizontal scroll). */}
-                  <ul className="flex flex-col divide-y divide-border-subtle">
-                    {byStaff.map((row) => {
-                      const name = staffNames.get(row.userId);
-                      return (
-                        <li key={row.userId} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
-                          <span className="min-w-0 break-words font-medium text-text-primary">
-                            {name ? fullName(name) : t("discounts.unknownStaff")}
-                          </span>
-                          <span className="flex flex-wrap items-baseline gap-x-3 text-text-secondary">
-                            <span>{t("discounts.staffCount", { count: row.count })}</span>
-                            <span className="font-semibold tabular-nums text-text-primary">
-                              {formatMoney(row.total, locale)}
-                            </span>
-                          </span>
-                          <span className="basis-full text-xs text-text-muted">
-                            {t("discounts.staffParts", {
-                              branch: formatMoney(row.centerPart, locale),
-                              teacher: formatMoney(row.teacherPart, locale),
-                            })}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </CardContent>
-              </Card>
-            ) : null}
           </PageSection>
         ) : null}
 

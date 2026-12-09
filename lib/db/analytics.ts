@@ -9,6 +9,7 @@ import type { AttendanceStatus, PrismaClient } from "@prisma/client";
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { addDays, dateKey, zonedDateTimeToUtc } from "../scheduling.ts";
 import { moneyNumber } from "./money-sums.ts";
+import { sessionListSelect } from "./sessions.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -218,6 +219,173 @@ export async function discountsByStaff(
       count: row.count,
     }))
     .sort((a, b) => b.total - a.total || a.userId.localeCompare(b.userId));
+}
+
+// ── The Discounts page (Z5, D-Z05 item 2) ──────────────────────────────────
+//
+// `/analytics/discounts`: the same frozen columns and the same rows as
+// `discountTotals` (non-voided payments, refunded ones included), grouped
+// three more ways. Every grouping is the same rows split differently, so each
+// one's totals add up to `discountTotals` over the same range — the page and
+// `check:analytics` reconcile them. Ids only: the page resolves names.
+
+export type TeacherDiscountRow = { teacherId: string; total: number; centerPart: number; teacherPart: number; count: number };
+
+/** Discounts on each teacher's sessions: what the branch bore, what the teacher bore. Largest first. */
+export async function discountsByTeacher(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+): Promise<TeacherDiscountRow[]> {
+  const rows = await db.$queryRaw<(Omit<DiscountRow, "gross"> & { teacherId: string })[]>`
+    SELECT p."teacherId" AS "teacherId",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           COUNT(*)::int AS "count"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY p."teacherId"`;
+  return rows
+    .map((row) => ({
+      teacherId: row.teacherId,
+      total: moneyNumber(row.total),
+      centerPart: moneyNumber(row.center),
+      teacherPart: moneyNumber(row.teacher),
+      count: row.count,
+    }))
+    .sort((a, b) => b.total - a.total || a.teacherId.localeCompare(b.teacherId));
+}
+
+export type SessionDiscountTotalRow = {
+  sessionId: string;
+  total: number;
+  centerPart: number;
+  teacherPart: number;
+  count: number;
+};
+
+/** How many sessions the "most discount" list shows. */
+export const TOP_DISCOUNT_SESSIONS = 10;
+
+/**
+ * The sessions with the most discount in the range (largest total first, at
+ * most `limit`), and how many sessions carried any — so the page can say
+ * "10 of 23".
+ */
+export async function discountsBySession(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  limit: number = TOP_DISCOUNT_SESSIONS,
+): Promise<{ rows: SessionDiscountTotalRow[]; sessionCount: number }> {
+  const rows = await db.$queryRaw<(Omit<DiscountRow, "gross"> & { sessionId: string; sessionCount: number })[]>`
+    SELECT p."sessionId" AS "sessionId",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           COUNT(*)::int AS "count",
+           (COUNT(*) OVER ())::int AS "sessionCount"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY p."sessionId"
+    ORDER BY SUM(p."discountSnapshot") DESC, p."sessionId" ASC
+    LIMIT ${limit}`;
+  return {
+    rows: rows.map((row) => ({
+      sessionId: row.sessionId,
+      total: moneyNumber(row.total),
+      centerPart: moneyNumber(row.center),
+      teacherPart: moneyNumber(row.teacher),
+      count: row.count,
+    })),
+    sessionCount: rows[0]?.sessionCount ?? 0,
+  };
+}
+
+export type SessionWideDiscountRow = {
+  sessionId: string;
+  kind: "PERCENT" | "FIXED";
+  value: number;
+  bearer: "BRANCH" | "TEACHER" | "SPLIT";
+  /** SPLIT entered as an amount (or before Z5), piastres. */
+  branchPart: number | null;
+  /** SPLIT entered as a percent of the discount (Z5). */
+  branchPercent: number | null;
+  setBy: string | null;
+  setAt: Date | null;
+  /** Non-voided payments recorded with it (source SESSION), and what they took off. */
+  paymentCount: number;
+  total: number;
+};
+
+/**
+ * The session-wide discounts on the range's sessions (Y11 item 6): every
+ * session dated in the range that carries one now, with who set it and what
+ * the payments recorded with it (source SESSION) took off. Newest session first.
+ */
+export async function sessionWideDiscounts(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+): Promise<SessionWideDiscountRow[]> {
+  const rows = await db.$queryRaw<
+    {
+      sessionId: string;
+      kind: "PERCENT" | "FIXED";
+      value: number;
+      bearer: "BRANCH" | "TEACHER" | "SPLIT";
+      branchPart: number | null;
+      splitKind: "PERCENT" | "AMOUNT" | null;
+      splitValue: number | null;
+      setBy: string | null;
+      setAt: Date | null;
+      paymentCount: number;
+      total: bigint;
+    }[]
+  >`
+    SELECT s."id" AS "sessionId", s."discountKind" AS "kind", s."discountValue" AS "value",
+           s."discountBearer" AS "bearer", s."discountBranchPart" AS "branchPart",
+           s."discountSplitKind" AS "splitKind", s."discountSplitValue" AS "splitValue",
+           s."discountSetBy" AS "setBy", s."discountSetAt" AS "setAt",
+           (COUNT(p."id"))::int AS "paymentCount",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total"
+    FROM "Session" s
+    LEFT JOIN "Payment" p ON p."sessionId" = s."id" AND p."centerId" = ${centerId}
+      AND p."voided" = false AND p."discountSource" = 'SESSION'
+    WHERE s."centerId" = ${centerId} AND s."discountKind" IS NOT NULL
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY s."id"
+    ORDER BY s."date" DESC, s."startTime" DESC, s."id" ASC`;
+  return rows.map((row) => ({
+    sessionId: row.sessionId,
+    kind: row.kind,
+    value: row.value,
+    bearer: row.bearer,
+    branchPart: row.splitKind === "PERCENT" ? null : row.branchPart,
+    branchPercent: row.splitKind === "PERCENT" ? row.splitValue : null,
+    setBy: row.setBy,
+    setAt: row.setAt,
+    paymentCount: row.paymentCount,
+    total: moneyNumber(row.total),
+  }));
+}
+
+/**
+ * The listed sessions' label fields (class, subject, grade, date, time,
+ * teacher), one centre's, for the Discounts page's session rows. The ids
+ * come from the range-bounded reads above, so they are inside the window.
+ */
+export async function discountSessionLabels(db: Db, centerId: string, sessionIds: string[]) {
+  if (sessionIds.length === 0) return [];
+  return db.session.findMany({
+    where: { centerId, id: { in: sessionIds } },
+    select: sessionListSelect(centerId),
+  });
 }
 
 // ── One teacher's money at one centre, broken down (W8d, D-W29, D-W41) ─────

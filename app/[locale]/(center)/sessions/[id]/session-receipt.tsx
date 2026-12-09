@@ -13,8 +13,10 @@ import type {
   ReceiptVoid,
   ReceiptWorkbooks,
 } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
-import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
+import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SessionReceiptTotals } from "@/lib/db/payments";
+import { discountPartPercents } from "@/lib/money";
+import { cn } from "@/lib/utils";
 
 /**
  * Session receipt (docs/04-design-system.md §5 "Receipt / money summary"):
@@ -47,9 +49,19 @@ import type { SessionReceiptTotals } from "@/lib/db/payments";
  * branch and teacher share — kept apart from the attendance money above,
  * which it never changes. Absent when nothing was sold here. The teacher's
  * sheet does not pass it (they have their own Workbooks page).
+ *
+ * Z5 (D-Z05 item 3) — read at a glance, on screen and printed, centre and
+ * teacher alike: a **summary block** first (Collected, the largest figure;
+ * then — with `showProfit` — the teacher's and the branch's share; attended /
+ * expected; Discounts and Refunds when there are any), then the **totals
+ * table** with a bold last row (gross − discounts − refunds = collected),
+ * the attendance counts and the close; the named lists follow. `part` lets
+ * the printed sheet put its roster between the two halves, so the totals are
+ * always on the first page.
  */
 export async function SessionReceipt({
   totals,
+  attendance,
   showProfit,
   locale,
   timeZone,
@@ -62,8 +74,11 @@ export async function SessionReceipt({
   workbooks,
   showOpenNote = false,
   teacherView = false,
+  part = "all",
 }: {
   totals: SessionReceiptTotals;
+  /** Z5 — attended (Present + Late) and expected (null: a session with no class). */
+  attendance?: { attended: number; expected: number | null };
   showProfit: boolean;
   locale: string;
   timeZone: string;
@@ -80,48 +95,98 @@ export async function SessionReceipt({
   teacherView?: boolean;
   /** Say plainly that an un-closed session's figures can still change. */
   showOpenNote?: boolean;
+  /**
+   * Z5 — `summary`: the summary block, totals, counts and close; `details`:
+   * the workbooks and the named lists; `all` (the screen): both, in that order.
+   */
+  part?: "all" | "summary" | "details";
 }) {
   const t = await getTranslations("Sessions.receipt");
   const tAttendance = await getTranslations("Sessions.attendance");
+  const money = (piastres: number) => formatMoney(piastres, locale);
+  const discountTotal = totals.discountCenter + totals.discountTeacher;
+  const showSummary = part !== "details";
+  const showDetails = part !== "summary";
 
-  return (
-    <div className="rounded-xl border border-border bg-surface p-4">
+  const summary = (
+    <>
       {totals.zeroPriced ? (
         <p className="mb-3 inline-flex items-center gap-1 rounded-full bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-fg">
           <Gift className="size-3" aria-hidden />
           {t("zeroPriced")}
         </p>
       ) : null}
-      <dl className="flex flex-col gap-2 text-sm">
-        {totals.discountCount > 0 ? (
-          <>
-            <Row label={t("gross")} value={formatMoney(totals.gross, locale)} />
-            {totals.discountCenter > 0 ? (
-              <Row label={t("discountsBranch")} value={formatMoney(-totals.discountCenter, locale)} tone="success" />
-            ) : null}
-            {totals.discountTeacher > 0 ? (
-              <Row
-                label={teacherView ? t("discountsYouBore") : t("discountsTeacher")}
-                value={formatMoney(-totals.discountTeacher, locale)}
-                tone="success"
-              />
-            ) : null}
-          </>
-        ) : null}
-        <Row label={t("collected")} value={formatMoney(totals.collected, locale)} />
-        {showProfit ? (
-          <>
-            <Row label={t("centerShare")} value={formatMoney(totals.centerShare, locale)} />
-            <Row label={t("teacherShare")} value={formatMoney(totals.teacherShare, locale)} />
-          </>
-        ) : null}
+
+      {/* The summary block — what a person looks for first (D-Z05 item 3). */}
+      <div data-receipt-summary className="flex flex-col gap-3">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-sm text-text-secondary">{t("collected")}</span>
+          <span
+            data-receipt-collected
+            className="text-3xl font-bold leading-tight tabular-nums break-words text-text-primary print:text-2xl"
+          >
+            {money(totals.collected)}
+          </span>
+        </div>
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {showProfit ? (
+            <>
+              <SummaryTile label={t("teacherShare")} value={money(totals.teacherShare)} />
+              <SummaryTile label={t("centerShare")} value={money(totals.centerShare)} />
+            </>
+          ) : null}
+          {attendance ? (
+            <SummaryTile
+              label={attendance.expected !== null ? t("attendedOfExpected") : t("attended")}
+              value={
+                attendance.expected !== null
+                  ? t("attendedValue", {
+                      attended: formatNumber(attendance.attended, locale),
+                      expected: formatNumber(attendance.expected, locale),
+                    })
+                  : formatNumber(attendance.attended, locale)
+              }
+            />
+          ) : null}
+          {totals.discountCount > 0 ? (
+            <SummaryTile label={t("summaryDiscounts")} value={money(-discountTotal)} tone="success" />
+          ) : null}
+          {totals.refundedCount > 0 ? (
+            <SummaryTile label={t("summaryRefunds")} value={money(-totals.refundedAmount)} />
+          ) : null}
+        </dl>
+      </div>
+
+      {/* The totals table: gross − discounts − refunds = collected, the last row bold. */}
+      <section className="mt-4 border-t border-border-subtle pt-4">
+        <h3 className="text-sm font-semibold text-text-primary">{t("totalsTitle")}</h3>
+        <dl data-receipt-totals className="mt-2 flex flex-col gap-1.5 text-sm">
+          <Row label={t("gross")} value={money(totals.gross)} />
+          {totals.discountCount > 0 ? (
+            <>
+              <Row label={t("discountsLine", { count: totals.discountCount })} value={money(-discountTotal)} tone="success" />
+              {totals.discountCenter > 0 ? (
+                <Row label={t("discountsBranch")} value={money(-totals.discountCenter)} sub />
+              ) : null}
+              {totals.discountTeacher > 0 ? (
+                <Row
+                  label={teacherView ? t("discountsYouBore") : t("discountsTeacher")}
+                  value={money(-totals.discountTeacher)}
+                  sub
+                />
+              ) : null}
+            </>
+          ) : null}
+          {totals.refundedCount > 0 ? (
+            <Row
+              label={t("refundedLine", { count: totals.refundedCount })}
+              value={money(-totals.refundedAmount)}
+            />
+          ) : null}
+          <Row label={t("collected")} value={money(totals.collected)} total />
+        </dl>
+        <dl className="mt-3 flex flex-col gap-1.5 text-sm">
         <Row label={t("paidCount")} value={formatNumber(totals.paidCount, locale)} />
-        {totals.refundedCount > 0 ? (
-          <Row
-            label={t("refundedLine", { count: totals.refundedCount })}
-            value={formatMoney(-totals.refundedAmount, locale)}
-          />
-        ) : null}
         {totals.voidedCount > 0 ? (
           <Row
             label={t("voidedLine", { count: totals.voidedCount })}
@@ -136,7 +201,8 @@ export async function SessionReceipt({
             tone="warning"
           />
         ) : null}
-      </dl>
+        </dl>
+      </section>
 
       <div className="mt-4 grid grid-cols-3 gap-2 border-t border-border-subtle pt-4">
         <Count label={t("present")} value={totals.presentCount} tone="success" locale={locale} />
@@ -168,9 +234,15 @@ export async function SessionReceipt({
           {t("notClosed")}
         </p>
       ) : null}
+    </>
+  );
 
+  const details = (
+    <>
       {workbooks && workbooks.lines.length > 0 ? (
-        <section className="mt-4 border-t border-border-subtle pt-4">
+        // Y14 / D-Z05 item 3 — workbook money in its own block, never mixed
+        // into the attendance totals above.
+        <section data-receipt-workbooks className={cn(showSummary && "mt-4 border-t border-border-subtle pt-4")}>
           <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
             <BookOpen className="size-4 text-text-secondary" aria-hidden />
             {t("workbooksTitle")}
@@ -263,11 +335,17 @@ export async function SessionReceipt({
                   })}
                 </p>
                 <p className="text-xs break-words text-text-secondary">
-                  {line.centerPart > 0 && line.teacherPart > 0
-                    ? t("discountBorneSplit", {
-                        branch: formatMoney(line.centerPart, locale),
-                        teacher: formatMoney(line.teacherPart, locale),
-                      })
+                  {line.splitKind !== null || (line.centerPart > 0 && line.teacherPart > 0)
+                    ? (() => {
+                        // Z5 — the split in money and in percent of the discount.
+                        const percents = discountPartPercents(line);
+                        return t("discountBorneSplit", {
+                          branch: formatMoney(line.centerPart, locale),
+                          branchPercent: formatPercent(percents.center, locale),
+                          teacher: formatMoney(line.teacherPart, locale),
+                          teacherPercent: formatPercent(percents.teacher, locale),
+                        });
+                      })()
                     : line.centerPart > 0
                       ? t("discountBorneBranch")
                       : t("discountBorneTeacher")}
@@ -363,6 +441,36 @@ export async function SessionReceipt({
           </ul>
         </section>
       ) : null}
+    </>
+  );
+
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-border bg-surface p-4 print:p-3",
+        // The details half on its own (the printed sheet): its first list needs no rule above it.
+        part === "details" && "[&>section:first-child]:mt-0 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0",
+      )}
+    >
+      {showSummary ? summary : null}
+      {showDetails ? details : null}
+    </div>
+  );
+}
+
+/** One figure of the summary block (D-Z05 item 3). Printed, it keeps an edge. */
+function SummaryTile({ label, value, tone }: { label: string; value: string; tone?: "success" }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-subtle px-3 py-2 print:border print:border-border">
+      <dt className="min-w-0 break-words text-xs text-text-secondary">{label}</dt>
+      <dd
+        className={cn(
+          "min-w-0 break-words text-base font-semibold tabular-nums",
+          tone === "success" ? "text-success-fg" : "text-text-primary",
+        )}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
@@ -378,17 +486,40 @@ function Row({
   label,
   value,
   tone = "default",
+  sub = false,
+  total = false,
 }: {
   label: string;
   value: string;
   tone?: keyof typeof ROW_TONE;
+  /** Z5 — a part of the line above (indented, smaller). */
+  sub?: boolean;
+  /** Z5 — the totals table's last row: bold, ruled above. */
+  total?: boolean;
 }) {
   return (
     // U2 — both sides may shrink and wrap: the receipt sits in a Card, whose
     // `overflow-hidden` cut off a long closing line or label instead.
-    <div className="flex items-baseline justify-between gap-3">
-      <dt className="min-w-0 break-words text-text-secondary">{label}</dt>
-      <dd className={`min-w-0 break-words text-end font-medium tabular-nums ${ROW_TONE[tone]}`}>{value}</dd>
+    <div
+      data-receipt-total-row={total ? "" : undefined}
+      className={cn(
+        "flex items-baseline justify-between gap-3",
+        sub && "ps-4 text-xs",
+        total && "mt-1 border-t border-border pt-2 text-base",
+      )}
+    >
+      <dt className={cn("min-w-0 break-words", total ? "font-semibold text-text-primary" : "text-text-secondary")}>
+        {label}
+      </dt>
+      <dd
+        className={cn(
+          "min-w-0 break-words text-end tabular-nums",
+          total ? "font-bold" : "font-medium",
+          sub && tone === "default" ? "text-text-secondary" : ROW_TONE[tone],
+        )}
+      >
+        {value}
+      </dd>
     </div>
   );
 }

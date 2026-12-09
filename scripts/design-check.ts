@@ -1026,6 +1026,9 @@ const BRANCH_GUARD_PAGE_ALLOWLIST: Record<string, string> = {
     "sums the organization — a union of per-branch scoped queries (docs/02 §4)",
   "app/[locale]/(center)/dashboard/page.tsx":
     "redirects to Analytics under a roll-up (asserted on its own below)",
+  // Z5 (D-Z05 item 2): Analytics' Discounts page sums the roll-up the same way.
+  "app/[locale]/(center)/analytics/discounts/page.tsx":
+    "sums the organization — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
 };
 
 /** Indexes of every line of `source` that calls `getTenantContext(`. */
