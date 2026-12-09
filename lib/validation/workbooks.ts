@@ -12,6 +12,7 @@ import {
   centerCutError,
   parseEgpToPiastres,
 } from "../money.ts";
+import { CODE_BATCH_TEXT_MAX, MAX_CODES_PER_BATCH } from "../workbook-codes.ts";
 
 /**
  * Workbook schemas (Y13, D-Y13). Every workbook Server Action parses its
@@ -63,6 +64,10 @@ const priceField = z
   .min(1, "required")
   .transform((value) => parseEgpToPiastres(value, MAX_PRICE_PIASTRES))
   .refine((value): value is number => value !== null && value >= 1, "invalidPrice");
+
+/** Z7 (D-Z07 item 1) — what a product is: a workbook, or a codes product. */
+export const WORKBOOK_KINDS = ["WORKBOOK", "CODE"] as const;
+export type WorkbookKindValue = (typeof WORKBOOK_KINDS)[number];
 
 /** Z6 (D-Z06 item 4) — who may buy a workbook. */
 export const WORKBOOK_BUYER_RULES = ["ANYONE", "CLASS_WARN", "CLASS_ONLY"] as const;
@@ -127,10 +132,25 @@ function resolveCut(
 }
 
 export const workbookCreateSchema = z
-  .object({ ...base, ...configFields, teacherId: recordId, initialCopies: optionalQuantityField })
+  .object({
+    ...base,
+    ...configFields,
+    teacherId: recordId,
+    initialCopies: optionalQuantityField,
+    /** Z7 — WORKBOOK when absent (a Y13/Z6 form posts none). */
+    kind: z
+      .enum(WORKBOOK_KINDS, { error: "required" })
+      .optional()
+      .transform((value) => value ?? "WORKBOOK"),
+  })
   .transform((value, ctx) => {
     const centerShareValue = resolveCut(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
+    // Z7: a codes product's stock comes from Add codes, never "copies received now".
+    if (value.kind === "CODE" && value.initialCopies !== null) {
+      ctx.addIssue({ code: "custom", path: ["initialCopies"], message: "invalidQuantity" });
+      return z.NEVER;
+    }
     // A rule other than Anyone needs the class: a new workbook has no session yet.
     if (!needsClass(value, ctx)) return z.NEVER;
     return {
@@ -143,6 +163,7 @@ export const workbookCreateSchema = z
       centerShareValue,
       buyerRule: value.buyerRule,
       initialCopies: value.initialCopies,
+      kind: value.kind,
     };
   });
 
@@ -247,7 +268,75 @@ export const workbookSaleVoidSchema = z.object({
   ...base,
   saleId: recordId,
   reason: z.string().trim().min(1, "required").max(WORKBOOK_NOTE_MAX, "tooLong"),
+  /** Z7 (D-Z07 item 3) — "This code was already used": write the codes off instead of returning them. */
+  codesUsed: checkbox,
 });
+
+// ── Z7 (D-Z07): codes ────────────────────────────────────────────────────────
+
+/**
+ * "Add codes": the pasted text (or the uploaded file's, read into the same
+ * field by the dialog), plus Receive copies' price and cut fields. The
+ * batch itself is parsed by `parseCodeBatch` (lib/workbook-codes.ts) in the
+ * action, so its refusals carry line numbers; this only bounds the text.
+ */
+export const workbookCodesAddSchema = z
+  .object({
+    ...base,
+    workbookId: recordId,
+    codes: z.string().min(1, "codesRequired").max(CODE_BATCH_TEXT_MAX, "tooManyCodes"),
+    note: optionalText(WORKBOOK_NOTE_MAX),
+    price: z.string().trim().optional(),
+    centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).optional(),
+    shareValue: z.string().trim().optional(),
+    shownPrice: z.string().trim().optional(),
+    shownShareType: z.string().trim().optional(),
+    shownShareValue: z.string().trim().optional(),
+  })
+  .transform((value, ctx) => {
+    const out = { locale: value.locale, workbookId: value.workbookId, codes: value.codes, note: value.note };
+    if (value.price === undefined || value.centerShareType === undefined) return { ...out, restock: null };
+    const price = parseEgpToPiastres(toAsciiDigits(value.price), MAX_PRICE_PIASTRES);
+    if (price === null || price < 1) {
+      ctx.addIssue({ code: "custom", path: ["price"], message: value.price ? "invalidPrice" : "required" });
+      return z.NEVER;
+    }
+    const centerShareValue = resolveCut(
+      { centerShareType: value.centerShareType, shareValue: value.shareValue ?? "", price },
+      ctx,
+    );
+    if (centerShareValue === z.NEVER) return z.NEVER;
+    const unchanged =
+      String(price) === value.shownPrice &&
+      value.centerShareType === value.shownShareType &&
+      String(centerShareValue) === value.shownShareValue;
+    return { ...out, restock: unchanged ? null : { price, centerShareType: value.centerShareType, centerShareValue } };
+  });
+
+/** The form field of each code ticked on the codes-in-stock list. */
+export const CODE_ID_FIELD = "codeId";
+
+/**
+ * Codes in stock taken out: returned to the teacher, or written off with a
+ * reason. The ticked code ids (`codeId`, repeated) — read with
+ * `formData.getAll` by the action and passed here as `codeIds`.
+ */
+export const workbookCodesRemoveSchema = z
+  .object({
+    ...base,
+    workbookId: recordId,
+    kind: z.enum(["RETURNED", "ADJUSTMENT"], { error: "required" }),
+    codeIds: z
+      .array(z.string().trim().min(1, "notFound").max(64, "notFound"))
+      .min(1, "codesRequired")
+      .max(MAX_CODES_PER_BATCH, "tooManyCodes"),
+    note: optionalText(WORKBOOK_NOTE_MAX),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === "ADJUSTMENT" && !value.note) {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
+    }
+  });
 
 export const workbookTeacherPaySchema = z.object({
   ...base,
@@ -395,6 +484,10 @@ export type WorkbookActionState = {
   status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid" | "attached" | "detached" | "deleted";
   saleId?: string;
   workbookId?: string;
+  /** Z7 — the codes a sale just handed out, for the seller's done screen (never stored client-side). */
+  codes?: string[];
+  /** Z7 — how many codes a batch added or took out (the toast). */
+  codeCount?: number;
 };
 
 export const IDLE_WORKBOOK_STATE: WorkbookActionState = {};

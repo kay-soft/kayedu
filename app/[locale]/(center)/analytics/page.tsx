@@ -390,7 +390,9 @@ export default async function AnalyticsPage({
         ) : null}
 
         {/* Y13 — workbook sales in the period: the total and, for whoever
-            sees profit, the two frozen shares. Only when there is one. */}
+            sees profit, the two frozen shares. Only when there is one.
+            Z7 (D-Z07 item 7): "Workbooks and codes" — the totals, then each
+            kind's line (copies or codes, the total, and the shares). */}
         {workbooks.sales > 0 ? (
           <PageSection
             title={t("workbooks.title")}
@@ -412,6 +414,27 @@ export default async function AnalyticsPage({
                 </>
               ) : null}
             </StatGrid>
+            <ul className="mt-3 flex flex-col divide-y divide-border-subtle rounded-xl border border-border bg-surface px-3" data-workbook-kinds>
+              {(["WORKBOOK", "CODE"] as const).map((kind) => {
+                const line = workbooks.byKind[kind];
+                return (
+                  <li key={kind} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                    <span className="text-sm font-medium text-text-primary">
+                      {t(`workbooks.kind.${kind}`, { count: line.copies, countLabel: formatNumber(line.copies, locale) })}
+                    </span>
+                    <span className="text-sm tabular-nums text-text-secondary">
+                      {showProfit
+                        ? t("workbooks.lineProfit", {
+                            total: formatMoney(line.total, locale),
+                            branch: formatMoney(line.branchShare, locale),
+                            teacher: formatMoney(line.teacherShare, locale),
+                          })
+                        : formatMoney(line.total, locale)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
           </PageSection>
         ) : null}
 

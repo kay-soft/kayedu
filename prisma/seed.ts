@@ -79,6 +79,7 @@ import {
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
 import {
+  addWorkbookCodes,
   createWorkbook,
   payWorkbookTeacher,
   recordStockMovement,
@@ -1829,6 +1830,142 @@ async function seedZ6Workbooks(ctx: Centre, today: Date) {
   line(`  workbooks: "Chemistry summary sheets (sold out)" (0 on hand, settled)`);
 }
 
+/** Z7 — the seeded codes product's title, and its check-in session's. */
+const Z7_CODES_TITLE = "Algebra online sessions (access codes)";
+const Z7_CODES_SESSION_TITLE = "Online access day (codes at check-in)";
+
+/**
+ * Z7 (D-Z07): a codes product of Hesham Mansour's (teacher.shared) at
+ * Downtown, through the real writers with a back-dated `now`:
+ * **"Algebra online sessions (access codes)"** — EGP 150 a code, a 20% cut,
+ * no class; **20 codes** added five days back (`addWorkbookCodes`, one
+ * batch — `HM-ALG-0001…`), an **EGP 500 advance**, then three codes sold
+ * (oldest first): one to a walk-in and one to a student at the Codes page
+ * (`sellWorkbook`), and **one at a check-in** — a closed one-time session two
+ * days back, **"Online access day (codes at check-in)"** (Hesham, EGP 100,
+ * 20% cut, the product attached), where one student checked in, paid, and
+ * bought a code on the same transaction (`recordPayment` +
+ * `writePaymentRecordAudit` + `sellSessionWorkbooksOrThrow`,
+ * `historicalBackfill`), then `closeSession`. Ends with **17 codes in
+ * stock**, 3 sold for EGP 450 (branch 90, teacher 360), **Paid ahead EGP
+ * 140**. RESUMABLE: the product and the session are found by title; the
+ * codes, the advance, each sale and a check-in with its payment are skipped
+ * once their rows exist.
+ */
+async function seedZ7Codes(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.hesham;
+  const method = ctx.methods[0];
+  const [deskBuyer, checkInBuyer] = ctx.students.filter((student) => !student.login).slice(7, 9);
+  if (!teacherId || !method || !deskBuyer || !checkInBuyer) return;
+  const at = (daysAgo: number, time = "17:50") => zonedDateTimeToUtc(dateKey(addDays(today, -daysAgo)), toMinutes(time), ctx.tz);
+  const run = <T,>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(fn, WRITE_TRANSACTION_OPTIONS);
+
+  let product = await prisma.workbook.findFirst({ where: { centerId, title: Z7_CODES_TITLE } });
+  if (!product) {
+    const created = await run((tx) =>
+      createWorkbook(tx, {
+        centerId, teacherId, classGroupId: null, title: Z7_CODES_TITLE, price: 15_000,
+        centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: manager, now: at(5, "12:00"),
+      }),
+    );
+    if (!created.ok) throw new Error(`Codes product: ${created.error}`);
+    product = await prisma.workbook.findFirstOrThrow({ where: { centerId, id: created.workbookId } });
+  }
+  const productId = product.id;
+  if ((await prisma.workbookCode.count({ where: { centerId, workbookId: productId } })) === 0) {
+    const codes = Array.from({ length: 20 }, (_, index) => `HM-ALG-${String(index + 1).padStart(4, "0")}`);
+    const added = await run((tx) =>
+      addWorkbookCodes(tx, { centerId, workbookId: productId, codes, note: null, actorUserId: manager, now: at(5, "12:05") }),
+    );
+    if (!added.ok) throw new Error(`Add codes: ${added.error}`);
+  }
+  if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: productId, kind: "ADVANCE" } })) === 0) {
+    const paid = await run((tx) =>
+      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10") }),
+    );
+    if (!paid.ok) throw new Error(`Codes advance: ${paid.error}`);
+  }
+
+  // Two codes sold at the Codes page (a walk-in, then a student).
+  const deskSales: { studentProfileId: string | null; daysAgo: number }[] = [
+    { studentProfileId: null, daysAgo: 4 },
+    { studentProfileId: deskBuyer.profileId, daysAgo: 3 },
+  ];
+  const pageSales = await prisma.workbookSale.count({ where: { centerId, workbookId: productId, sessionId: null } });
+  for (const [index, sale] of deskSales.entries()) {
+    if (index < pageSales) continue;
+    const sold = await run((tx) =>
+      sellWorkbook(tx, {
+        centerId, workbookId: productId, quantity: 1, paymentMethodId: method.id, expectedUnitPrice: 15_000,
+        buyer: sale.studentProfileId ? { kind: "student", studentProfileId: sale.studentProfileId } : { kind: "walkIn", name: null },
+        actorUserId: receptionist, now: at(sale.daysAgo),
+      }),
+    );
+    if (!sold.ok) throw new Error(`Sell a code: ${sold.error}`);
+  }
+
+  // One code bought with a check-in, on a closed one-time session.
+  const date = skipFriday(addDays(today, -2));
+  const dayKey = dateKey(date);
+  let session = await prisma.session.findFirst({ where: { centerId, classGroupId: null, title: Z7_CODES_SESSION_TITLE } });
+  if (!session) {
+    session = await prisma.session.create({
+      data: {
+        centerId, classGroupId: null, title: Z7_CODES_SESSION_TITLE, isManual: true, teacherId, roomId: null, date,
+        startTime: "19:00", endTime: "20:00", priceSnapshot: 10_000, centerShareType: "PERCENTAGE", centerShareValue: 20,
+      },
+    });
+  }
+  if (!session.closedAt) {
+    const sessionId = session.id;
+    if (!(await prisma.sessionWorkbook.findFirst({ where: { centerId, sessionId, workbookId: productId } }))) {
+      const linked = await run((tx) => attachSessionWorkbook(tx, { centerId, sessionId, workbookId: productId, actorUserId: manager }));
+      if (!linked.ok) throw new Error(`Attach codes: ${linked.error}`);
+    }
+    const checkInAt = zonedDateTimeToUtc(dayKey, toMinutes("19:04"), ctx.tz);
+    let attendee = await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId: checkInBuyer.profileId } });
+    if (!attendee) {
+      attendee = await createAttendance(
+        prisma,
+        { centerId, sessionId, studentProfileId: checkInBuyer.profileId, enrollmentId: null, isDropIn: true, recordedBy: receptionist },
+        { historicalBackfill: true, status: "PRESENT", now: checkInAt },
+      );
+    }
+    const attendeeId = attendee.id;
+    if ((await prisma.payment.count({ where: { centerId, sessionAttendeeId: attendeeId } })) === 0) {
+      await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendeeId, method.id, receptionist, { historicalBackfill: true, now: checkInAt });
+        if (!recorded.ok) throw new Error(`Check-in payment in ${Z7_CODES_SESSION_TITLE}: ${recorded.error}`);
+        await writePaymentRecordAudit(tx, centerId, receptionist, recorded.payment);
+        // The same transaction: the code the student bought at the desk.
+        const sold = await sellSessionWorkbooksOrThrow(tx, {
+          centerId,
+          sessionId,
+          purchases: [{ workbookId: productId, quantity: 1, expectedUnitPrice: 15_000 }],
+          paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: checkInBuyer.profileId },
+          sessionAttendeeId: attendeeId,
+          actorUserId: receptionist,
+          now: checkInAt,
+          historicalBackfill: true,
+        });
+        if (sold.outOfStock.length > 0) throw new Error(`${Z7_CODES_TITLE}: out of codes`);
+        await tx.payment.updateMany({ where: { id: recorded.payment.id, centerId }, data: { recordedAt: checkInAt } });
+      }, WRITE_TRANSACTION_OPTIONS);
+    }
+    const closed = await closeSession(prisma, centerId, sessionId, {
+      closedBy: receptionist,
+      now: zonedDateTimeToUtc(dayKey, toMinutes("20:05"), ctx.tz),
+    });
+    if (!closed.ok) throw new Error(`Close ${Z7_CODES_SESSION_TITLE}: ${closed.error}`);
+  }
+  line(`  codes: "${Z7_CODES_TITLE}" (20 added, 3 sold — one at "${Z7_CODES_SESSION_TITLE}" on ${dayKey})`);
+}
+
 /**
  * Y14 (D-Y14): a workbook bought in the same step as checking in, at
  * Downtown, through the real writers on ONE transaction per check-in —
@@ -2936,6 +3073,8 @@ async function main() {
     await seedWorkbookCheckIns(ctx, today);
     // Z6 — a class-only workbook, and one sold out and settled (Delete can be tried).
     await seedZ6Workbooks(ctx, today);
+    // Z7 — a codes product: 20 codes, an advance, three sold (one at a check-in).
+    await seedZ7Codes(ctx, today);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);

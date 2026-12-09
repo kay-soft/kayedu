@@ -40,6 +40,7 @@ import {
 import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import {
+  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
   payWorkbookTeacher,
@@ -729,6 +730,54 @@ async function checkWorkbookBlock() {
     JSON.stringify(lineAfter) === JSON.stringify(lineBefore) &&
       lineAfter.any && lineAfter.copies === 3 && lineAfter.earned === owedNow && lineAfter.paid === owedNow && lineAfter.owed === 0,
     JSON.stringify(lineAfter),
+  );
+
+  // Z7 (D-Z07 item 7) — "Workbooks and codes": each kind's line. Before any
+  // code sale the CODE line is empty and the WORKBOOK line is the whole
+  // block; then a codes product (EGP 150 a code, 20 %) sells 2 codes in the
+  // range and 1 after it — the block grows by exactly the CODE line.
+  check(
+    "Z7: before any code sale the CODE line is empty and the WORKBOOK line is the whole block",
+    block.byKind.CODE.sales === 0 && block.byKind.CODE.total === 0 &&
+      block.byKind.WORKBOOK.total === block.total && block.byKind.WORKBOOK.copies === block.copies,
+    JSON.stringify(block.byKind),
+  );
+  const codesProduct = await prisma.$transaction((tx) =>
+    createWorkbook(tx, { centerId: center.id, teacherId: other.id, classGroupId: null, title: "Analytics-Check codes", price: 15_000, centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: other.id }),
+  );
+  if (!codesProduct.ok) throw new Error(`createWorkbook CODE: ${codesProduct.error}`);
+  await prisma.$transaction((tx) =>
+    addWorkbookCodes(tx, { centerId: center.id, workbookId: codesProduct.workbookId, codes: ["AC-CODE-1", "AC-CODE-2", "AC-CODE-3", "AC-CODE-4"], note: null, actorUserId: other.id }),
+  );
+  await sell(codesProduct.workbookId, 2, midday(IN_RANGE_2)); // 300: branch 60, teacher 240
+  await sell(codesProduct.workbookId, 1, midday(AFTER_RANGE));
+  const withCodes = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo");
+  check(
+    "Z7: the CODE line is the 2 codes sold in the range (EGP 300 = branch 60 + teacher 240); the WORKBOOK line is unchanged",
+    withCodes.byKind.CODE.sales === 1 && withCodes.byKind.CODE.copies === 2 && withCodes.byKind.CODE.total === 30_000 &&
+      withCodes.byKind.CODE.branchShare === 6_000 && withCodes.byKind.CODE.teacherShare === 24_000 &&
+      JSON.stringify(withCodes.byKind.WORKBOOK) === JSON.stringify(block.byKind.WORKBOOK),
+    JSON.stringify(withCodes.byKind),
+  );
+  check(
+    "Z7: the block's totals are the two lines' sums (total, shares, copies and codes, sales)",
+    withCodes.total === block.total + 30_000 && withCodes.branchShare === block.branchShare + 6_000 &&
+      withCodes.teacherShare === block.teacherShare + 24_000 && withCodes.copies === block.copies + 2 && withCodes.sales === block.sales + 1,
+  );
+  const rollupCodes = await workbookSalesTotalsRollup(prisma, [{ id: center.id, timeZone: "Africa/Cairo" }], range);
+  check(
+    "Z7: the roll-up sums each kind's line as the branch reads it",
+    JSON.stringify(rollupCodes.byKind) === JSON.stringify(withCodes.byKind) && rollupCodes.total === withCodes.total,
+  );
+  const codeLine = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  check(
+    "Z7: the teacher's line counts codes apart — 3 codes of 6 sold (copies include them); earned grows by their teacher share",
+    codeLine.codes === 3 && codeLine.copies === 6 && codeLine.earned === owedNow + 3 * 12_000 && codeLine.owed === 3 * 12_000,
+    JSON.stringify(codeLine),
+  );
+  check(
+    "Z7: Analytics titles the block \"Workbooks and codes\" and shows each kind's line (static)",
+    /workbooks\.byKind\[kind\]/.test(page) && /\(\["WORKBOOK", "CODE"\] as const\)/.test(page),
   );
 }
 

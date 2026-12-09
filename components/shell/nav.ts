@@ -36,6 +36,7 @@ export type ShellIconName =
   | "workspaces"
   | "earnings"
   | "workbooks"
+  | "codes"
   | "users"
   | "owners"
   | "watch"
@@ -87,6 +88,9 @@ export const CENTER_NAV: NavDef[] = [
   { href: ROUTES.centerSettlements, labelKey: "settlements", icon: "settlements", permission: "settlement.manage", group: "money" },
   // Y13 (D-Y13): workbooks a teacher hands over — stock, sales, the teacher's position.
   { href: ROUTES.centerWorkbooks, labelKey: "workbooks", icon: "workbooks", permission: "workbook.view", group: "money" },
+  // Z7 (D-Z07 item 5): access codes — the workbook ledger's codes products,
+  // on the same permission (no new matrix action, D-Z07 item 6).
+  { href: ROUTES.centerCodes, labelKey: "codes", icon: "codes", permission: "workbook.view", group: "money" },
   // SEC-2c: the audit trail (SEC-07) — the page asserts `audit.view`.
   { href: ROUTES.centerAudit, labelKey: "audit", icon: "audit", permission: "audit.view", group: "money" },
   // Settings owns its own sub-navigation (users & roles lives under it).
@@ -134,6 +138,8 @@ export const TEACHER_NAV: NavDef[] = [
   // shell also drops the item for a teacher with no workbook in view
   // (`withoutEmptyWorkbooks`, a per-request fact like the Approvals badge).
   { href: ROUTES.teacherWorkbooks, labelKey: "workbooks", icon: "workbooks", permission: "workbook.own.view" },
+  // Z7 (D-Z07): the teacher's codes products — counts and money, never a code.
+  { href: ROUTES.teacherCodes, labelKey: "codes", icon: "codes", permission: "workbook.own.view" },
   // W7a (D-W36): a premium teacher's assistants and invites. No permission: the
   // page itself explains premium to a teacher without it, and every action is
   // gated on premium on the server (lib/db/assistants.ts).
@@ -188,10 +194,14 @@ const ADMIN_NAV: NavDef[] = [
 /**
  * Y13 (D-Y13 item 6): drops the teacher's Workbooks item when they have no
  * workbook at any branch in view — a per-request fact applied by the shell,
- * like the Approvals badge, never part of what a role may see.
+ * like the Approvals badge, never part of what a role may see. Z7 (D-Z07):
+ * Codes goes with it — both read the same ledger, so either shows when the
+ * teacher has any product of it (a workbook or a codes product).
  */
 export function withoutEmptyWorkbooks(nav: ShellNavItem[], hasWorkbooks: boolean): ShellNavItem[] {
-  return hasWorkbooks ? nav : nav.filter((item) => item.href !== ROUTES.teacherWorkbooks);
+  return hasWorkbooks
+    ? nav
+    : nav.filter((item) => item.href !== ROUTES.teacherWorkbooks && item.href !== ROUTES.teacherCodes);
 }
 
 /**

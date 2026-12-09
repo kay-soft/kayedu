@@ -97,6 +97,10 @@ export const ROUTES = {
   centerWorkbooks: "/workbooks",
   centerWorkbook: (id: string) => `/workbooks/${id}`,
   centerWorkbookReceipt: (id: string, saleId: string) => `/workbooks/${id}/sales/${saleId}/receipt`,
+  // Z7 (D-Z07 item 5): codes products — the same ledger, their own list and page
+  // (a sale's receipt is the workbook receipt route).
+  centerCodes: "/codes",
+  centerCode: (id: string) => `/codes/${id}`,
   // SEC-2b (D-06): the centre audit trail — voids, absent switches, refunds,
   // settlement transitions, price/cut changes, unpaid check-ins.
   centerAudit: "/audit",
@@ -136,6 +140,8 @@ export const ROUTES = {
   teacherSettlements: "/teacher/settlements",
   // Y13 (D-Y13 item 6): the teacher's own workbooks per branch, read-only.
   teacherWorkbooks: "/teacher/workbooks",
+  // Z7 (D-Z07): the teacher's own codes products per branch, read-only.
+  teacherCodes: "/teacher/codes",
   // W8d (D-W29, D-W41): every branch and workspace, each class, over a period.
   teacherEarnings: "/teacher/earnings",
   // U9: the teacher's photo (per branch) and their classes' cover images.

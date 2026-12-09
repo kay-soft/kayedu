@@ -32,7 +32,7 @@ type RoleCase = {
   entry?: string;
 };
 
-// Y13: the centre roles' lists are the shared oracle (+ "workbooks").
+// Y13: the centre roles' lists are the shared oracle (+ "workbooks"). Z7: + "codes" (centre and teacher, same oracle).
 const STAFF_FULL = EXPECTED_CENTER_NAV.OWNER;
 
 const ROLES: RoleCase[] = [

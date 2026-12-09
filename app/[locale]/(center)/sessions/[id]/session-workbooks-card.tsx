@@ -14,7 +14,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue } from "@/lib/validation/workbooks";
+import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
 
 export type SessionWorkbookRow = {
   id: string;
@@ -27,7 +27,12 @@ export type SessionWorkbookRow = {
   /** Z6 — who may buy, and the class the Sell dialog's warning names. */
   buyerRule: WorkbookBuyerRuleValue;
   className: string | null;
+  /** Z7 — a workbook, or a codes product (its page is under Codes). */
+  kind: WorkbookKindValue;
 };
+
+/** A product the session could attach, with its kind (Z7: a codes product reads "· Codes"). */
+type AttachOption = Option & { kind: WorkbookKindValue };
 
 /**
  * The session page's **Workbooks** card (Y14, D-Y14 items 1 and 3; docs/04
@@ -42,6 +47,10 @@ export type SessionWorkbookRow = {
  *
  * Z6 (D-Z06): a workbook that ran out shows **Out of stock** (it went
  * inactive at 0), and one limited to its class shows the rule.
+ *
+ * Z7 (D-Z07 item 5): a codes product is listed, attached and sold here like a
+ * workbook, badged **Codes**; its title opens its page under Codes, and the
+ * Sell dialog's done screen shows the codes the sale handed out.
  */
 export function SessionWorkbooksCard({
   sessionId,
@@ -54,8 +63,8 @@ export function SessionWorkbooksCard({
 }: {
   sessionId: string;
   offered: SessionWorkbookRow[];
-  /** The branch's active workbooks this session doesn't offer yet. */
-  attachable: Option[];
+  /** The branch's active workbooks (and codes products) this session doesn't offer yet. */
+  attachable: AttachOption[];
   methods: Option[];
   canManage: boolean;
   canSell: boolean;
@@ -73,6 +82,7 @@ export function SessionWorkbooksCard({
       onHand: workbook.onHand,
       buyerRule: workbook.buyerRule,
       className: workbook.className,
+      kind: workbook.kind,
     }));
 
   return (
@@ -92,7 +102,7 @@ export function SessionWorkbooksCard({
                   <p className="text-sm font-medium break-words text-text-primary">
                     {canView ? (
                       <Link
-                        href={ROUTES.centerWorkbook(workbook.id)}
+                        href={workbook.kind === "CODE" ? ROUTES.centerCode(workbook.id) : ROUTES.centerWorkbook(workbook.id)}
                         className="rounded-sm text-brand focus-ring hover:underline"
                       >
                         {workbook.title}
@@ -102,11 +112,15 @@ export function SessionWorkbooksCard({
                     )}
                   </p>
                   <p className="text-xs text-text-secondary">
-                    {t("meta", { price: formatMoney(workbook.price, locale), onHand: formatNumber(workbook.onHand, locale) })}
+                    {t(workbook.kind === "CODE" ? "metaCodes" : "meta", {
+                      price: formatMoney(workbook.price, locale),
+                      onHand: formatNumber(workbook.onHand, locale),
+                    })}
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {workbook.kind === "CODE" ? <Badge variant="neutral">{t("codes")}</Badge> : null}
                 <Badge variant="neutral">{workbook.source === "class" ? t("fromClass") : t("thisSession")}</Badge>
                 {workbook.buyerRule !== "ANYONE" ? (
                   <Badge variant="neutral">{t(`rule.${workbook.buyerRule}`)}</Badge>
@@ -139,7 +153,7 @@ export function SessionWorkbooksCard({
   );
 }
 
-function AttachForm({ sessionId, options }: { sessionId: string; options: Option[] }) {
+function AttachForm({ sessionId, options }: { sessionId: string; options: AttachOption[] }) {
   const t = useTranslations("Workbooks.sessionCard");
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
@@ -161,7 +175,10 @@ function AttachForm({ sessionId, options }: { sessionId: string; options: Option
           name="workbookId"
           value={workbookId}
           onValueChange={setWorkbookId}
-          options={options}
+          options={options.map((option) => ({
+            value: option.value,
+            label: option.kind === "CODE" ? t("attachCodesOption", { title: option.label }) : option.label,
+          }))}
         />
         <SubmitButton variant="outline" className="w-full sm:w-auto">
           <Plus className="size-4" aria-hidden />

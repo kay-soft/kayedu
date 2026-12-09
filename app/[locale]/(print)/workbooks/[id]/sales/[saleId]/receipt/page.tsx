@@ -1,16 +1,20 @@
 import { notFound } from "next/navigation";
-import { getLocale, getTranslations } from "next-intl/server";
+import { getLocale } from "next-intl/server";
 
+import { getProductText } from "@/app/[locale]/(center)/workbooks/product-text-server";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { DetailRow } from "@/components/shared/field";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { Badge } from "@/components/ui/badge";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
-import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
+import { saleCodes } from "@/lib/db/workbooks";
+import { maskCode } from "@/lib/workbook-codes";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
@@ -24,6 +28,11 @@ import { centreTimeZone } from "@/lib/scheduling";
  * A voided sale still prints, marked Voided. `workbook.view`, through the
  * windowed scoped read like the sale list: a sale older than the data window
  * is "not found".
+ *
+ * Z7 (D-Z07 items 3–4): a codes product's sale lists its codes — in full
+ * (monospaced, copyable on screen) to `workbook.sell` / `workbook.manage`,
+ * masked for anyone else; a voided sale shows none (they went back in stock
+ * or were written off as used).
  */
 export default async function WorkbookReceiptPage({
   params,
@@ -38,11 +47,15 @@ export default async function WorkbookReceiptPage({
   const sale = await scoped(ctx).workbookSales.findById(saleId);
   if (!sale || sale.workbookId !== id) notFound();
 
-  const [t, locale, names] = await Promise.all([
-    getTranslations("Workbooks.receipt"),
+  const isCodes = sale.workbook.kind === "CODE";
+  const [t, locale, names, codesBySale] = await Promise.all([
+    getProductText(sale.workbook.kind, "receipt"),
     getLocale(),
     actorNames(prisma, ctx.center.id, [sale.recordedBy]),
+    isCodes && !sale.voided ? saleCodes(prisma, ctx.center.id, [sale.id]) : Promise.resolve(null),
   ]);
+  const codes = (codesBySale?.get(sale.id) ?? []).map((row) => row.code);
+  const fullCodes = ctxCan(ctx, "workbook.sell") || ctxCan(ctx, "workbook.manage");
   const timeZone = centreTimeZone(ctx.settings);
   const recorder = names.get(sale.recordedBy);
   const buyer = sale.studentProfile
@@ -68,7 +81,7 @@ export default async function WorkbookReceiptPage({
         hint={t("hint")}
         printLabel={t("print")}
         backLabel={t("back")}
-        backHref={ROUTES.centerWorkbook(id)}
+        backHref={isCodes ? ROUTES.centerCode(id) : ROUTES.centerWorkbook(id)}
       />
 
       <div className="mx-auto w-full max-w-md p-4 sm:p-8 print:max-w-none print:p-0">
@@ -87,6 +100,22 @@ export default async function WorkbookReceiptPage({
             <DetailRow key={row.label} label={row.label} value={row.value} />
           ))}
         </section>
+
+        {codes.length > 0 ? (
+          <section className="mt-4">
+            {fullCodes ? (
+              <SoldCodesList groups={[{ codes }]} />
+            ) : (
+              <div className="flex flex-col gap-1">
+                <p className="text-sm font-medium text-text-primary">{t("codes")}</p>
+                <p dir="ltr" className="font-mono text-sm text-text-primary">
+                  {codes.map((code) => maskCode(code)).join(" ")}
+                </p>
+                <p className="text-xs text-text-secondary">{t("codesHidden")}</p>
+              </div>
+            )}
+          </section>
+        ) : null}
 
         <section className="mt-4 flex items-center justify-between gap-4 rounded-xl border-2 border-text-primary px-4 py-3">
           <span className="text-sm font-semibold text-text-primary">{t("total")}</span>

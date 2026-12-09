@@ -28,6 +28,7 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
@@ -588,6 +589,8 @@ function AttendeeRow({
           {line}
         </FormMessage>
       ))}
+      {/* Z7 (D-Z07 item 5) — each code sold with this payment. */}
+      <SoldCodesList groups={paymentWorkbooks.codes} />
 
       {/* Y14 — the workbooks this student bought here, each voided on its own. */}
       {row.workbooks.length > 0 ? (

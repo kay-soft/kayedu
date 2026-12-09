@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookSale } from "@prisma/client";
+import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind, WorkbookSale } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:workbooks` exercises this
 // module directly, outside the Next.js runtime (the lib/db/payments.ts rule).
@@ -47,6 +47,11 @@ import { MAX_SESSION_WORKBOOKS, type WorkbookPurchase } from "../validation/work
  *   A deleted workbook is never offered. Each offer carries its buyer rule
  *   and who counts as the class's students, so the panels warn (or block)
  *   before the confirm; `sellWorkbook` decides.
+ * - **Z7 (D-Z07 item 5).** A codes product is offered like a workbook (its
+ *   `kind` says which); a sale of one takes its codes inside `sellWorkbook`,
+ *   and the outcome carries them (`codes`, by sale) so the panel that sold
+ *   them shows them once in its confirmation — only to the seller, who holds
+ *   `workbook.sell` (every caller requires it).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -71,6 +76,8 @@ export type OfferedWorkbook = {
   classGroup: Parameters<typeof sessionDisplayName>[1]["classGroup"];
   /** Z6 — the class's students (student profile ids) when the rule is not ANYONE; null otherwise. */
   classBuyers: string[] | null;
+  /** Z7 — a workbook, or a codes product (one code per copy). */
+  kind: WorkbookKind;
 };
 
 // ── What a session offers ────────────────────────────────────────────────────
@@ -105,6 +112,7 @@ export async function offeredWorkbooks(
       active: true,
       classGroupId: true,
       buyerRule: true,
+      kind: true,
       classGroup: sessionLabelSelect(centerId).classGroup,
       sessionLinks: { where: { sessionId: session.id, centerId }, select: { id: true } },
     },
@@ -131,6 +139,7 @@ export async function offeredWorkbooks(
     classGroupId: row.classGroupId,
     classGroup: row.classGroup,
     classBuyers: row.buyerRule === "ANYONE" ? null : [...(buyers.get(row.id) ?? [])],
+    kind: row.kind,
   }));
 }
 
@@ -277,6 +286,8 @@ export type SessionSaleError =
 
 export type SessionSalesOutcome = {
   sales: WorkbookSale[];
+  /** Z7 — the codes each sale of a codes product handed out, by sale id (absent for a workbook). */
+  codes: Record<string, string[]>;
   /** Ticked workbooks with too few copies: nothing was written for them. */
   outOfStock: { workbookId: string; onHand: number }[];
 };
@@ -321,7 +332,7 @@ export async function sellSessionWorkbooksOrThrow(
     historicalBackfill?: true;
   },
 ): Promise<SessionSalesOutcome> {
-  const outcome: SessionSalesOutcome = { sales: [], outOfStock: [] };
+  const outcome: SessionSalesOutcome = { sales: [], codes: {}, outOfStock: [] };
   if (input.purchases.length === 0) return outcome;
   const byId = new Map<string, WorkbookPurchase>();
   for (const purchase of input.purchases) {
@@ -359,6 +370,7 @@ export async function sellSessionWorkbooksOrThrow(
     });
     if (result.ok) {
       outcome.sales.push(result.sale);
+      if (result.codes.length > 0) outcome.codes[result.sale.id] = result.codes;
       continue;
     }
     if (result.error === "notEnoughStock") {
@@ -373,14 +385,16 @@ export async function sellSessionWorkbooksOrThrow(
 /**
  * What a check-in or payment answer says about its workbooks: the titles
  * sold (with copies) and the ones that had run out. Empty fields are absent,
- * so an answer with no workbook reads exactly as before Y14.
+ * so an answer with no workbook reads exactly as before Y14. Z7: a codes
+ * product's line carries the codes it handed out (`codes`) — the answer goes
+ * only to the seller (`workbook.sell`), who shows them once.
  */
 export async function describeSessionSales(
   db: Db,
   centerId: string,
   outcome: SessionSalesOutcome | null,
 ): Promise<{
-  workbooksSold?: { title: string; quantity: number }[];
+  workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
   workbooksOutOfStock?: { title: string; onHand: number }[];
 }> {
   if (!outcome || (outcome.sales.length === 0 && outcome.outOfStock.length === 0)) return {};
@@ -392,7 +406,13 @@ export async function describeSessionSales(
   );
   return {
     ...(outcome.sales.length > 0
-      ? { workbooksSold: outcome.sales.map((sale) => ({ title: titles.get(sale.workbookId) ?? "", quantity: sale.quantity })) }
+      ? {
+          workbooksSold: outcome.sales.map((sale) => ({
+            title: titles.get(sale.workbookId) ?? "",
+            quantity: sale.quantity,
+            ...(outcome.codes[sale.id] ? { codes: outcome.codes[sale.id] } : {}),
+          })),
+        }
       : {}),
     ...(outcome.outOfStock.length > 0
       ? { workbooksOutOfStock: outcome.outOfStock.map((row) => ({ title: titles.get(row.workbookId) ?? "", onHand: row.onHand })) }
@@ -560,7 +580,7 @@ export async function offeredWorkbooksBySession(
 export function workbookOffers(offered: readonly OfferedWorkbook[] | undefined, locale: string) {
   return (offered ?? [])
     .filter((workbook) => workbook.active || workbook.onHand < 1)
-    .map(({ id, title, price, onHand, buyerRule, classGroup, classBuyers, source }) => ({
+    .map(({ id, title, price, onHand, buyerRule, classGroup, classBuyers, source, kind }) => ({
       id,
       title,
       price,
@@ -569,5 +589,6 @@ export function workbookOffers(offered: readonly OfferedWorkbook[] | undefined, 
       className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
       thisSession: source === "session",
       classBuyers,
+      kind,
     }));
 }

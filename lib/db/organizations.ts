@@ -127,12 +127,17 @@ export async function workbookSalesTotalsRollup(
   const rows = await Promise.all(
     branches.map((branch) => workbookSalesTotals(db, branch.id, rangeFor(range, branch.id), branch.timeZone, teacherId)),
   );
+  const sum = (lines: { total: number; branchShare: number; teacherShare: number; copies: number; sales: number }[]) => ({
+    total: sumMoney(lines.map((row) => row.total)),
+    branchShare: sumMoney(lines.map((row) => row.branchShare)),
+    teacherShare: sumMoney(lines.map((row) => row.teacherShare)),
+    copies: sumMoney(lines.map((row) => row.copies)),
+    sales: sumMoney(lines.map((row) => row.sales)),
+  });
+  // Z7 (D-Z07 item 7): each kind's line summed across branches too.
   return {
-    total: sumMoney(rows.map((row) => row.total)),
-    branchShare: sumMoney(rows.map((row) => row.branchShare)),
-    teacherShare: sumMoney(rows.map((row) => row.teacherShare)),
-    copies: sumMoney(rows.map((row) => row.copies)),
-    sales: sumMoney(rows.map((row) => row.sales)),
+    ...sum(rows),
+    byKind: { WORKBOOK: sum(rows.map((row) => row.byKind.WORKBOOK)), CODE: sum(rows.map((row) => row.byKind.CODE)) },
   };
 }
 

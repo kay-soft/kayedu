@@ -16,6 +16,7 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import {
   TypeAheadSearch,
@@ -36,7 +37,15 @@ type Panel =
   | { kind: "ready"; ready: ReadyResolution }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "notice"; tone: "info" | "warning" | "error"; message: string }
-  | { kind: "done"; message: string; gradeChanged?: GradeChanged; sold?: string | null; outOfStock?: string[] };
+  | {
+      kind: "done";
+      message: string;
+      gradeChanged?: GradeChanged;
+      sold?: string | null;
+      outOfStock?: string[];
+      /** Z7 — the codes just sold, shown once here. */
+      codes?: { title: string; codes: string[] }[];
+    };
 
 /**
  * Session mode (R7): the selected session is fixed, so a scan or a typed
@@ -268,6 +277,8 @@ export function SessionCheckIn({
             ))
           : null}
         {panel.kind === "done" && panel.gradeChanged ? <GradeChangedNote changed={panel.gradeChanged} /> : null}
+        {/* Z7 (D-Z07 item 5) — each code sold with this check-in. */}
+        {panel.kind === "done" && panel.codes && panel.codes.length > 0 ? <SoldCodesList groups={panel.codes} /> : null}
 
         {panel.kind === "candidates" ? (
           <div className="flex flex-col gap-2">

@@ -266,7 +266,9 @@ export default async function TeacherDetailPage({
                 description={t("workbooks.period", { range: formatDayRange(workbookFrom, month.end, locale) })}
                 contentClassName="gap-0"
               >
-                <DetailRow label={t("workbooks.copies")} value={formatNumber(workbooks.copies, locale)} />
+                {/* Z7 (D-Z07 item 7): workbook copies and codes, each on its own row. */}
+                <DetailRow label={t("workbooks.copies")} value={formatNumber(workbooks.copies - workbooks.codes, locale)} />
+                <DetailRow label={t("workbooks.codes")} value={formatNumber(workbooks.codes, locale)} />
                 <DetailRow label={t("workbooks.earned")} value={formatMoney(workbooks.earned, locale)} />
                 <DetailRow label={t("workbooks.paid")} value={formatMoney(workbooks.paid, locale)} />
                 <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
@@ -278,6 +280,12 @@ export default async function TeacherDetailPage({
                   className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-brand focus-ring hover:underline md:min-h-0"
                 >
                   {t("workbooks.open")}
+                </Link>
+                <Link
+                  href={`${ROUTES.centerCodes}?teacher=${encodeURIComponent(teacher.userId)}`}
+                  className="inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-brand focus-ring hover:underline md:min-h-0"
+                >
+                  {t("workbooks.openCodes")}
                 </Link>
               </DetailCard>
             ) : null}

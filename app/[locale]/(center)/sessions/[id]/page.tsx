@@ -666,7 +666,7 @@ export default async function SessionDetailPage({
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
                 <SessionWorkbooksCard
                   sessionId={session.id}
-                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup }) => ({
+                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup, kind }) => ({
                     id,
                     title,
                     price,
@@ -675,10 +675,11 @@ export default async function SessionDetailPage({
                     source,
                     buyerRule,
                     className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
+                    kind,
                   }))}
                   attachable={branchWorkbooks
                     .filter((workbook) => !offered.some((row) => row.id === workbook.id))
-                    .map((workbook) => ({ value: workbook.id, label: workbook.title }))}
+                    .map((workbook) => ({ value: workbook.id, label: workbook.title, kind: workbook.kind }))}
                   methods={paymentMethods.map(({ id, name }) => ({ value: id, label: name }))}
                   canManage={canManageWorkbooks && !rosterReadOnly}
                   canSell={canSellWorkbooks && !rosterReadOnly && !future}

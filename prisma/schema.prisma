@@ -691,6 +691,8 @@ model Center {
   workbookTeacherPayments WorkbookTeacherPayment[]
   // Y14 (D-Y14) — workbooks attached to one session.
   sessionWorkbooks        SessionWorkbook[]
+  // Z7 (D-Z07) — the access codes of a CODE product, one per copy.
+  workbookCodes           WorkbookCode[]
 
   @@index([organizationId])
 }
@@ -1976,6 +1978,14 @@ enum WorkbookStockKind {
   ADJUSTMENT // lost or damaged — the reason (`note`) is required
 }
 
+/// What a workbook-ledger product is (Z7, D-Z07 item 1). Fixed at creation
+/// (trigger `Workbook_kind_fixed`): both kinds count stock the same way, but a
+/// CODE product's copies are its unsold `WorkbookCode` rows.
+enum WorkbookKind {
+  WORKBOOK // printed copies the teacher hands over (Y13)
+  CODE // access codes for the teacher's online sessions, one code per copy
+}
+
 /// Who may buy a workbook (Z6, D-Z06 item 4). "The class" is the workbook's
 /// class plus the sessions it is attached to; a workbook with neither can
 /// only be ANYONE (`lib/db/workbooks.ts`).
@@ -2025,6 +2035,8 @@ model Workbook {
   // Z6 (D-Z06 item 6) — the soft delete: both set or neither (CHECK).
   deletedAt        DateTime?
   deletedBy        String?
+  // Z7 (D-Z07 item 1) — a workbook or a codes product; never changes.
+  kind             WorkbookKind @default(WORKBOOK)
   createdBy        String
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -2034,6 +2046,8 @@ model Workbook {
   teacherPayments WorkbookTeacherPayment[]
   // Y14 (D-Y14) — the single sessions this workbook is attached to.
   sessionLinks    SessionWorkbook[]
+  // Z7 (D-Z07) — a CODE product's codes.
+  codes           WorkbookCode[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2059,6 +2073,11 @@ model WorkbookStockMovement {
   unitPrice  Int?
   recordedBy String
   recordedAt DateTime          @default(now())
+
+  // Z7 (D-Z07) — on a CODE product: the codes this movement added (RECEIVED,
+  // "Add codes") or took out of stock (RETURNED, or an ADJUSTMENT write-off).
+  codesAdded WorkbookCode[]    @relation("WorkbookCodeAdded")
+  codesOut   WorkbookCode[]    @relation("WorkbookCodeOut")
 
   @@index([centerId])
   @@index([workbookId])
@@ -2104,11 +2123,61 @@ model WorkbookSale {
   voidedAt             DateTime?
   voidedBy             String?
   createdAt            DateTime            @default(now())
+  // Z7 (D-Z07 item 3) — a CODE product's sale: the codes it handed out.
+  codes                WorkbookCode[]
 
   @@index([centerId])
   @@index([workbookId])
   @@index([centerId, soldAt])
   @@index([centerId, teacherId])
+}
+
+/**
+ * Z7 (D-Z07) — one access code of a CODE product (`Workbook.kind = CODE`):
+ * the product's "copies" are its codes, one per copy. Stock stays Y13's
+ * ledger: adding codes writes one RECEIVED movement (`addedMovementId`); a
+ * sale of n copies takes n codes in stock, oldest first, under the
+ * workbook's row lock (`saleId`); a void puts them back (`saleId` cleared,
+ * `voidedBack` set) or — "This code was already used" — writes them off with
+ * an ADJUSTMENT (`outMovementId`, `saleId` kept on the voided sale); a return
+ * to the teacher or a write-off of an unsold code sets `outMovementId`.
+ * **In stock = `saleId` and `outMovementId` both null**, and that count
+ * always equals the ledger's on hand.
+ *
+ * The code itself is a secret: masked (last 4) everywhere but to
+ * `workbook.manage` on the product page; a sold one shown only on its sale's
+ * receipt and row (`workbook.sell` / `workbook.manage`); never in an audit
+ * row, a notification or a log. Written only by lib/db/workbooks.ts. A
+ * trigger (`WorkbookCode_guard`) keeps it on a CODE product of its own
+ * branch, its sale on the same product, and its identity columns unchanged;
+ * CHECKs in the Z7 migration. Tenant table: `centerId` is the sole key.
+ */
+model WorkbookCode {
+  id              String                 @id @default(uuid())
+  centerId        String
+  center          Center                 @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId      String
+  workbook        Workbook               @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  code            String // trimmed, 1–100 characters, no line break (CHECK); unique per product
+  // The "Add codes" movement that brought it in, and its line in that batch
+  // (oldest first = addedAt, then batchLine).
+  addedMovementId String
+  addedMovement   WorkbookStockMovement  @relation("WorkbookCodeAdded", fields: [addedMovementId], references: [id], onDelete: Cascade)
+  batchLine       Int
+  addedBy         String
+  addedAt         DateTime               @default(now())
+  // The sale holding it (a voided one only for a code written off as used).
+  saleId          String?
+  sale            WorkbookSale?          @relation(fields: [saleId], references: [id])
+  // It came back to stock from a voided sale at least once.
+  voidedBack      Boolean                @default(false)
+  // The RETURNED / ADJUSTMENT movement that took it out of stock for good.
+  outMovementId   String?
+  outMovement     WorkbookStockMovement? @relation("WorkbookCodeOut", fields: [outMovementId], references: [id])
+
+  @@unique([workbookId, code])
+  @@index([centerId])
+  @@index([workbookId, saleId])
 }
 
 /**

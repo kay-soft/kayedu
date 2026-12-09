@@ -5,12 +5,13 @@
  * below. One constant for `check:permissions`, `seed:verify` and
  * `e2e/navigation.spec.ts` (Y13: they each kept a copy until then).
  * Y13 (D-Y13): + "workbooks" (`workbook.view`) for all four, after Settlements.
+ * Z7 (D-Z07): + "codes" (`workbook.view`) for all four, after Workbooks.
  */
 export const EXPECTED_CENTER_NAV = {
-  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "audit", "settings"],
-  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "audit", "settings"],
-  RECEPTIONIST: ["dashboard", "reception", "sessions", "students", "workbooks"],
-  ACCOUNTANT: ["dashboard", "analytics", "expenses", "workbooks"],
+  OWNER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
+  MANAGER: ["dashboard", "reception", "sessions", "approvals", "classes", "students", "teachers", "analytics", "expenses", "refunds", "settlements", "workbooks", "codes", "audit", "settings"],
+  RECEPTIONIST: ["dashboard", "reception", "sessions", "students", "workbooks", "codes"],
+  ACCOUNTANT: ["dashboard", "analytics", "expenses", "workbooks", "codes"],
 } satisfies Record<"OWNER" | "MANAGER" | "RECEPTIONIST" | "ACCOUNTANT", string[]>;
 
 /**
@@ -24,8 +25,10 @@ export const EXPECTED_CENTER_NAV = {
  * the nav a role may see; the shell also hides Workbooks for a teacher with
  * no workbook (`withoutEmptyWorkbooks`), so the e2e teachers both have one
  * in the seed.
+ * Z7 (D-Z07): + "codes" (`workbook.own.view`), after Workbooks; the shell
+ * shows it on the same fact as Workbooks (any product of the ledger).
  */
-export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "centers", "assessments", "approvals", "earnings", "settlements", "workbooks", "assistants", "workspaces", "profile"];
+export const EXPECTED_TEACHER_NAV = ["dashboard", "sessions", "calendar", "students", "classes", "centers", "assessments", "approvals", "earnings", "settlements", "workbooks", "codes", "assistants", "workspaces", "profile"];
 
 /**
  * The minimal shell of a teacher with no branch but a PERSONAL workspace —

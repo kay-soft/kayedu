@@ -15,6 +15,9 @@ import { choose, field, openDialog } from "./support/ui";
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
  * Z6: a workbook created with copies, restocked at a new price, sold out
  * (Out of stock), settled, then deleted from its page.
+ * Z7: a codes product on /codes — Add codes by paste (a repeated line named
+ * first), masked until Show, a sale whose done screen shows its code, a void
+ * as "already used" (written off), and the rest returned to the teacher.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -304,4 +307,66 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.delete.confirm"), exact: true }).click();
   await manager.waitForURL(new RegExp(`/${appLocale}/workbooks$`));
   await expect(manager.getByRole("link", { name: title })).toHaveCount(0);
+});
+
+test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), sell one (its code shown), void as already used, return the rest", async ({ as, appLocale, msg }) => {
+  // Z7 (D-Z07) on the Codes pages; the race, the triggers and the audit
+  // rows are check:workbooks' (section 12). A product of our own, so the
+  // run can sell and void it.
+  const manager = await as("manager");
+  const tag = uniqueTag();
+  const title = `${tag} Z7 codes`;
+  const codes = [1, 2, 3].map((n) => `${tag}-CODE-${n}`);
+
+  await manager.goto(`/${appLocale}/codes`);
+  await expectHealthy(manager, appLocale);
+  await manager.getByRole("button", { name: msg("Codes.add"), exact: true }).click();
+  const create = manager.getByRole("dialog");
+  await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
+  await create.getByLabel(field(msg("Codes.form.price"))).fill("150");
+  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  // A codes product takes no "copies received now".
+  await expect(create.getByLabel(field(msg("Workbooks.form.initialCopies")))).toHaveCount(0);
+  await create.getByRole("button", { name: msg("Codes.form.create"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.toasts.created"), { exact: true }).first()).toBeVisible();
+
+  // Its page under /codes: Add codes — a repeated line is named before posting.
+  await manager.getByRole("link", { name: title }).first().click();
+  await expect(manager).toHaveURL(new RegExp(`/${appLocale}/codes/`));
+  await manager.getByRole("button", { name: msg("Codes.addDialog.button"), exact: true }).click();
+  const add = manager.getByRole("dialog");
+  const box = add.getByLabel(field(msg("Codes.addDialog.codes")));
+  await box.fill([codes[0], codes[0]].join("\n"));
+  await expect(add.getByText(msg("Codes.errors.badLines.lead"), { exact: false })).toBeVisible();
+  await box.fill(codes.join("\n"));
+  await add.getByRole("button", { name: tPattern(appLocale, "Codes.addDialog.confirmCount") }).click();
+  await expect(manager.getByText(msg("Codes.inStock.title"), { exact: true }).first()).toBeVisible();
+  // Masked until Show (the manager holds workbook.manage).
+  await expect(manager.getByText(codes[0], { exact: true })).toHaveCount(0);
+  await manager.getByRole("button", { name: msg("Codes.inStock.show"), exact: true }).first().click();
+  await expect(manager.getByText(codes[0], { exact: true }).first()).toBeVisible();
+
+  // Sell one to a walk-in: the done screen shows the oldest code, copyable.
+  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
+  const sell = manager.getByRole("dialog");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
+  await expect(manager.getByText(msg("Workbooks.sell.doneTitle"), { exact: true })).toBeVisible();
+  await expect(manager.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+
+  // Void it as already used: written off, not back in stock (2 left).
+  await manager.getByRole("button", { name: msg("Workbooks.void.button"), exact: true }).first().click();
+  const voidDialog = manager.getByRole("dialog");
+  await voidDialog.getByLabel(field(msg("Workbooks.void.reason"))).fill("E2E used");
+  await voidDialog.getByText(msg("Codes.void.used"), { exact: true }).click();
+  await voidDialog.getByRole("button", { name: msg("Workbooks.void.confirm"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.toasts.voidedUsed"), { exact: true }).first()).toBeVisible();
+  await expect(manager.getByText(msg("Codes.stock.usedOnVoid"), { exact: true }).first()).toBeVisible();
+
+  // Return the two left to the teacher: nothing in stock.
+  await manager.getByText(msg("Codes.inStock.selectAll"), { exact: true }).click();
+  await manager.getByRole("button", { name: tPattern(appLocale, "Codes.remove.button.RETURNED") }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true })).toBeVisible();
 });

@@ -572,7 +572,7 @@ export type SessionActionState = SlotConflictState & {
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
   gradeChanged?: GradeChanged;
   /** Y14 (D-Y14) — workbooks sold with this check-in or payment, on its transaction. */
-  workbooksSold?: { title: string; quantity: number }[];
+  workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
   /** Y14 — ticked workbooks that had run out: nothing was sold for them; the rest was recorded. */
   workbooksOutOfStock?: { title: string; onHand: number }[];
 };

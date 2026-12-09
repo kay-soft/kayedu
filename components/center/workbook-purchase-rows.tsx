@@ -32,6 +32,8 @@ export type WorkbookOffer = {
   thisSession: boolean;
   /** The class's students (profile ids) when the rule is not Anyone. */
   classBuyers: string[] | null;
+  /** Z7 (D-Z07 item 5) — a workbook, or a codes product (one code per copy). */
+  kind: "WORKBOOK" | "CODE";
 };
 
 /**
@@ -63,6 +65,11 @@ function inClass(offer: WorkbookOffer, buyerId: string | null, joiningClass: boo
  * says "Not a student of <class>" once ticked and needs **Sell anyway**
  * ticked too — without it the server refuses the confirm (`notClassStudent`)
  * and nothing is recorded.
+ *
+ * **Z7 (D-Z07 item 5).** A codes product is a row like a workbook's ("Bought
+ * code: <title>", codes left, a count of codes); the codes it sells come
+ * back in the answer and show once in the panel's confirmation
+ * (`SoldCodesList`).
  */
 export function WorkbookPurchaseRows({
   offers,
@@ -135,7 +142,7 @@ export function WorkbookPurchaseRows({
             />
             <label htmlFor={boxId} className={cn("min-w-0 flex-1 cursor-pointer py-1", (out || blocked) && "cursor-default")}>
               <span className="block text-sm break-words text-text-primary">
-                {t("bought", { title: offer.title, price: formatMoney(offer.price, locale) })}
+                {t(offer.kind === "CODE" ? "boughtCode" : "bought", { title: offer.title, price: formatMoney(offer.price, locale) })}
               </span>
               <span
                 className={cn(
@@ -147,13 +154,13 @@ export function WorkbookPurchaseRows({
                   ? t("outOfStock")
                   : blocked
                     ? t("onlyClass", { class: klass })
-                    : t("onHand", { onHand: formatNumber(offer.onHand, locale) })}
+                    : t(offer.kind === "CODE" ? "codesOnHand" : "onHand", { onHand: formatNumber(offer.onHand, locale) })}
               </span>
             </label>
             {checked ? (
               <div className="flex shrink-0 items-center gap-1.5">
                 <label htmlFor={qtyId} className="text-xs text-text-secondary">
-                  {t("copies")}
+                  {offer.kind === "CODE" ? t("codes") : t("copies")}
                 </label>
                 <Input
                   id={qtyId}
@@ -205,9 +212,13 @@ export function useWorkbookOutcomeText() {
   const t = useTranslations("Workbooks.checkIn");
   const locale = useLocale();
   return (result: {
-    workbooksSold?: { title: string; quantity: number }[];
+    workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
     workbooksOutOfStock?: { title: string; onHand: number }[];
   }) => ({
+    // Z7 — the codes each codes product handed out, shown once to the seller.
+    codes: (result.workbooksSold ?? []).flatMap((row) =>
+      row.codes && row.codes.length > 0 ? [{ title: row.title, codes: row.codes }] : [],
+    ),
     sold:
       result.workbooksSold && result.workbooksSold.length > 0
         ? t("soldLine", {

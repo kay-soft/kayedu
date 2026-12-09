@@ -201,6 +201,7 @@
     "workspaces": "Workspaces",
     "earnings": "Earnings",
     "workbooks": "Workbooks",
+    "codes": "Codes",
     "myClasses": "My classes",
     "billing": "Billing",
     "announcements": "Announcements"
@@ -665,13 +666,15 @@
     "noFilterMatches": "No teachers match these filters.",
     "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher.",
     "workbooks": {
-      "title": "Workbooks",
+      "title": "Workbooks and codes",
       "period": "{range} · owed is as of now",
       "copies": "Copies sold",
       "earned": "Earned",
       "paid": "Paid to the teacher",
       "owedNow": "Position now",
-      "open": "See their workbooks"
+      "open": "See their workbooks",
+      "codes": "Codes sold",
+      "openCodes": "See their codes"
     }
   },
   "Students": {
@@ -1879,11 +1882,16 @@
       "seeDetails": "See discount details"
     },
     "workbooks": {
-      "title": "Workbooks",
-      "description": "{count, plural, one {# copy} other {# copies}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
-      "total": "Workbook sales",
+      "title": "Workbooks and codes",
+      "description": "{count, plural, one {# copy or code} other {# copies and codes}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
+      "total": "Workbook and code sales",
       "branchShare": "Branch share",
-      "teacherShare": "Teacher share"
+      "teacherShare": "Teacher share",
+      "kind": {
+        "WORKBOOK": "Workbooks · {count, plural, =0 {no copies} one {# copy} other {# copies}}",
+        "CODE": "Codes · {count, plural, =0 {no codes} one {# code} other {# codes}}"
+      },
+      "lineProfit": "{total} · branch {branch} · teachers {teacher}"
     },
     "discountsPage": {
       "title": "Discounts",
@@ -2874,10 +2882,11 @@
       "empty": "No payments in this period."
     },
     "workbooks": {
-      "title": "Workbooks",
+      "title": "Workbooks and codes",
       "open": "Open",
       "line": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · earned {earned} · paid {paid}",
-      "now": "Now:"
+      "now": "Now:",
+      "lineWithCodes": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, one {# code sold} other {# codes sold}} · earned {earned} · paid {paid}"
     }
   },
   "TeacherSessions": {
@@ -6821,7 +6830,14 @@
       "invalidBuyerRule": "Choose who can buy.",
       "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
       "notSettled": "Settle with the teacher first: their position must be exactly zero.",
-      "workbookDeleted": "This workbook was deleted: its sales stay as they are."
+      "workbookDeleted": "This workbook was deleted: its sales stay as they are.",
+      "codesRequired": "This product sells codes: add, return or write off codes from its page.",
+      "tooManyCodes": "At most 1,000 codes at a time ({count} given).",
+      "invalidCode": "A code must be 1 to 100 characters on one line, and each only once.",
+      "existingCodes": "Already on this product: line {lines}{more}. Remove those lines and add again.",
+      "codesUnavailable": "Some ticked codes are no longer in stock. Refresh the page and tick again.",
+      "notCodes": "That's a workbook, not a codes product.",
+      "badCodeLines": "Some lines can't be added."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -6841,7 +6857,10 @@
       "onlyClass": "Only for students of {class}",
       "notClassStudent": "Not a student of {class}.",
       "sellAnyway": "Sell anyway",
-      "thisWorkbooksClass": "this workbook's class"
+      "thisWorkbooksClass": "this workbook's class",
+      "boughtCode": "Bought code: {title} ({price})",
+      "codesOnHand": "{onHand} codes left",
+      "codes": "Codes"
     },
     "sessionCard": {
       "sell": "Sell workbook",
@@ -6863,7 +6882,10 @@
       "rule": {
         "CLASS_WARN": "Class students",
         "CLASS_ONLY": "Class only"
-      }
+      },
+      "metaCodes": "{price} a code · {onHand} in stock",
+      "codes": "Codes",
+      "attachCodesOption": "{title} · Codes"
     },
     "outOfStock": "Out of stock",
     "buyerRule": {
@@ -6888,6 +6910,188 @@
       "leaves": "Its sales can no longer be voided.",
       "confirm": "Delete",
       "cancel": "Cancel"
+    }
+  },
+  "Codes": {
+    "title": "Codes",
+    "subtitle": "Access codes for teachers' online sessions: one code per copy, sold at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
+    "add": "New codes product",
+    "back": "Codes",
+    "empty": "No codes products yet",
+    "emptyHint": "When a manager adds a teacher's codes, they show here.",
+    "emptyHintManage": "Add a teacher's codes product, then add the codes they hand over.",
+    "emptyFiltered": "No codes products match these filters",
+    "stats": {
+      "onHand": "Codes in stock",
+      "copiesSold": "{count, plural, one {# code sold} other {# codes sold}}",
+      "received": "{received} added · {out} returned or written off"
+    },
+    "columns": {
+      "title": "Codes product",
+      "onHand": "In stock"
+    },
+    "details": {
+      "price": "Price per code"
+    },
+    "stock": {
+      "title": "Codes in and out",
+      "description": "Codes the teacher handed over, returned to them, or written off. Sold codes come off on their own.",
+      "empty": "No codes added yet",
+      "emptyHint": "Add the codes the teacher hands over.",
+      "kind": {
+        "RECEIVED": "Added",
+        "RETURNED": "Returned",
+        "ADJUSTMENT": "Written off"
+      },
+      "atPrice": "at {price} a code",
+      "usedOnVoid": "Written off: already used"
+    },
+    "sell": {
+      "noStock": "No codes in stock.",
+      "description": "{price} a code · {onHand} in stock. Paid in full now.",
+      "quantity": "Codes",
+      "doneBody": "“{title}” is sold. Give the buyer their code, or print the receipt."
+    },
+    "sales": {
+      "description": "Every sale freezes its price and both shares. A void puts its codes back in stock, or writes them off if they were already used.",
+      "emptyHint": "Sell a code from the button at the top.",
+      "line": "{count, plural, one {# code} other {# codes}} × {price}"
+    },
+    "void": {
+      "description": "The sale stays on the list, struck through, and leaves every total. Its codes go back in stock unless they were already used.",
+      "used": "This code was already used",
+      "usedOn": "It's written off, never sold again. Stock stays as it is.",
+      "usedOff": "Leave it unticked to put the code back in stock for the next buyer."
+    },
+    "pay": {
+      "descriptionOwed": "{owed} is owed for codes sold.",
+      "kindPayoutHint": "For codes sold, up to what is owed.",
+      "kindAdvanceHint": "Paid before codes sell. Nothing recovers it automatically."
+    },
+    "form": {
+      "addTitle": "New codes product",
+      "editTitle": "Edit codes product",
+      "addDescription": "Access codes for a teacher's online sessions, one code per copy. Add the codes on its page once it's saved.",
+      "create": "Add codes product",
+      "price": "Price per code (EGP)",
+      "priceHint": "What a buyer pays for one code.",
+      "cutFixed": "Branch cut per code (EGP)",
+      "cutPercentHint": "Of each code's price, rounded to the piastre.",
+      "cutFixedHint": "Taken from each code, never more than the price.",
+      "cutTypeFixed": "Fixed per code",
+      "cutTypeHint": "The same rule as a class's cut, applied to each code.",
+      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last code leaves, and adding codes makes it active again."
+    },
+    "toasts": {
+      "created": "Codes product added",
+      "saved": "Codes product saved",
+      "added": "{count, plural, one {# code added} other {# codes added}}",
+      "returned": "{count, plural, one {# code returned} other {# codes returned}}",
+      "writtenOff": "{count, plural, one {# code written off} other {# codes written off}}",
+      "voided": "Sale voided. Its codes are back in stock.",
+      "voidedUsed": "Sale voided. Its codes were written off as used.",
+      "deleted": "Codes product deleted"
+    },
+    "receipt": {
+      "title": "Code receipt",
+      "back": "Codes product",
+      "workbook": "Codes product",
+      "quantity": "Codes",
+      "unitPrice": "Price per code",
+      "codes": "Codes",
+      "codesHidden": "Shown in full to staff who sell codes."
+    },
+    "teacher": {
+      "title": "Codes",
+      "subtitle": "Your codes products at each branch: codes in stock and sold, what you earned, what the branch paid you, and what is owed. The codes themselves stay with the branch.",
+      "empty": "No codes products",
+      "emptyHint": "When a branch adds codes for your online sessions, they show here.",
+      "price": "{price} a code",
+      "onHand": "In stock",
+      "sold": "Sold",
+      "badge": "Codes"
+    },
+    "errors": {
+      "notFound": "That codes product or sale could not be found at this branch.",
+      "notEnoughStock": "Only {onHand} codes in stock.",
+      "inactive": "This codes product is inactive. Add codes, or make it active, to sell it.",
+      "copiesOnHand": "Only a product with no codes in stock can be deleted ({onHand} in stock). Return them to the teacher first.",
+      "lineSeparator": ", ",
+      "linesMore": " and {count, plural, one {# more} other {# more}}",
+      "badLines": {
+        "lead": "Fix these lines and add again.",
+        "blank": "Blank: line {lines}{more}.",
+        "duplicate": "Repeated: line {lines}{more}.",
+        "tooLong": "Over 100 characters: line {lines}{more}."
+      }
+    },
+    "delete": {
+      "offer": "No codes in stock and the teacher is settled: this product can be deleted.",
+      "button": "Delete codes product",
+      "keeps": "Its sales, codes and teacher payments stay on record, and Analytics keeps counting them."
+    },
+    "addDialog": {
+      "button": "Add codes",
+      "title": "Add codes",
+      "description": "One code per line. {onHand} in stock now.",
+      "codes": "Codes",
+      "hint": "Paste them one per line, or upload a .txt or .csv file with one per line. Up to {max} at a time.",
+      "upload": "Upload a file",
+      "fileRead": "Read from {file}. Check them below.",
+      "fileTooLarge": "That file is too large. Use one with up to 1,000 codes.",
+      "count": "{count, plural, one {# code} other {# codes}} to add",
+      "confirm": "Add codes",
+      "confirmCount": "Add {count, plural, one {# code} other {# codes}}",
+      "reactivates": "This product is inactive. Adding codes makes it active again.",
+      "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs."
+    },
+    "inStock": {
+      "title": "Codes in stock",
+      "description": "Sold oldest first. Codes stay hidden except to managers, who can show one. {sold} on sales · {out} returned or written off.",
+      "empty": "No codes in stock.",
+      "selectAll": "Select all shown",
+      "pick": "Select code {code}",
+      "show": "Show",
+      "hide": "Hide",
+      "voidedBack": "Back from a void",
+      "shownOf": "Showing the oldest {shown} of {total}."
+    },
+    "remove": {
+      "button": {
+        "RETURNED": "Return to teacher ({countLabel})",
+        "ADJUSTMENT": "Write off ({countLabel})"
+      },
+      "title": {
+        "RETURNED": "Return {count, plural, one {# code} other {# codes}} to the teacher?",
+        "ADJUSTMENT": "Write off {count, plural, one {# code} other {# codes}}?"
+      },
+      "description": {
+        "RETURNED": "They leave the stock for good and go back to the teacher.",
+        "ADJUSTMENT": "Codes that don't work, say. They leave the stock for good, with your reason."
+      },
+      "confirm": {
+        "RETURNED": "Return",
+        "ADJUSTMENT": "Write off"
+      },
+      "cancel": "Cancel",
+      "note": "Note",
+      "reason": "Reason",
+      "reasonHint": "Doesn't work, expired… It stays on the record."
+    },
+    "sold": {
+      "title": "{count, plural, one {Code} other {Codes}}",
+      "titleFor": "Codes: {title}",
+      "copy": "Copy code",
+      "copyAll": "Copy all",
+      "copied": "Copied",
+      "dialogTitle": "Codes sold",
+      "dialogHint": "Give the buyer their code. The sale's receipt keeps it.",
+      "done": "Done"
+    },
+    "saleCodes": {
+      "hidden": "Shown in full to staff who sell codes.",
+      "writtenOff": "Written off as used:",
+      "returned": "Its codes went back in stock."
     }
   },
   "Revisions": {

@@ -125,12 +125,22 @@ export async function EarningsView({
           </Link>
         </h4>
         <p className="text-sm text-text-primary">
-          {t("workbooks.line", {
-            copies: line.copies,
-            copiesLabel: count(line.copies),
-            earned: money(line.earned),
-            paid: money(line.paid),
-          })}
+          {/* Z7 (D-Z07 item 7): codes sold apart from workbook copies. */}
+          {line.codes > 0
+            ? t("workbooks.lineWithCodes", {
+                copies: line.copies - line.codes,
+                copiesLabel: count(line.copies - line.codes),
+                codes: line.codes,
+                codesLabel: count(line.codes),
+                earned: money(line.earned),
+                paid: money(line.paid),
+              })
+            : t("workbooks.line", {
+                copies: line.copies,
+                copiesLabel: count(line.copies),
+                earned: money(line.earned),
+                paid: money(line.paid),
+              })}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-text-secondary">{t("workbooks.now")}</span>

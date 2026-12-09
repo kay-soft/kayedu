@@ -961,7 +961,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
           }),
           include: {
-            workbook: { select: { id: true, title: true, teacherId: true } },
+            workbook: { select: { id: true, title: true, teacherId: true, kind: true } },
             studentProfile: {
               select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
             },

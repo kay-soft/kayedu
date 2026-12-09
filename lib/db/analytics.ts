@@ -591,15 +591,26 @@ export async function revenueByTeacher(
 // own calendar day — the range's day markers become the instants that start
 // and end those days in `timeZone`.
 
-export type WorkbookSalesTotals = {
+/** One kind's sales (Z7, D-Z07 item 7): a workbook's copies, or a codes product's codes. */
+export type WorkbookKindSales = {
   total: number;
   branchShare: number;
   teacherShare: number;
+  /** Copies (WORKBOOK) or codes (CODE) in the sales. */
   copies: number;
   sales: number;
 };
 
-const EMPTY_WORKBOOK_SALES: WorkbookSalesTotals = { total: 0, branchShare: 0, teacherShare: 0, copies: 0, sales: 0 };
+export type WorkbookSalesTotals = WorkbookKindSales & {
+  /** Z7 — the same figures per kind; the two lines add up to the totals above. */
+  byKind: { WORKBOOK: WorkbookKindSales; CODE: WorkbookKindSales };
+};
+
+const EMPTY_KIND_SALES: WorkbookKindSales = { total: 0, branchShare: 0, teacherShare: 0, copies: 0, sales: 0 };
+const EMPTY_WORKBOOK_SALES: WorkbookSalesTotals = {
+  ...EMPTY_KIND_SALES,
+  byKind: { WORKBOOK: EMPTY_KIND_SALES, CODE: EMPTY_KIND_SALES },
+};
 
 /** The instants a day range covers in `timeZone`: [start of `from`, start of the day after `to`). */
 export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date; lt?: Date } {
@@ -611,8 +622,10 @@ export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date;
 
 /** One teacher's workbook line at one branch (Z6, D-Z06 item 7). */
 export type TeacherWorkbookLine = {
-  /** Copies in non-voided sales made in the period. */
+  /** Copies in non-voided sales made in the period — Z7: codes included (one code is one copy). */
   copies: number;
+  /** Z7 (D-Z07 item 7) — of those, the codes sold (codes products); `copies − codes` are workbook copies. */
+  codes: number;
   /** Teacher shares of those sales (frozen snapshots). */
   earned: number;
   /** What the branch paid the teacher for workbooks in the period (advances + payouts). */
@@ -623,7 +636,7 @@ export type TeacherWorkbookLine = {
   any: boolean;
 };
 
-export const EMPTY_TEACHER_WORKBOOK_LINE: TeacherWorkbookLine = { copies: 0, earned: 0, paid: 0, owed: 0, any: false };
+export const EMPTY_TEACHER_WORKBOOK_LINE: TeacherWorkbookLine = { copies: 0, codes: 0, earned: 0, paid: 0, owed: 0, any: false };
 
 /**
  * The Workbooks line of the teacher's Earnings and of the centre's teacher
@@ -646,11 +659,15 @@ export async function teacherWorkbookLine(
   const paidIn = Prisma.sql`${instants.gte ? Prisma.sql`AND p."paidAt" >= ${instants.gte}` : Prisma.empty}
     ${instants.lt ? Prisma.sql`AND p."paidAt" < ${instants.lt}` : Prisma.empty}`;
   const rows = await db.$queryRaw<
-    { copies: bigint; earned: bigint; paid: bigint; earnedAll: bigint; paidAll: bigint; books: bigint }[]
+    { copies: bigint; codes: bigint; earned: bigint; paid: bigint; earnedAll: bigint; paidAll: bigint; books: bigint }[]
   >`
     SELECT
       COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s
                 WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "copies",
+      COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s
+                JOIN "Workbook" b ON b."id" = s."workbookId" AND b."centerId" = s."centerId"
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided"
+                  AND b."kind" = 'CODE' ${soldIn}), 0)::bigint AS "codes",
       COALESCE((SELECT SUM(s."teacherShareSnapshot") FROM "WorkbookSale" s
                 WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "earned",
       COALESCE((SELECT SUM(p."amount") FROM "WorkbookTeacherPayment" p
@@ -664,6 +681,7 @@ export async function teacherWorkbookLine(
   if (!row) return EMPTY_TEACHER_WORKBOOK_LINE;
   return {
     copies: moneyNumber(row.copies),
+    codes: moneyNumber(row.codes),
     earned: moneyNumber(row.earned),
     paid: moneyNumber(row.paid),
     owed: moneyNumber(row.earnedAll) - moneyNumber(row.paidAll),
@@ -676,6 +694,7 @@ export function sumTeacherWorkbookLines(lines: Iterable<TeacherWorkbookLine>): T
   const total = { ...EMPTY_TEACHER_WORKBOOK_LINE };
   for (const line of lines) {
     total.copies += line.copies;
+    total.codes += line.codes;
     total.earned += line.earned;
     total.paid += line.paid;
     total.owed += line.owed;
@@ -684,7 +703,12 @@ export function sumTeacherWorkbookLines(lines: Iterable<TeacherWorkbookLine>): T
   return total;
 }
 
-/** One branch's workbook sales over a range (optionally one teacher's workbooks). */
+/**
+ * One branch's workbook sales over a range (optionally one teacher's
+ * workbooks). Z7 (D-Z07 item 7): grouped by the product's kind — the totals
+ * are the sum of the WORKBOOK and CODE lines (a codes product's "copies" are
+ * its codes), so every figure before Z7 reads the same.
+ */
 export async function workbookSalesTotals(
   db: Db,
   centerId: string,
@@ -693,26 +717,50 @@ export async function workbookSalesTotals(
   teacherId?: string | null,
 ): Promise<WorkbookSalesTotals> {
   const instants = rangeInstants(range, timeZone);
-  const rows = await db.$queryRaw<{ total: bigint; center: bigint; teacher: bigint; copies: bigint; count: number }[]>`
-    SELECT COALESCE(SUM(w."amount"), 0)::bigint AS "total",
+  const rows = await db.$queryRaw<
+    { kind: "WORKBOOK" | "CODE"; total: bigint; center: bigint; teacher: bigint; copies: bigint; count: number }[]
+  >`
+    SELECT b."kind" AS "kind",
+           COALESCE(SUM(w."amount"), 0)::bigint AS "total",
            COALESCE(SUM(w."centerShareSnapshot"), 0)::bigint AS "center",
            COALESCE(SUM(w."teacherShareSnapshot"), 0)::bigint AS "teacher",
            COALESCE(SUM(w."quantity"), 0)::bigint AS "copies",
            COUNT(*)::int AS "count"
     FROM "WorkbookSale" w
+    JOIN "Workbook" b ON b."id" = w."workbookId" AND b."centerId" = w."centerId"
     WHERE w."centerId" = ${centerId} AND w."voided" = false
       ${teacherId ? Prisma.sql`AND w."teacherId" = ${teacherId}` : Prisma.empty}
       ${instants.gte ? Prisma.sql`AND w."soldAt" >= ${instants.gte}` : Prisma.empty}
-      ${instants.lt ? Prisma.sql`AND w."soldAt" < ${instants.lt}` : Prisma.empty}`;
-  const row = rows[0];
-  if (!row || row.count === 0) return EMPTY_WORKBOOK_SALES;
-  return {
-    total: moneyNumber(row.total),
-    branchShare: moneyNumber(row.center),
-    teacherShare: moneyNumber(row.teacher),
-    copies: moneyNumber(row.copies),
-    sales: row.count,
+      ${instants.lt ? Prisma.sql`AND w."soldAt" < ${instants.lt}` : Prisma.empty}
+    GROUP BY b."kind"`;
+  if (rows.length === 0) return EMPTY_WORKBOOK_SALES;
+  const line = (kind: "WORKBOOK" | "CODE"): WorkbookKindSales => {
+    const row = rows.find((entry) => entry.kind === kind);
+    if (!row || row.count === 0) return EMPTY_KIND_SALES;
+    return {
+      total: moneyNumber(row.total),
+      branchShare: moneyNumber(row.center),
+      teacherShare: moneyNumber(row.teacher),
+      copies: moneyNumber(row.copies),
+      sales: row.count,
+    };
   };
+  const byKind = { WORKBOOK: line("WORKBOOK"), CODE: line("CODE") };
+  return { ...sumKindSales([byKind.WORKBOOK, byKind.CODE]), byKind };
+}
+
+/** Sums kind lines (integer piastres and counts). */
+export function sumKindSales(lines: readonly WorkbookKindSales[]): WorkbookKindSales {
+  return lines.reduce(
+    (sum, row) => ({
+      total: sum.total + row.total,
+      branchShare: sum.branchShare + row.branchShare,
+      teacherShare: sum.teacherShare + row.teacherShare,
+      copies: sum.copies + row.copies,
+      sales: sum.sales + row.sales,
+    }),
+    EMPTY_KIND_SALES,
+  );
 }
 
 // ── Expenses ────────────────────────────────────────────────────────────────

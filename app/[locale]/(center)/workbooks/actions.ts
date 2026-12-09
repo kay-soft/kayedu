@@ -16,11 +16,13 @@ import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import {
+  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
   isClassBuyer,
   payWorkbookTeacher,
   recordStockMovement,
+  removeWorkbookCodes,
   sellWorkbook,
   updateWorkbook,
   voidWorkbookSale,
@@ -32,8 +34,12 @@ import {
   SessionWorkbookRefusal,
 } from "@/lib/db/session-workbooks";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import { lineList, parseCodeBatch } from "@/lib/workbook-codes";
 import {
+  CODE_ID_FIELD,
   sessionWorkbookLinkSchema,
+  workbookCodesAddSchema,
+  workbookCodesRemoveSchema,
   workbookCreateSchema,
   workbookDeleteSchema,
   workbookSaleSchema,
@@ -59,6 +65,12 @@ import {
  *
  * A roll-up ("Whole Management") context is refused (`pickBranch`): a
  * workbook belongs to one branch.
+ *
+ * Z7 (D-Z07): codes products use the same actions and the same four
+ * permissions (no new matrix action — D-Z07 item 6): "Add codes" and taking
+ * codes out (return / write off) are `workbook.manage`; a sale answers with
+ * the codes it handed out, to the seller only (`workbook.sell`); a void can
+ * write the codes off as used. A code never goes into a log or an audit row.
  */
 
 const FORBIDDEN: WorkbookActionState = { error: "forbidden" };
@@ -75,8 +87,13 @@ function isContext(value: TenantContext | WorkbookActionState): value is TenantC
 }
 
 function revalidateWorkbooks(locale: string, workbookId?: string): void {
-  revalidatePath(`/${locale}/workbooks`);
-  if (workbookId) revalidatePath(`/${locale}/workbooks/${workbookId}`);
+  // Z7: a product is listed under Workbooks or Codes by its kind; both lists show figures.
+  revalidatePath(`/${locale}${ROUTES.centerWorkbooks}`);
+  revalidatePath(`/${locale}${ROUTES.centerCodes}`);
+  if (workbookId) {
+    revalidatePath(`/${locale}${ROUTES.centerWorkbook(workbookId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerCode(workbookId)}`);
+  }
 }
 
 /** Y14 — a session's page shows its workbook sales (the receipt, the roster). */
@@ -177,6 +194,97 @@ export async function recordWorkbookStockAction(
   return { status: "recorded" };
 }
 
+/**
+ * Z7 (D-Z07 item 2) — "Add codes" on a codes product (`workbook.manage`):
+ * the pasted or uploaded text, one code per line, parsed here
+ * (`parseCodeBatch`: trimmed; blank, repeated or over-long lines refused
+ * with their line numbers; at most 1,000), then received under the
+ * workbook's lock with a new price and cut if changed (codes the product
+ * already holds refused with their line numbers). Refusals carry line
+ * numbers, never a code.
+ */
+export async function addWorkbookCodesAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookCodesAddSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, codes: text, note, restock } = parsed.data;
+  const batch = parseCodeBatch(text);
+  if (!batch.ok) {
+    if (batch.error === "codesRequired") return { fieldErrors: { codes: "codesRequired" } };
+    if (batch.error === "tooManyCodes") return { fieldErrors: { codes: "tooManyCodes" }, errorValues: { count: batch.count } };
+    return { fieldErrors: { codes: "badCodeLines" }, errorValues: codeLineValues(batch) };
+  }
+
+  const result = await runInTransaction(prisma, (tx) =>
+    addWorkbookCodes(tx, { centerId: scope.center.id, workbookId, codes: batch.codes, note, restock, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    if (result.error === "existingCodes") {
+      const { list, more } = lineList(result.lines ?? []);
+      return { fieldErrors: { codes: "existingCodes" }, errorValues: { lines: list, more } };
+    }
+    if (result.error === "invalidPrice") return { fieldErrors: { price: "invalidPrice" } };
+    if (result.error === "invalidPercent" || result.error === "invalidAmount" || result.error === "fixedAbovePrice") {
+      return { fieldErrors: { shareValue: result.error } };
+    }
+    if (result.error === "invalidCode" || result.error === "tooManyCodes" || result.error === "codesRequired") {
+      return { fieldErrors: { codes: result.error } };
+    }
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "recorded", codeCount: batch.codes.length };
+}
+
+/** The line numbers of a refused batch, for the message (the first ten of each, and how many more). */
+function codeLineValues(batch: { blank: number[]; duplicate: number[]; tooLong: number[] }): Record<string, string | number> {
+  const blank = lineList(batch.blank);
+  const duplicate = lineList(batch.duplicate);
+  const tooLong = lineList(batch.tooLong);
+  return {
+    blank: blank.list,
+    blankMore: blank.more,
+    duplicate: duplicate.list,
+    duplicateMore: duplicate.more,
+    tooLong: tooLong.list,
+    tooLongMore: tooLong.more,
+  };
+}
+
+/**
+ * Z7 — codes in stock taken out (`workbook.manage`): returned to the teacher
+ * (RETURNED) or written off with a reason (ADJUSTMENT). The ticked code ids
+ * come as repeated `codeId` fields; the writer re-checks each is in stock
+ * on this product under the lock.
+ */
+export async function removeWorkbookCodesAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookCodesRemoveSchema.safeParse({
+    ...Object.fromEntries(formData),
+    codeIds: [...new Set(formData.getAll(CODE_ID_FIELD).map((value) => String(value)))],
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, kind, codeIds, note } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    removeWorkbookCodes(tx, { centerId: scope.center.id, workbookId, kind, codeIds, note, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    if (result.error === "reasonRequired") return { fieldErrors: { note: "reasonRequired" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "recorded", codeCount: codeIds.length };
+}
+
 export async function sellWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
@@ -226,7 +334,8 @@ export async function sellWorkbookAction(
     return { error: result.error };
   }
   revalidateWorkbooks(locale, workbookId);
-  return { status: "sold", saleId: result.sale.id, workbookId };
+  // Z7: the codes go back to the seller (workbook.sell) once, for the done screen.
+  return { status: "sold", saleId: result.sale.id, workbookId, ...(result.codes.length > 0 ? { codes: result.codes } : {}) };
 }
 
 /**
@@ -286,7 +395,8 @@ async function sellAtSession(
     if (!sale) return { error: "failed" };
     revalidateWorkbooks(input.locale, input.workbookId);
     revalidateSession(input.locale, input.sessionId);
-    return { status: "sold", saleId: sale.id, workbookId: input.workbookId };
+    const codes = outcome.codes[sale.id];
+    return { status: "sold", saleId: sale.id, workbookId: input.workbookId, ...(codes ? { codes } : {}) };
   } catch (error) {
     if (!(error instanceof SessionWorkbookRefusal)) throw error;
     if (error.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
@@ -330,7 +440,7 @@ export async function voidWorkbookSaleAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, saleId, reason } = parsed.data;
+  const { locale, saleId, reason, codesUsed } = parsed.data;
 
   // Rule 9: a sale older than the data window is not visible here, so it is
   // not voidable from here either.
@@ -338,7 +448,7 @@ export async function voidWorkbookSaleAction(
   if (!visible) return { error: "notFound" };
 
   const result = await runInTransaction(prisma, (tx) =>
-    voidWorkbookSale(tx, { centerId: scope.center.id, saleId, reason, actorUserId: scope.user.id }),
+    voidWorkbookSale(tx, { centerId: scope.center.id, saleId, reason, codesUsed, actorUserId: scope.user.id }),
   );
   if (!result.ok) {
     if (result.error === "reasonRequired") return { fieldErrors: { reason: "required" } };
