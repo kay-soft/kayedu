@@ -87,6 +87,11 @@ export const WORKSPACE_OWNER_CAPABILITIES = [
   // deleting exams and homework, and reading their results
   // (`lib/db/assessments.ts`, `lib/db/assessment-results.ts`).
   "workspace.assessments.manage",
+  // Z8 (D-Z08 items 2–4): creating and editing the owner's own workbooks and
+  // codes products, their stock and codes, deleting them, and attaching them
+  // to a session (`lib/db/workspace-workbooks.ts`). Selling and voiding a sale
+  // are money taken, so they are `workspace.payments.manage`.
+  "workspace.workbooks.manage",
 ] as const;
 
 export type WorkspaceCapability = (typeof WORKSPACE_OWNER_CAPABILITIES)[number];

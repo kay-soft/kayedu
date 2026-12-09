@@ -4,7 +4,7 @@ import { useState } from "react";
 import { BookOpen, Plus, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { sessionWorkbookLinkAction } from "@/app/[locale]/(center)/workbooks/actions";
+import { useWorkbookScope, WorkbookScopeFields } from "@/app/[locale]/(center)/workbooks/workbook-scope";
 import { SessionSellButton, type Option } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -12,7 +12,6 @@ import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
 
@@ -73,6 +72,8 @@ export function SessionWorkbooksCard({
 }) {
   const t = useTranslations("Workbooks.sessionCard");
   const locale = useLocale();
+  // Z8 (D-Z08 item 3): a branch’s routes and actions, or a workspace’s (the scope).
+  const { productHref } = useWorkbookScope();
   const choices = offered
     .filter((workbook) => workbook.active && workbook.onHand > 0)
     .map((workbook) => ({
@@ -100,9 +101,9 @@ export function SessionWorkbooksCard({
                 <BookOpen className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden />
                 <div className="min-w-0">
                   <p className="text-sm font-medium break-words text-text-primary">
-                    {canView ? (
+                    {canView && productHref ? (
                       <Link
-                        href={workbook.kind === "CODE" ? ROUTES.centerCode(workbook.id) : ROUTES.centerWorkbook(workbook.id)}
+                        href={productHref(workbook.kind, workbook.id)}
                         className="rounded-sm text-brand focus-ring hover:underline"
                       >
                         {workbook.title}
@@ -158,12 +159,13 @@ function AttachForm({ sessionId, options }: { sessionId: string; options: Attach
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
   const [workbookId, setWorkbookId] = useState(options[0]?.value ?? "");
-  const [state, formAction] = useGuardedActionState(sessionWorkbookLinkAction, IDLE_WORKBOOK_STATE);
+  const [state, formAction] = useGuardedActionState(useWorkbookScope().link, IDLE_WORKBOOK_STATE);
   useActionFeedback(state, { success: t("attached") });
 
   return (
     <form action={formAction} className="flex flex-col gap-2 border-t border-border-subtle pt-3">
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="intent" value="attach" />
       <label htmlFor="session-attach-workbook" className="text-xs font-medium text-text-secondary">
@@ -195,7 +197,7 @@ function DetachButton({ sessionId, workbookId, title }: { sessionId: string; wor
   const t = useTranslations("Workbooks.sessionCard");
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(sessionWorkbookLinkAction, IDLE_WORKBOOK_STATE);
+  const [state, formAction] = useGuardedActionState(useWorkbookScope().link, IDLE_WORKBOOK_STATE);
   useActionFeedback(state, {
     success: t("detached"),
     error: (key) => (tErrors.has(key) ? tErrors(key) : tErrors("failed")),
@@ -204,6 +206,7 @@ function DetachButton({ sessionId, workbookId, title }: { sessionId: string; wor
   return (
     <form action={formAction}>
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="intent" value="detach" />

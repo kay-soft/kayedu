@@ -20,6 +20,9 @@ import { cn } from "@/lib/utils";
  * verb, so it stays out of the action bar), `leading` is an avatar beside the
  * title, and `meta` is the row of status badges and key facts under the
  * description. The verbs go in `action` as one `ActionBar`.
+ *
+ * `headingLevel` 2 (Z8) is for a view drawn under another page header — a
+ * workspace tab, whose layout owns the page’s h1.
  */
 export function PageHeader({
   title,
@@ -30,6 +33,7 @@ export function PageHeader({
   back,
   compactOnPhone,
   className,
+  headingLevel = 1,
 }: {
   title: string;
   description?: string;
@@ -43,7 +47,10 @@ export function PageHeader({
   /** Hide the description below `sm` — the desk, where the search must start high (docs/04 §14.5). */
   compactOnPhone?: boolean;
   className?: string;
+  /** 2 under another page’s h1 (a workspace tab); 1 by default. */
+  headingLevel?: 1 | 2;
 }) {
+  const Heading = headingLevel === 2 ? "h2" : "h1";
   return (
     <div className={cn("flex flex-col gap-1", className)}>
       {back ? (
@@ -71,9 +78,14 @@ export function PageHeader({
         <div className="flex min-w-0 flex-1 items-start gap-4">
           {leading}
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl leading-tight font-bold md:text-2xl text-balance text-text-primary">
+            <Heading
+              className={cn(
+                "leading-tight text-balance text-text-primary",
+                headingLevel === 2 ? "text-lg font-semibold" : "text-xl font-bold md:text-2xl",
+              )}
+            >
               {title}
-            </h1>
+            </Heading>
             {description ? (
               <p className={cn("mt-1 max-w-prose text-sm text-pretty text-text-secondary", compactOnPhone && "hidden sm:block")}>
                 {description}

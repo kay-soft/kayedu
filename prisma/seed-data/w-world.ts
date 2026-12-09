@@ -46,11 +46,13 @@ import { createAttendance } from "../../lib/db/attendance.ts";
 import { auditRowData, writeAuditRow } from "../../lib/db/audit-row.ts";
 import { createClassWithSessions } from "../../lib/db/class-sessions.ts";
 import { createPerson } from "../../lib/db/identity.ts";
-import { recordPayment, voidPayment } from "../../lib/db/payments.ts";
+import { recordPayment, voidPayment, writePaymentRecordAudit } from "../../lib/db/payments.ts";
 import { grantPremium } from "../../lib/db/premium.ts";
 import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.ts";
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
+import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
+import { workspaceAddCodes, workspaceCreateWorkbook, workspaceSellWorkbook } from "../../lib/db/workspace-workbooks.ts";
 import { claimStudentCode } from "../../lib/db/students.ts";
 import { workspaceCheckIn, workspacePaymentMethod, workspaceRecordPayment } from "../../lib/db/workspace-attendance.ts";
 import { WORKSPACE_CODE_AUDIT } from "../../lib/db/workspace-share-codes.ts";
@@ -83,6 +85,7 @@ import {
   PREMIUM_WORKSPACE,
   W_PEOPLE,
   MULTI_DEFAULT_EXPERIENCE,
+  Z8_WORKSPACE_PRODUCTS,
   type PersonDef,
   type WorkspaceClassDef,
 } from "./plan.ts";
@@ -811,6 +814,164 @@ async function seedWorkspaceSession(
 }
 
 /**
+ * Z8 (D-Z08) — teacher.premium's own workbook and codes product in Premium
+ * Physics, through the real writers, idempotent and resumable (each step
+ * looks for what it would write first):
+ *  - the workbook (the Secondary 3 class's, 20 copies, `workspaceCreateWorkbook`
+ *    at the forced 0 cut);
+ *  - a sale at a check-in on a closed extra session two days back: the
+ *    check-in, then one transaction of the payment and the workbook sale
+ *    (Y14's `sellSessionWorkbooksOrThrow`, backdated like the history), then
+ *    the close — the workspace's own engine, as at a branch;
+ *  - a sale from the product's page (`workspaceSellWorkbook`);
+ *  - the codes product, five codes (`workspaceAddCodes`) and one code sold.
+ */
+async function seedZ8WorkspaceProducts(
+  ctx: Ctx,
+  ownerId: string,
+  workspaceId: string,
+  roomId: string,
+  klass: { id: string; price: number },
+  profiles: Map<string, string>,
+): Promise<string[]> {
+  const { prisma } = ctx;
+  const plan = Z8_WORKSPACE_PRODUCTS;
+  const actor = { actorUserId: ownerId, teacherUserId: ownerId };
+  const out: string[] = [];
+  const profile = (key: string) => {
+    const id = profiles.get(key);
+    if (!id) throw new Error(`Z8: no workspace profile ${key}`);
+    return id;
+  };
+
+  // The workbook.
+  let book = await prisma.workbook.findFirst({ where: { centerId: workspaceId, title: plan.workbook.title, deletedAt: null }, select: { id: true } });
+  if (!book) {
+    const made = await workspaceCreateWorkbook(
+      prisma,
+      actor,
+      workspaceId,
+      { title: plan.workbook.title, price: plan.workbook.price, classGroupId: klass.id, initialCopies: plan.workbook.copies },
+      ctx.now,
+    );
+    if (!made.ok) failed("Z8 workspace workbook", made);
+    book = { id: made.workbookId };
+  }
+  const bookId = book.id;
+
+  // Sold at a check-in, on a closed extra session two days back.
+  const date = addDays(ctx.today, -plan.checkInSession.daysAgo);
+  const dayKey = dateKey(date);
+  let session = await prisma.session.findFirst({
+    where: { centerId: workspaceId, classGroupId: klass.id, date, startTime: plan.checkInSession.start },
+  });
+  if (!session) {
+    session = await prisma.session.create({
+      data: {
+        centerId: workspaceId,
+        classGroupId: klass.id,
+        teacherId: ownerId,
+        roomId,
+        date,
+        startTime: plan.checkInSession.start,
+        endTime: plan.checkInSession.end,
+        priceSnapshot: klass.price,
+        isManual: true,
+      },
+    });
+  }
+  const sessionId = session.id;
+  if (!session.closedAt) {
+    const checkInAt = new Date(zonedDateTimeToUtc(dayKey, toMinutes(plan.checkInSession.start), TZ).getTime() + 5 * MINUTE);
+    const buyerId = profile(plan.buyers.checkIn);
+    const enrollment = await prisma.enrollment.findFirst({ where: { centerId: workspaceId, classGroupId: klass.id, studentProfileId: buyerId, status: "ACTIVE" } });
+    let attendee = await prisma.sessionAttendee.findFirst({ where: { centerId: workspaceId, sessionId, studentProfileId: buyerId } });
+    if (!attendee) {
+      attendee = await createAttendance(
+        prisma,
+        { centerId: workspaceId, sessionId, studentProfileId: buyerId, enrollmentId: enrollment?.id ?? null, isDropIn: false, recordedBy: ownerId },
+        { historicalBackfill: true, status: "PRESENT", now: checkInAt },
+      );
+    }
+    const attendeeId = attendee.id;
+    if ((await prisma.payment.count({ where: { centerId: workspaceId, sessionAttendeeId: attendeeId } })) === 0) {
+      const method = await workspacePaymentMethod(prisma, workspaceId);
+      if (!method) throw new Error("The workspace has no Cash method");
+      await prisma.$transaction(async (tx) => {
+        const paid = await recordPayment(tx, workspaceId, attendeeId, method.id, ownerId, { historicalBackfill: true, now: checkInAt, discount: { mode: "none" } });
+        if (!paid.ok) failed("Z8 check-in payment", paid);
+        await writePaymentRecordAudit(tx, workspaceId, ownerId, paid.payment);
+        const sold = await sellSessionWorkbooksOrThrow(tx, {
+          centerId: workspaceId,
+          sessionId,
+          purchases: [{ workbookId: bookId, quantity: 1, expectedUnitPrice: plan.workbook.price }],
+          paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: buyerId },
+          sessionAttendeeId: attendeeId,
+          actorUserId: ownerId,
+          now: checkInAt,
+          historicalBackfill: true,
+        });
+        if (sold.sales.length !== 1) throw new Error("Z8: the check-in sale was not recorded");
+      }, WRITE_TRANSACTION_OPTIONS);
+    }
+    const closed = await closeSession(prisma, workspaceId, sessionId, {
+      closedBy: ownerId,
+      now: zonedDateTimeToUtc(dayKey, toMinutes(plan.checkInSession.end) + 5, TZ),
+    });
+    if (!closed.ok) failed(`close Z8 session ${sessionId}`, closed);
+    await writeAuditRow(prisma, {
+      centerId: workspaceId,
+      actorUserId: ownerId,
+      action: "session.close",
+      entityType: "Session",
+      entityId: sessionId,
+      after: { status: closed.session.status, closeMode: closed.session.closeMode, closedAt: closed.session.closedAt?.toISOString() ?? null, absentCreated: closed.absentCreated },
+    });
+  }
+
+  // Sold from the product's page.
+  if ((await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: bookId, sessionId: null } })) === 0) {
+    const sold = await workspaceSellWorkbook(
+      prisma,
+      actor,
+      workspaceId,
+      { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.page) }, expectedUnitPrice: plan.workbook.price, sessionId: null, outsideBuyerConfirmed: false },
+      ctx.now,
+    );
+    if (!sold.ok) failed("Z8 page sale", sold);
+  }
+  const bookSales = await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: bookId, voided: false } });
+  out.push(`workbook "${plan.workbook.title}": ${plan.workbook.copies} received, ${bookSales} sold (one at a check-in), cut 0`);
+
+  // The codes product.
+  let codes = await prisma.workbook.findFirst({ where: { centerId: workspaceId, title: plan.codes.title, deletedAt: null }, select: { id: true } });
+  if (!codes) {
+    const made = await workspaceCreateWorkbook(prisma, actor, workspaceId, { title: plan.codes.title, price: plan.codes.price, classGroupId: null, kind: "CODE" }, ctx.now);
+    if (!made.ok) failed("Z8 workspace codes product", made);
+    codes = { id: made.workbookId };
+  }
+  const codesId = codes.id;
+  if ((await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
+    const added = await workspaceAddCodes(prisma, actor, workspaceId, { workbookId: codesId, codes: plan.codes.codes, note: null, restock: null }, ctx.now);
+    if (!added.ok) failed("Z8 add codes", added);
+  }
+  if ((await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
+    const sold = await workspaceSellWorkbook(
+      prisma,
+      actor,
+      workspaceId,
+      { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.code) }, expectedUnitPrice: plan.codes.price, sessionId: null, outsideBuyerConfirmed: false },
+      ctx.now,
+    );
+    if (!sold.ok) failed("Z8 code sale", sold);
+  }
+  const inStock = await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId, saleId: null, outMovementId: null } });
+  out.push(`codes "${plan.codes.title}": ${plan.codes.codes.length} added, ${inStock} in stock`);
+  return out;
+}
+
+/**
  * Today's live workspace session (W8c): an extra session that started about
  * 20 minutes ago, partly checked in and partly paid — through the real
  * workspace writers on the real clock, so check-in, pay and End session can
@@ -1007,6 +1168,8 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
   const secondClass = wsClasses.get(PREMIUM_WORKSPACE.classes[1].key)!;
   line(`  workspace today: ${await seedLiveWorkspaceSession(ctx, premiumId, wsId, firstClass.id)}`);
   line(`  share code ${await ensureFixedShareCode(ctx, premiumId, wsId, wsProfiles.get("ws:coded")!)}`);
+  // Z8 (D-Z08) — the teacher's own workbook and codes product, sold in the workspace.
+  for (const text of await seedZ8WorkspaceProducts(ctx, premiumId, wsId, wsRoomId, { id: firstClass.id, price: firstClass.price }, wsProfiles)) line(`  ${text}`);
 
   // ── Assistants of teacher.premium (the branch and the workspace) ─────────
   const full = await ensureAssistantLink(ctx, premiumId, fullId, "FULL", ctx.now);

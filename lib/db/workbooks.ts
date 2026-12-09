@@ -24,6 +24,7 @@ import { moneyNumber } from "./money-sums.ts";
 import { findActivePaymentMethod } from "./payment-methods.ts";
 import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
 import { MAX_CODES_PER_BATCH, WORKBOOK_CODE_MAX, existingCodeLines } from "../workbook-codes.ts";
+import { WORKSPACE_CUT } from "./workspaces.ts";
 
 /**
  * **Workbooks (Y13, D-Y13)** — the ONE writer of `Workbook`,
@@ -64,6 +65,18 @@ import { MAX_CODES_PER_BATCH, WORKBOOK_CODE_MAX, existingCodeLines } from "../wo
  *   first, under the row lock (so two buyers never get one code); a void puts
  *   them back, or writes them off as used (an ADJUSTMENT). The code text never
  *   enters an audit row — counts only.
+ * - **Z8 (D-Z08) — PERSONAL workspaces.** The same writers keep a premium
+ *   teacher's own products in their workspace (scoped by its `centerId`).
+ *   There the cut is always the workspace's forced PERCENTAGE 0
+ *   (`WORKSPACE_CUT` — on create, edit and restock; `workspaceCutFixed`
+ *   otherwise), the teacher is the workspace's owner, the teacher is never
+ *   paid (`payWorkbookTeacher` refuses, `workspaceNotSettled`) and the
+ *   position reads as settled — so a workspace product with nothing on hand
+ *   may be deleted. Database triggers say the same (migration
+ *   `20261209200000_z8_workspace_workbooks`). Who may call which writer in a
+ *   workspace is `lib/db/workspace-workbooks.ts`'s decision; an assistant's
+ *   write passes `onBehalfOfUserId` (the teacher), recorded on every audit
+ *   row it produces (D-W18).
  *
  * Each writer runs on the caller's transaction (`tx`), like `recordPayment`.
  */
@@ -231,21 +244,31 @@ type LockedWorkbook = {
   active: boolean;
   buyerRule: WorkbookBuyerRule;
   kind: WorkbookKind;
+  /** Z8 — the product's centre is a PERSONAL workspace (the teacher's own goods). */
+  inWorkspace: boolean;
 };
 
 /**
  * Locks one workbook row of this branch (`FOR UPDATE`) and returns its
  * current configuration — the first statement of every write that moves
  * copies or money, so they serialize per workbook. A soft-deleted workbook
- * (Z6) is never returned: every write on it is refused.
+ * (Z6) is never returned: every write on it is refused. Z8: also says
+ * whether the centre is a PERSONAL workspace (only the workbook row is locked).
  */
 async function lockWorkbook(tx: Tx, centerId: string, workbookId: string): Promise<LockedWorkbook | null> {
   const rows = await tx.$queryRaw<LockedWorkbook[]>`
-    SELECT "id", "teacherId", "classGroupId", "price", "centerShareType", "centerShareValue", "active", "buyerRule", "kind"
-    FROM "Workbook"
-    WHERE "id" = ${workbookId} AND "centerId" = ${centerId} AND "deletedAt" IS NULL
-    FOR UPDATE`;
+    SELECT w."id", w."teacherId", w."classGroupId", w."price", w."centerShareType", w."centerShareValue",
+           w."active", w."buyerRule", w."kind", (c."kind" = 'PERSONAL') AS "inWorkspace"
+    FROM "Workbook" w
+    JOIN "Center" c ON c."id" = w."centerId"
+    WHERE w."id" = ${workbookId} AND w."centerId" = ${centerId} AND w."deletedAt" IS NULL
+    FOR UPDATE OF w`;
   return rows[0] ?? null;
+}
+
+/** Z8 (D-Z08 item 1) — a workspace product's cut is the forced PERCENTAGE 0, nothing else. */
+export function isWorkspaceCut(cut: { centerShareType: ShareType; centerShareValue: number }): boolean {
+  return cut.centerShareType === WORKSPACE_CUT.centerShareType && cut.centerShareValue === WORKSPACE_CUT.centerShareValue;
 }
 
 /**
@@ -386,7 +409,7 @@ export type WorkbookConfigError =
   | "invalidPrice"
   | "invalidQuantity"
   | "buyerRuleNeedsClass"
-  | "workspaceNotAllowed"
+  | "workspaceCutFixed"
   | CenterCutError;
 
 /** Z7 (D-Z07) — refusals that are about a product's codes. */
@@ -455,10 +478,17 @@ export async function createWorkbook(
   ) {
     return { ok: false, error: "invalidQuantity" };
   }
-  // A PERSONAL workspace keeps no workbooks (D-Y13 item 7; backlog).
-  const center = await tx.center.findFirst({ where: { id: input.centerId }, select: { kind: true } });
+  // Z8 (D-Z08 item 1): a PERSONAL workspace keeps its owner's own products,
+  // at the forced 0 cut — the teacher is the seller, so there is no branch share.
+  const center = await tx.center.findFirst({
+    where: { id: input.centerId },
+    select: { kind: true, organization: { select: { ownerUserId: true } } },
+  });
   if (!center) return { ok: false, error: "notFound" };
-  if (center.kind !== "BRANCH") return { ok: false, error: "workspaceNotAllowed" };
+  if (center.kind === "PERSONAL") {
+    if (!isWorkspaceCut(input)) return { ok: false, error: "workspaceCutFixed" };
+    if (center.organization.ownerUserId !== input.teacherId) return { ok: false, error: "teacherNotFound" };
+  }
   const teacher = await tx.membership.findFirst({
     where: { centerId: input.centerId, userId: input.teacherId, role: "TEACHER", active: true, removedAt: null },
     select: { id: true },
@@ -530,6 +560,7 @@ export async function updateWorkbook(
   if (!locked) return { ok: false, error: "notFound" };
   const configError = workbookConfigError(input);
   if (configError) return { ok: false, error: configError };
+  if (locked.inWorkspace && !isWorkspaceCut(input)) return { ok: false, error: "workspaceCutFixed" };
   if (input.classGroupId && !(await classForTeacher(tx, input.centerId, input.classGroupId, locked.teacherId))) {
     return { ok: false, error: "classNotFound" };
   }
@@ -592,6 +623,7 @@ export type StockMovementError =
   | "reasonRequired"
   | "notEnoughStock"
   | "invalidPrice"
+  | "workspaceCutFixed"
   | CodeStockError
   | CenterCutError;
 
@@ -643,6 +675,8 @@ export async function recordStockMovement(
      * used"), after the void: its codes are that voided sale's, not codes in stock.
      */
     writeOffSaleId?: string | null;
+    /** Z8 — an assistant's write in a workspace: the teacher it is made for (D-W18). */
+    onBehalfOfUserId?: string | null;
     now?: Date;
   },
 ): Promise<
@@ -679,6 +713,8 @@ export async function recordStockMovement(
 
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
+  // Z8 (D-Z08 item 1): a workspace product's cut stays the forced 0.
+  if (restock && workbook.inWorkspace && !isWorkspaceCut(restock)) return { ok: false, error: "workspaceCutFixed" };
   const isCodes = workbook.kind === "CODE";
   if (!isCodes && (input.codes || input.codeIds || input.writeOffSaleId)) return { ok: false, error: "notCodes" };
   if (input.writeOffSaleId && input.kind !== "ADJUSTMENT") return { ok: false, error: "notCodes" };
@@ -726,6 +762,7 @@ export async function recordStockMovement(
     await writeAuditRow(tx, {
       centerId: input.centerId,
       actorUserId: input.actorUserId,
+      onBehalfOfUserId: input.onBehalfOfUserId ?? null,
       action: "workbook.update",
       entityType: "Workbook",
       entityId: workbook.id,
@@ -797,6 +834,7 @@ export async function recordStockMovement(
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
+    onBehalfOfUserId: input.onBehalfOfUserId ?? null,
     action: WORKBOOK_STOCK_ACTION[input.kind],
     entityType: "WorkbookStockMovement",
     entityId: movement.id,
@@ -933,6 +971,8 @@ export async function sellWorkbook(
     sessionAttendeeId?: string | null;
     /** Z6 — the screen's "Sell anyway" tick for a CLASS_WARN workbook. */
     outsideBuyerConfirmed?: boolean;
+    /** Z8 — an assistant's sale in a workspace: the teacher it is made for (D-W18). */
+    onBehalfOfUserId?: string | null;
     now?: Date;
   },
 ): Promise<{ ok: true; sale: WorkbookSale; codes: string[] } | { ok: false; error: SellWorkbookError; onHand?: number }> {
@@ -1020,6 +1060,7 @@ export async function sellWorkbook(
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
+    onBehalfOfUserId: input.onBehalfOfUserId ?? null,
     action: "workbook.sale",
     entityType: "WorkbookSale",
     entityId: sale.id,
@@ -1094,7 +1135,16 @@ export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequir
  */
 export async function voidWorkbookSale(
   tx: Tx,
-  input: { centerId: string; saleId: string; reason: string; actorUserId: string; codesUsed?: boolean; now?: Date },
+  input: {
+    centerId: string;
+    saleId: string;
+    reason: string;
+    actorUserId: string;
+    codesUsed?: boolean;
+    /** Z8 — an assistant's void in a workspace: the teacher it is made for (D-W18). */
+    onBehalfOfUserId?: string | null;
+    now?: Date;
+  },
 ): Promise<{ ok: true; workbookId: string } | { ok: false; error: VoidWorkbookSaleError }> {
   const reason = input.reason.trim();
   if (!reason) return { ok: false, error: "reasonRequired" };
@@ -1135,6 +1185,7 @@ export async function voidWorkbookSale(
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
+    onBehalfOfUserId: input.onBehalfOfUserId ?? null,
     action: "workbook.sale.void",
     entityType: "WorkbookSale",
     entityId: sale.id,
@@ -1161,6 +1212,7 @@ export async function voidWorkbookSale(
       note: reason,
       actorUserId: input.actorUserId,
       writeOffSaleId: sale.id,
+      onBehalfOfUserId: input.onBehalfOfUserId ?? null,
       ...(input.now ? { now: input.now } : {}),
     });
     // The lock is held and the void just gave these copies back: never refused.
@@ -1171,7 +1223,7 @@ export async function voidWorkbookSale(
 
 // ── Paying the teacher ──────────────────────────────────────────────────────
 
-export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed";
+export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExceedsOwed" | "nothingOwed" | "workspaceNotSettled";
 
 /**
  * The branch pays the teacher for one workbook: an ADVANCE (any positive
@@ -1179,6 +1231,10 @@ export type PayWorkbookTeacherError = "notFound" | "invalidAmount" | "payoutExce
  * copies sold, at most what is owed right now; anything paid ahead is an
  * advance, so the two words keep their meaning). Read under the workbook's
  * lock, so two payouts cannot both take the same owed amount.
+ *
+ * Z8 (D-Z08 item 1): never in a PERSONAL workspace (`workspaceNotSettled`,
+ * before anything is written) — the teacher sold their own goods, so there
+ * is nobody to pay (CLAUDE.md rule 15's reasoning). A trigger refuses it too.
  */
 export async function payWorkbookTeacher(
   tx: Tx,
@@ -1197,6 +1253,7 @@ export async function payWorkbookTeacher(
   }
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
+  if (workbook.inWorkspace) return { ok: false, error: "workspaceNotSettled" };
   const positionBefore = await positionUnderLock(tx, input.centerId, input.workbookId);
   if (input.kind === "PAYOUT") {
     if (positionBefore <= 0) return { ok: false, error: "nothingOwed", owed: 0 };
@@ -1243,10 +1300,17 @@ export type DeleteWorkbookError = "notFound" | "copiesOnHand" | "notSettled";
  * the rest returned to the teacher) and the teacher's position exactly 0
  * (settled — neither owed nor paid ahead). The page offers Delete on this;
  * `deleteWorkbook` re-checks it under the lock.
+ *
+ * Z8 (D-Z08 item 1): in a PERSONAL workspace the teacher is the seller, so
+ * the position always reads as settled (`inWorkspace`) — only the copies on
+ * hand block a delete.
  */
-export function deleteBlocker(figures: Pick<WorkbookFigures, "onHand" | "position">): DeleteWorkbookError | null {
+export function deleteBlocker(
+  figures: Pick<WorkbookFigures, "onHand" | "position">,
+  options: { inWorkspace?: boolean } = {},
+): DeleteWorkbookError | null {
   if (figures.onHand !== 0) return "copiesOnHand";
-  if (figures.position !== 0) return "notSettled";
+  if (!options.inWorkspace && figures.position !== 0) return "notSettled";
   return null;
 }
 
@@ -1267,7 +1331,7 @@ export async function deleteWorkbook(
   if (!workbook) return { ok: false, error: "notFound" };
   const onHand = await onHandUnderLock(tx, input.centerId, input.workbookId);
   const position = await positionUnderLock(tx, input.centerId, input.workbookId);
-  const blocker = deleteBlocker({ onHand, position });
+  const blocker = deleteBlocker({ onHand, position }, { inWorkspace: workbook.inWorkspace });
   if (blocker) return { ok: false, error: blocker, onHand, position };
   await tx.workbook.updateMany({
     where: { id: workbook.id, centerId: input.centerId, deletedAt: null },

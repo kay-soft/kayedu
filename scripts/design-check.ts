@@ -238,6 +238,7 @@ function checkBrand() {
   for (const file of [
     "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx",
     "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx",
+    "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx",
     "components/shared/session-print-sheet.tsx",
   ]) {
     check(`${file} ends with <PoweredByKayEdu>`, /<PoweredByKayEdu\b/.test(stripComments(read(file))));
@@ -442,6 +443,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
+  "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };
 
 function checkPages() {

@@ -267,6 +267,18 @@ One workspace session (D-W40), under the workspace layout (which owns the `PageH
 ### `app/[locale]/(teacher)/teacher/workspaces/[id]/students/page.tsx` — **W8b (new)**
 A workspace's Students (D-W39), under the workspace layout (whose tab pills are now four — Classes, Students, Sessions, Settings — two per row below `sm`, one row from `sm`). A `PageSection` with **Add student** (a narrow `DialogShell`: first and last name, the phone in an LTR field with its "can't be changed later" hint, an optional grade `Select`) and, when the teacher has students in other workspaces, **Add from my other workspaces** (a narrow `DialogShell` with one `Select`, each option "name · phone · workspace"); both only while writes are on. One card per student — name, code, phone (LTR), grade, "In n classes" and a **Linked** (green) / **Not linked** (neutral) text badge; an unlinked card carries **Invite again** (while writes are on) and **Cancel invitation** (behind `ConfirmAction`, always). Never a pending-invitation state. One column until `xl`. An `EmptyState` otherwise. `04-design-system.md` §11.37.
 
+### `app/[locale]/(teacher)/teacher/workspaces/[id]/workbooks/page.tsx` — **Z8 (new)**
+A workspace's Workbooks (D-Z08 item 2), under the workspace layout (whose tab pills are now six — Classes, Students, Sessions, Workbooks, Codes, Settings — two per row below `sm`, one wrapping row from `sm`). The branch list's `WorkbookListView` in its workspace mode: a `PageHeader` with an **h2** (`headingLevel={2}` — the layout owns the h1) and **New workbook** while writes are on; the class and status filters (no teacher filter); three stats (on hand, sales, **Yours**); stacked cards below `lg`, a ledger row from `lg` — title, class, price, on hand, sold (no teacher, cut or position column). `04-design-system.md` §11.37, §11.44.
+
+### `app/[locale]/(teacher)/teacher/workspaces/[id]/workbooks/[bookId]/page.tsx` — **Z8 (new)**
+One workspace workbook (D-Z08 items 1–2): the branch page's `WorkbookDetailView` in its workspace mode, its header an h2 with **Back** to the tab. Edit, Receive copies (a new price, no cut), Return, Adjust, Sell (no method field — the hidden Cash), the sales with Receipt and Void, and **Settlement** reading **Settled** ("You earned …, all yours") with **Delete workbook** once nothing is on hand; no Pay the teacher. Read-only while lapsed or archived. `04-design-system.md` §11.37, §11.44.
+
+### `app/[locale]/(teacher)/teacher/workspaces/[id]/codes/page.tsx` — **Z8 (new)**
+A workspace's Codes (D-Z08 item 2): the Workbooks tab's list for codes products (CODE kind), worded for codes. `04-design-system.md` §11.37, §11.54.
+
+### `app/[locale]/(teacher)/teacher/workspaces/[id]/codes/[bookId]/page.tsx` — **Z8 (new)**
+One workspace codes product (D-Z08): the workbook page for codes — **Add codes** (paste or upload, a new price, no cut), **Codes in stock** (masked, Show, ticks to return or write off — the owner holds them all), sales with their codes in full, Void with "This code was already used". `04-design-system.md` §11.37, §11.54.
+
 ### `app/[locale]/(teacher)/teacher/workspaces/[id]/settings/page.tsx` — **W8a (new)**
 Two `PageSection`s: **Name** (a card with one field and Save, disabled while read-only) and **Archive** / **Unarchive** (a card with what it does and the confirmed button; Unarchive disabled with its reason without premium or at the cap). `04-design-system.md` §11.37.
 
@@ -569,6 +581,9 @@ The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch
 
 ### `app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx` — **Y13 (new)**
 A workbook sale's receipt: the shared `PrintToolbar`, then one A6 page — branch, workbook, copies, price per copy, method, buyer, recorded by, time, the boxed total; a voided sale prints marked Voided. `workbook.view`, windowed like the sale list. docs/04 §11.44.
+
+### `app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx` — **Z8 (new)**
+A workspace sale's receipt (D-Z08 item 2): the branch receipt's sheet — `PrintToolbar`, one A6 page with the workspace's name, the product, copies, price, method (Cash), buyer, recorded by, time, a codes sale's codes in full, the boxed total, Voided when voided, and "Powered by KayEdu" in the footer. The owner only (`getWorkspaceContext`). The print layout now also admits an account that owns a workspace. docs/04 §11.37.
 
 ### `app/[locale]/not-found.tsx` (not a `page.tsx`)
 Carried its own copy of the locale switch. **R10a:** `LocaleToggle`.

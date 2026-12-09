@@ -101,6 +101,7 @@ import {
   DEV_Z_LATE_JOINER,
   EXPIRED_WORKSPACE,
   PREMIUM_WORKSPACE,
+  Z8_WORKSPACE_PRODUCTS,
   seedAccounts,
   type StaffRole,
 } from "../prisma/seed-data/plan.ts";
@@ -1253,8 +1254,8 @@ async function main() {
       { title: "Algebra problem book", teacher: bookTeacherHesham, cut: "PERCENTAGE", cutValue: 25, price: 8_000, withClass: false, onHand: 26, sold: 4, position: -30_000 },
     ] as const;
     check(
-      "Six seeded products of the workbook ledger, all at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product)",
-      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 6,
+      "Six seeded products of the workbook ledger at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product); eight in the seed world with Z8's two in Premium Physics",
+      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 8,
       seededBooks.map((row) => row.title).join(", "),
     );
     for (const expected of expectedBooks) {
@@ -2206,6 +2207,42 @@ async function verifyWWorld(input: {
       earnings !== null && earnings.teacherShare === gross && earnings.refunds === refunds && earnings.net === gross - refunds,
       earnings ? `Earnings read ${earnings.teacherShare} − ${earnings.refunds} = ${earnings.net}` : "no source",
     );
+    // Z8 (D-Z08): the teacher's own workbook and codes product (prisma/seed-data/plan.ts Z8_WORKSPACE_PRODUCTS).
+    {
+      const plan = Z8_WORKSPACE_PRODUCTS;
+      const products = await prisma.workbook.findMany({ where: { centerId: ws.id, deletedAt: null } });
+      const book = products.find((row) => row.title === plan.workbook.title);
+      const codesProduct = products.find((row) => row.title === plan.codes.title);
+      check(
+        "Z8: Premium Physics keeps its own workbook and codes product, the owner as teacher, PERCENTAGE 0",
+        products.length === 2 && book !== undefined && codesProduct !== undefined && book.kind === "WORKBOOK" && codesProduct.kind === "CODE" &&
+          products.every((row) => row.teacherId === premium.id && row.centerShareType === "PERCENTAGE" && row.centerShareValue === 0),
+        products.map((row) => row.title).join(", "),
+      );
+      if (book && codesProduct) {
+        const figures = await workbookFigures(prisma, ws.id, [book.id, codesProduct.id]);
+        const bookSales = await prisma.workbookSale.findMany({ where: { centerId: ws.id, workbookId: book.id, voided: false } });
+        const atCheckIn = bookSales.filter((sale) => sale.sessionAttendeeId !== null);
+        check(
+          `Z8: the workbook — ${plan.workbook.copies} received, 2 sold (one at a check-in with that roster row's payment), ${plan.workbook.copies - 2} on hand`,
+          figures.get(book.id)?.received === plan.workbook.copies && bookSales.length === 2 && figures.get(book.id)?.onHand === plan.workbook.copies - 2 &&
+            atCheckIn.length === 1 &&
+            (await prisma.payment.count({ where: { sessionAttendeeId: atCheckIn[0]?.sessionAttendeeId ?? "", voided: false } })) === 1,
+        );
+        const codesInStock = await prisma.workbookCode.count({ where: { workbookId: codesProduct.id, saleId: null, outMovementId: null } });
+        check(
+          `Z8: the codes product — ${plan.codes.codes.length} codes, 1 sold, ${plan.codes.codes.length - 1} in stock (= the ledger's on hand)`,
+          (await prisma.workbookCode.count({ where: { workbookId: codesProduct.id } })) === plan.codes.codes.length &&
+            codesInStock === plan.codes.codes.length - 1 && figures.get(codesProduct.id)?.onHand === codesInStock,
+        );
+        const allSales = await prisma.workbookSale.findMany({ where: { centerId: ws.id } });
+        check(
+          "Z8: every workspace sale keeps 100% — centre share 0, in Cash; no teacher payment in the workspace",
+          allSales.length === 3 && allSales.every((sale) => sale.centerShareSnapshot === 0 && sale.teacherShareSnapshot === sale.amount && sale.paymentMethodId === methods[0]?.id) &&
+            (await prisma.workbookTeacherPayment.count({ where: { centerId: ws.id } })) === 0,
+        );
+      }
+    }
     const live = await prisma.session.findFirst({ where: { centerId: ws.id, date: to, isManual: true }, include: { _count: { select: { attendees: true } } } });
     console.log(live ? `  INFO  today's live workspace session ${live.startTime}–${live.endTime}: ${live._count.attendees} checked in, ${live.closedAt ? "ended" : "open"}` : "  INFO  no live workspace session today (the seed skips it before 00:40 Cairo)");
 

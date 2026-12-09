@@ -328,6 +328,8 @@ export async function sellSessionWorkbooksOrThrow(
     /** The roster row the sale belongs to (a check-in); null for a sale without attending. */
     sessionAttendeeId: string | null;
     actorUserId: string;
+    /** Z8 — an assistant selling in a workspace: the teacher it is for (D-W18), on every sale row. */
+    onBehalfOfUserId?: string | null;
     now?: Date;
     historicalBackfill?: true;
   },
@@ -366,6 +368,7 @@ export async function sellSessionWorkbooksOrThrow(
       sessionId: input.sessionId,
       sessionAttendeeId: input.sessionAttendeeId,
       outsideBuyerConfirmed: purchase.outsideConfirmed === true,
+      onBehalfOfUserId: input.onBehalfOfUserId ?? null,
       ...(input.now ? { now: input.now } : {}),
     });
     if (result.ok) {
@@ -429,6 +432,8 @@ export type SessionWorkbookSaleLine = {
   saleId: string;
   workbookId: string;
   title: string;
+  /** Z8 — a workbook, or a codes product (a void may write its codes off as used). */
+  kind: WorkbookKind;
   studentProfileId: string | null;
   sessionAttendeeId: string | null;
   /** The student's local name at this branch (`localName` is the caller's), or null for a walk-in. */
@@ -494,7 +499,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
       voided: true,
       voidReason: true,
       voidedAt: true,
-      workbook: { select: { title: true } },
+      workbook: { select: { title: true, kind: true } },
       studentProfile: { select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } } },
     },
   });
@@ -502,6 +507,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
     saleId: row.id,
     workbookId: row.workbookId,
     title: row.workbook.title,
+    kind: row.workbook.kind,
     studentProfileId: row.studentProfileId,
     sessionAttendeeId: row.sessionAttendeeId,
     student: row.studentProfile,

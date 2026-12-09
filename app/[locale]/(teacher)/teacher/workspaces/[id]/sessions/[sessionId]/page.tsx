@@ -19,6 +19,8 @@ import {
   WorkspaceSessionRoster,
   type WorkspaceSessionActions,
 } from "@/components/teacher/workspaces/workspace-session-roster";
+import { WorkspaceSessionWorkbooks } from "@/components/teacher/workspaces/workspace-session-workbooks";
+import { WorkspaceWorkbookScope } from "@/components/teacher/workspaces/workspace-workbook-scope";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { LinkButton } from "@/components/shared/link-button";
@@ -27,13 +29,16 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace-context";
 import { prisma } from "@/lib/db/client";
+import { scoped } from "@/lib/db/scoped";
+import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
+import { workspaceCan } from "@/lib/db/workspaces";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 /** The teacher's own six actions (W8d: the roster takes its actions from the page). */
@@ -70,6 +75,12 @@ export async function generateMetadata(): Promise<Metadata> {
  * end-of-day lazy close runs on read (R2) — it is the system's close, so it
  * runs whether or not the workspace takes writes (D-W40). No settlement verb
  * exists here (D-W24).
+ *
+ * Z8 (D-Z08 items 3, 5): the session's **Workbooks** — what it offers (its
+ * class's own products and those attached to it), Attach / Remove, **Sell
+ * workbook** (today's open session only) and its sales with Void — and the
+ * roster's Record payment with the "Bought …" rows, all in the owner's
+ * workspace scope at the forced 0 cut.
  */
 export default async function WorkspaceSessionPage({ params }: { params: Promise<{ id: string; sessionId: string }> }) {
   const { id, sessionId } = await params;
@@ -93,10 +104,17 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const closed = session.closedAt !== null;
   const readOnly = closed || displayStatus === "CANCELLED" || displayStatus === "RESCHEDULED";
   const writable = workspaceOffersWrites(ctx);
-  const [rows, receipt] = await Promise.all([
+  const canManageWorkbooks = writable && !readOnly && workspaceCan(ctx, "workspace.workbooks.manage");
+  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  const canSellWorkbooks = writable && !readOnly && sessionToday && workspaceCan(ctx, "workspace.payments.manage");
+  const [rows, receipt, offered, workbookSales, ownProducts] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
+    offeredWorkbooks(prisma, centerId, session),
+    sessionWorkbookSales(prisma, centerId, session.id),
+    canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true }) : Promise.resolve([]),
   ]);
+  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
 
@@ -120,6 +138,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   );
 
   return (
+    <WorkspaceWorkbookScope workspaceId={centerId}>
     <div className="flex flex-col gap-6">
       {/* The workspace layout owns the page's h1 (PageHeader); a section is an h2 card, as the class page. */}
       <Card>
@@ -191,6 +210,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 writable={writable}
                 readOnly={readOnly}
                 actions={TEACHER_ACTIONS}
+                offers={offers}
               />
             </DetailCard>
             {/* W9 (D-W42 item 7): homework set from this session, as at a branch (D-W03); none while read-only. */}
@@ -206,6 +226,22 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
         side={
           <>
             {closed ? receiptCard : null}
+            {/* Z8 (D-Z08 item 3): the workbooks and codes this session offers, and its sales. */}
+            {offered.length > 0 || workbookSales.length > 0 || canManageWorkbooks ? (
+              <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
+                <WorkspaceSessionWorkbooks
+                  sessionId={session.id}
+                  offered={offered}
+                  attachable={ownProducts
+                    .filter((book) => !offered.some((row) => row.id === book.id))
+                    .map((book) => ({ id: book.id, title: book.title, kind: book.kind }))}
+                  sales={workbookSales}
+                  canManage={canManageWorkbooks}
+                  canSell={canSellWorkbooks}
+                  canView
+                />
+              </DetailCard>
+            ) : null}
             <DetailCard title={t("detailsTitle")} contentClassName="gap-0">
               <DetailRow stacked label={tSessions("fields.date")} value={formatDate(session.date, locale)} />
               <DetailRow stacked label={tSessions("fields.time")} value={formatTimeRange(session.startTime, session.endTime, locale)} />
@@ -217,5 +253,6 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
         }
       />
     </div>
+    </WorkspaceWorkbookScope>
   );
 }

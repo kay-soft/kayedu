@@ -75,6 +75,9 @@ export async function removePersonalWorkspaces(db: PrismaClient, userIds: string
   const centers = await db.center.findMany({ where: { organizationId: { in: orgIds }, kind: "PERSONAL" }, select: { id: true } });
   const centerIds = centers.map((center) => center.id);
   if (centerIds.length > 0) await deleteAuditRows(db, { centerId: { in: centerIds } });
+  // Z8: a workbook sale's method FK is RESTRICT, and the centre cascade can
+  // reach the methods first — the workspace's sales go before it.
+  if (centerIds.length > 0) await db.workbookSale.deleteMany({ where: { centerId: { in: centerIds } } });
   const { count } = await db.center.deleteMany({ where: { id: { in: centerIds } } });
   await db.organization.deleteMany({ where: { id: { in: orgIds }, centers: { none: {} } } });
   return count;

@@ -56,6 +56,18 @@
  * teacher's reads never carrying the redeemer, the linked student's W8b set,
  * ids-only audit with no code, and the statics.
  *
+ * Z8 (D-Z08), section 19: workbooks and codes in a workspace — created with
+ * the owner as teacher at the forced PERCENTAGE 0 (any other cut or teacher
+ * refused by the writer, and by the Z8 triggers), restocked at a new price
+ * with the cut kept, sold from the product page and at check-in on the
+ * payment's own transaction (a refused part rolls the payment back), codes
+ * added, attached and sold at a session, no teacher payment ever (settled by
+ * definition, so a sold product can be deleted once empty), assistants
+ * selling and voiding only at a session under payments.workspace with both
+ * ids audited and never managing products, lapsed and archived read-only,
+ * isolation from the branch, the branch's figures and roll-up unchanged, the
+ * teacher's Earnings line, ids-only audit, and the statics.
+ *
  * Writes and cleans up its own fixtures (users `workspaces-check-…`, the
  * branch and catalogue rows `workspaces-check-…`, every centre under the
  * fixture users' personal organizations, and — W8b — the placeholder users
@@ -223,6 +235,28 @@ import {
   revokeWorkspaceShareCode,
 } from "../lib/db/workspace-share-codes.ts";
 import { WORKSPACE_SHARE_CODE_ALPHABET, formatWorkspaceShareCodeForDisplay } from "../lib/workspace-share-code.ts";
+// Z8 (D-Z08): workbooks and codes in a workspace.
+import {
+  createWorkbook,
+  deleteBlocker,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  updateWorkbook,
+  workbookFiguresFor,
+} from "../lib/db/workbooks.ts";
+import {
+  workspaceAddCodes,
+  workspaceCreateWorkbook,
+  workspaceDeleteWorkbook,
+  workspaceLinkSessionWorkbook,
+  workspaceRecordStock,
+  workspaceRemoveCodes,
+  workspaceSellWorkbook,
+  workspaceVoidWorkbookSale,
+} from "../lib/db/workspace-workbooks.ts";
+import { offeredWorkbooks } from "../lib/db/session-workbooks.ts";
+import { teacherWorkbookLine, workbookSalesTotals } from "../lib/db/analytics.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -267,6 +301,9 @@ async function cleanup() {
   // Audit rows first: AuditLog has no cascade, and it is append-only (maintenance mode).
   if (centerIds.length > 0) await deleteAuditRows(prisma, { centerId: { in: centerIds } });
   if (userIds.length > 0) await deleteAuditRows(prisma, { actorUserId: { in: userIds } });
+  // Z8: a workbook sale's method FK is RESTRICT, and the centre cascade can
+  // reach the methods first — remove the sales before the centres.
+  if (centerIds.length > 0) await prisma.workbookSale.deleteMany({ where: { centerId: { in: centerIds } } });
   await prisma.center.deleteMany({ where: { id: { in: centerIds } } });
   await prisma.organization.deleteMany({ where: { id: { in: personalOrgs.map((org) => org.id) } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: ORG_NAME }, centers: { none: {} } } });
@@ -849,6 +886,9 @@ async function main() {
 
   // W10 (D-W43): workspace share codes.
   await workspaceShareCodes({ today, classInput, slot, others });
+
+  // Z8 (D-Z08): workbooks and codes in a workspace.
+  await workspaceWorkbooks({ today, branchId: branch.id, branchOrganizationId: branchOrg.id, classInput });
 }
 
 // ── 13. W8b: workspace students and invitations (D-W27, D-W39) ─────────────
@@ -3529,6 +3569,299 @@ async function workspaceShareCodes(fx: {
     "The W10 migration is additive: the table, RLS on, the partial index, no DROP, no policy (static)",
     /CREATE TABLE "WorkspaceShareCode"/.test(w10Migration) && /ENABLE ROW LEVEL SECURITY/.test(w10Migration) &&
       /WorkspaceShareCode_one_active_per_profile/.test(w10Migration) && !/^\s*DROP\s/im.test(w10Migration) && !/POLICY/i.test(w10Migration),
+  );
+}
+
+// ── 19. Z8: workbooks and codes in a workspace (D-Z08) ─────────────────────
+
+async function workspaceWorkbooks(fx: {
+  today: Date;
+  branchId: string;
+  branchOrganizationId: string;
+  classInput: { educationSystemId: null; gradeId: string; subjectId: string; price: number; lateThresholdMinutes: number; startDate: Date; endDate: Date };
+}) {
+  const { today, branchId } = fx;
+  console.log("\n19. Z8: workbooks and codes in a workspace — a 0 cut, no teacher payments, sold at check-in, never at a branch");
+  const at = (minute: number) => cairoAt(today, 8, minute);
+  const options = { confirmConflicts: true, locale: "en", now: cairoAt(today, 7) };
+  const teacher = await makeUser("z8-teacher", { premium: true });
+  const created = await createWorkspace(prisma, teacher.id, { name: "Z8 books" });
+  check("19a. A premium teacher's workspace for the workbook matrix", created.ok);
+  if (!created.ok) return;
+  const ws = created.workspaceId;
+  const owner = { actorUserId: teacher.id, teacherUserId: teacher.id };
+  const cls = await createWorkspaceClass(prisma, teacher.id, ws, { ...fx.classInput, startDate: today, endDate: addDays(today, 27), slots: [{ dayOfWeek: addDays(today, 1).getUTCDay(), startTime: "16:00", endTime: "18:00" }] }, options);
+  const classId = cls.ok ? cls.classGroupId : "";
+  const students: string[] = [];
+  for (const tag of ["b1", "b2"]) {
+    const added = await addWorkspaceStudent(prisma, teacher.id, ws, { ...PLACEHOLDER(tag), phone: freshPhone(), gradeId: null }, { now: options.now });
+    if (added.ok) {
+      await enrolWorkspaceStudent(prisma, teacher.id, ws, classId, added.studentProfileId, options.now);
+      students.push(added.studentProfileId);
+    }
+  }
+  const [b1, b2] = students;
+  const live = await createWorkspaceSession(prisma, teacher.id, ws, { kind: "extra", classGroupId: classId, date: today, startTime: "08:00", endTime: "09:00" }, options);
+  const sessionId = live.ok ? live.sessionId : "";
+  check("19a. Fixtures: a class, two enrolled students, today's 08:00 session", cls.ok && students.length === 2 && Boolean(sessionId));
+  const branchTotalsBefore = JSON.stringify(await workbookSalesTotals(prisma, branchId, { from: null, to: null }, TZ));
+  const branchLineBefore = JSON.stringify(await teacherWorkbookLine(prisma, branchId, teacher.id, { from: null, to: null }, TZ));
+
+  // ── 19b. Create: the owner teaches it, the cut is the forced 0 ──────────
+  const book = await workspaceCreateWorkbook(prisma, owner, ws, { title: "Z8 notes", price: 4_000, classGroupId: classId, initialCopies: 10 }, at(0));
+  const bookId = book.ok ? book.workbookId : "";
+  const row = bookId ? await prisma.workbook.findUnique({ where: { id: bookId } }) : null;
+  check(
+    "19b. A workspace workbook: the owner as teacher, PERCENTAGE 0, 10 copies received now",
+    row !== null && row.centerId === ws && row.teacherId === teacher.id && row.centerShareType === "PERCENTAGE" && row.centerShareValue === 0 &&
+      (await workbookFiguresFor(prisma, ws, bookId)).onHand === 10,
+  );
+  const fixedCut = await prisma.$transaction((tx) =>
+    createWorkbook(tx, { centerId: ws, teacherId: teacher.id, actorUserId: teacher.id, title: "Cut", price: 4_000, centerShareType: "FIXED", centerShareValue: 500, classGroupId: null }),
+  );
+  const pctCut = await prisma.$transaction((tx) =>
+    createWorkbook(tx, { centerId: ws, teacherId: teacher.id, actorUserId: teacher.id, title: "Cut", price: 4_000, centerShareType: "PERCENTAGE", centerShareValue: 10, classGroupId: null }),
+  );
+  const otherTeacher = await makeUser("z8-other");
+  const notOwner = await prisma.$transaction((tx) =>
+    createWorkbook(tx, { centerId: ws, teacherId: otherTeacher.id, actorUserId: teacher.id, title: "Theirs", price: 4_000, centerShareType: "PERCENTAGE", centerShareValue: 0, classGroupId: null }),
+  );
+  check(
+    "19b. The writer refuses any other cut in a workspace (workspaceCutFixed) and any teacher but the owner",
+    refusedWith(fixedCut, "workspaceCutFixed") && refusedWith(pctCut, "workspaceCutFixed") && refusedWith(notOwner, "teacherNotFound"),
+  );
+  const editCut = await prisma.$transaction((tx) =>
+    updateWorkbook(tx, { centerId: ws, workbookId: bookId, actorUserId: teacher.id, title: "Z8 notes", price: 4_000, centerShareType: "PERCENTAGE", centerShareValue: 20, classGroupId: classId, active: true }),
+  );
+  const restockCut = await prisma.$transaction((tx) =>
+    recordStockMovement(tx, { centerId: ws, workbookId: bookId, kind: "RECEIVED", quantity: 1, note: null, actorUserId: teacher.id, restock: { price: 5_000, centerShareType: "FIXED", centerShareValue: 100 } }),
+  );
+  const restock = await workspaceRecordStock(prisma, owner, ws, { workbookId: bookId, kind: "RECEIVED", quantity: 2, note: null, restock: { price: 4_500 } }, at(1));
+  const afterRestock = await prisma.workbook.findUniqueOrThrow({ where: { id: bookId } });
+  check(
+    "19b. Edit and restock keep the 0 cut: a cut is refused; a new price is applied with PERCENTAGE 0 (12 on hand at 45 EGP)",
+    refusedWith(editCut, "workspaceCutFixed") && refusedWith(restockCut, "workspaceCutFixed") && restock.ok &&
+      afterRestock.price === 4_500 && afterRestock.centerShareType === "PERCENTAGE" && afterRestock.centerShareValue === 0 &&
+      (await workbookFiguresFor(prisma, ws, bookId)).onHand === 12,
+  );
+
+  // ── 19c. The database says the same (the Z8 triggers) ───────────────────
+  const rawCut = await prisma.$executeRaw`UPDATE "Workbook" SET "centerShareValue" = 10 WHERE "id" = ${bookId}`.then(() => "ok", (error: Error) => error.message);
+  const rawPay = await prisma.workbookTeacherPayment
+    .create({ data: { centerId: ws, workbookId: bookId, teacherId: teacher.id, kind: "ADVANCE", amount: 100, paidBy: teacher.id } })
+    .then(() => "ok", (error: Error) => error.message);
+  check(
+    "19c. Triggers refuse a cut on a workspace product and any teacher payment in a workspace",
+    rawCut !== "ok" && /takes no cut/.test(rawCut) && rawPay !== "ok" && /pays no teacher/.test(rawPay),
+    `${rawCut} | ${rawPay}`,
+  );
+
+  // ── 19d. Sell from the product page: 100 % the teacher's, the hidden Cash ──
+  const pageSale = await workspaceSellWorkbook(
+    prisma,
+    owner,
+    ws,
+    { workbookId: bookId, quantity: 2, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    at(2),
+  );
+  check(
+    "19d. A page sale freezes 2 × 45 EGP, centre share 0, teacher share 90 EGP, method Cash",
+    pageSale.ok && pageSale.sale.amount === 9_000 && pageSale.sale.centerShareSnapshot === 0 && pageSale.sale.teacherShareSnapshot === 9_000 &&
+      pageSale.sale.methodLabelSnapshot === WORKSPACE_PAYMENT_METHOD_NAME && pageSale.sale.sessionId === null,
+  );
+
+  // ── 19e. Sold at check-in, on the payment's transaction ─────────────────
+  await workspaceCheckIn(prisma, owner, ws, { sessionId, studentProfileId: b1 }, at(5));
+  await workspaceCheckIn(prisma, owner, ws, { sessionId, studentProfileId: b2 }, at(6));
+  const att1 = await prisma.sessionAttendee.findFirstOrThrow({ where: { centerId: ws, sessionId, studentProfileId: b1 } });
+  const att2 = await prisma.sessionAttendee.findFirstOrThrow({ where: { centerId: ws, sessionId, studentProfileId: b2 } });
+  const offers = await offeredWorkbooks(prisma, ws, { id: sessionId, classGroupId: classId });
+  const paid = await workspaceRecordPayment(prisma, owner, ws, { attendeeId: att1.id, purchases: [{ workbookId: bookId, quantity: 1, expectedUnitPrice: 4_500 }] }, at(7));
+  const paidSale = paid.ok ? paid.workbooks?.sales[0] : undefined;
+  check(
+    "19e. The class's workbook is offered at its session, and Record payment sells it on the same transaction to that roster row",
+    offers.some((offer) => offer.id === bookId && offer.source === "class") && paid.ok && paidSale !== undefined &&
+      paidSale.sessionId === sessionId && paidSale.sessionAttendeeId === att1.id && paidSale.studentProfileId === b1 &&
+      paidSale.centerShareSnapshot === 0 && paid.payment.centerShareSnapshot === 0,
+  );
+  const stale = await workspaceRecordPayment(prisma, owner, ws, { attendeeId: att2.id, purchases: [{ workbookId: bookId, quantity: 1, expectedUnitPrice: 1 }] }, at(8));
+  check(
+    "19e. A refused workbook part rolls the payment back with it (priceChanged): nothing recorded",
+    !stale.ok && stale.error === "workbookRefused" && stale.workbookError === "priceChanged" &&
+      (await prisma.payment.count({ where: { centerId: ws, sessionAttendeeId: att2.id } })) === 0,
+  );
+
+  // ── 19f. Codes: add, sell at the session, the code returned once ────────
+  const codes = await workspaceCreateWorkbook(prisma, owner, ws, { title: "Z8 codes", price: 10_000, classGroupId: null, kind: "CODE" }, at(9));
+  const codesId = codes.ok ? codes.workbookId : "";
+  const added = await workspaceAddCodes(prisma, owner, ws, { workbookId: codesId, codes: [`Z8-${RUN}-1`, `Z8-${RUN}-2`, `Z8-${RUN}-3`], note: null, restock: null }, at(10));
+  const attach = await workspaceLinkSessionWorkbook(prisma, owner, ws, { sessionId, workbookId: codesId, intent: "attach" }, at(11));
+  const codeSale = await workspaceSellWorkbook(
+    prisma,
+    owner,
+    ws,
+    { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: b2 }, expectedUnitPrice: 10_000, sessionId, outsideBuyerConfirmed: false },
+    at(12),
+  );
+  check(
+    "19f. A codes product: 3 codes added, attached to the session, one sold there (the oldest), 0 cut, linked to the buyer's roster row",
+    codes.ok && added.ok && attach.ok && codeSale.ok && codeSale.codes.length === 1 && codeSale.codes[0] === `Z8-${RUN}-1` &&
+      codeSale.sale.centerShareSnapshot === 0 && codeSale.sale.sessionAttendeeId === att2.id,
+  );
+
+  // ── 19g. No teacher payment, settled by definition, delete when empty ───
+  const pay = await prisma.$transaction((tx) =>
+    payWorkbookTeacher(tx, { centerId: ws, workbookId: bookId, kind: "PAYOUT", amount: 100, note: null, actorUserId: teacher.id }),
+  );
+  const figures = await workbookFiguresFor(prisma, ws, codesId);
+  check(
+    "19g. payWorkbookTeacher refuses a workspace (workspaceNotSettled); its position reads settled (deleteBlocker ignores it)",
+    refusedWith(pay, "workspaceNotSettled") && (await prisma.workbookTeacherPayment.count({ where: { centerId: ws } })) === 0 &&
+      figures.position > 0 && deleteBlocker({ onHand: 0, position: figures.position }, { inWorkspace: true }) === null &&
+      deleteBlocker({ onHand: 0, position: figures.position }) === "notSettled",
+  );
+  const leftCodes = await prisma.workbookCode.findMany({ where: { centerId: ws, workbookId: codesId, saleId: null, outMovementId: null }, select: { id: true } });
+  const keep = await workspaceRemoveCodes(prisma, owner, ws, { workbookId: codesId, kind: "RETURNED", codeIds: leftCodes.map((code) => code.id), note: null }, at(13));
+  const deleted = await workspaceDeleteWorkbook(prisma, owner, ws, { workbookId: codesId }, at(14));
+  check("19g. With its codes taken back, a sold codes product is deleted (soft) though it earned money", keep.ok && deleted.ok);
+
+  // ── 19h. Assistants: sell and void at a session only, never manage ───────
+  const linkWith = async (tag: string, permissions: string[]) => {
+    const assistant = await makeUser(`z8-assistant-${tag}`);
+    const link = await prisma.teacherAssistant.create({ data: { teacherUserId: teacher.id, assistantUserId: assistant.id, preset: "CO_TEACHER" } });
+    if (permissions.length > 0) await prisma.assistantPermissionGrant.createMany({ data: permissions.map((permission) => ({ assistantId: link.id, permission })) });
+    return { actorUserId: assistant.id, teacherUserId: teacher.id };
+  };
+  const payer = await linkWith("pay", ["classes.view", "payments.workspace"]);
+  const checker = await linkWith("checkin", ["classes.view", "checkin.workspace"]);
+  const asCreate = await workspaceCreateWorkbook(prisma, payer, ws, { title: "Not theirs", price: 1_000, classGroupId: null }, at(15));
+  const asStock = await workspaceRecordStock(prisma, payer, ws, { workbookId: bookId, kind: "RECEIVED", quantity: 1, note: null, restock: null }, at(15));
+  const asAttach = await workspaceLinkSessionWorkbook(prisma, payer, ws, { sessionId, workbookId: bookId, intent: "detach" }, at(15));
+  const asPage = await workspaceSellWorkbook(
+    prisma,
+    payer,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    at(15),
+  );
+  const asChecker = await workspaceSellWorkbook(
+    prisma,
+    checker,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    at(15),
+  );
+  check(
+    "19h. An assistant never manages products, never sells off a session, and needs payments.workspace to sell",
+    refusedWith(asCreate, "forbidden") && refusedWith(asStock, "forbidden") && refusedWith(asAttach, "forbidden") &&
+      refusedWith(asPage, "forbidden") && refusedWith(asChecker, "forbidden"),
+    [asCreate, asStock, asAttach, asPage, asChecker].map(errorOf).join(","),
+  );
+  const asSale = await workspaceSellWorkbook(
+    prisma,
+    payer,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: b1 }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    at(16),
+  );
+  const asVoidPage = pageSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: pageSale.sale.id, reason: "Not here", codesUsed: false }, at(17)) : null;
+  const asVoid = asSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: asSale.sale.id, reason: "Wrong book", codesUsed: false }, at(18)) : null;
+  const saleAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale" } }) : null;
+  const voidAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale.void" } }) : null;
+  check(
+    "19h. payments.workspace sells at the session and voids that sale, both audited actor = assistant, onBehalfOf = teacher; a page sale is not-found to them",
+    asSale.ok && refusedWith(asVoidPage, "notFound") && asVoid !== null && asVoid.ok &&
+      saleAudit?.actorUserId === payer.actorUserId && saleAudit?.onBehalfOfUserId === teacher.id &&
+      voidAudit?.actorUserId === payer.actorUserId && voidAudit?.onBehalfOfUserId === teacher.id,
+  );
+  await workspaceCheckIn(prisma, owner, ws, { sessionId, studentProfileId: b2 }, at(19)).catch(() => null);
+  const asPaid = await workspaceRecordPayment(prisma, payer, ws, { attendeeId: att2.id, purchases: [{ workbookId: bookId, quantity: 1, expectedUnitPrice: 4_500 }] }, at(20));
+  const asPaidSale = asPaid.ok ? asPaid.workbooks?.sales[0] : undefined;
+  const asPaidAudit = asPaidSale ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asPaidSale.id, action: "workbook.sale" } }) : null;
+  check(
+    "19h. The assistant's Record payment with a ticked workbook sells it too, the sale's audit row on behalf of the teacher",
+    asPaid.ok && asPaidSale !== undefined && asPaidAudit?.onBehalfOfUserId === teacher.id,
+    errorOf(asPaid),
+  );
+
+  // ── 19i. Lapsed or archived: read-only ──────────────────────────────────
+  await setPremium(teacher.id, addDays(today, -2));
+  const lapsedCreate = await workspaceCreateWorkbook(prisma, owner, ws, { title: "Late", price: 1_000, classGroupId: null }, at(21));
+  const lapsedSell = await workspaceSellWorkbook(
+    prisma,
+    owner,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    at(21),
+  );
+  const lapsedAssistant = await workspaceSellWorkbook(
+    prisma,
+    payer,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    at(21),
+  );
+  await setPremium(teacher.id, inDays(30));
+  const stillListed = await prisma.workbook.count({ where: { centerId: ws, deletedAt: null } });
+  check(
+    "19i. Premium lapsed: create and sell are refused (premiumRequired; the assistant's link is not effective), the products still read",
+    refusedWith(lapsedCreate, "premiumRequired") && refusedWith(lapsedSell, "premiumRequired") && !lapsedAssistant.ok && stillListed === 1,
+    [lapsedCreate, lapsedSell, lapsedAssistant].map(errorOf).join(","),
+  );
+  const archived = await archiveWorkspace(prisma, teacher.id, ws);
+  const archivedSell = await workspaceSellWorkbook(
+    prisma,
+    owner,
+    ws,
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    at(22),
+  );
+  check("19i. Archived: a sale is refused (workspaceArchived)", archived.ok && refusedWith(archivedSell, "workspaceArchived"), errorOf(archivedSell));
+  await unarchiveWorkspace(prisma, teacher.id, ws);
+
+  // ── 19j. Isolation and never on a centre surface ────────────────────────
+  const fromBranch = await prisma.$transaction((tx) =>
+    sellWorkbook(tx, { centerId: branchId, workbookId: bookId, quantity: 1, paymentMethodId: "x", buyer: { kind: "walkIn", name: null }, actorUserId: teacher.id }),
+  );
+  check(
+    "19j. A workspace product is not-found from a branch's centerId, and the branch's workbook figures and the teacher's branch line do not move",
+    refusedWith(fromBranch, "notFound") &&
+      JSON.stringify(await workbookSalesTotals(prisma, branchId, { from: null, to: null }, TZ)) === branchTotalsBefore &&
+      JSON.stringify(await teacherWorkbookLine(prisma, branchId, teacher.id, { from: null, to: null }, TZ)) === branchLineBefore,
+  );
+  const rollupBranches = await organizationBranches(prisma, fx.branchOrganizationId);
+  check(
+    "19j. A workspace is never one of a centre's branches (Analytics' roll-up reads branches only)",
+    !rollupBranches.some((branch: { id: string }) => branch.id === ws),
+  );
+  const ownLine = await teacherWorkbookLine(prisma, ws, teacher.id, { from: null, to: null }, TZ);
+  check(
+    "19j. The teacher's Earnings line for the workspace counts its sales, all earned, nothing paid",
+    ownLine.any && ownLine.copies > 0 && ownLine.codes === 1 && ownLine.paid === 0 && ownLine.earned === ownLine.owed,
+    JSON.stringify(ownLine),
+  );
+
+  // ── 19k. Audit ids only; statics ────────────────────────────────────────
+  const rows = await prisma.auditLog.findMany({ where: { centerId: ws, action: { startsWith: "workbook." } } });
+  check(
+    "19k. Every workbook audit row in the workspace carries ids and amounts only (never a title, a buyer's name or a code)",
+    rows.length > 0 && rows.every((entry) => forbiddenAuditKey(entry.before) === null && forbiddenAuditKey(entry.after) === null) &&
+      !rows.some((entry) => JSON.stringify(entry).includes(`Z8-${RUN}`) || JSON.stringify(entry).includes("Z8 notes")),
+  );
+  const z8Dir = readdirSync(join(ROOT, "prisma", "migrations")).find((dir) => dir.endsWith("_z8_workspace_workbooks"));
+  const z8 = (z8Dir ? read(`prisma/migrations/${z8Dir}/migration.sql`) : "").split("\n").filter((line) => !line.trimStart().startsWith("--")).join("\n");
+  check(
+    "19k. The Z8 migration: three triggers with the REVOKE block, no DROP, no table change (static)",
+    /CREATE TRIGGER "Workbook_workspace_cut"/.test(z8) && /CREATE TRIGGER "WorkbookSale_workspace_no_cut"/.test(z8) &&
+      /CREATE TRIGGER "WorkbookTeacherPayment_branch_only"/.test(z8) && /REVOKE ALL ON FUNCTION/.test(z8) &&
+      !/DROP (INDEX|TABLE|COLUMN|TYPE)/i.test(z8) && !/ALTER TABLE|CREATE TABLE/i.test(z8),
+  );
+  const writers = read("lib/db/workspace-workbooks.ts");
+  check(
+    "19k. workspace.workbooks.manage is an owner capability with no assistant key; sales are workspace.payments.manage (static)",
+    (WORKSPACE_OWNER_CAPABILITIES as readonly string[]).includes("workspace.workbooks.manage") &&
+      !/"workspace\.workbooks\.manage":/.test(read("lib/db/workspace-attendance.ts")) &&
+      (writers.match(/"workspace\.payments\.manage", now/g) ?? []).length === 2,
   );
 }
 

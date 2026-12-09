@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
+import { describeSessionSales } from "@/lib/db/session-workbooks";
 import {
   workspaceCheckIn,
   workspaceCloseSession,
@@ -14,6 +15,7 @@ import {
 } from "@/lib/db/workspace-attendance";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import {
   workspaceCheckInSchema,
   workspaceCloseSessionSchema,
@@ -85,10 +87,22 @@ export async function workspaceRecordPaymentAction(
   const parsed = workspaceRecordPaymentSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
   const { locale, workspaceId, sessionId, attendeeId } = parsed.data;
-  const result = await workspaceRecordPayment(prisma, { actorUserId: user.id, teacherUserId: user.id }, workspaceId, { attendeeId });
+  // Z8 (D-Z08 item 3): the ticked "Bought …" rows, sold on the payment's own transaction.
+  const bought = workbookPurchasesFrom(formData);
+  if (!bought.ok) return { workbookError: sessionSaleErrorKey(bought.error) };
+  const result = await workspaceRecordPayment(prisma, { actorUserId: user.id, teacherUserId: user.id }, workspaceId, {
+    attendeeId,
+    purchases: bought.purchases,
+  });
   revalidateSession(locale, workspaceId, sessionId);
-  if (!result.ok) return { error: result.error };
-  return { status: "paid" };
+  if (!result.ok) {
+    return result.workbookError ? { workbookError: sessionSaleErrorKey(result.workbookError) } : { error: result.error };
+  }
+  if (result.workbooks) {
+    revalidatePath(`/${locale}${ROUTES.teacherWorkspaceWorkbooks(workspaceId)}`);
+    revalidatePath(`/${locale}${ROUTES.teacherWorkspaceCodes(workspaceId)}`);
+  }
+  return { status: "paid", ...(await describeSessionSales(prisma, result.payment.centerId, result.workbooks)) };
 }
 
 export async function workspaceVoidPaymentAction(

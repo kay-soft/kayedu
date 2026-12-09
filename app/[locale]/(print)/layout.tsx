@@ -4,6 +4,8 @@ import { getLocale } from "next-intl/server";
 import { isCenterStaffRole } from "@/lib/auth/permissions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getUserCenterRelations } from "@/lib/auth/tenant";
+import { prisma } from "@/lib/db/client";
+import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 
@@ -20,6 +22,9 @@ import { ROUTES } from "@/lib/routes";
  * and permission check (docs/02 §7), exactly like the M3 card/paper pages
  * already do. U7: no active branch is resolved here — a teacher at several
  * branches has none, and must still reach their own session's sheet.
+ * Z8 (D-Z08 item 2): the owner of a PERSONAL workspace may print too (a
+ * workspace sale's receipt) — a workspace is never a centre relation, so a
+ * workspace-only teacher has none; the receipt resolves the workspace itself.
  */
 export default async function PrintLayout({
   children,
@@ -33,7 +38,7 @@ export default async function PrintLayout({
   const printable = relations.some((relation) =>
     relation.roles.some((role) => role === "TEACHER" || isCenterStaffRole(role)),
   );
-  if (!printable) redirect({ href: "/", locale });
+  if (!printable && !(await ownsAnyWorkspace(prisma, user!.id))) redirect({ href: "/", locale });
 
   return (
     <div className="min-h-dvh bg-canvas text-text-primary print:min-h-0 print:bg-white">

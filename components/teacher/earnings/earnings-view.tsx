@@ -62,7 +62,7 @@ export async function EarningsView({
   summary: EarningsSummary;
   /** `${centerId}:${classGroupId}` → the class's name at that source. */
   classLabels: Record<string, string>;
-  /** Z6 — the teacher's workbook line per branch (centerId → line); the teacher's page only. */
+  /** Z6 — the teacher's workbook line per branch (centerId → line); Z8 — and per owned workspace. The teacher's page only. */
   workbooks?: Record<string, TeacherWorkbookLine>;
 }) {
   const [t, locale] = await Promise.all([getTranslations("Earnings"), getLocale()]);
@@ -146,6 +146,32 @@ export async function EarningsView({
           <span className="text-xs text-text-secondary">{t("workbooks.now")}</span>
           <WorkbookPositionBadge position={line.owed} perspective="teacher" />
         </div>
+      </div>
+    ) : null;
+
+  // Z8 (D-Z08 item 5): a workspace's own sales — no position (nothing is paid out there).
+  const workspaceWorkbookLine = (line: TeacherWorkbookLine | undefined, workspaceId: string) =>
+    line && line.any ? (
+      <div className="flex flex-col gap-1 rounded-lg bg-surface-subtle px-3 py-2">
+        <h4 className="flex items-center justify-between gap-2 text-xs font-medium text-text-secondary">
+          <span>{t("workbooks.workspaceTitle")}</span>
+          <Link
+            href={ROUTES.teacherWorkspaceWorkbooks(workspaceId)}
+            className="min-h-11 content-center rounded-sm text-brand focus-ring hover:underline md:min-h-0"
+          >
+            {t("workbooks.open")}
+          </Link>
+        </h4>
+        <p className="text-sm text-text-primary">
+          {t("workbooks.workspaceLine", {
+            copies: line.copies - line.codes,
+            copiesLabel: count(line.copies - line.codes),
+            codes: line.codes,
+            codesLabel: count(line.codes),
+            earned: money(line.earned),
+          })}
+        </p>
+        <p className="text-xs text-text-muted">{t("workbooks.workspaceNote")}</p>
       </div>
     ) : null;
 
@@ -284,6 +310,7 @@ export async function EarningsView({
                           {moneyRow(t("workspaces.net"), entry.net)}
                         </dl>
                         <p className="text-xs text-text-muted">{t("workspaces.collectedOnly")}</p>
+                        {workspaceWorkbookLine(workbooks?.[entry.source.centerId], entry.source.centerId)}
                         <div className="flex flex-col gap-2">
                           <h4 className="text-xs font-medium text-text-secondary">{t("classes.title")}</h4>
                           {classLine(entry)}

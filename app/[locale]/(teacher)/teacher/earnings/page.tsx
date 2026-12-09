@@ -37,6 +37,11 @@ export async function generateMetadata(): Promise<Metadata> {
  * copies sold, earned and paid in the period (the same clamped range), and
  * owed now — where the teacher may see their own workbooks
  * (`workbook.own.view`). A deleted workbook keeps counting.
+ *
+ * Z8 (D-Z08 item 5): each workspace card gains the teacher's own workbook and
+ * code sales there, over the same clamped range — copies and codes sold and
+ * what they earned (all of it: the cut is 0, and nothing is paid out). A
+ * workspace's products are read from its own `centerId` only.
  */
 export default async function TeacherEarningsPage({
   searchParams,
@@ -72,7 +77,8 @@ export default async function TeacherEarningsPage({
   const workbookLines: Record<string, TeacherWorkbookLine> = Object.fromEntries(
     await Promise.all(
       result.sources
-        .filter((entry) => entry.source.kind === "BRANCH" && workbookBranches.has(entry.source.centerId))
+        // Z8: every owned workspace too — the owner sees their own products there.
+        .filter((entry) => entry.source.kind === "WORKSPACE" || workbookBranches.has(entry.source.centerId))
         .map(async (entry) => {
           // A period wholly before the window reads nothing; owed is a balance either way.
           const line = await teacherWorkbookLine(

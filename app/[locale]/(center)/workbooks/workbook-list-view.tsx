@@ -49,21 +49,40 @@ import { workbookFilterSchema, type WorkbookKindValue } from "@/lib/validation/w
  * Z6 (D-Z06): a workbook that ran out reads **Out of stock** (inactive at 0;
  * the Inactive filter lists it); one limited to its class shows the rule; a
  * deleted workbook is never listed (`scoped(ctx).workbooks`).
+ *
+ * Z8 (D-Z08 item 2): the same list inside a premium teacher’s PERSONAL
+ * workspace (`workspace`, under the workspace’s own context and the
+ * page’s `WorkspaceWorkbookScope`): no teacher (the owner’s own), no cut
+ * and no position — the teacher keeps every sale, so the third figure is
+ * what they earned; New only while the workspace takes writes (premium, not
+ * archived). Authority there is `workspaceCan`, never the matrix.
  */
 export async function WorkbookListView({
   ctx,
   kind,
   rawParams,
+  workspace,
 }: {
   /** A branch context that holds `workbook.view` (the page checked both). */
   ctx: TenantContext;
   kind: WorkbookKindValue;
   rawParams: Record<string, string | undefined>;
+  /** Z8 — a PERSONAL workspace’s own products (`writable`: premium and not archived). */
+  workspace?: { id: string; writable: boolean };
 }) {
   const parsed = workbookFilterSchema.safeParse(rawParams);
   const filters = parsed.success ? parsed.data : { teacher: null, class: null, status: "active" as const };
-  const canManage = ctxCan(ctx, "workbook.manage");
-  const showCut = ctxCan(ctx, "center.profit.view");
+  const canManage = workspace ? workspace.writable : ctxCan(ctx, "workbook.manage");
+  const showCut = workspace ? false : ctxCan(ctx, "center.profit.view");
+  const showTeacher = !workspace;
+  const productHref = (id: string) =>
+    workspace
+      ? kind === "CODE"
+        ? ROUTES.teacherWorkspaceCode(workspace.id, id)
+        : ROUTES.teacherWorkspaceWorkbook(workspace.id, id)
+      : kind === "CODE"
+        ? ROUTES.centerCode(id)
+        : ROUTES.centerWorkbook(id);
 
   const db = scoped(ctx);
   const [t, locale, all] = await Promise.all([getProductText(kind), getLocale(), db.workbooks.list({ kind })]);
@@ -71,7 +90,7 @@ export async function WorkbookListView({
   const [figures, names, teacherRows, classRows] = await Promise.all([
     workbookFigures(prisma, ctx.center.id, all.map((book) => book.id)),
     actorNames(prisma, ctx.center.id, [...new Set(all.map((book) => book.teacherId))]),
-    canManage ? db.teachers.list({ active: true }) : Promise.resolve([]),
+    canManage && showTeacher ? db.teachers.list({ active: true }) : Promise.resolve([]),
     canManage ? db.classGroups.list({ active: true }) : Promise.resolve([]),
   ]);
 
@@ -111,23 +130,26 @@ export async function WorkbookListView({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
+        headingLevel={workspace ? 2 : 1}
         title={t("title")}
-        description={t("subtitle")}
+        description={workspace ? t("subtitleWorkspace") : t("subtitle")}
         action={canManage ? <WorkbookFormButton teachers={teacherOptions} classes={classOptions} kind={kind} /> : undefined}
       />
 
       <Card>
         <CardContent>
           <FilterBar>
-            <FilterField label={t("filters.teacher")} htmlFor="filter-teacher" className="sm:w-56">
-              <Select
-                id="filter-teacher"
-                name="teacher"
-                defaultValue={filters.teacher ?? ""}
-                submitOnChange
-                options={[{ value: "", label: t("filters.allTeachers") }, ...teacherFilterOptions]}
-              />
-            </FilterField>
+            {showTeacher ? (
+              <FilterField label={t("filters.teacher")} htmlFor="filter-teacher" className="sm:w-56">
+                <Select
+                  id="filter-teacher"
+                  name="teacher"
+                  defaultValue={filters.teacher ?? ""}
+                  submitOnChange
+                  options={[{ value: "", label: t("filters.allTeachers") }, ...teacherFilterOptions]}
+                />
+              </FilterField>
+            ) : null}
             <FilterField label={t("filters.class")} htmlFor="filter-class" className="sm:w-56">
               <Select
                 id="filter-class"
@@ -162,7 +184,12 @@ export async function WorkbookListView({
             value={formatMoney(totals.salesTotal, locale)}
             hint={t("stats.copiesSold", { count: totals.sold, countLabel: formatNumber(totals.sold, locale) })}
           />
-          <StatCard label={t("stats.owed")} value={formatMoney(owedToTeachers, locale)} hint={t("stats.owedHint")} />
+          {workspace ? (
+            // Z8 (D-Z08 item 1): every sale is the teacher’s own — nothing owed or settled.
+            <StatCard label={t("stats.yours")} value={formatMoney(totals.teacherShare, locale)} hint={t("stats.yoursHint")} />
+          ) : (
+            <StatCard label={t("stats.owed")} value={formatMoney(owedToTeachers, locale)} hint={t("stats.owedHint")} />
+          )}
         </StatGrid>
 
         <Card>
@@ -177,12 +204,12 @@ export async function WorkbookListView({
               <ul className="flex flex-col gap-3 lg:gap-0">
                 <ListHeader className="md:hidden lg:flex">
                   <span className="min-w-0 flex-[2]">{t("columns.title")}</span>
-                  <span className="min-w-0 flex-1">{t("columns.teacher")}</span>
+                  {showTeacher ? <span className="min-w-0 flex-1">{t("columns.teacher")}</span> : null}
                   <span className="w-28 shrink-0 text-end">{t("columns.price")}</span>
                   {showCut ? <span className="w-28 shrink-0 text-end">{t("columns.cut")}</span> : null}
                   <span className="w-20 shrink-0 text-end">{t("columns.onHand")}</span>
                   <span className="w-20 shrink-0 text-end">{t("columns.sold")}</span>
-                  <span className="w-44 shrink-0 text-end">{t("columns.position")}</span>
+                  {workspace ? null : <span className="w-44 shrink-0 text-end">{t("columns.position")}</span>}
                 </ListHeader>
                 {rows.map((book) => {
                   const figure = figures.get(book.id) ?? EMPTY_WORKBOOK_FIGURES;
@@ -194,7 +221,7 @@ export async function WorkbookListView({
                     >
                       <div className="flex min-w-0 flex-col gap-1 lg:flex-[2]">
                         <SoftLink
-                          href={kind === "CODE" ? ROUTES.centerCode(book.id) : ROUTES.centerWorkbook(book.id)}
+                          href={productHref(book.id)}
                           className="min-h-11 break-words text-sm font-semibold text-text-primary hover:text-brand lg:min-h-0"
                         >
                           {book.title}
@@ -213,9 +240,11 @@ export async function WorkbookListView({
                           ) : null}
                         </span>
                       </div>
-                      <Cell label={t("columns.teacher")} className="lg:flex-1">
-                        <span className="break-words">{teacherName(book.teacherId)}</span>
-                      </Cell>
+                      {showTeacher ? (
+                        <Cell label={t("columns.teacher")} className="lg:flex-1">
+                          <span className="break-words">{teacherName(book.teacherId)}</span>
+                        </Cell>
+                      ) : null}
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:contents">
                         <Cell label={t("columns.price")} className="lg:w-28 lg:text-end">
                           <span className="tabular-nums">{formatMoney(book.price, locale)}</span>
@@ -232,9 +261,11 @@ export async function WorkbookListView({
                           <span className="tabular-nums">{formatNumber(figure.sold, locale)}</span>
                         </Cell>
                       </div>
-                      <Cell label={t("columns.position")} className="lg:w-44 lg:items-end">
-                        <WorkbookPositionBadge position={figure.position} />
-                      </Cell>
+                      {workspace ? null : (
+                        <Cell label={t("columns.position")} className="lg:w-44 lg:items-end">
+                          <WorkbookPositionBadge position={figure.position} />
+                        </Cell>
+                      )}
                     </li>
                   );
                 })}

@@ -10,6 +10,8 @@ import {
   assistantWorkspaceSetAttendanceAction,
   assistantWorkspaceVoidPaymentAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/workspaces/actions";
+import { AssistantWorkbookScope } from "@/app/[locale]/(assistant)/assistant/[teacherId]/workspaces/assistant-workbook-scope";
+import { WorkspaceSessionWorkbooks } from "@/components/teacher/workspaces/workspace-session-workbooks";
 import {
   WorkspaceEndSessionButton,
   WorkspaceSessionRoster,
@@ -25,10 +27,12 @@ import { Badge } from "@/components/ui/badge";
 import { getAssistantScope, scopeCan, scopeWorkspace } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
+import { offeredWorkbooks, sessionWorkbookSales, workbookOffers } from "@/lib/db/session-workbooks";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
+import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 const STATUS_BADGE = {
@@ -66,6 +70,12 @@ export async function generateMetadata(): Promise<Metadata> {
  * money summary is the teacher's (Earnings, Full only). The lazy end-of-day
  * close runs on read, as on the teacher's page — the system's close, not the
  * assistant's.
+ *
+ * Z8 (D-Z08 item 4): under `payments.workspace` the assistant also sells the
+ * teacher's workbooks and codes here — the roster's Record payment with its
+ * "Bought …" rows, and **Sell workbook** on today's open session — and voids
+ * a sale made at this session. Managing products (attach, stock, codes) is
+ * the teacher's only, and the assistant has no product or receipt page.
  */
 export default async function AssistantWorkspaceSessionPage({
   params,
@@ -97,7 +107,14 @@ export default async function AssistantWorkspaceSessionPage({
   const canCheckIn = scopeCan(scope, "checkin.workspace", centerId);
   const canPay = scopeCan(scope, "payments.workspace", centerId);
   const withPhones = scopeCan(scope, "students.phones", centerId);
-  const rows = await workspaceSessionRoster(prisma, centerId, session, readOnly, { withPhones });
+  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  const canSellWorkbooks = writable && canPay && !readOnly && sessionToday;
+  const [rows, offered, workbookSales] = await Promise.all([
+    workspaceSessionRoster(prisma, centerId, session, readOnly, { withPhones }),
+    offeredWorkbooks(prisma, centerId, session),
+    sessionWorkbookSales(prisma, centerId, session.id),
+  ]);
+  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
   const canEnd = writable && canCheckIn && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
   const extraFields = { teacherId };
@@ -107,6 +124,7 @@ export default async function AssistantWorkspaceSessionPage({
   const tAssessments = await getTranslations("TeacherAssessments");
 
   return (
+    <AssistantWorkbookScope teacherId={teacherId} workspaceId={centerId}>
     <div className="flex flex-col gap-6">
       <PageHeader
         title={sessionDisplayName(locale, session)}
@@ -149,18 +167,35 @@ export default async function AssistantWorkspaceSessionPage({
               extraFields={extraFields}
               canCheckIn={canCheckIn}
               canPay={canPay}
+              offers={offers}
             />
           </DetailCard>
         }
         side={
+          <>
+          {offered.length > 0 || workbookSales.length > 0 ? (
+            <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
+              <WorkspaceSessionWorkbooks
+                sessionId={session.id}
+                offered={offered}
+                attachable={[]}
+                sales={workbookSales}
+                canManage={false}
+                canSell={canSellWorkbooks}
+                canView={false}
+              />
+            </DetailCard>
+          ) : null}
           <DetailCard title={t("detailsTitle")} contentClassName="gap-0">
             <DetailRow stacked label={tSessions("fields.date")} value={formatDate(session.date, locale)} />
             <DetailRow stacked label={tSessions("fields.time")} value={formatTimeRange(session.startTime, session.endTime, locale)} />
             <DetailRow stacked label={tSessions("fields.status")} value={tStatus(displayStatus)} />
             <DetailRow stacked label={tSessions("fields.price")} value={priceLabel} />
           </DetailCard>
+          </>
         }
       />
     </div>
+    </AssistantWorkbookScope>
   );
 }

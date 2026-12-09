@@ -84,30 +84,57 @@ const CODES_LISTED = 200;
  * is **Settlement** — the position and "Pay the teacher what's owed"; and a
  * workbook with nothing on hand and a settled teacher can be **deleted** (a
  * soft delete — a deleted workbook's page is not found).
+ *
+ * Z8 (D-Z08 items 1–2): the same page inside a premium teacher's PERSONAL
+ * workspace (`workspace`, under the workspace's context and the page's
+ * `WorkspaceWorkbookScope`). The owner manages and sells while the workspace
+ * takes writes (premium, not archived) and reads only otherwise; there is no
+ * cut and no teacher payment, so **Settlement reads Settled** — every sale is
+ * the teacher's own — and Delete needs only nothing on hand.
  */
 export async function WorkbookDetailView({
   ctx,
   kind,
   id,
+  workspace,
 }: {
   /** A branch context that holds `workbook.view` (the page checked both). */
   ctx: TenantContext;
   kind: WorkbookKindValue;
   id: string;
+  /** Z8 — a PERSONAL workspace's own product (`writable`: premium and not archived). */
+  workspace?: { id: string; writable: boolean };
 }) {
   const db = scoped(ctx);
   const book = await db.workbooks.findById(id);
   if (!book) notFound();
   if (book.kind !== kind) {
     const locale = await getLocale();
-    redirect({ href: book.kind === "CODE" ? ROUTES.centerCode(book.id) : ROUTES.centerWorkbook(book.id), locale });
+    const href = workspace
+      ? book.kind === "CODE"
+        ? ROUTES.teacherWorkspaceCode(workspace.id, book.id)
+        : ROUTES.teacherWorkspaceWorkbook(workspace.id, book.id)
+      : book.kind === "CODE"
+        ? ROUTES.centerCode(book.id)
+        : ROUTES.centerWorkbook(book.id);
+    redirect({ href, locale });
   }
   const isCodes = book.kind === "CODE";
   const Icon = isCodes ? KeyRound : NotebookText;
 
-  const canManage = ctxCan(ctx, "workbook.manage");
-  const canSell = ctxCan(ctx, "workbook.sell");
-  const showProfit = ctxCan(ctx, "center.profit.view");
+  // Z8: in a workspace the owner decides (workspaceCan — the page checked it), never the matrix.
+  const canManage = workspace ? workspace.writable : ctxCan(ctx, "workbook.manage");
+  const canSell = workspace ? workspace.writable : ctxCan(ctx, "workbook.sell");
+  const showProfit = workspace ? false : ctxCan(ctx, "center.profit.view");
+  const listHref = workspace
+    ? isCodes
+      ? ROUTES.teacherWorkspaceCodes(workspace.id)
+      : ROUTES.teacherWorkspaceWorkbooks(workspace.id)
+    : isCodes
+      ? ROUTES.centerCodes
+      : ROUTES.centerWorkbooks;
+  const receiptHref = (saleId: string) =>
+    workspace ? ROUTES.teacherWorkspaceWorkbookReceipt(workspace.id, book.id, saleId) : ROUTES.centerWorkbookReceipt(book.id, saleId);
   const [t, tCodes, locale, figures, movements, sales, payments, methods, attachedSessions] = await Promise.all([
     getProductText(book.kind),
     getTranslations("Codes"),
@@ -116,7 +143,7 @@ export async function WorkbookDetailView({
     db.workbookStockMovements.listForWorkbook(book.id),
     db.workbookSales.listForWorkbook(book.id),
     db.workbookTeacherPayments.listForWorkbook(book.id),
-    canSell ? db.paymentMethods.listActive() : Promise.resolve([]),
+    canSell && !workspace ? db.paymentMethods.listActive() : Promise.resolve([]),
     canManage ? attachedSessionCount(prisma, ctx.center.id, book.id) : Promise.resolve(0),
   ]);
   // Z7 (D-Z07 item 4): the codes — in full only where the rule allows.
@@ -157,14 +184,15 @@ export async function WorkbookDetailView({
   const outOfStock = !book.active && figures.onHand < 1;
   const sellBlocked = figures.onHand < 1 ? t("sell.noStock") : !book.active ? t("sell.inactive") : null;
   const statusLabel = book.active ? t("active") : outOfStock ? t("outOfStock") : t("inactive");
-  const canDelete = canManage && deleteBlocker(figures) === null;
+  const canDelete = canManage && deleteBlocker(figures, { inWorkspace: Boolean(workspace) }) === null;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
+        headingLevel={workspace ? 2 : 1}
         title={book.title}
-        description={[teacherName, klass ?? t("noClass")].join(" · ")}
-        back={{ href: isCodes ? ROUTES.centerCodes : ROUTES.centerWorkbooks, label: t("back") }}
+        description={workspace ? (klass ?? t("noClass")) : [teacherName, klass ?? t("noClass")].join(" · ")}
+        back={{ href: listHref, label: t("back") }}
         meta={!book.active ? <Badge variant={outOfStock ? "danger" : "neutral"}>{statusLabel}</Badge> : undefined}
         action={
           canManage || canSell ? (
@@ -228,9 +256,9 @@ export async function WorkbookDetailView({
         />
         {showProfit ? <StatCard label={t("stats.branchShare")} value={formatMoney(figures.branchShare, locale)} /> : null}
         <StatCard
-          label={t("stats.teacherShare")}
+          label={workspace ? t("stats.yours") : t("stats.teacherShare")}
           value={formatMoney(figures.teacherShare, locale)}
-          hint={t("stats.paid", { amount: formatMoney(figures.paid, locale) })}
+          hint={workspace ? t("stats.yoursHint") : t("stats.paid", { amount: formatMoney(figures.paid, locale) })}
         />
       </StatGrid>
 
@@ -240,7 +268,7 @@ export async function WorkbookDetailView({
         <PageSection title={t("details.title")}>
           <Card>
             <CardContent>
-              <DetailRow label={t("details.teacher")} value={teacherName} />
+              {workspace ? null : <DetailRow label={t("details.teacher")} value={teacherName} />}
               <DetailRow label={t("details.class")} value={klass ?? t("noClass")} />
               <DetailRow label={t("details.price")} value={formatMoney(book.price, locale)} />
               {showProfit ? (
@@ -401,7 +429,7 @@ export async function WorkbookDetailView({
                       </div>
                       <div className="flex flex-col gap-2 sm:flex-row md:w-auto">
                         <LinkButton
-                          href={ROUTES.centerWorkbookReceipt(book.id, sale.id)}
+                          href={receiptHref(sale.id)}
                           variant="ghost"
                           className="w-full md:h-10 md:w-auto"
                         >
@@ -442,9 +470,9 @@ export async function WorkbookDetailView({
 
       <PageSection
         title={t("settlement.title")}
-        description={t("settlement.description")}
+        description={workspace ? t("settlement.workspaceDescription") : t("settlement.description")}
         action={
-          canManage ? (
+          canManage && !workspace ? (
             <PayTeacherButton workbookId={book.id} teacherName={teacherName} owed={figures.position} kind={book.kind} />
           ) : undefined
         }
@@ -453,15 +481,18 @@ export async function WorkbookDetailView({
           <CardContent className="flex flex-col gap-3">
             <div className="flex flex-col gap-2 rounded-lg bg-surface-subtle p-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-sm text-text-secondary">
-                {t("payments.summary", {
-                  earned: formatMoney(figures.teacherShare, locale),
-                  advances: formatMoney(figures.advances, locale),
-                  payouts: formatMoney(figures.payouts, locale),
-                })}
+                {workspace
+                  ? t("settlement.workspaceSummary", { earned: formatMoney(figures.teacherShare, locale) })
+                  : t("payments.summary", {
+                      earned: formatMoney(figures.teacherShare, locale),
+                      advances: formatMoney(figures.advances, locale),
+                      payouts: formatMoney(figures.payouts, locale),
+                    })}
               </span>
-              <WorkbookPositionBadge position={figures.position} />
+              {/* Z8 (D-Z08 item 1): a workspace product is always settled — the teacher sold their own. */}
+              <WorkbookPositionBadge position={workspace ? 0 : figures.position} />
             </div>
-            {payments.length === 0 ? (
+            {workspace ? null : payments.length === 0 ? (
               <p className="text-sm text-text-secondary">{t("payments.empty")}</p>
             ) : (
               <ul className="flex flex-col divide-y divide-border-subtle">

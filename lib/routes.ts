@@ -157,6 +157,13 @@ export const ROUTES = {
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
+  // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
+  teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,
+  teacherWorkspaceWorkbook: (id: string, bookId: string) => `/teacher/workspaces/${id}/workbooks/${bookId}`,
+  teacherWorkspaceCodes: (id: string) => `/teacher/workspaces/${id}/codes`,
+  teacherWorkspaceCode: (id: string, bookId: string) => `/teacher/workspaces/${id}/codes/${bookId}`,
+  teacherWorkspaceWorkbookReceipt: (id: string, bookId: string, saleId: string) =>
+    `/teacher/workspaces/${id}/workbooks/${bookId}/sales/${saleId}/receipt`,
   // W7a: the assistant experience, one per teacher the account assists.
   assistantHome: (teacherUserId: string) => `/assistant/${encodeURIComponent(teacherUserId)}`,
   // W7b (D-W37): the assistant's working pages, under the teacher they assist.

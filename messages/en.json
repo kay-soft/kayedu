@@ -2886,7 +2886,10 @@
       "open": "Open",
       "line": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · earned {earned} · paid {paid}",
       "now": "Now:",
-      "lineWithCodes": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, one {# code sold} other {# codes sold}} · earned {earned} · paid {paid}"
+      "lineWithCodes": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, one {# code sold} other {# codes sold}} · earned {earned} · paid {paid}",
+      "workspaceTitle": "Your workbooks and codes",
+      "workspaceLine": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, =0 {no codes sold} one {# code sold} other {# codes sold}} · earned {earned}",
+      "workspaceNote": "All yours: a workspace takes no cut and pays nothing out."
     }
   },
   "TeacherSessions": {
@@ -5964,7 +5967,9 @@
       "classes": "Classes",
       "sessions": "Sessions",
       "settings": "Settings",
-      "students": "Students"
+      "students": "Students",
+      "workbooks": "Workbooks",
+      "codes": "Codes"
     },
     "classes": {
       "title": "Classes",
@@ -6127,6 +6132,14 @@
       "notStarted": "This session hasn't started yet, so it can't be ended.",
       "required": "This field is required.",
       "tooLong": "This value is too long."
+    },
+    "workbooks": {
+      "title": "Workbooks and codes",
+      "description": "Your products this session offers: its class's own and the ones attached to it. Sell one here, or tick it on Record payment.",
+      "salesTitle": "Sold at this session",
+      "saleLine": "{buyer} · {count, plural, one {# copy} other {# copies}}",
+      "walkIn": "Walk-in",
+      "voided": "Voided"
     }
   },
   "WorkspaceStudents": {
@@ -6546,7 +6559,9 @@
       "received": "{received} received · {out} returned or adjusted",
       "branchShare": "Branch share",
       "teacherShare": "Teacher share",
-      "paid": "{amount} paid to the teacher"
+      "paid": "{amount} paid to the teacher",
+      "yours": "Yours",
+      "yoursHint": "Every sale is yours: no cut, nothing to settle."
     },
     "columns": {
       "title": "Workbook",
@@ -6607,7 +6622,8 @@
       "note": "Note",
       "priceLegend": "Price from now on",
       "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs.",
-      "reactivates": "This workbook is inactive. Receiving copies makes it active again."
+      "reactivates": "This workbook is inactive. Receiving copies makes it active again.",
+      "priceHintWorkspace": "A new price applies to every later sale. Recorded sales keep theirs."
     },
     "sell": {
       "button": "Sell",
@@ -6741,7 +6757,8 @@
         "CLASS_WARN": "Students of the class (or of a session it's attached to). Selling to anyone else shows a warning and needs a tick.",
         "CLASS_ONLY": "Students of the class (or of a session it's attached to) only. No walk-ins."
       },
-      "buyerRuleNeedsClass": "Pick a class to limit who can buy."
+      "buyerRuleNeedsClass": "Pick a class to limit who can buy.",
+      "priceHintWorkspace": "What a buyer pays for one copy. You keep all of it."
     },
     "toasts": {
       "created": "Workbook added",
@@ -6813,7 +6830,6 @@
       "alreadyVoided": "This sale was already voided.",
       "payoutExceedsOwed": "A payout can be at most what is owed ({owed}). Record the rest as an advance.",
       "nothingOwed": "Nothing is owed right now. Record an advance instead.",
-      "workspaceNotAllowed": "Workspaces don't keep workbooks.",
       "failed": "Something went wrong. Try again.",
       "notOffered": "This session doesn't offer that workbook.",
       "sessionNotToday": "Workbooks are sold at a session on its own day.",
@@ -6837,7 +6853,11 @@
       "existingCodes": "Already on this product: line {lines}{more}. Remove those lines and add again.",
       "codesUnavailable": "Some ticked codes are no longer in stock. Refresh the page and tick again.",
       "notCodes": "That's a workbook, not a codes product.",
-      "badCodeLines": "Some lines can't be added."
+      "badCodeLines": "Some lines can't be added.",
+      "workspaceCutFixed": "A workspace product takes no cut: you keep the whole price.",
+      "workspaceNotSettled": "Nothing to pay in a workspace: every sale is already yours.",
+      "premiumRequired": "Renew premium to make changes in this workspace.",
+      "workspaceArchived": "This workspace is archived. Restore it to make changes."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -6899,7 +6919,9 @@
     },
     "settlement": {
       "title": "Settlement",
-      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now."
+      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now.",
+      "workspaceDescription": "In your workspace you sell your own copies, so there is nobody to settle with.",
+      "workspaceSummary": "You earned {earned}, all yours."
     },
     "delete": {
       "offer": "Nothing on hand and the teacher is settled: this workbook can be deleted.",
@@ -6910,7 +6932,8 @@
       "leaves": "Its sales can no longer be voided.",
       "confirm": "Delete",
       "cancel": "Cancel"
-    }
+    },
+    "subtitleWorkspace": "Your own workbooks: stock, sales at your price, and every piastre is yours."
   },
   "Codes": {
     "title": "Codes",
@@ -6980,7 +7003,8 @@
       "cutFixedHint": "Taken from each code, never more than the price.",
       "cutTypeFixed": "Fixed per code",
       "cutTypeHint": "The same rule as a class's cut, applied to each code.",
-      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last code leaves, and adding codes makes it active again."
+      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last code leaves, and adding codes makes it active again.",
+      "priceHintWorkspace": "What a buyer pays for one code. You keep all of it."
     },
     "toasts": {
       "created": "Codes product added",
@@ -7092,7 +7116,8 @@
       "hidden": "Shown in full to staff who sell codes.",
       "writtenOff": "Written off as used:",
       "returned": "Its codes went back in stock."
-    }
+    },
+    "subtitleWorkspace": "Your own access codes for your online sessions, one code per copy, sold at your price. Every piastre is yours."
   },
   "Revisions": {
     "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",

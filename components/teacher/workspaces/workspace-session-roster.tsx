@@ -5,6 +5,8 @@ import { Ban, Lock, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { AttendanceControl } from "@/components/center/attendance-control";
+import { SoldCodesList } from "@/components/center/sold-codes";
+import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -61,6 +63,12 @@ const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" }
  * `canCheckIn` (`checkin.workspace`) and `canPay` (`payments.workspace`) —
  * display decisions only. A row carries a phone only when the page read one
  * (`students.phones`).
+ *
+ * Z8 (D-Z08 item 3): **Record payment** carries the Y14 "Bought …" rows of
+ * the workbooks and codes the session offers (`offers`); the ticked ones are
+ * sold on the payment's own transaction, and the answer names what was sold
+ * (each code shown once, to the seller) and what had run out. A refused
+ * workbook part records nothing and says why.
  */
 export function WorkspaceSessionRoster({
   workspaceId,
@@ -73,6 +81,7 @@ export function WorkspaceSessionRoster({
   extraFields,
   canCheckIn = true,
   canPay = true,
+  offers = [],
 }: {
   workspaceId: string;
   sessionId: string;
@@ -86,6 +95,8 @@ export function WorkspaceSessionRoster({
   extraFields?: Record<string, string>;
   canCheckIn?: boolean;
   canPay?: boolean;
+  /** Z8 — the workbooks and codes this session offers ("Bought …" on Record payment). */
+  offers?: WorkbookOffer[];
 }) {
   const t = useTranslations("WorkspaceSession");
   if (rows.length === 0) {
@@ -105,6 +116,7 @@ export function WorkspaceSessionRoster({
           extraFields={extraFields}
           canCheckIn={canCheckIn}
           canPay={canPay}
+          offers={offers}
         />
       ))}
     </ul>
@@ -121,6 +133,7 @@ function RosterRow({
   extraFields,
   canCheckIn,
   canPay,
+  offers,
 }: {
   workspaceId: string;
   sessionId: string;
@@ -131,8 +144,11 @@ function RosterRow({
   extraFields?: Record<string, string>;
   canCheckIn: boolean;
   canPay: boolean;
+  offers: WorkbookOffer[];
 }) {
   const t = useTranslations("WorkspaceSession");
+  const tSessionErrors = useTranslations("Sessions.errors");
+  const workbookText = useWorkbookOutcomeText();
   const tRoster = useTranslations("Sessions.roster");
   const tAttendance = useTranslations("Sessions.attendance");
   const tErrors = useTranslations("WorkspaceSession.errors");
@@ -352,15 +368,46 @@ function RosterRow({
           {/* Read-only: the server freezes the session's own price (D-W40 item 9). */}
           <p className="text-sm text-text-primary">{t("amount", { amount: priceLabel })}</p>
           <p className="text-xs text-text-muted">{t("amountNote")}</p>
+          {/* Z8 (D-Z08 item 3) — sold on the payment's own transaction. */}
+          <WorkbookPurchaseRows offers={offers} idPrefix={`ws-${row.studentProfileId}`} buyerId={row.studentProfileId} />
           <SubmitButton className="w-full sm:w-auto sm:self-start">{tRoster("recordPayment")}</SubmitButton>
         </form>
       ) : null}
       {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}
+      {paymentState.workbookError ? (
+        <FormMessage>
+          {tSessionErrors.has(paymentState.workbookError) ? tSessionErrors(paymentState.workbookError) : tErrors("generic")}
+        </FormMessage>
+      ) : null}
+      {paymentState.status === "paid" ? <PaidOutcome state={paymentState} text={workbookText} /> : null}
       {voidState.fieldErrors?.reason ? <FormMessage>{tErrors(voidState.fieldErrors.reason)}</FormMessage> : null}
       {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
       {refundState.fieldErrors?.reason ? <FormMessage>{tErrors(refundState.fieldErrors.reason)}</FormMessage> : null}
       {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
     </li>
+  );
+}
+
+/** Z8 — what a payment sold with it (each code once, to the seller) and what had run out. */
+function PaidOutcome({
+  state,
+  text,
+}: {
+  state: WorkspaceSessionActionState;
+  text: ReturnType<typeof useWorkbookOutcomeText>;
+}) {
+  const outcome = text(state);
+  if (!outcome.sold && outcome.outOfStock.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2" role="status">
+      {outcome.sold ? <p className="text-sm text-text-primary">{outcome.sold}</p> : null}
+      {outcome.outOfStock.map((line) => (
+        <FormMessage key={line} tone="warning">
+          {line}
+        </FormMessage>
+      ))}
+      {outcome.codes.length > 0 ? <SoldCodesList groups={outcome.codes} /> : null}
+    </div>
   );
 }
 

@@ -50,6 +50,12 @@
  *     triggers, the CHECK and the unique key; no code in any audit row;
  *     analytics by kind; settle and delete; masking and the migration
  *     (static).
+ * Z8 (D-Z08) adds section 13 — a PERSONAL workspace's own products:
+ * 13. a workspace product (the forced 0 cut, the owner as teacher) is never
+ *     listed, found, sold or voided through a branch's centerId; a sale in
+ *     the workspace moves no branch figure (Analytics' block, the teacher's
+ *     branch line); the cut and teacher payments are refused there (writer
+ *     and triggers).
  * Needs a reachable (staging or local) database; cleans up after itself.
  */
 import { readFileSync } from "node:fs";
@@ -74,6 +80,7 @@ import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { scopedWith } from "../lib/db/scoped.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
+import { createWorkspace } from "../lib/db/workspaces.ts";
 import {
   addWorkbookCodes,
   createWorkbook,
@@ -118,6 +125,15 @@ async function cleanup() {
   // can reach the methods before the sales: remove the sales first.
   await prisma.workbookSale.deleteMany({ where: { center: { slug: { in: [SLUG_A, SLUG_B] } } } });
   await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
+  // Z8: the gate's PERSONAL workspace (under its owner's personal organization).
+  const owners = await prisma.user.findMany({ where: { email: { startsWith: EMAIL } }, select: { id: true } });
+  const personal = await prisma.organization.findMany({ where: { ownerUserId: { in: owners.map((row) => row.id) } }, select: { id: true } });
+  const personalIds = personal.map((row) => row.id);
+  if (personalIds.length > 0) {
+    await prisma.workbookSale.deleteMany({ where: { center: { organizationId: { in: personalIds } } } });
+    await prisma.center.deleteMany({ where: { organizationId: { in: personalIds } } });
+    await prisma.organization.deleteMany({ where: { id: { in: personalIds } } });
+  }
   await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL } } });
 }
 
@@ -509,6 +525,7 @@ async function main() {
   await sessionSection({ centerA, centerB, manager, desk, teacher, ownClass, methodA, buyer, buyerB });
   await z6Section({ centerA, manager, desk, teacher, ownClass, methodA, buyer });
   await z7Section({ centerA, centerB, manager, desk, teacher, ownClass, methodA, buyer });
+  await z8Section({ centerA });
 }
 
 // ── 10. Y14 — workbooks bought at a session ──────────────────────────────────
@@ -1443,6 +1460,69 @@ async function z7Section(f: {
       /addWorkbookCodesAction[\s\S]*?actionScope\("workbook\.manage"\)/.test(readFileSync(join(ROOT, "app", "[locale]", "(center)", "workbooks", "actions.ts"), "utf8")) &&
       /removeWorkbookCodesAction[\s\S]*?actionScope\("workbook\.manage"\)/.test(readFileSync(join(ROOT, "app", "[locale]", "(center)", "workbooks", "actions.ts"), "utf8")),
   );
+}
+
+// ── 13. Z8 — a workspace's own products never reach a branch ──────────────────
+
+async function z8Section(f: { centerA: Row }) {
+  console.log("\n13. Z8 — a PERSONAL workspace's workbooks: a 0 cut, no teacher payment, never on a branch read");
+  const A = f.centerA.id;
+  const tx = <T,>(fn: (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) => prisma.$transaction(fn);
+  const owner = await prisma.user.create({
+    data: { firstName: "Z8", lastName: "WBC", email: `${EMAIL}ws-owner@kayedu.test`, locale: "en", premiumUntil: new Date(Date.now() + 30 * 86_400_000) },
+  });
+  const ws = await createWorkspace(prisma, owner.id, { name: "WBC workspace" });
+  check("A premium teacher's workspace for the branch-isolation checks", ws.ok);
+  if (!ws.ok) return;
+  const W = ws.workspaceId;
+  const branchTotals = JSON.stringify(await workbookSalesTotals(prisma, A, { from: null, to: null }, DEFAULT_TIMEZONE));
+  const branchLine = JSON.stringify(await teacherWorkbookLine(prisma, A, owner.id, { from: null, to: null }, DEFAULT_TIMEZONE));
+  const book = await tx((t) =>
+    createWorkbook(t, {
+      centerId: W,
+      teacherId: owner.id,
+      actorUserId: owner.id,
+      title: "WBC own notes",
+      price: 3_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 0,
+      classGroupId: null,
+      initialCopies: 5,
+    }),
+  );
+  const cut = await tx((t) =>
+    createWorkbook(t, { centerId: W, teacherId: owner.id, actorUserId: owner.id, title: "Cut", price: 3_000, centerShareType: "PERCENTAGE", centerShareValue: 20, classGroupId: null }),
+  );
+  check("A workspace keeps workbooks at the forced 0 cut, and refuses any other (workspaceCutFixed)", book.ok && !cut.ok && cut.error === "workspaceCutFixed");
+  if (!book.ok) return;
+  const [cash] = await prisma.centerPaymentMethod.findMany({ where: { centerId: W } });
+  const sale = await tx((t) =>
+    sellWorkbook(t, { centerId: W, workbookId: book.workbookId, quantity: 2, paymentMethodId: cash.id, buyer: { kind: "walkIn", name: null }, actorUserId: owner.id }),
+  );
+  check("A workspace sale freezes a 0 centre share: the teacher keeps 100%", sale.ok && sale.sale.centerShareSnapshot === 0 && sale.sale.teacherShareSnapshot === 6_000);
+  const managerA = scopedWith(prisma, ctxFor(A, "MANAGER"));
+  const listed = await managerA.workbooks.list({});
+  const fromBranch = await tx((t) =>
+    sellWorkbook(t, { centerId: A, workbookId: book.workbookId, quantity: 1, paymentMethodId: cash.id, buyer: { kind: "walkIn", name: null }, actorUserId: owner.id }),
+  );
+  const voidFromBranch = sale.ok ? await tx((t) => voidWorkbookSale(t, { centerId: A, saleId: sale.sale.id, reason: "x", actorUserId: owner.id })) : null;
+  check(
+    "A workspace product is never listed, found, sold or voided through a branch's centerId",
+    !listed.some((row) => row.id === book.workbookId) && (await managerA.workbooks.findById(book.workbookId)) === null &&
+      !fromBranch.ok && fromBranch.error === "notFound" && voidFromBranch !== null && !voidFromBranch.ok && voidFromBranch.error === "notFound",
+  );
+  check(
+    "A workspace sale moves no branch figure: Analytics' Workbooks block and the teacher's branch line are unchanged",
+    JSON.stringify(await workbookSalesTotals(prisma, A, { from: null, to: null }, DEFAULT_TIMEZONE)) === branchTotals &&
+      JSON.stringify(await teacherWorkbookLine(prisma, A, owner.id, { from: null, to: null }, DEFAULT_TIMEZONE)) === branchLine,
+  );
+  const pay = await tx((t) =>
+    payWorkbookTeacher(t, { centerId: W, workbookId: book.workbookId, kind: "PAYOUT", amount: 1_000, note: null, actorUserId: owner.id }),
+  );
+  const raw = await prisma.workbookTeacherPayment
+    .create({ data: { centerId: W, workbookId: book.workbookId, teacherId: owner.id, kind: "ADVANCE", amount: 100, paidBy: owner.id } })
+    .then(() => "ok", () => "refused");
+  check("No teacher payment in a workspace: the writer (workspaceNotSettled) and the trigger refuse it", !pay.ok && pay.error === "workspaceNotSettled" && raw === "refused");
 }
 
 main()

@@ -23,20 +23,8 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import {
-  addWorkbookCodesAction,
-  checkWorkbookBuyerAction,
-  createWorkbookAction,
-  deleteWorkbookAction,
-  payWorkbookTeacherAction,
-  recordWorkbookStockAction,
-  removeWorkbookCodesAction,
-  searchWorkbookBuyersAction,
-  sellWorkbookAction,
-  updateWorkbookAction,
-  voidWorkbookSaleAction,
-} from "@/app/[locale]/(center)/workbooks/actions";
 import { useProductText } from "@/app/[locale]/(center)/workbooks/product-text";
+import { useWorkbookScope, WorkbookScopeFields } from "@/app/[locale]/(center)/workbooks/workbook-scope";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
@@ -53,7 +41,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
-import { ROUTES } from "@/lib/routes";
 import { useRouter } from "@/lib/i18n/navigation";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
@@ -72,6 +59,11 @@ import {
   workbookStockSchema,
   workbookTeacherPaySchema,
   workbookUpdateSchema,
+  workspaceWorkbookCodesAddSchema,
+  workspaceWorkbookCreateSchema,
+  workspaceWorkbookSaleSchema,
+  workspaceWorkbookStockSchema,
+  workspaceWorkbookUpdateSchema,
   type WorkbookActionState,
   type WorkbookBuyerRuleValue,
   type WorkbookKindValue,
@@ -99,6 +91,13 @@ import {
  * masked, **Show** for `workbook.manage` — whose ticked codes are returned
  * to the teacher or written off; Sell's done screen shows the codes it
  * handed out; Void offers "This code was already used".
+ *
+ * Z8 (D-Z08 item 2): the same dialogs serve a premium teacher's PERSONAL
+ * workspace. Where they post, the hidden fields they carry and where their
+ * links go come from the scope (`useWorkbookScope` — a branch's by
+ * default). In a workspace there is no teacher pick, no cut and no payment
+ * method on any form (the owner, the forced 0 and the hidden Cash are the
+ * server's), and the workspace schemas validate.
  */
 
 export type Option = { value: string; label: string };
@@ -319,19 +318,30 @@ function WorkbookFormDialog({
   const [classId, setClassId] = useState(initial?.classGroupId ?? "");
   const [buyerRule, setBuyerRule] = useState<WorkbookBuyerRuleValue>(initial?.buyerRule ?? "ANYONE");
   const hasClass = classId !== "" || (initial?.attachedSessions ?? 0) > 0;
+  const scope = useWorkbookScope();
+  const inWorkspace = scope.workspace;
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await (editing ? updateWorkbookAction : createWorkbookAction)(previous, formData);
+      const next = await (editing ? scope.update : scope.create)(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
     IDLE_WORKBOOK_STATE,
   );
   useActionFeedback(state, { success: editing ? tToast("saved") : tToast("created") });
-  const { clientErrors, check } = useClientValidation(editing ? workbookUpdateSchema : workbookCreateSchema);
+  const { clientErrors, check } = useClientValidation(
+    inWorkspace
+      ? editing
+        ? workspaceWorkbookUpdateSchema
+        : workspaceWorkbookCreateSchema
+      : editing
+        ? workbookUpdateSchema
+        : workbookCreateSchema,
+  );
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const err = (name: string) => errorText(fieldErrors?.[name], state.errorValues);
-  const classOptions = classes.filter((option) => option.teacherId === teacherId);
+  // Z8: a workspace's classes are all its owner's — there is no teacher to pick.
+  const classOptions = inWorkspace ? classes : classes.filter((option) => option.teacherId === teacherId);
 
   return (
     <DialogShell
@@ -345,6 +355,7 @@ function WorkbookFormDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       {initial ? <input type="hidden" name="id" value={initial.id} /> : <input type="hidden" name="kind" value={kind} />}
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
@@ -355,7 +366,8 @@ function WorkbookFormDialog({
         </Field>
 
         <FieldGrid>
-          {initial ? (
+          {/* Z8: in a workspace the teacher is its owner — nothing to pick or show. */}
+          {inWorkspace ? null : initial ? (
             <Field id="workbook-teacher" label={t("teacher")} hint={t("teacherFixed")}>
               <Input id="workbook-teacher" value={initial.teacherName} readOnly disabled />
             </Field>
@@ -388,7 +400,7 @@ function WorkbookFormDialog({
         </FieldGrid>
 
         <FieldGrid>
-          <Field id="workbook-price" label={t("price")} hint={t("priceHint")} error={err("price")}>
+          <Field id="workbook-price" label={t("price")} hint={inWorkspace ? t("priceHintWorkspace") : t("priceHint")} error={err("price")}>
             <Input
               id="workbook-price"
               name="price"
@@ -400,6 +412,8 @@ function WorkbookFormDialog({
               autoComplete="off"
             />
           </Field>
+          {/* Z8 (D-Z08 item 1): a workspace product takes no cut — the teacher keeps 100%. */}
+          {inWorkspace ? null : (
           <Field
             id="workbook-shareValue"
             label={cutType === "PERCENTAGE" ? t("cutPercent") : t("cutFixed")}
@@ -423,19 +437,22 @@ function WorkbookFormDialog({
               autoComplete="off"
             />
           </Field>
+          )}
         </FieldGrid>
 
-        <Choice
-          label={t("cutType")}
-          name="centerShareType"
-          value={cutType}
-          onChange={setCutType}
-          options={[
-            { value: "PERCENTAGE", label: t("cutTypePercent") },
-            { value: "FIXED", label: t("cutTypeFixed") },
-          ]}
-          hint={t("cutTypeHint")}
-        />
+        {inWorkspace ? null : (
+          <Choice
+            label={t("cutType")}
+            name="centerShareType"
+            value={cutType}
+            onChange={setCutType}
+            options={[
+              { value: "PERCENTAGE", label: t("cutTypePercent") },
+              { value: "FIXED", label: t("cutTypeFixed") },
+            ]}
+            hint={t("cutTypeHint")}
+          />
+        )}
 
         {/* Z7: a codes product's stock comes from Add codes on its page. */}
         {editing || kind === "CODE" ? null : (
@@ -548,16 +565,18 @@ function StockDialog({
   const tToast = useTranslations("Workbooks.toasts");
   const errorText = useErrorText();
   const locale = useLocale();
+  const scope = useWorkbookScope();
+  const inWorkspace = scope.workspace;
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await recordWorkbookStockAction(previous, formData);
+      const next = await scope.stock(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
     IDLE_WORKBOOK_STATE,
   );
   useActionFeedback(state, { success: tToast(`stock.${kind}`) });
-  const { clientErrors, check } = useClientValidation(workbookStockSchema);
+  const { clientErrors, check } = useClientValidation(inWorkspace ? workspaceWorkbookStockSchema : workbookStockSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const isAdjustment = kind === "ADJUSTMENT";
 
@@ -574,6 +593,7 @@ function StockDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="kind" value={kind} />
       <div className="flex flex-col gap-4">
@@ -597,9 +617,13 @@ function StockDialog({
           <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
             <legend className="px-1 text-sm font-medium text-text-primary">{t("priceLegend")}</legend>
             <input type="hidden" name="shownPrice" value={String(restock.price)} />
-            <input type="hidden" name="shownShareType" value={restock.centerShareType} />
-            <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
-            <p className="text-xs text-text-muted">{t("priceHint")}</p>
+            {inWorkspace ? null : (
+              <>
+                <input type="hidden" name="shownShareType" value={restock.centerShareType} />
+                <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
+              </>
+            )}
+            <p className="text-xs text-text-muted">{inWorkspace ? t("priceHintWorkspace") : t("priceHint")}</p>
             <FieldGrid>
               <Field id="stock-price" label={tForm("price")} error={errorText(fieldErrors?.price)}>
                 <Input
@@ -613,6 +637,7 @@ function StockDialog({
                   autoComplete="off"
                 />
               </Field>
+              {inWorkspace ? null : (
               <Field
                 id="stock-shareValue"
                 label={cutType === "PERCENTAGE" ? tForm("cutPercent") : tForm("cutFixed")}
@@ -637,17 +662,20 @@ function StockDialog({
                   autoComplete="off"
                 />
               </Field>
+              )}
             </FieldGrid>
-            <Choice
-              label={tForm("cutType")}
-              name="centerShareType"
-              value={cutType}
-              onChange={setCutType}
-              options={[
-                { value: "PERCENTAGE", label: tForm("cutTypePercent") },
-                { value: "FIXED", label: tForm("cutTypeFixed") },
-              ]}
-            />
+            {inWorkspace ? null : (
+              <Choice
+                label={tForm("cutType")}
+                name="centerShareType"
+                value={cutType}
+                onChange={setCutType}
+                options={[
+                  { value: "PERCENTAGE", label: tForm("cutTypePercent") },
+                  { value: "FIXED", label: tForm("cutTypeFixed") },
+                ]}
+              />
+            )}
           </fieldset>
         ) : null}
       </div>
@@ -782,18 +810,21 @@ function SellDialog({
   // Z6: whether the picked student is one of the class's (asked once per pick and workbook).
   const [membership, setMembership] = useState<{ key: string; inClass: boolean | null } | null>(null);
   const memberKey = student ? `${workbookId}:${student.id}` : null;
+  const scope = useWorkbookScope();
+  const inWorkspace = scope.workspace;
+  const { checkBuyer } = scope;
   useEffect(() => {
     if (!memberKey || !student || buyerRule === "ANYONE") return;
     let live = true;
-    void checkWorkbookBuyerAction(workbookId, student.id).then((answer) => {
+    void checkBuyer(workbookId, student.id).then((answer) => {
       if (live) setMembership({ key: memberKey, inClass: answer });
     });
     return () => {
       live = false;
     };
-  }, [memberKey, student, workbookId, buyerRule]);
+  }, [memberKey, student, workbookId, buyerRule, checkBuyer]);
   const studentInClass = buyerRule === "ANYONE" ? true : membership?.key === memberKey ? membership.inClass : null;
-  const [state, dispatch, pending] = useGuardedActionState(sellWorkbookAction, IDLE_WORKBOOK_STATE);
+  const [state, dispatch, pending] = useGuardedActionState(scope.sell, IDLE_WORKBOOK_STATE);
   const klass = chosen?.className ?? t("thisWorkbooksClass");
   // Outside the class: a walk-in, or a picked student who isn't the class's.
   const outside =
@@ -802,7 +833,7 @@ function SellDialog({
   const blocked = outside && buyerRule === "CLASS_ONLY";
   const needsTick = outside && buyerRule === "CLASS_WARN";
   useActionFeedback(state, { success: tToast("sold") });
-  const { clientErrors, check } = useClientValidation(workbookSaleSchema);
+  const { clientErrors, check } = useClientValidation(inWorkspace ? workspaceWorkbookSaleSchema : workbookSaleSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const copies = Number(quantity);
   const total = Number.isInteger(copies) && copies > 0 ? unitPrice * copies : null;
@@ -820,10 +851,13 @@ function SellDialog({
           {state.codes && state.codes.length > 0 ? (
             <SoldCodesList groups={[{ codes: state.codes }]} className="w-full" />
           ) : null}
-          <LinkButton href={ROUTES.centerWorkbookReceipt(workbookId, state.saleId)} className="w-full sm:w-auto">
-            <Printer className="size-4" aria-hidden />
-            {t("printReceipt")}
-          </LinkButton>
+          {/* Z8: an assistant has no receipt page (the scope gives none). */}
+          {scope.receiptHref ? (
+            <LinkButton href={scope.receiptHref(workbookId, state.saleId)} className="w-full sm:w-auto">
+              <Printer className="size-4" aria-hidden />
+              {t("printReceipt")}
+            </LinkButton>
+          ) : null}
         </div>
       </DialogShell>
     );
@@ -842,6 +876,7 @@ function SellDialog({
       submitDisabled={blocked || (needsTick && !anyway)}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
@@ -888,9 +923,12 @@ function SellDialog({
               autoComplete="off"
             />
           </Field>
-          <Field id="sell-paymentMethodId" label={t("method")} error={errorText(fieldErrors?.paymentMethodId)}>
-            <Select id="sell-paymentMethodId" name="paymentMethodId" defaultValue={methods[0]?.value ?? ""} options={methods} />
-          </Field>
+          {/* Z8: a workspace sale is paid in its hidden Cash, set on the server. */}
+          {inWorkspace ? null : (
+            <Field id="sell-paymentMethodId" label={t("method")} error={errorText(fieldErrors?.paymentMethodId)}>
+              <Select id="sell-paymentMethodId" name="paymentMethodId" defaultValue={methods[0]?.value ?? ""} options={methods} />
+            </Field>
+          )}
         </FieldGrid>
 
         <Choice
@@ -975,18 +1013,19 @@ function BuyerPicker({ onPick }: { onPick: (result: TypeAheadResult) => void }) 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<TypeAheadResult[] | null>(null);
   const latest = useRef(0);
+  const { searchBuyers } = useWorkbookScope();
 
   useEffect(() => {
     const trimmed = query.trim();
     const request = ++latest.current;
     if (trimmed.length < 2) return;
     const timer = setTimeout(() => {
-      void searchWorkbookBuyersAction(trimmed).then((found) => {
+      void searchBuyers(trimmed).then((found) => {
         if (request === latest.current) setResults(found);
       });
     }, 300);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, searchBuyers]);
   // Below two characters nothing is searched, and no stale list shows.
   const shown = query.trim().length >= 2 ? results : null;
 
@@ -1077,9 +1116,10 @@ function VoidSaleDialog({
   const locale = useLocale();
   // Z7 (D-Z07 item 3): a used code is written off, not put back in stock.
   const [used, setUsed] = useState(false);
+  const scope = useWorkbookScope();
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await voidWorkbookSaleAction(previous, formData);
+      const next = await scope.voidSale(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
@@ -1108,6 +1148,7 @@ function VoidSaleDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="saleId" value={saleId} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
@@ -1187,9 +1228,10 @@ function PayTeacherDialog({
   const locale = useLocale();
   const owes = owed > 0;
   const [kind, setKind] = useState<"PAYOUT" | "ADVANCE">(owes ? "PAYOUT" : "ADVANCE");
+  const scope = useWorkbookScope();
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await payWorkbookTeacherAction(previous, formData);
+      const next = await scope.payTeacher(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
@@ -1302,12 +1344,13 @@ function DeleteWorkbookDialog({
   const errorText = useErrorText(kind);
   const locale = useLocale();
   const router = useRouter();
+  const scope = useWorkbookScope();
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await deleteWorkbookAction(previous, formData);
+      const next = await scope.deleteProduct(previous, formData);
       if (next.status === "deleted") {
         onOpenChange(false);
-        router.replace(kind === "CODE" ? ROUTES.centerCodes : ROUTES.centerWorkbooks);
+        router.replace(scope.listHref(kind));
       }
       return next;
     },
@@ -1336,6 +1379,7 @@ function DeleteWorkbookDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
@@ -1397,9 +1441,11 @@ function AddCodesDialog({
   const [text, setText] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(restock.centerShareType);
+  const scope = useWorkbookScope();
+  const inWorkspace = scope.workspace;
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await addWorkbookCodesAction(previous, formData);
+      const next = await scope.addCodes(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
@@ -1408,7 +1454,7 @@ function AddCodesDialog({
   useActionFeedback(state, {
     success: tToast("added", { count: state.codeCount ?? 0, countLabel: formatNumber(state.codeCount ?? 0, locale) }),
   });
-  const { clientErrors, check } = useClientValidation(workbookCodesAddSchema);
+  const { clientErrors, check } = useClientValidation(inWorkspace ? workspaceWorkbookCodesAddSchema : workbookCodesAddSchema);
   const parsed = text.trim() === "" ? null : parseCodeBatch(text);
   const preview =
     parsed === null
@@ -1448,6 +1494,7 @@ function AddCodesDialog({
       submitDisabled={!parsed?.ok}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
@@ -1512,9 +1559,13 @@ function AddCodesDialog({
         <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
           <legend className="px-1 text-sm font-medium text-text-primary">{tStock("priceLegend")}</legend>
           <input type="hidden" name="shownPrice" value={String(restock.price)} />
-          <input type="hidden" name="shownShareType" value={restock.centerShareType} />
-          <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
-          <p className="text-xs text-text-muted">{t("priceHint")}</p>
+          {inWorkspace ? null : (
+            <>
+              <input type="hidden" name="shownShareType" value={restock.centerShareType} />
+              <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
+            </>
+          )}
+          <p className="text-xs text-text-muted">{inWorkspace ? tStock("priceHintWorkspace") : t("priceHint")}</p>
           <FieldGrid>
             <Field id="codes-price" label={tForm("price")} error={errorText(fieldErrors?.price)}>
               <Input
@@ -1528,6 +1579,7 @@ function AddCodesDialog({
                 autoComplete="off"
               />
             </Field>
+            {inWorkspace ? null : (
             <Field
               id="codes-shareValue"
               label={cutType === "PERCENTAGE" ? tForm("cutPercent") : tForm("cutFixed")}
@@ -1551,17 +1603,20 @@ function AddCodesDialog({
                 autoComplete="off"
               />
             </Field>
+            )}
           </FieldGrid>
-          <Choice
-            label={tForm("cutType")}
-            name="centerShareType"
-            value={cutType}
-            onChange={setCutType}
-            options={[
-              { value: "PERCENTAGE", label: tForm("cutTypePercent") },
-              { value: "FIXED", label: tForm("cutTypeFixed") },
-            ]}
-          />
+          {inWorkspace ? null : (
+            <Choice
+              label={tForm("cutType")}
+              name="centerShareType"
+              value={cutType}
+              onChange={setCutType}
+              options={[
+                { value: "PERCENTAGE", label: tForm("cutTypePercent") },
+                { value: "FIXED", label: tForm("cutTypeFixed") },
+              ]}
+            />
+          )}
         </fieldset>
       </div>
     </DialogShell>
@@ -1720,9 +1775,10 @@ function RemoveCodesDialog({
   const errorText = useErrorText("CODE");
   const locale = useLocale();
   const isWriteOff = kind === "ADJUSTMENT";
+  const scope = useWorkbookScope();
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await removeWorkbookCodesAction(previous, formData);
+      const next = await scope.removeCodes(previous, formData);
       if (next.status) {
         onOpenChange(false);
         onDone();
@@ -1758,6 +1814,7 @@ function RemoveCodesDialog({
       submitPending={pending}
     >
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="kind" value={kind} />
       {codeIds.map((id) => (

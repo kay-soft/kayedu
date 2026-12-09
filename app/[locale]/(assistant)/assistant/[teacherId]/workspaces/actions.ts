@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { assistantActionScope, scopeWorkspace, type AssistantScope } from "@/lib/auth/assistant-context";
 import { prisma } from "@/lib/db/client";
+import { describeSessionSales } from "@/lib/db/session-workbooks";
 import {
   workspaceCheckIn,
   workspaceCloseSession,
@@ -16,6 +17,7 @@ import {
 import { ROUTES } from "@/lib/routes";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import {
   workspaceCheckInSchema,
   workspaceCloseSessionSchema,
@@ -117,10 +119,16 @@ export async function assistantWorkspaceRecordPaymentAction(
   if (!scope) return FORBIDDEN;
   const workspace = scopeWorkspace(scope, workspaceId);
   if (!workspace) return NOT_FOUND;
-  const result = await workspaceRecordPayment(prisma, actorOf(scope), workspace.centerId, { attendeeId });
+  // Z8 (D-Z08 items 3, 4): the ticked "Bought …" rows, sold on the payment's
+  // own transaction under the same payments.workspace decision.
+  const bought = workbookPurchasesFrom(formData);
+  if (!bought.ok) return { workbookError: sessionSaleErrorKey(bought.error) };
+  const result = await workspaceRecordPayment(prisma, actorOf(scope), workspace.centerId, { attendeeId, purchases: bought.purchases });
   revalidateSession(locale, teacherId, workspace.centerId, sessionId);
-  if (!result.ok) return { error: result.error };
-  return { status: "paid" };
+  if (!result.ok) {
+    return result.workbookError ? { workbookError: sessionSaleErrorKey(result.workbookError) } : { error: result.error };
+  }
+  return { status: "paid", ...(await describeSessionSales(prisma, workspace.centerId, result.workbooks)) };
 }
 
 export async function assistantWorkspaceVoidPaymentAction(

@@ -491,3 +491,173 @@ export type WorkbookActionState = {
 };
 
 export const IDLE_WORKBOOK_STATE: WorkbookActionState = {};
+
+// ── Z8 (D-Z08): a premium teacher's own products in a PERSONAL workspace ─────
+
+/**
+ * The workspace forms (D-Z08 items 1–3). They post **no teacher, no cut and
+ * no payment method**: the teacher is the workspace's owner, the cut is the
+ * forced PERCENTAGE 0 and the method the hidden Cash, each set on the server
+ * (`lib/db/workspace-workbooks.ts`). Each carries the workspace id, which the
+ * server re-resolves for the actor; nothing here is the boundary.
+ */
+const workspaceRef = { workspaceId: recordId };
+
+const workspaceConfigFields = {
+  title: configFields.title,
+  classGroupId: optionalRef,
+  price: priceField,
+  buyerRule: buyerRuleField,
+};
+
+export const workspaceWorkbookCreateSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    ...workspaceConfigFields,
+    initialCopies: optionalQuantityField,
+    kind: z
+      .enum(WORKBOOK_KINDS, { error: "required" })
+      .optional()
+      .transform((value) => value ?? "WORKBOOK"),
+  })
+  .transform((value, ctx) => {
+    if (value.kind === "CODE" && value.initialCopies !== null) {
+      ctx.addIssue({ code: "custom", path: ["initialCopies"], message: "invalidQuantity" });
+      return z.NEVER;
+    }
+    if (!needsClass(value, ctx)) return z.NEVER;
+    return {
+      locale: value.locale,
+      workspaceId: value.workspaceId,
+      title: value.title,
+      classGroupId: value.classGroupId,
+      price: value.price,
+      buyerRule: value.buyerRule,
+      initialCopies: value.initialCopies,
+      kind: value.kind,
+    };
+  });
+
+export const workspaceWorkbookUpdateSchema = z.object({
+  ...base,
+  ...workspaceRef,
+  ...workspaceConfigFields,
+  id: recordId,
+  active: checkbox,
+});
+
+/** A new price per copy (or per code) when it differs from the one the dialog showed, else null. */
+function workspaceRestockPrice(
+  value: { price?: string; shownPrice?: string },
+  ctx: z.RefinementCtx,
+): { price: number } | null | typeof z.NEVER {
+  if (value.price === undefined) return null;
+  const price = parseEgpToPiastres(toAsciiDigits(value.price), MAX_PRICE_PIASTRES);
+  if (price === null || price < 1) {
+    ctx.addIssue({ code: "custom", path: ["price"], message: value.price ? "invalidPrice" : "required" });
+    return z.NEVER;
+  }
+  return String(price) === value.shownPrice ? null : { price };
+}
+
+export const workspaceWorkbookStockSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    workbookId: recordId,
+    kind: z.enum(["RECEIVED", "RETURNED", "ADJUSTMENT"], { error: "required" }),
+    quantity: quantityField,
+    note: optionalText(WORKBOOK_NOTE_MAX),
+    price: z.string().trim().optional(),
+    shownPrice: z.string().trim().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === "ADJUSTMENT" && !value.note) {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
+    }
+  })
+  .transform((value, ctx) => {
+    const restock = value.kind === "RECEIVED" ? workspaceRestockPrice(value, ctx) : null;
+    if (restock === z.NEVER) return z.NEVER;
+    return {
+      locale: value.locale,
+      workspaceId: value.workspaceId,
+      workbookId: value.workbookId,
+      kind: value.kind,
+      quantity: value.quantity,
+      note: value.note,
+      restock,
+    };
+  });
+
+export const workspaceWorkbookCodesAddSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    workbookId: recordId,
+    codes: z.string().min(1, "codesRequired").max(CODE_BATCH_TEXT_MAX, "tooManyCodes"),
+    note: optionalText(WORKBOOK_NOTE_MAX),
+    price: z.string().trim().optional(),
+    shownPrice: z.string().trim().optional(),
+  })
+  .transform((value, ctx) => {
+    const restock = workspaceRestockPrice(value, ctx);
+    if (restock === z.NEVER) return z.NEVER;
+    return {
+      locale: value.locale,
+      workspaceId: value.workspaceId,
+      workbookId: value.workbookId,
+      codes: value.codes,
+      note: value.note,
+      restock,
+    };
+  });
+
+export const workspaceWorkbookCodesRemoveSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    workbookId: recordId,
+    kind: z.enum(["RETURNED", "ADJUSTMENT"], { error: "required" }),
+    codeIds: z
+      .array(z.string().trim().min(1, "notFound").max(64, "notFound"))
+      .min(1, "codesRequired")
+      .max(MAX_CODES_PER_BATCH, "tooManyCodes"),
+    note: optionalText(WORKBOOK_NOTE_MAX),
+  })
+  .superRefine((value, ctx) => {
+    if (value.kind === "ADJUSTMENT" && !value.note) {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
+    }
+  });
+
+/** A sale in a workspace: no method (the hidden Cash, resolved on the server). */
+export const workspaceWorkbookSaleSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    workbookId: recordId,
+    quantity: quantityField,
+    buyerKind: z.enum(["student", "walkIn"], { error: "required" }),
+    studentProfileId: optionalRef,
+    buyerName: optionalText(WORKBOOK_BUYER_NAME_MAX),
+    sessionId: optionalRef,
+    expectedUnitPrice: z
+      .string()
+      .trim()
+      .regex(/^\d{1,10}$/, "priceChanged")
+      .transform((value) => Number(value)),
+    outsideBuyerConfirmed: checkbox,
+  })
+  .superRefine((value, ctx) => {
+    if (value.buyerKind === "student" && !value.studentProfileId) {
+      ctx.addIssue({ code: "custom", path: ["studentProfileId"], message: "studentRequired" });
+    }
+  });
+
+export const workspaceWorkbookSaleVoidSchema = workbookSaleVoidSchema.extend(workspaceRef);
+
+export const workspaceWorkbookDeleteSchema = workbookDeleteSchema.extend(workspaceRef);
+
+export const workspaceSessionWorkbookLinkSchema = sessionWorkbookLinkSchema.extend(workspaceRef);
