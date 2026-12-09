@@ -236,7 +236,9 @@ lib/
     refunds.ts                    # the ONLY Refund writes — original Payment row never touched (M14)
     workbooks.ts                  # the ONLY Workbook / stock / sale / teacher-payment writes, each under the
                                   #   workbook's FOR UPDATE lock with its audit row; workbookFigures — on hand
-                                  #   and the teacher's position over the whole history (Y13)
+                                  #   and the teacher's position over the whole history (Y13); Z6: starting stock,
+                                  #   restock at a price, out of stock at 0, the buyer rule (isClassBuyer), the soft
+                                  #   delete (deleteWorkbook — a deleted workbook is never locked, so never written)
     session-workbooks.ts          # what a session offers (its class's + SessionWorkbook links), attach/detach,
                                   #   sellSessionWorkbooksOrThrow — the ticked workbooks sold through sellWorkbook on
                                   #   the check-in payment's own transaction; the receipt's Workbooks reads (Y14)
@@ -346,7 +348,8 @@ scripts/
                                  #   Pay teacher one step, Pay all all-or-none, periods refused, the day view's figures (Y12)
   workbooks-check.ts             # stock never negative (parallel sales), frozen sale snapshots, void restores stock,
                                  #   the teacher's position with advances, cross-branch refusals, teacher reads own only, audit ids only (Y13);
-                                 #   workbooks at a session: one transaction with the payment, out of stock refuses only the workbook (Y14)
+                                 #   workbooks at a session: one transaction with the payment, out of stock refuses only the workbook (Y14);
+                                 #   starting stock, restock at a price, out of stock at 0, the three buyer rules, the soft delete (Z6)
   enrollment-check.ts            # block scopes, 7-day cooling-off, capacity cap vs. uncapped attendance, full-window reschedule (M15)
   parent-check.ts                # family links (F3): hash-only codes, single use under concurrency, every refusal,
                                  #   revocation (never by the student), rate limit, never a superset, no write path

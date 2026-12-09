@@ -4,6 +4,7 @@ import { startTransition, useCallback, useEffect, useRef, useState, type ReactNo
 import {
   Ban,
   CheckCircle2,
+  Trash2,
   HandCoins,
   PackageMinus,
   PackagePlus,
@@ -19,7 +20,9 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 
 import {
+  checkWorkbookBuyerAction,
   createWorkbookAction,
+  deleteWorkbookAction,
   payWorkbookTeacherAction,
   recordWorkbookStockAction,
   searchWorkbookBuyersAction,
@@ -34,17 +37,20 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
+import { useRouter } from "@/lib/i18n/navigation";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { cn } from "@/lib/utils";
 import {
   IDLE_WORKBOOK_STATE,
+  WORKBOOK_BUYER_RULES,
   WORKBOOK_BUYER_NAME_MAX,
   WORKBOOK_NOTE_MAX,
   WORKBOOK_TITLE_MAX,
@@ -54,6 +60,7 @@ import {
   workbookTeacherPaySchema,
   workbookUpdateSchema,
   type WorkbookActionState,
+  type WorkbookBuyerRuleValue,
 } from "@/lib/validation/workbooks";
 
 /**
@@ -64,6 +71,12 @@ import {
  * runs the action's own zod schema first; the server re-checks everything
  * under the workbook's row lock. No cut arithmetic runs here (rule 3): the
  * Sell dialog shows the unit price × copies, never a share.
+ *
+ * Z6 (D-Z06): New workbook takes "Copies received now"; both forms take "Who
+ * can buy"; Receive copies takes a new price and cut (pre-filled with the
+ * current ones); Sell follows the buyer rule (the walk-in hidden for "This
+ * class's students only", a warning and "Sell anyway" for "This class's
+ * students"); Delete is offered once the workbook is empty and settled.
  */
 
 export type Option = { value: string; label: string };
@@ -158,7 +171,43 @@ export type WorkbookFormInitial = {
   centerShareType: "FIXED" | "PERCENTAGE";
   centerShareValue: number;
   active: boolean;
+  /** Z6 — who may buy, and how many sessions it is attached to (a rule needs a class or a session). */
+  buyerRule: WorkbookBuyerRuleValue;
+  attachedSessions: number;
 };
+
+/** Z6 (D-Z06 item 4) — the "Who can buy" choice, Anyone first. */
+function BuyerRuleChoice({
+  value,
+  onChange,
+  hasClass,
+  error,
+}: {
+  value: WorkbookBuyerRuleValue;
+  onChange: (value: WorkbookBuyerRuleValue) => void;
+  /** The workbook has a class (picked on the form) or an attached session. */
+  hasClass: boolean;
+  error?: string;
+}) {
+  const t = useTranslations("Workbooks.form");
+  return (
+    <div className="flex flex-col gap-1">
+      <Choice
+        label={t("buyerRule")}
+        name="buyerRule"
+        value={hasClass ? value : "ANYONE"}
+        onChange={onChange}
+        options={WORKBOOK_BUYER_RULES.map((rule) => ({
+          value: rule,
+          label: t(`buyerRules.${rule}`),
+          disabled: rule !== "ANYONE" && !hasClass,
+        }))}
+        hint={hasClass ? t(`buyerRuleHints.${value}`) : t("buyerRuleNeedsClass")}
+      />
+      {error ? <FormMessage className="text-xs">{error}</FormMessage> : null}
+    </div>
+  );
+}
 
 export function WorkbookFormButton({
   teachers,
@@ -212,6 +261,9 @@ function WorkbookFormDialog({
   const [teacherId, setTeacherId] = useState(initial?.teacherId ?? teachers[0]?.value ?? "");
   const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(initial?.centerShareType ?? "PERCENTAGE");
   const [active, setActive] = useState(initial?.active ?? true);
+  const [classId, setClassId] = useState(initial?.classGroupId ?? "");
+  const [buyerRule, setBuyerRule] = useState<WorkbookBuyerRuleValue>(initial?.buyerRule ?? "ANYONE");
+  const hasClass = classId !== "" || (initial?.attachedSessions ?? 0) > 0;
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
       const next = await (editing ? updateWorkbookAction : createWorkbookAction)(previous, formData);
@@ -258,7 +310,10 @@ function WorkbookFormDialog({
                 id="workbook-teacherId"
                 name="teacherId"
                 value={teacherId}
-                onValueChange={setTeacherId}
+                onValueChange={(value) => {
+                  setTeacherId(value);
+                  setClassId("");
+                }}
                 options={teachers}
                 placeholder={t("teacherPick")}
               />
@@ -270,7 +325,8 @@ function WorkbookFormDialog({
               key={teacherId}
               id="workbook-classGroupId"
               name="classGroupId"
-              defaultValue={initial && initial.teacherId === teacherId ? (initial.classGroupId ?? "") : ""}
+              value={classId}
+              onValueChange={setClassId}
               options={[{ value: "", label: t("noClass") }, ...classOptions]}
             />
           </Field>
@@ -326,6 +382,28 @@ function WorkbookFormDialog({
           hint={t("cutTypeHint")}
         />
 
+        {editing ? null : (
+          <Field
+            id="workbook-initialCopies"
+            label={t("initialCopies")}
+            optional
+            hint={t("initialCopiesHint")}
+            error={err("initialCopies")}
+          >
+            <Input
+              id="workbook-initialCopies"
+              name="initialCopies"
+              type="text"
+              inputMode="numeric"
+              dir="ltr"
+              autoComplete="off"
+              className="sm:max-w-40"
+            />
+          </Field>
+        )}
+
+        <BuyerRuleChoice value={buyerRule} onChange={setBuyerRule} hasClass={hasClass} error={err("buyerRule")} />
+
         {initial ? (
           <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border px-3 md:min-h-10">
             <span className="flex flex-col">
@@ -351,16 +429,28 @@ const STOCK_ICON: Record<StockKind, ReactNode> = {
   ADJUSTMENT: <PackageMinus className="size-4" aria-hidden />,
 };
 
+/** Z6 — the price and cut Receive copies pre-fills (and posts back as `shown*`). */
+export type RestockDefaults = {
+  price: number;
+  centerShareType: "FIXED" | "PERCENTAGE";
+  centerShareValue: number;
+  /** Inactive now: receiving copies makes it active again. */
+  inactive: boolean;
+};
+
 export function StockButton({
   workbookId,
   kind,
   onHand,
   disabled,
+  restock,
 }: {
   workbookId: string;
   kind: StockKind;
   onHand: number;
   disabled?: boolean;
+  /** RECEIVED only (Z6): the current price and cut. */
+  restock?: RestockDefaults;
 }) {
   const t = useTranslations("Workbooks.stockDialog");
   return (
@@ -376,7 +466,7 @@ export function StockButton({
           {t(`button.${kind}`)}
         </Button>
       )}
-      render={(dialog) => <StockDialog {...dialog} workbookId={workbookId} kind={kind} onHand={onHand} />}
+      render={(dialog) => <StockDialog {...dialog} workbookId={workbookId} kind={kind} onHand={onHand} restock={restock} />}
     />
   );
 }
@@ -387,14 +477,18 @@ function StockDialog({
   workbookId,
   kind,
   onHand,
+  restock,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workbookId: string;
   kind: StockKind;
   onHand: number;
+  restock?: RestockDefaults;
 }) {
   const t = useTranslations("Workbooks.stockDialog");
+  const tForm = useTranslations("Workbooks.form");
+  const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(restock?.centerShareType ?? "PERCENTAGE");
   const tToast = useTranslations("Workbooks.toasts");
   const errorText = useErrorText();
   const locale = useLocale();
@@ -428,6 +522,7 @@ function StockDialog({
       <input type="hidden" name="kind" value={kind} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        {restock?.inactive ? <FormMessage tone="info">{t("reactivates")}</FormMessage> : null}
         <Field id="stock-quantity" label={t("quantity")} error={errorText(fieldErrors?.quantity, state.errorValues)}>
           <Input id="stock-quantity" name="quantity" type="text" inputMode="numeric" dir="ltr" required autoComplete="off" autoFocus />
         </Field>
@@ -440,6 +535,65 @@ function StockDialog({
         >
           <Input id="stock-note" name="note" maxLength={WORKBOOK_NOTE_MAX} required={isAdjustment} autoComplete="off" />
         </Field>
+        {restock ? (
+          // Z6 (D-Z06 item 2) — restock at a price: pre-filled with the
+          // current price and cut; only a changed value is applied.
+          <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
+            <legend className="px-1 text-sm font-medium text-text-primary">{t("priceLegend")}</legend>
+            <input type="hidden" name="shownPrice" value={String(restock.price)} />
+            <input type="hidden" name="shownShareType" value={restock.centerShareType} />
+            <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
+            <p className="text-xs text-text-muted">{t("priceHint")}</p>
+            <FieldGrid>
+              <Field id="stock-price" label={tForm("price")} error={errorText(fieldErrors?.price)}>
+                <Input
+                  id="stock-price"
+                  name="price"
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  defaultValue={piastresToInputValue(restock.price)}
+                  required
+                  autoComplete="off"
+                />
+              </Field>
+              <Field
+                id="stock-shareValue"
+                label={cutType === "PERCENTAGE" ? tForm("cutPercent") : tForm("cutFixed")}
+                error={errorText(fieldErrors?.shareValue)}
+              >
+                <Input
+                  // A new cut type starts from the current value only when it is the current type.
+                  key={cutType}
+                  id="stock-shareValue"
+                  name="shareValue"
+                  type="text"
+                  inputMode="decimal"
+                  dir="ltr"
+                  defaultValue={
+                    cutType !== restock.centerShareType
+                      ? ""
+                      : cutType === "PERCENTAGE"
+                        ? String(restock.centerShareValue)
+                        : piastresToInputValue(restock.centerShareValue)
+                  }
+                  required
+                  autoComplete="off"
+                />
+              </Field>
+            </FieldGrid>
+            <Choice
+              label={tForm("cutType")}
+              name="centerShareType"
+              value={cutType}
+              onChange={setCutType}
+              options={[
+                { value: "PERCENTAGE", label: tForm("cutTypePercent") },
+                { value: "FIXED", label: tForm("cutTypeFixed") },
+              ]}
+            />
+          </fieldset>
+        ) : null}
       </div>
     </DialogShell>
   );
@@ -452,6 +606,8 @@ export function SellButton({
   title,
   unitPrice,
   onHand,
+  buyerRule,
+  className,
   methods,
   disabledReason,
 }: {
@@ -460,6 +616,9 @@ export function SellButton({
   /** Piastres per copy, as the page read it (posted back: a stale price is refused). */
   unitPrice: number;
   onHand: number;
+  /** Z6 — who may buy, and the class the warning names. */
+  buyerRule: WorkbookBuyerRuleValue;
+  className: string | null;
   methods: Option[];
   /** Why selling is off right now (inactive, nothing on hand), or null. */
   disabledReason: string | null;
@@ -477,7 +636,7 @@ export function SellButton({
         render={(dialog) => (
           <SellDialog
             {...dialog}
-            choices={[{ id: workbookId, title, unitPrice, onHand }]}
+            choices={[{ id: workbookId, title, unitPrice, onHand, buyerRule, className }]}
             methods={methods}
           />
         )}
@@ -487,8 +646,16 @@ export function SellButton({
   );
 }
 
-/** A workbook the Sell dialog can sell, with the price and stock the page read. */
-export type SellChoice = { id: string; title: string; unitPrice: number; onHand: number };
+/** A workbook the Sell dialog can sell, with the price, stock and buyer rule the page read. */
+export type SellChoice = {
+  id: string;
+  title: string;
+  unitPrice: number;
+  onHand: number;
+  buyerRule: WorkbookBuyerRuleValue;
+  /** The class the warning names (null: the workbook's sessions only). */
+  className: string | null;
+};
 
 /**
  * Y14 (D-Y14 item 3) — "Sell workbook" on a session page: buying without
@@ -543,10 +710,35 @@ function SellDialog({
   const title = chosen?.title ?? "";
   const unitPrice = chosen?.unitPrice ?? 0;
   const onHand = chosen?.onHand ?? 0;
+  const buyerRule = chosen?.buyerRule ?? "ANYONE";
   const [quantity, setQuantity] = useState("1");
-  const [buyerKind, setBuyerKind] = useState<"student" | "walkIn">("student");
+  const [buyerKindChoice, setBuyerKind] = useState<"student" | "walkIn">("student");
+  // Z6: "This class's students only" has no walk-in.
+  const buyerKind = buyerRule === "CLASS_ONLY" ? "student" : buyerKindChoice;
   const [student, setStudent] = useState<TypeAheadResult | null>(null);
+  const [anyway, setAnyway] = useState(false);
+  // Z6: whether the picked student is one of the class's (asked once per pick and workbook).
+  const [membership, setMembership] = useState<{ key: string; inClass: boolean | null } | null>(null);
+  const memberKey = student ? `${workbookId}:${student.id}` : null;
+  useEffect(() => {
+    if (!memberKey || !student || buyerRule === "ANYONE") return;
+    let live = true;
+    void checkWorkbookBuyerAction(workbookId, student.id).then((answer) => {
+      if (live) setMembership({ key: memberKey, inClass: answer });
+    });
+    return () => {
+      live = false;
+    };
+  }, [memberKey, student, workbookId, buyerRule]);
+  const studentInClass = buyerRule === "ANYONE" ? true : membership?.key === memberKey ? membership.inClass : null;
   const [state, dispatch, pending] = useGuardedActionState(sellWorkbookAction, IDLE_WORKBOOK_STATE);
+  const klass = chosen?.className ?? t("thisWorkbooksClass");
+  // Outside the class: a walk-in, or a picked student who isn't the class's.
+  const outside =
+    buyerRule !== "ANYONE" &&
+    (buyerKind === "walkIn" || (student !== null && studentInClass === false) || state.error === "notClassStudent");
+  const blocked = outside && buyerRule === "CLASS_ONLY";
+  const needsTick = outside && buyerRule === "CLASS_WARN";
   useActionFeedback(state, { success: tToast("sold") });
   const { clientErrors, check } = useClientValidation(workbookSaleSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
@@ -581,12 +773,14 @@ function SellDialog({
       cancelLabel={t("cancel")}
       submitLabel={total !== null ? t("confirm", { total: formatMoney(total, locale) }) : t("confirmPlain")}
       submitPending={pending}
+      submitDisabled={blocked || (needsTick && !anyway)}
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
       <input type="hidden" name="studentProfileId" value={buyerKind === "student" ? (student?.id ?? "") : ""} />
+      {needsTick && anyway ? <input type="hidden" name="outsideBuyerConfirmed" value="on" /> : null}
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
@@ -597,7 +791,10 @@ function SellDialog({
             <Select
               id="sell-workbook"
               value={workbookId}
-              onValueChange={setSelectedId}
+              onValueChange={(value) => {
+                setSelectedId(value);
+                setAnyway(false);
+              }}
               options={choices.map((choice) => ({
                 value: choice.id,
                 label: t("workbookOption", { title: choice.title, price: formatMoney(choice.unitPrice, locale) }),
@@ -634,11 +831,16 @@ function SellDialog({
           label={t("buyer")}
           name="buyerKind"
           value={buyerKind}
-          onChange={setBuyerKind}
+          onChange={(value) => {
+            setBuyerKind(value);
+            setAnyway(false);
+          }}
           options={[
             { value: "student", label: t("buyerStudent"), icon: <UserRound className="size-4" aria-hidden /> },
-            { value: "walkIn", label: t("buyerWalkIn") },
+            // Z6 (D-Z06 item 4): no walk-in for "This class's students only".
+            ...(buyerRule === "CLASS_ONLY" ? [] : [{ value: "walkIn" as const, label: t("buyerWalkIn") }]),
           ]}
+          hint={buyerRule === "CLASS_ONLY" ? t("classOnlyHint", { class: klass }) : undefined}
         />
 
         {buyerKind === "student" ? (
@@ -652,7 +854,15 @@ function SellDialog({
                   </span>
                 ) : null}
               </span>
-              <Button type="button" variant="ghost" className="h-11 px-3 md:h-10" onClick={() => setStudent(null)}>
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-11 px-3 md:h-10"
+                onClick={() => {
+                  setStudent(null);
+                  setAnyway(false);
+                }}
+              >
                 <X className="size-4" aria-hidden />
                 {t("changeStudent")}
               </Button>
@@ -670,6 +880,18 @@ function SellDialog({
             <Input id="sell-buyerName" name="buyerName" maxLength={WORKBOOK_BUYER_NAME_MAX} autoComplete="off" />
           </Field>
         )}
+
+        {/* Z6 (D-Z06 item 4) — a buyer outside the class. */}
+        {blocked ? <FormMessage>{t("notForThisBuyer", { class: klass })}</FormMessage> : null}
+        {needsTick ? (
+          <div className="flex flex-col gap-1 rounded-lg border border-warning/50 bg-warning-bg px-3 py-2">
+            <p className="text-sm font-medium text-warning-fg">{t("notClassStudent", { class: klass })}</p>
+            <label htmlFor="sell-anyway" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-primary md:min-h-10">
+              <Checkbox id="sell-anyway" checked={anyway} onCheckedChange={(next) => setAnyway(Boolean(next))} />
+              {t("sellAnyway")}
+            </label>
+          </div>
+        ) : null}
       </div>
     </DialogShell>
   );
@@ -840,12 +1062,18 @@ export function PayTeacherButton({
   owed: number;
 }) {
   const t = useTranslations("Workbooks.pay");
+  // Z6 (D-Z06 item 5): the Settlement section's one button — the payout of
+  // what is owed when something is, otherwise an advance.
   return (
     <DialogLauncher
       button={(open) => (
-        <Button variant="outline" className="h-11 w-full px-4 sm:w-auto md:h-10" onClick={open}>
+        <Button
+          variant={owed > 0 ? "default" : "outline"}
+          className="h-11 w-full px-4 sm:w-auto md:h-10"
+          onClick={open}
+        >
           <HandCoins className="size-4" aria-hidden />
-          {t("button")}
+          {owed > 0 ? t("buttonOwed") : t("buttonAdvance")}
         </Button>
       )}
       render={(dialog) => <PayTeacherDialog {...dialog} workbookId={workbookId} teacherName={teacherName} owed={owed} />}
@@ -932,6 +1160,91 @@ function PayTeacherDialog({
         <Field id="pay-note" label={t("note")} optional error={errorText(fieldErrors?.note)}>
           <Input id="pay-note" name="note" maxLength={WORKBOOK_NOTE_MAX} autoComplete="off" />
         </Field>
+      </div>
+    </DialogShell>
+  );
+}
+
+// ── Delete (Z6, D-Z06 item 6) ──────────────────────────────────────────────
+
+/**
+ * Delete a workbook — offered only when nothing is on hand and the teacher is
+ * exactly settled (the page decides; the server re-checks under the lock).
+ * A soft delete: the confirmation says the sales and payments stay on record
+ * and in the figures. After it, the list.
+ */
+export function DeleteWorkbookButton({ workbookId, title }: { workbookId: string; title: string }) {
+  const t = useTranslations("Workbooks.delete");
+  return (
+    <DialogLauncher
+      button={(open) => (
+        <Button variant="outline" className="h-11 w-full px-4 text-danger-fg sm:w-auto md:h-10" onClick={open}>
+          <Trash2 className="size-4" aria-hidden />
+          {t("button")}
+        </Button>
+      )}
+      render={(dialog) => <DeleteWorkbookDialog {...dialog} workbookId={workbookId} title={title} />}
+    />
+  );
+}
+
+function DeleteWorkbookDialog({
+  open,
+  onOpenChange,
+  workbookId,
+  title,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  workbookId: string;
+  title: string;
+}) {
+  const t = useTranslations("Workbooks.delete");
+  const tToast = useTranslations("Workbooks.toasts");
+  const errorText = useErrorText();
+  const locale = useLocale();
+  const router = useRouter();
+  const [state, dispatch, pending] = useGuardedActionState(
+    async (previous: WorkbookActionState, formData: FormData) => {
+      const next = await deleteWorkbookAction(previous, formData);
+      if (next.status === "deleted") {
+        onOpenChange(false);
+        router.replace(ROUTES.centerWorkbooks);
+      }
+      return next;
+    },
+    IDLE_WORKBOOK_STATE,
+  );
+  useActionFeedback(state, { success: tToast("deleted") });
+
+  return (
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      size="narrow"
+      title={t("title", { title })}
+      description={t("description")}
+      formProps={{
+        onSubmit: (event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          startTransition(() => dispatch(formData));
+        },
+        noValidate: true,
+      }}
+      cancelLabel={t("cancel")}
+      submitLabel={t("confirm")}
+      submitVariant="destructive"
+      submitPending={pending}
+    >
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="workbookId" value={workbookId} />
+      <div className="flex flex-col gap-3">
+        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
+        <ul className="flex list-disc flex-col gap-1 ps-5 text-sm text-text-secondary">
+          <li>{t("keeps")}</li>
+          <li>{t("leaves")}</li>
+        </ul>
       </div>
     </DialogShell>
   );

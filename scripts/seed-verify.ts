@@ -1233,7 +1233,7 @@ async function main() {
   }
 
   // ── Y13/Y14 ───────────────────────────────────────────────────────────────
-  console.log("  Y13/Y14 — workbooks, and workbooks at check-in");
+  console.log("  Y13/Y14/Z6 — workbooks, workbooks at check-in, stock, buyers and delete");
   {
     // ── Y13 (D-Y13): Downtown's workbooks ─────────────────────────────────
     // Hand-written from prisma/seed.ts `seedWorkbooks`: Mona's FIXED-cut book
@@ -1241,7 +1241,10 @@ async function main() {
     // (26 on hand).
     const seededBooks = await prisma.workbook.findMany({
       where: { center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
-      select: { id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true, classGroupId: true },
+      select: {
+        id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true,
+        classGroupId: true, active: true, buyerRule: true, deletedAt: true,
+      },
     });
     const bookTeacherMona = byEmail.get(mail("teacher.downtown"));
     const bookTeacherHesham = byEmail.get(mail("teacher.shared"));
@@ -1250,8 +1253,8 @@ async function main() {
       { title: "Algebra problem book", teacher: bookTeacherHesham, cut: "PERCENTAGE", cutValue: 25, price: 8_000, withClass: false, onHand: 26, sold: 4, position: -30_000 },
     ] as const;
     check(
-      "Three seeded workbooks, all at Downtown (the two above and the Exam-week booklet)",
-      seededBooks.length === 3 && (await prisma.workbook.count({ where: seedCenterWhere })) === 3,
+      "Five seeded workbooks, all at Downtown (the two above, the Exam-week booklet, and Z6's class-only and sold-out ones)",
+      seededBooks.length === 5 && (await prisma.workbook.count({ where: seedCenterWhere })) === 5,
       seededBooks.map((row) => row.title).join(", "),
     );
     for (const expected of expectedBooks) {
@@ -1381,6 +1384,72 @@ async function main() {
       const attachAudits = await prisma.auditLog.count({ where: { action: "session.workbook.attach", entityId: { in: links.map((link) => link.id) } } });
       check("Each seeded attach wrote its session.workbook.attach audit row", attachAudits === links.length, `${attachAudits}/${links.length}`);
     }
+
+    // ── Z6 (D-Z06): stock at creation, class only, sold out and settled ────
+    // Hand-written from prisma/seed.ts `seedZ6Workbooks`: Mona's "Physics past
+    // papers (class only)" (EGP 60, 20%, on her class, This class's students
+    // only): created with 15 copies, 2 sold to a student of that class, 13 on
+    // hand. Mona's "Chemistry summary sheets (sold out)" (EGP 30, FIXED EGP 5,
+    // no class): created with 4, 3 sold, 1 returned — 0 on hand, inactive —
+    // and a payout of EGP 75: settled, not deleted (Delete is offered).
+    const classOnly = seededBooks.find((row) => row.title === "Physics past papers (class only)");
+    if (!classOnly) {
+      check('Downtown: the workbook "Physics past papers (class only)" exists', false);
+    } else {
+      const figure = (await workbookFigures(prisma, classOnly.centerId, [classOnly.id])).get(classOnly.id);
+      const received = await prisma.workbookStockMovement.findMany({ where: { workbookId: classOnly.id, kind: "RECEIVED" }, select: { quantity: true, unitPrice: true } });
+      check(
+        'Downtown: "Physics past papers (class only)" — teacher.downtown\'s, on her class, EGP 60, a 20% cut, This class\'s students only, active',
+        classOnly.teacherId === bookTeacherMona?.id && classOnly.classGroupId !== null && classOnly.price === 6_000 &&
+          classOnly.centerShareType === "PERCENTAGE" && classOnly.centerShareValue === 20 && classOnly.buyerRule === "CLASS_ONLY" &&
+          classOnly.active && classOnly.deletedAt === null,
+      );
+      check(
+        'Downtown: "Physics past papers (class only)" — created with 15 copies (one RECEIVED at EGP 60), 2 sold, 13 on hand',
+        received.length === 1 && received[0].quantity === 15 && received[0].unitPrice === 6_000 && figure?.sold === 2 && figure?.onHand === 13,
+        JSON.stringify(figure),
+      );
+      check(
+        'Downtown: every sale of "Physics past papers (class only)" is to a student enrolled in its class',
+        (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w WHERE w."workbookId" = '${classOnly.id}' AND NOT w."voided"
+          AND (w."studentProfileId" IS NULL OR NOT EXISTS (SELECT 1 FROM "Enrollment" e WHERE e."studentProfileId" = w."studentProfileId"
+            AND e."classGroupId" = '${classOnly.classGroupId}' AND e."status" = 'ACTIVE'))`)) === 0,
+      );
+    }
+    const soldOut = seededBooks.find((row) => row.title === "Chemistry summary sheets (sold out)");
+    if (!soldOut) {
+      check('Downtown: the workbook "Chemistry summary sheets (sold out)" exists', false);
+    } else {
+      const figure = (await workbookFigures(prisma, soldOut.centerId, [soldOut.id])).get(soldOut.id);
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — teacher.downtown\'s, no class, EGP 30, a FIXED cut of EGP 5, Anyone',
+        soldOut.teacherId === bookTeacherMona?.id && soldOut.classGroupId === null && soldOut.price === 3_000 &&
+          soldOut.centerShareType === "FIXED" && soldOut.centerShareValue === 500 && soldOut.buyerRule === "ANYONE",
+      );
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — 4 received, 3 sold, 1 returned: 0 on hand and inactive (Out of stock), not deleted',
+        figure?.received === 4 && figure?.sold === 3 && figure?.returned === 1 && figure?.onHand === 0 && !soldOut.active && soldOut.deletedAt === null,
+        JSON.stringify(figure),
+      );
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — one payout of EGP 75: the teacher is settled (position 0), so Delete is offered',
+        figure?.payouts === 7_500 && figure?.advances === 0 && figure?.position === 0,
+        JSON.stringify(figure),
+      );
+    }
+    check(
+      "Z6: every seeded RECEIVED movement records the price in force, and no other kind carries one",
+      (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookStockMovement" m WHERE ${seedCenter("m")}
+        AND (("kind" = 'RECEIVED' AND "unitPrice" IS NULL) OR ("kind" <> 'RECEIVED' AND "unitPrice" IS NOT NULL))`)) === 0,
+    );
+    check(
+      "Z6: no seeded workbook is deleted, and every workbook with copies on hand is active",
+      seededBooks.every((row) => row.deletedAt === null) &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND NOT b."active" AND
+          COALESCE((SELECT SUM(CASE WHEN m."kind" = 'RECEIVED' THEN m."quantity" ELSE -m."quantity" END) FROM "WorkbookStockMovement" m WHERE m."workbookId" = b."id"), 0)
+          - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0) > 0`)) === 0,
+    );
+
     check(
       "Every session link and every session-linked sale stays on its own branch (SessionWorkbook, WorkbookSale.sessionId)",
       (await count(`SELECT COUNT(*)::int AS n FROM "SessionWorkbook" l

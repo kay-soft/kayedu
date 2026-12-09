@@ -327,7 +327,7 @@ export default async function SessionDetailPage({
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
-    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered) : [];
+    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered, locale) : [];
   // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
   // session" (`session.discount`, while the session can still take payments),
   // and the discount line of every payment form here. A free session has none.
@@ -666,13 +666,15 @@ export default async function SessionDetailPage({
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
                 <SessionWorkbooksCard
                   sessionId={session.id}
-                  offered={offered.map(({ id, title, price, onHand, active, source }) => ({
+                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup }) => ({
                     id,
                     title,
                     price,
                     onHand,
                     active,
                     source,
+                    buyerRule,
+                    className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
                   }))}
                   attachable={branchWorkbooks
                     .filter((workbook) => !offered.some((row) => row.id === workbook.id))

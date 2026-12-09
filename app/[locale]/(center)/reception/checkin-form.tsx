@@ -233,6 +233,8 @@ export function CheckInForm({
               key={selected.sessionId}
               offers={selected.workbooks}
               idPrefix={`desk-${selected.sessionId}`}
+              buyerId={studentProfileId}
+              joiningClass={showChoice && joinAs === "enrol"}
             />
           </div>
         ) : null}

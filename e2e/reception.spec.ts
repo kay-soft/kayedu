@@ -13,6 +13,8 @@ import { choose, field, openDialog } from "./support/ui";
  * enrolling a student of another grade stops at the grade warning step first.
  * Y14: a workbook attached to a one-off is bought at check-in in the same
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
+ * Z6: a workbook created with copies, restocked at a new price, sold out
+ * (Out of stock), settled, then deleted from its page.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -253,4 +255,53 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   // In the page itself: the sidebar's Workbooks item has the same words (a closed drawer below lg).
   await expect(manager.locator("main").getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
   await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
+});
+
+test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of stock), settle, then delete", async ({ as, appLocale, msg }) => {
+  // Z6 (D-Z06 items 1-3, 5-6) on the workbook pages; the buyer rules are
+  // check:workbooks' (section 11). A workbook of our own, so the run can sell
+  // it out and delete it.
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Z6 book`;
+
+  await manager.goto(`/${appLocale}/workbooks`);
+  await expectHealthy(manager, appLocale);
+  await manager.getByRole("button", { name: msg("Workbooks.add"), exact: true }).click();
+  const create = manager.getByRole("dialog");
+  await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
+  await create.getByLabel(field(msg("Workbooks.form.price"))).fill("10");
+  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  await create.getByLabel(field(msg("Workbooks.form.initialCopies"))).fill("2");
+  await create.getByRole("button", { name: msg("Workbooks.form.create"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.toasts.created"), { exact: true }).first()).toBeVisible();
+
+  // Its page: 2 on hand from the start; receive 1 more at a new price.
+  await manager.getByRole("link", { name: title }).first().click();
+  await expect(manager.getByRole("heading", { name: title })).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.stockDialog.button.RECEIVED"), exact: true }).click();
+  const receive = manager.getByRole("dialog");
+  await receive.getByLabel(field(msg("Workbooks.stockDialog.quantity"))).fill("1");
+  await receive.getByLabel(field(msg("Workbooks.form.price"))).fill("12");
+  await receive.getByRole("button", { name: msg("Workbooks.stockDialog.confirm.RECEIVED"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Workbooks.stock.atPrice")).first()).toBeVisible();
+
+  // Sell all three to a walk-in: the workbook reads Out of stock.
+  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
+  const sell = manager.getByRole("dialog");
+  await sell.getByLabel(field(msg("Workbooks.sell.quantity"))).fill("3");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
+  await expect(manager.getByText(msg("Workbooks.sell.doneTitle"), { exact: true })).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.outOfStock"), { exact: true }).first()).toBeVisible();
+
+  // Settlement: pay what's owed (pre-filled), then Delete is offered.
+  await expect(manager.getByText(msg("Workbooks.settlement.title"), { exact: true }).first()).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.pay.buttonOwed"), exact: true }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.pay.confirm"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.position.settled"), { exact: true }).first()).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.delete.button"), exact: true }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.delete.confirm"), exact: true }).click();
+  await manager.waitForURL(new RegExp(`/${appLocale}/workbooks$`));
+  await expect(manager.getByRole("link", { name: title })).toHaveCount(0);
 });

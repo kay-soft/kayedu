@@ -567,7 +567,11 @@ function AttendeeRow({
             <PaymentMethodSelector methods={paymentMethods} />
             {discount ? <PaymentDiscountControl setup={discount} /> : null}
             {workbookOffers.length > 0 ? (
-              <WorkbookPurchaseRows offers={workbookOffers} idPrefix={`roster-${row.studentProfileId}`} />
+              <WorkbookPurchaseRows
+                offers={workbookOffers}
+                idPrefix={`roster-${row.studentProfileId}`}
+                buyerId={row.studentProfileId}
+              />
             ) : null}
             {/* Recording the payment is the row's next step: the primary. */}
             <SubmitButton className="w-full sm:w-auto sm:self-start">

@@ -663,7 +663,16 @@
     },
     "clearFilters": "Clear filters",
     "noFilterMatches": "No teachers match these filters.",
-    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher."
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher.",
+    "workbooks": {
+      "title": "Workbooks",
+      "period": "{range} · owed is as of now",
+      "copies": "Copies sold",
+      "earned": "Earned",
+      "paid": "Paid to the teacher",
+      "owedNow": "Position now",
+      "open": "See their workbooks"
+    }
   },
   "Students": {
     "title": "Students",
@@ -1528,7 +1537,9 @@
         "tooMany": "Tick at most 10 workbooks at once.",
         "outOfStock": "That workbook is out of stock.",
         "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
-        "methodRequired": "Choose a payment method to sell a workbook."
+        "methodRequired": "Choose a payment method to sell a workbook.",
+        "notForThisBuyer": "A ticked workbook is for its class's students only. Untick it to continue. Nothing was recorded.",
+        "notClassStudent": "A ticked workbook is for its class's students. Tick “Sell anyway” under it, or untick it. Nothing was recorded."
       },
       "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
@@ -2861,6 +2872,12 @@
       "collected": "Your share {amount}",
       "refunded": "Refunded {amount}",
       "empty": "No payments in this period."
+    },
+    "workbooks": {
+      "title": "Workbooks",
+      "open": "Open",
+      "line": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · earned {earned} · paid {paid}",
+      "now": "Now:"
     }
   },
   "TeacherSessions": {
@@ -4323,7 +4340,10 @@
       "BRANCH": "Branch",
       "TEACHER": "Teacher",
       "SPLIT": "Split",
-      "AMOUNT": "Amount"
+      "AMOUNT": "Amount",
+      "ANYONE": "Anyone",
+      "CLASS_WARN": "Class students (warn)",
+      "CLASS_ONLY": "Class students only"
     },
     "actions": {
       "payment": {
@@ -4485,7 +4505,8 @@
         },
         "teacher": {
           "pay": "Workbook teacher paid"
-        }
+        },
+        "delete": "Workbook deleted"
       },
       "room": {
         "create": "Room added",
@@ -4515,7 +4536,8 @@
       "discountCenterPartSnapshot": "Branch's part",
       "discountTeacherPartSnapshot": "Teacher's part",
       "capacity": "Capacity",
-      "discountSplitKind": "Split entered as"
+      "discountSplitKind": "Split entered as",
+      "buyerRule": "Who can buy"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -6533,7 +6555,8 @@
       "price": "Price per copy",
       "cut": "Branch cut",
       "status": "Status",
-      "created": "Added"
+      "created": "Added",
+      "buyerRule": "Who can buy"
     },
     "stock": {
       "title": "Stock",
@@ -6544,7 +6567,8 @@
         "RECEIVED": "Received",
         "RETURNED": "Returned",
         "ADJUSTMENT": "Adjusted"
-      }
+      },
+      "atPrice": "at {price} a copy"
     },
     "stockDialog": {
       "button": {
@@ -6571,7 +6595,10 @@
       "quantity": "Copies",
       "reason": "Reason",
       "reasonHint": "Lost, damaged… It stays on the record.",
-      "note": "Note"
+      "note": "Note",
+      "priceLegend": "Price from now on",
+      "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs.",
+      "reactivates": "This workbook is inactive. Receiving copies makes it active again."
     },
     "sell": {
       "button": "Sell",
@@ -6601,7 +6628,12 @@
       "done": "Done",
       "titleSession": "Sell a workbook",
       "workbook": "Workbook",
-      "workbookOption": "{title} · {price}"
+      "workbookOption": "{title} · {price}",
+      "thisWorkbooksClass": "this workbook's class",
+      "classOnlyHint": "Only students of {class} can buy it.",
+      "notClassStudent": "Not a student of {class}.",
+      "notForThisBuyer": "Not a student of {class}: this workbook is for its students only.",
+      "sellAnyway": "Sell anyway"
     },
     "sales": {
       "title": "Sales",
@@ -6646,7 +6678,9 @@
       "kindPayoutHint": "For copies sold, up to what is owed.",
       "kindAdvanceHint": "Paid before copies sell. Nothing recovers it automatically.",
       "amount": "Amount (EGP)",
-      "note": "Note"
+      "note": "Note",
+      "buttonOwed": "Pay the teacher what's owed",
+      "buttonAdvance": "Pay an advance"
     },
     "position": {
       "owed": "Owed {amount}",
@@ -6662,7 +6696,7 @@
     "form": {
       "addTitle": "New workbook",
       "editTitle": "Edit workbook",
-      "addDescription": "A teacher's workbook the branch will keep and sell. Receive the copies after adding it.",
+      "addDescription": "A teacher's workbook the branch will keep and sell. Enter the copies received now, or receive them later.",
       "editDescription": "A new price or cut applies to later sales only. Every recorded sale keeps its own.",
       "cancel": "Cancel",
       "save": "Save",
@@ -6684,7 +6718,21 @@
       "cutTypeFixed": "Fixed per copy",
       "cutTypeHint": "The same rule as a class's cut, applied to each copy.",
       "active": "Active",
-      "activeHint": "An inactive workbook takes no new copies or sales."
+      "activeHint": "An inactive workbook takes no sales. It goes inactive on its own when its last copy leaves, and receiving copies makes it active again.",
+      "initialCopies": "Copies received now",
+      "initialCopiesHint": "Leave it empty to receive copies later.",
+      "buyerRule": "Who can buy",
+      "buyerRules": {
+        "ANYONE": "Anyone",
+        "CLASS_WARN": "This class's students",
+        "CLASS_ONLY": "This class's students only"
+      },
+      "buyerRuleHints": {
+        "ANYONE": "Any student of the branch, or a walk-in.",
+        "CLASS_WARN": "Students of the class (or of a session it's attached to). Selling to anyone else shows a warning and needs a tick.",
+        "CLASS_ONLY": "Students of the class (or of a session it's attached to) only. No walk-ins."
+      },
+      "buyerRuleNeedsClass": "Pick a class to limit who can buy."
     },
     "toasts": {
       "created": "Workbook added",
@@ -6696,7 +6744,8 @@
       },
       "sold": "Sale recorded",
       "voided": "Sale voided",
-      "paid": "Payment recorded"
+      "paid": "Payment recorded",
+      "deleted": "Workbook deleted"
     },
     "receipt": {
       "title": "Workbook receipt",
@@ -6744,7 +6793,7 @@
       "invalidQuantity": "Enter a whole number of copies, at least 1.",
       "reasonRequired": "Say why copies are adjusted (lost, damaged…).",
       "notEnoughStock": "Only {onHand} on hand.",
-      "inactive": "This workbook is inactive. Make it active to receive or sell copies.",
+      "inactive": "This workbook is inactive. Receive copies, or make it active, to sell it.",
       "invalidMethod": "Choose an active payment method.",
       "methodRequired": "Choose a payment method.",
       "studentNotFound": "That student isn't at this branch.",
@@ -6765,7 +6814,14 @@
       "alreadyOffered": "This session already offers that workbook.",
       "notAttached": "That workbook isn't attached to this session.",
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
-      "supportReadOnlyMoney": "Money is read-only in support mode."
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "notForThisBuyer": "This workbook is for its class's students only.",
+      "notClassStudent": "This buyer isn't one of the class's students. Tick “Sell anyway” to sell to them.",
+      "buyerRuleNeedsClass": "Limiting who can buy needs a class (or a session it's attached to). Set Who can buy to Anyone first.",
+      "invalidBuyerRule": "Choose who can buy.",
+      "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
+      "notSettled": "Settle with the teacher first: their position must be exactly zero.",
+      "workbookDeleted": "This workbook was deleted: its sales stay as they are."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -6781,7 +6837,11 @@
       "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
       "badge": "Workbook",
       "badgeLabel": "Bought here: {titles}",
-      "rosterLine": "{title} × {quantity} · {amount}"
+      "rosterLine": "{title} × {quantity} · {amount}",
+      "onlyClass": "Only for students of {class}",
+      "notClassStudent": "Not a student of {class}.",
+      "sellAnyway": "Sell anyway",
+      "thisWorkbooksClass": "this workbook's class"
     },
     "sessionCard": {
       "sell": "Sell workbook",
@@ -6798,7 +6858,36 @@
       "attachHint": "For a one-time or revision session. The class's own workbooks are offered already.",
       "attached": "Workbook attached to this session.",
       "detached": "Workbook removed from this session.",
-      "remove": "Remove"
+      "remove": "Remove",
+      "outOfStock": "Out of stock",
+      "rule": {
+        "CLASS_WARN": "Class students",
+        "CLASS_ONLY": "Class only"
+      }
+    },
+    "outOfStock": "Out of stock",
+    "buyerRule": {
+      "ANYONE": "Anyone",
+      "CLASS_WARN": "Students of {class} (others with a warning)",
+      "CLASS_ONLY": "Students of {class} only"
+    },
+    "buyerRuleShort": {
+      "CLASS_WARN": "Class students",
+      "CLASS_ONLY": "Class only"
+    },
+    "settlement": {
+      "title": "Settlement",
+      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now."
+    },
+    "delete": {
+      "offer": "Nothing on hand and the teacher is settled: this workbook can be deleted.",
+      "button": "Delete workbook",
+      "title": "Delete “{title}”?",
+      "description": "It leaves the workbook list and every picker. This can't be undone here.",
+      "keeps": "Its sales, stock and teacher payments stay on record, and Analytics keeps counting them.",
+      "leaves": "Its sales can no longer be voided.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
     }
   },
   "Revisions": {

@@ -902,23 +902,27 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * window (rule 9): stock movements by `recordedAt`, sales by `soldAt`.
      * Teacher payments are payout records and share the settlement
      * carve-out (docs/01 §7), so they are never windowed.
+     *
+     * Z6 (D-Z06 item 6): a soft-deleted workbook leaves every list, picker
+     * and page here (`deletedAt: null`); its sales, movements and payments
+     * are still read by their own helpers and by analytics.
      */
     workbooks: {
       list: (where?: Prisma.WorkbookWhereInput) =>
         prisma.workbook.findMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, deletedAt: null }),
           orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }],
           include: { classGroup: sessionLabelSelect(centerId).classGroup },
         }),
 
       findById: (id: string) =>
         prisma.workbook.findFirst({
-          where: scopedWhere(centerId, { id }),
+          where: scopedWhere(centerId, { id, deletedAt: null }),
           include: { classGroup: sessionLabelSelect(centerId).classGroup },
         }),
 
       count: (where?: Prisma.WorkbookWhereInput) =>
-        prisma.workbook.count({ where: scopedWhere(centerId, where) }),
+        prisma.workbook.count({ where: scopedWhere(centerId, { ...where, deletedAt: null }) }),
     },
 
     workbookStockMovements: {

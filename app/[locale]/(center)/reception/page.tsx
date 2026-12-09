@@ -317,7 +317,7 @@ export default async function ReceptionPage({
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 discount={discountSetup(attending)}
-                workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id)) : undefined}
+                workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id), locale) : undefined}
               />
               <RecentCheckIns
                 sessionId={attending.id}
@@ -382,7 +382,7 @@ export default async function ReceptionPage({
                       // Y16: a revision offers no "Enrol in the class".
                       hasClass: card.kind !== "oneOff" && !card.revision,
                       discount: discountSetup(card),
-                      workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id)) : undefined,
+                      workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id), locale) : undefined,
                     }))}
                     canEnrol={ctxCan(ctx, "class.manage")}
                     preselectSessionId={studentSessions.preselectId}

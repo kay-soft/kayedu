@@ -14,7 +14,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKBOOK_STATE } from "@/lib/validation/workbooks";
+import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue } from "@/lib/validation/workbooks";
 
 export type SessionWorkbookRow = {
   id: string;
@@ -24,6 +24,9 @@ export type SessionWorkbookRow = {
   active: boolean;
   /** `class`: the class's own; `session`: attached to this session only. */
   source: "class" | "session";
+  /** Z6 — who may buy, and the class the Sell dialog's warning names. */
+  buyerRule: WorkbookBuyerRuleValue;
+  className: string | null;
 };
 
 /**
@@ -36,6 +39,9 @@ export type SessionWorkbookRow = {
  * to the session. Every action re-checks its permission and the session on
  * the server; while the session is closed, cancelled or moved the card is a
  * read-only list.
+ *
+ * Z6 (D-Z06): a workbook that ran out shows **Out of stock** (it went
+ * inactive at 0), and one limited to its class shows the rule.
  */
 export function SessionWorkbooksCard({
   sessionId,
@@ -60,7 +66,14 @@ export function SessionWorkbooksCard({
   const locale = useLocale();
   const choices = offered
     .filter((workbook) => workbook.active && workbook.onHand > 0)
-    .map((workbook) => ({ id: workbook.id, title: workbook.title, unitPrice: workbook.price, onHand: workbook.onHand }));
+    .map((workbook) => ({
+      id: workbook.id,
+      title: workbook.title,
+      unitPrice: workbook.price,
+      onHand: workbook.onHand,
+      buyerRule: workbook.buyerRule,
+      className: workbook.className,
+    }));
 
   return (
     <div className="flex flex-col gap-3">
@@ -95,7 +108,16 @@ export function SessionWorkbooksCard({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="neutral">{workbook.source === "class" ? t("fromClass") : t("thisSession")}</Badge>
-                {!workbook.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                {workbook.buyerRule !== "ANYONE" ? (
+                  <Badge variant="neutral">{t(`rule.${workbook.buyerRule}`)}</Badge>
+                ) : null}
+                {!workbook.active ? (
+                  workbook.onHand < 1 ? (
+                    <Badge variant="danger">{t("outOfStock")}</Badge>
+                  ) : (
+                    <Badge variant="neutral">{t("inactive")}</Badge>
+                  )
+                ) : null}
                 {canManage && workbook.source === "session" ? (
                   <DetachButton sessionId={sessionId} workbookId={workbook.id} title={workbook.title} />
                 ) : null}

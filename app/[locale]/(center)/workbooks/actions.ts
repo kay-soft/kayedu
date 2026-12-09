@@ -13,10 +13,12 @@ import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
-import { parseActionArgs, searchArgs } from "@/lib/validation/action-args";
+import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import {
   createWorkbook,
+  deleteWorkbook,
+  isClassBuyer,
   payWorkbookTeacher,
   recordStockMovement,
   sellWorkbook,
@@ -33,6 +35,7 @@ import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
   sessionWorkbookLinkSchema,
   workbookCreateSchema,
+  workbookDeleteSchema,
   workbookSaleSchema,
   workbookSaleVoidSchema,
   workbookStockSchema,
@@ -49,7 +52,8 @@ import {
  * row → revalidate.
  *
  * - `workbook.manage`: create, edit, stock in/out, pay the teacher; Y14:
- *   attach a workbook to one session, or detach it.
+ *   attach a workbook to one session, or detach it; Z6 (D-Z06): delete a
+ *   settled workbook with nothing on hand (a soft delete — no new action).
  * - `workbook.sell`: a sale and its void; Y14: "Sell workbook" on a session
  *   page (the sale carries the session, through lib/db/session-workbooks.ts).
  *
@@ -90,6 +94,9 @@ const CONFIG_FIELD: Record<string, string> = {
   invalidPercent: "shareValue",
   invalidAmount: "shareValue",
   fixedAbovePrice: "shareValue",
+  // Z6 (D-Z06)
+  invalidQuantity: "initialCopies",
+  buyerRuleNeedsClass: "buyerRule",
 };
 
 function configRefusal(error: string): WorkbookActionState {
@@ -141,10 +148,18 @@ export async function recordWorkbookStockAction(
   if (!isContext(scope)) return scope;
   const parsed = workbookStockSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, quantity, note } = parsed.data;
+  const { locale, workbookId, kind, quantity, note, restock } = parsed.data;
 
   const result = await runInTransaction(prisma, (tx) =>
-    recordStockMovement(tx, { centerId: scope.center.id, workbookId, kind, quantity, note, actorUserId: scope.user.id }),
+    recordStockMovement(tx, {
+      centerId: scope.center.id,
+      workbookId,
+      kind,
+      quantity,
+      note,
+      restock,
+      actorUserId: scope.user.id,
+    }),
   );
   if (!result.ok) {
     if (result.error === "notEnoughStock") {
@@ -152,6 +167,10 @@ export async function recordWorkbookStockAction(
     }
     if (result.error === "reasonRequired") return { fieldErrors: { note: "reasonRequired" } };
     if (result.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
+    if (result.error === "invalidPrice") return { fieldErrors: { price: "invalidPrice" } };
+    if (result.error === "invalidPercent" || result.error === "invalidAmount" || result.error === "fixedAbovePrice") {
+      return { fieldErrors: { shareValue: result.error } };
+    }
     return { error: result.error };
   }
   revalidateWorkbooks(locale, workbookId);
@@ -167,8 +186,18 @@ export async function sellWorkbookAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, quantity, paymentMethodId, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId } =
-    parsed.data;
+  const {
+    locale,
+    workbookId,
+    quantity,
+    paymentMethodId,
+    buyerKind,
+    studentProfileId,
+    buyerName,
+    expectedUnitPrice,
+    sessionId,
+    outsideBuyerConfirmed,
+  } = parsed.data;
 
   if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId });
 
@@ -183,6 +212,7 @@ export async function sellWorkbookAction(
           ? { kind: "student", studentProfileId }
           : { kind: "walkIn", name: buyerName },
       expectedUnitPrice,
+      outsideBuyerConfirmed,
       actorUserId: scope.user.id,
     }),
   );
@@ -218,6 +248,7 @@ async function sellAtSession(
     buyerName: string | null;
     expectedUnitPrice: number;
     sessionId: string;
+    outsideBuyerConfirmed: boolean;
   },
 ): Promise<WorkbookActionState> {
   const centerId = scope.center.id;
@@ -235,7 +266,14 @@ async function sellAtSession(
       return sellSessionWorkbooksOrThrow(tx, {
         centerId,
         sessionId: input.sessionId,
-        purchases: [{ workbookId: input.workbookId, quantity: input.quantity, expectedUnitPrice: input.expectedUnitPrice }],
+        purchases: [
+          {
+            workbookId: input.workbookId,
+            quantity: input.quantity,
+            expectedUnitPrice: input.expectedUnitPrice,
+            outsideConfirmed: input.outsideBuyerConfirmed,
+          },
+        ],
         paymentMethodId: input.paymentMethodId,
         buyer: student ? { kind: "student", studentProfileId: student } : { kind: "walkIn", name: input.buyerName },
         sessionAttendeeId: attendee?.id ?? null,
@@ -335,6 +373,51 @@ export async function payWorkbookTeacherAction(
   }
   revalidateWorkbooks(locale, workbookId);
   return { status: "paid" };
+}
+
+/**
+ * Z6 (D-Z06 item 6) — deletes a workbook: offered only when nothing is on
+ * hand and the teacher's position is exactly settled; `deleteWorkbook`
+ * re-checks both under the workbook's lock. A soft delete (`deletedAt`),
+ * audited `workbook.delete`; the sales, movements and payments stay and
+ * keep counting. `workbook.manage` — no new action.
+ */
+export async function deleteWorkbookAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookDeleteSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    deleteWorkbook(tx, { centerId: scope.center.id, workbookId, actorUserId: scope.user.id }),
+  );
+  if (!result.ok) {
+    return { error: result.error, errorValues: { onHand: result.onHand ?? 0, owed: result.position ?? 0 } };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  return { status: "deleted", workbookId };
+}
+
+/**
+ * Z6 (D-Z06 item 4) — the Sell dialog asks, once a student is picked,
+ * whether they are one of the workbook's class's students, to warn (or
+ * block) before the sale. `workbook.sell`; the answer is a boolean only.
+ * The sale itself re-checks under the lock (`sellWorkbook`).
+ */
+export async function checkWorkbookBuyerAction(workbookId: string, studentProfileId: string): Promise<boolean | null> {
+  const args = parseActionArgs(workbookBuyerArgs, [workbookId, studentProfileId]);
+  if (!args) return null;
+  const scope = await actionScope("workbook.sell");
+  if (!isContext(scope)) return null;
+  const [bookId, profileId] = args;
+  const book = await scoped(scope).workbooks.findById(bookId);
+  if (!book) return null;
+  if (book.buyerRule === "ANYONE") return true;
+  return isClassBuyer(prisma, scope.center.id, book, profileId);
 }
 
 /**

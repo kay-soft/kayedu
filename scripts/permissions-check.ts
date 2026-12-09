@@ -697,6 +697,17 @@ function checkWorkbookPermissions() {
     !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "workbooks") &&
       withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "workbooks"),
   );
+  // Z6 (D-Z06): delete is a workbook.manage write — no new action; the Sell
+  // dialog's "one of the class's students?" lookup is workbook.sell's.
+  const workbookActions = readSource(join(ROOT, "app", "[locale]", "(center)", "workbooks", "actions.ts"));
+  const gateOf = (name: string) =>
+    workbookActions.slice(workbookActions.indexOf(`export async function ${name}(`)).match(/actionScope\("([^"]+)"\)/)?.[1];
+  check(
+    "Z6: deleting a workbook checks workbook.manage, the buyer lookup workbook.sell, and the catalogue gains no action (static)",
+    gateOf("deleteWorkbookAction") === "workbook.manage" &&
+      gateOf("checkWorkbookBuyerAction") === "workbook.sell" &&
+      !(PERMISSIONS as readonly string[]).some((action) => action === "workbook.delete" || action === "workbook.buyer"),
+  );
 }
 
 // ── 8. U5: no centre role holds any branch action (replaces F1's owner self-serve) ──

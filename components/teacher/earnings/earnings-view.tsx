@@ -9,9 +9,13 @@ import { PageSection } from "@/components/shared/page-section";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
+import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { TeacherWorkbookLine } from "@/lib/db/analytics";
 import type { EarningsSummary, SourceEarnings } from "@/lib/db/teacher-earnings";
+import { Link } from "@/lib/i18n/navigation";
+import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDayRange, formatMoney, formatNumber } from "@/lib/format";
 import { EARNINGS_PRESETS, earningsFilterValue, type EarningsPeriodChoice } from "@/lib/validation/earnings";
 
@@ -33,6 +37,10 @@ import { EARNINGS_PRESETS, earningsFilterValue, type EarningsPeriodChoice } from
  *   **Workspaces**: collected only, tagged Private; never in "not yet paid out".
  * - **By class** inside each source, stacked rows at every width (§6: no
  *   horizontal scroll), and **one small trend**: a list by week.
+ * - **Z6 (D-Z06 item 7) — the teacher's Workbooks line** in each branch card
+ *   where they have a workbook (`workbook.own.view`): copies sold, earned
+ *   and paid in the period, and owed now (a balance). Workbook money is never
+ *   in the attendance figures above it.
  */
 export async function EarningsView({
   audience,
@@ -43,6 +51,7 @@ export async function EarningsView({
   sources,
   summary,
   classLabels,
+  workbooks,
 }: {
   audience: "teacher" | "assistant";
   choice: EarningsPeriodChoice;
@@ -53,6 +62,8 @@ export async function EarningsView({
   summary: EarningsSummary;
   /** `${centerId}:${classGroupId}` → the class's name at that source. */
   classLabels: Record<string, string>;
+  /** Z6 — the teacher's workbook line per branch (centerId → line); the teacher's page only. */
+  workbooks?: Record<string, TeacherWorkbookLine>;
 }) {
   const [t, locale] = await Promise.all([getTranslations("Earnings"), getLocale()]);
   const money = (value: number) => formatMoney(value, locale);
@@ -103,6 +114,30 @@ export async function EarningsView({
         })}
       </ul>
     );
+
+  const workbookLine = (line: TeacherWorkbookLine | undefined) =>
+    line && line.any ? (
+      <div className="flex flex-col gap-1 rounded-lg bg-surface-subtle px-3 py-2">
+        <h4 className="flex items-center justify-between gap-2 text-xs font-medium text-text-secondary">
+          <span>{t("workbooks.title")}</span>
+          <Link href={ROUTES.teacherWorkbooks} className="min-h-11 content-center rounded-sm text-brand focus-ring hover:underline md:min-h-0">
+            {t("workbooks.open")}
+          </Link>
+        </h4>
+        <p className="text-sm text-text-primary">
+          {t("workbooks.line", {
+            copies: line.copies,
+            copiesLabel: count(line.copies),
+            earned: money(line.earned),
+            paid: money(line.paid),
+          })}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-text-secondary">{t("workbooks.now")}</span>
+          <WorkbookPositionBadge position={line.owed} perspective="teacher" />
+        </div>
+      </div>
+    ) : null;
 
   const moneyRow = (label: string, value: number, tone?: "muted") => (
     <div className="flex items-baseline justify-between gap-3">
@@ -208,6 +243,7 @@ export async function EarningsView({
                           {entry.settlement ? moneyRow(t("branches.paidOut"), entry.settlement.paidOut) : null}
                           {entry.settlement ? moneyRow(t("branches.notPaidOut"), entry.settlement.notPaidOut) : null}
                         </dl>
+                        {workbookLine(workbooks?.[entry.source.centerId])}
                         <div className="flex flex-col gap-2">
                           <h4 className="text-xs font-medium text-text-secondary">{t("classes.title")}</h4>
                           {classLine(entry)}

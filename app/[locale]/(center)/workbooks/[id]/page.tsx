@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { NotebookText, Printer } from "lucide-react";
 
 import {
+  DeleteWorkbookButton,
   PayTeacherButton,
   SellButton,
   StockButton,
@@ -26,7 +27,7 @@ import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
-import { workbookFiguresFor } from "@/lib/db/workbooks";
+import { attachedSessionCount, deleteBlocker, workbookFiguresFor } from "@/lib/db/workbooks";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
@@ -47,6 +48,13 @@ import { sessionDisplayName } from "@/lib/session-label";
  * window (rule 9), and the page says so when it hides older rows. Teacher
  * payments are payout records and are always listed (the settlement
  * carve-out).
+ *
+ * Z6 (D-Z06): a workbook that ran out reads **Out of stock** (inactive at 0);
+ * Receive copies is always offered (it makes the workbook active again) and
+ * takes a new price and cut; the details show who can buy; Teacher payments
+ * is **Settlement** — the position and "Pay the teacher what's owed"; and a
+ * workbook with nothing on hand and a settled teacher can be **deleted** (a
+ * soft delete — a deleted workbook's page is not found).
  */
 export default async function WorkbookPage({ params }: { params: Promise<{ id: string }> }) {
   const ctx = await getTenantContext("center");
@@ -61,7 +69,7 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
   const canManage = ctxCan(ctx, "workbook.manage");
   const canSell = ctxCan(ctx, "workbook.sell");
   const showProfit = ctxCan(ctx, "center.profit.view");
-  const [t, locale, figures, movements, sales, payments, methods] = await Promise.all([
+  const [t, locale, figures, movements, sales, payments, methods, attachedSessions] = await Promise.all([
     getTranslations("Workbooks"),
     getLocale(),
     workbookFiguresFor(prisma, ctx.center.id, book.id),
@@ -69,6 +77,7 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
     db.workbookSales.listForWorkbook(book.id),
     db.workbookTeacherPayments.listForWorkbook(book.id),
     canSell ? db.paymentMethods.listActive() : Promise.resolve([]),
+    canManage ? attachedSessionCount(prisma, ctx.center.id, book.id) : Promise.resolve(0),
   ]);
   const actorIds = new Set<string>([
     book.teacherId,
@@ -91,7 +100,11 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
   // Say so only when the list is actually missing older (or more) sales.
   const listedCopies = sales.filter((sale) => !sale.voided).reduce((sum, sale) => sum + sale.quantity, 0);
   const olderHidden = listedCopies < figures.sold;
-  const sellBlocked = !book.active ? t("sell.inactive") : figures.onHand < 1 ? t("sell.noStock") : null;
+  // Z6: out of stock first — a workbook that ran out is inactive too.
+  const outOfStock = !book.active && figures.onHand < 1;
+  const sellBlocked = figures.onHand < 1 ? t("sell.noStock") : !book.active ? t("sell.inactive") : null;
+  const statusLabel = book.active ? t("active") : outOfStock ? t("outOfStock") : t("inactive");
+  const canDelete = canManage && deleteBlocker(figures) === null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,7 +112,7 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
         title={book.title}
         description={[teacherName, klass ?? t("noClass")].join(" · ")}
         back={{ href: ROUTES.centerWorkbooks, label: t("back") }}
-        meta={!book.active ? <Badge variant="neutral">{t("inactive")}</Badge> : undefined}
+        meta={!book.active ? <Badge variant={outOfStock ? "danger" : "neutral"}>{statusLabel}</Badge> : undefined}
         action={
           canManage || canSell ? (
             <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
@@ -121,6 +134,8 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
                     centerShareType: book.centerShareType,
                     centerShareValue: book.centerShareValue,
                     active: book.active,
+                    buyerRule: book.buyerRule,
+                    attachedSessions,
                   }}
                 />
               ) : null}
@@ -130,6 +145,8 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
                   title={book.title}
                   unitPrice={book.price}
                   onHand={figures.onHand}
+                  buyerRule={book.buyerRule}
+                  className={klass}
                   methods={methods.map((method) => ({ value: method.id, label: method.name }))}
                   disabledReason={sellBlocked}
                 />
@@ -179,7 +196,8 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
                   </span>
                 </div>
               ) : null}
-              <DetailRow label={t("details.status")} value={book.active ? t("active") : t("inactive")} />
+              <DetailRow label={t("details.buyerRule")} value={t(`buyerRule.${book.buyerRule}`, { class: klass ?? t("noClass") })} />
+              <DetailRow label={t("details.status")} value={statusLabel} />
               <DetailRow label={t("details.created")} value={formatDate(book.createdAt, locale)} />
             </CardContent>
           </Card>
@@ -191,7 +209,17 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
           action={
             canManage ? (
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-                <StockButton workbookId={book.id} kind="RECEIVED" onHand={figures.onHand} disabled={!book.active} />
+                <StockButton
+                  workbookId={book.id}
+                  kind="RECEIVED"
+                  onHand={figures.onHand}
+                  restock={{
+                    price: book.price,
+                    centerShareType: book.centerShareType,
+                    centerShareValue: book.centerShareValue,
+                    inactive: !book.active,
+                  }}
+                />
                 <StockButton workbookId={book.id} kind="RETURNED" onHand={figures.onHand} disabled={figures.onHand < 1} />
                 <StockButton workbookId={book.id} kind="ADJUSTMENT" onHand={figures.onHand} disabled={figures.onHand < 1} />
               </div>
@@ -217,6 +245,11 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
                           {row.kind === "RECEIVED" ? "+" : "−"}
                           {formatNumber(row.quantity, locale)}
                         </span>
+                        {row.unitPrice !== null ? (
+                          <span className="text-xs tabular-nums text-text-secondary">
+                            {t("stock.atPrice", { price: formatMoney(row.unitPrice, locale) })}
+                          </span>
+                        ) : null}
                         {row.note ? <span className="min-w-0 break-words text-sm text-text-secondary">{row.note}</span> : null}
                       </span>
                       <span className="text-xs text-text-secondary">{t("by", { name: nameOf(row.recordedBy) })}</span>
@@ -303,8 +336,8 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
       </PageSection>
 
       <PageSection
-        title={t("payments.title")}
-        description={t("payments.description")}
+        title={t("settlement.title")}
+        description={t("settlement.description")}
         action={canManage ? <PayTeacherButton workbookId={book.id} teacherName={teacherName} owed={figures.position} /> : undefined}
       >
         <Card>
@@ -338,6 +371,13 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
                 ))}
               </ul>
             )}
+            {canDelete ? (
+              // Z6 (D-Z06 item 6) — nothing on hand and the teacher settled.
+              <div className="flex flex-col gap-2 border-t border-border-subtle pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm text-text-secondary">{t("delete.offer")}</p>
+                <DeleteWorkbookButton workbookId={book.id} title={book.title} />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </PageSection>

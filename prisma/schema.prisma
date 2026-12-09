@@ -1976,6 +1976,15 @@ enum WorkbookStockKind {
   ADJUSTMENT // lost or damaged — the reason (`note`) is required
 }
 
+/// Who may buy a workbook (Z6, D-Z06 item 4). "The class" is the workbook's
+/// class plus the sessions it is attached to; a workbook with neither can
+/// only be ANYONE (`lib/db/workbooks.ts`).
+enum WorkbookBuyerRule {
+  ANYONE // any student of the branch, or a walk-in (Y13's rule)
+  CLASS_WARN // the class's students; anyone else needs a tick ("Sell anyway")
+  CLASS_ONLY // the class's students only (`notForThisBuyer`); no walk-in
+}
+
 /// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
 enum WorkbookTeacherPaymentKind {
   ADVANCE // paid before copies sell
@@ -1989,9 +1998,15 @@ enum WorkbookTeacherPaymentKind {
  * cut (`centerShareType`/`centerShareValue`: the same shape, and the same
  * lib/money.ts rule, as a class's cut, applied per copy) are the **current**
  * configuration: a sale freezes its own snapshots, so editing either never
- * moves a recorded sale (CLAUDE.md rule 2). Never deleted: `active = false`
- * stops new sales and stock in. Tenant table: `centerId` is the sole key,
- * read through `scoped(ctx).workbooks`. CHECKs in the Y13 migration.
+ * moves a recorded sale (CLAUDE.md rule 2). `active = false` stops new
+ * sales; since Z6 (D-Z06) it is also set when the copies on hand reach 0 ("Out
+ * of stock"), and receiving copies sets it again. Never hard-deleted: since
+ * Z6 a settled workbook with nothing on hand may be **soft-deleted**
+ * (`deletedAt` + `deletedBy`, both or neither — CHECK): it leaves every list
+ * and picker, while its sales, movements and payments stay and every
+ * analytics figure keeps counting them. Tenant table: `centerId` is the sole
+ * key, read through `scoped(ctx).workbooks`. CHECKs in the Y13 and Z6
+ * migrations.
  */
 model Workbook {
   id               String      @id @default(uuid())
@@ -2005,6 +2020,11 @@ model Workbook {
   centerShareType  ShareType   @default(PERCENTAGE)
   centerShareValue Int // percent OR piastres per copy
   active           Boolean     @default(true)
+  // Z6 (D-Z06 item 4) — who may buy it.
+  buyerRule        WorkbookBuyerRule @default(ANYONE)
+  // Z6 (D-Z06 item 6) — the soft delete: both set or neither (CHECK).
+  deletedAt        DateTime?
+  deletedBy        String?
   createdBy        String
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -2033,6 +2053,10 @@ model WorkbookStockMovement {
   kind       WorkbookStockKind
   quantity   Int // > 0 (CHECK)
   note       String? // required for ADJUSTMENT (CHECK); on the record only, never audited
+  // Z6 (D-Z06 item 2) — the price per copy in force when the copies were
+  // received (piastres). Set on RECEIVED from Z6; null on every other kind
+  // and on RECEIVED rows from before Z6 (CHECK).
+  unitPrice  Int?
   recordedBy String
   recordedAt DateTime          @default(now())
 

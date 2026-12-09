@@ -35,10 +35,18 @@ import {
   studentCounts,
   teacherCounts,
   workbookSalesTotals,
+  teacherWorkbookLine,
 } from "../lib/db/analytics.ts";
 import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
-import { createWorkbook, recordStockMovement, sellWorkbook, voidWorkbookSale } from "../lib/db/workbooks.ts";
+import {
+  createWorkbook,
+  deleteWorkbook,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  voidWorkbookSale,
+} from "../lib/db/workbooks.ts";
 import { readSource } from "./lib/source.ts";
 import { join } from "node:path";
 import { can } from "../lib/auth/permissions.ts";
@@ -690,6 +698,37 @@ async function checkWorkbookBlock() {
   check(
     "The branch share counts as branch revenue: Net = sessions' centre share + workbook branch share − expenses (static)",
     /const net = revenue\.centerShare \+ workbooks\.branchShare - expenses\.total;/.test(page),
+  );
+
+  // Z6 (D-Z06 items 6–7) — a deleted workbook keeps counting. Settle the
+  // percent workbook (pay what is owed, return the rest), delete it, and
+  // read every figure again: nothing moves.
+  const owedNow = 3 * (7_000 - Math.round((7_000 * 15) / 100));
+  await prisma.$transaction((tx) =>
+    payWorkbookTeacher(tx, { centerId: center.id, workbookId: percent, kind: "PAYOUT", amount: owedNow, note: null, actorUserId: teacher.id }),
+  );
+  await prisma.$transaction((tx) =>
+    recordStockMovement(tx, { centerId: center.id, workbookId: percent, kind: "RETURNED", quantity: 47, note: null, actorUserId: teacher.id }),
+  );
+  const lineBefore = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  const removed = await prisma.$transaction((tx) => deleteWorkbook(tx, { centerId: center.id, workbookId: percent, actorUserId: teacher.id }));
+  const blockAfter = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo");
+  const otherAfter = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo", other.id);
+  const rollupAfter = await workbookSalesTotalsRollup(prisma, [{ id: center.id, timeZone: "Africa/Cairo" }], range);
+  const lineAfter = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  check(
+    "Z6: a deleted workbook keeps counting — the Workbooks block, its teacher filter and the roll-up are unchanged after the delete",
+    removed.ok &&
+      JSON.stringify(blockAfter) === JSON.stringify(block) &&
+      otherAfter.total === 21_000 && otherAfter.copies === 3 &&
+      rollupAfter.total === block.total && rollupAfter.branchShare === block.branchShare,
+    JSON.stringify([removed, blockAfter, otherAfter]),
+  );
+  check(
+    "Z6: the teacher's Workbooks line (Earnings, the teacher page) still counts the deleted workbook: 3 copies, earned = paid, owed 0",
+    JSON.stringify(lineAfter) === JSON.stringify(lineBefore) &&
+      lineAfter.any && lineAfter.copies === 3 && lineAfter.earned === owedNow && lineAfter.paid === owedNow && lineAfter.owed === 0,
+    JSON.stringify(lineAfter),
   );
 }
 

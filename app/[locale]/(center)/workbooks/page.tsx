@@ -39,6 +39,10 @@ import { workbookFilterSchema } from "@/lib/validation/workbooks";
  * The figures are `lib/db/workbooks.ts`'s balances over each workbook's whole
  * history (a current position, D-Y13 item 13). A branch keeps a handful of
  * workbooks, so the list is read whole and filtered in memory.
+ *
+ * Z6 (D-Z06): a workbook that ran out reads **Out of stock** (inactive at 0;
+ * the Inactive filter lists it); one limited to its class shows the rule; a
+ * deleted workbook is never listed (`scoped(ctx).workbooks`).
  */
 export default async function WorkbooksPage({
   searchParams,
@@ -190,7 +194,16 @@ export default async function WorkbooksPage({
                         </SoftLink>
                         <span className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
                           {klass ?? t("noClass")}
-                          {!book.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                          {!book.active ? (
+                            figure.onHand < 1 ? (
+                              <Badge variant="danger">{t("outOfStock")}</Badge>
+                            ) : (
+                              <Badge variant="neutral">{t("inactive")}</Badge>
+                            )
+                          ) : null}
+                          {book.buyerRule !== "ANYONE" ? (
+                            <Badge variant="neutral">{t(`buyerRuleShort.${book.buyerRule}`)}</Badge>
+                          ) : null}
                         </span>
                       </div>
                       <Cell label={t("columns.teacher")} className="lg:flex-1">

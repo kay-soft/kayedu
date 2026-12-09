@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import type {
   PrismaClient,
   ShareType,
+  WorkbookBuyerRule,
   WorkbookSale,
   WorkbookStockKind,
   WorkbookTeacherPaymentKind,
@@ -47,6 +48,13 @@ import { WORKBOOK_BUYER_NAME_MAX } from "../validation/workbooks.ts";
  * - **Audit (rule 7, SEC-60, D-20).** Every write records its row on the
  *   same transaction, with ids, quantities and amounts only — never the
  *   title, a buyer's name, a note or a reason (those stay on the record).
+ * - **Z6 (D-Z06).** Out of stock at 0: a sale, return or adjustment that
+ *   leaves 0 on hand makes the workbook inactive on its own transaction, and
+ *   receiving copies (or a void that brings an out-of-stock workbook back
+ *   above 0) makes it active again. Who may buy (`buyerRule`) is checked by
+ *   `sellWorkbook`. A settled workbook with nothing on hand may be
+ *   soft-deleted (`deleteWorkbook`); a deleted one is never locked, so every
+ *   write on it is refused — its rows stay and keep counting.
  *
  * Each writer runs on the caller's transaction (`tx`), like `recordPayment`.
  */
@@ -71,6 +79,7 @@ export const WORKBOOK_AUDIT_ACTIONS = [
   "workbook.sale",
   "workbook.sale.void",
   "workbook.teacher.pay",
+  "workbook.delete",
 ] as const;
 
 // ── Balances ────────────────────────────────────────────────────────────────
@@ -206,22 +215,131 @@ export function sumWorkbookFigures(rows: Iterable<WorkbookFigures>): WorkbookFig
 type LockedWorkbook = {
   id: string;
   teacherId: string;
+  classGroupId: string | null;
   price: number;
   centerShareType: ShareType;
   centerShareValue: number;
   active: boolean;
+  buyerRule: WorkbookBuyerRule;
 };
 
 /**
  * Locks one workbook row of this branch (`FOR UPDATE`) and returns its
  * current configuration — the first statement of every write that moves
- * copies or money, so they serialize per workbook.
+ * copies or money, so they serialize per workbook. A soft-deleted workbook
+ * (Z6) is never returned: every write on it is refused.
  */
 async function lockWorkbook(tx: Tx, centerId: string, workbookId: string): Promise<LockedWorkbook | null> {
   const rows = await tx.$queryRaw<LockedWorkbook[]>`
-    SELECT "id", "teacherId", "price", "centerShareType", "centerShareValue", "active"
-    FROM "Workbook" WHERE "id" = ${workbookId} AND "centerId" = ${centerId} FOR UPDATE`;
+    SELECT "id", "teacherId", "classGroupId", "price", "centerShareType", "centerShareValue", "active", "buyerRule"
+    FROM "Workbook"
+    WHERE "id" = ${workbookId} AND "centerId" = ${centerId} AND "deletedAt" IS NULL
+    FOR UPDATE`;
   return rows[0] ?? null;
+}
+
+/**
+ * Z6 (D-Z06 item 3) — sets `active` under the lock when a write changed it
+ * (out of stock at 0, or copies back in). Returns whether it changed.
+ */
+async function setActiveUnderLock(tx: Tx, centerId: string, workbookId: string, active: boolean): Promise<boolean> {
+  const changed = await tx.workbook.updateMany({
+    where: { id: workbookId, centerId, deletedAt: null, active: !active },
+    data: { active },
+  });
+  return changed.count === 1;
+}
+
+// ── Who may buy (Z6, D-Z06 item 4) ─────────────────────────────────────────
+
+/** How many sessions a workbook is attached to (its "class" beyond its own class). */
+export async function attachedSessionCount(db: Db, centerId: string, workbookId: string): Promise<number> {
+  return db.sessionWorkbook.count({ where: { centerId, workbookId } });
+}
+
+/**
+ * A rule other than ANYONE needs a class to mean something: the workbook's
+ * class, or at least one session it is attached to (D-Z06 item 4).
+ */
+export function buyerRuleError(
+  rule: WorkbookBuyerRule,
+  classGroupId: string | null,
+  attachedSessions: number,
+): "buyerRuleNeedsClass" | null {
+  if (rule === "ANYONE") return null;
+  return classGroupId === null && attachedSessions === 0 ? "buyerRuleNeedsClass" : null;
+}
+
+/**
+ * Whether a student of this branch is one of "the class's students" for a
+ * workbook (D-Z06 item 4): an ACTIVE enrolment in the workbook's class, or a
+ * roster row at a session the workbook is attached to. A walk-in never is.
+ */
+export async function isClassBuyer(
+  db: Db,
+  centerId: string,
+  workbook: { id: string; classGroupId: string | null },
+  studentProfileId: string,
+): Promise<boolean> {
+  const [enrolled, attended] = await Promise.all([
+    workbook.classGroupId
+      ? db.enrollment.findFirst({
+          where: { centerId, classGroupId: workbook.classGroupId, studentProfileId, status: "ACTIVE" },
+          select: { id: true },
+        })
+      : null,
+    db.sessionAttendee.findFirst({
+      where: {
+        centerId,
+        studentProfileId,
+        session: { centerId, sessionWorkbooks: { some: { centerId, workbookId: workbook.id } } },
+      },
+      select: { id: true },
+    }),
+  ]);
+  return enrolled !== null || attended !== null;
+}
+
+/**
+ * The students who count as "the class's students" of each given workbook
+ * (the payment panels' warning, D-Z06 item 4), keyed by workbook id. Only
+ * workbooks with a rule other than ANYONE need it.
+ */
+export async function classBuyerIds(
+  db: Db,
+  centerId: string,
+  workbooks: readonly { id: string; classGroupId: string | null }[],
+): Promise<Map<string, Set<string>>> {
+  const result = new Map<string, Set<string>>();
+  if (workbooks.length === 0) return result;
+  const classIds = [...new Set(workbooks.flatMap((book) => (book.classGroupId ? [book.classGroupId] : [])))];
+  const [enrolments, links] = await Promise.all([
+    classIds.length > 0
+      ? db.enrollment.findMany({
+          where: { centerId, classGroupId: { in: classIds }, status: "ACTIVE" },
+          select: { classGroupId: true, studentProfileId: true },
+        })
+      : Promise.resolve([]),
+    db.sessionWorkbook.findMany({
+      where: { centerId, workbookId: { in: workbooks.map((book) => book.id) } },
+      select: {
+        workbookId: true,
+        session: {
+          select: { attendees: { where: { centerId, studentProfileId: { not: null } }, select: { studentProfileId: true } } },
+        },
+      },
+    }),
+  ]);
+  for (const book of workbooks) {
+    const ids = new Set<string>();
+    for (const row of enrolments) if (row.classGroupId === book.classGroupId) ids.add(row.studentProfileId);
+    for (const link of links) {
+      if (link.workbookId !== book.id) continue;
+      for (const row of link.session.attendees) if (row.studentProfileId) ids.add(row.studentProfileId);
+    }
+    result.set(book.id, ids);
+  }
+  return result;
 }
 
 /** Copies on hand, read by a fresh statement — call it after `lockWorkbook`. */
@@ -256,6 +374,8 @@ export type WorkbookConfigError =
   | "teacherNotFound"
   | "classNotFound"
   | "invalidPrice"
+  | "invalidQuantity"
+  | "buyerRuleNeedsClass"
   | "workspaceNotAllowed"
   | CenterCutError;
 
@@ -266,6 +386,8 @@ export type WorkbookConfigInput = {
   centerShareType: ShareType;
   centerShareValue: number;
   classGroupId: string | null;
+  /** Z6 — who may buy (ANYONE on create when omitted; unchanged on edit when omitted). */
+  buyerRule?: WorkbookBuyerRule;
 };
 
 /**
@@ -273,7 +395,9 @@ export type WorkbookConfigInput = {
  * session price cap, and a cut valid for it (lib/money.ts `centerCutError`,
  * the class rule — a FIXED cut is per copy and never above the price).
  */
-export function workbookConfigError(input: Pick<WorkbookConfigInput, "price" | "centerShareType" | "centerShareValue">): WorkbookConfigError | null {
+export function workbookConfigError(
+  input: Pick<WorkbookConfigInput, "price" | "centerShareType" | "centerShareValue">,
+): "invalidPrice" | CenterCutError | null {
   if (!Number.isInteger(input.price) || input.price < 1 || input.price > MAX_PRICE_PIASTRES) return "invalidPrice";
   return centerCutError(input.price, input.centerShareType, input.centerShareValue);
 }
@@ -283,12 +407,34 @@ async function classForTeacher(tx: Tx, centerId: string, classGroupId: string, t
   return tx.classGroup.findFirst({ where: { id: classGroupId, centerId, teacherId }, select: { id: true } });
 }
 
+/**
+ * Creates a workbook. Z6 (D-Z06 item 1): `initialCopies` (optional) are
+ * received in the same transaction — a RECEIVED movement through
+ * `recordStockMovement`, with its own audit row and the price in force. A
+ * buyer rule other than ANYONE needs the class (no session is attached yet).
+ */
 export async function createWorkbook(
   tx: Tx,
-  input: WorkbookConfigInput & { centerId: string; teacherId: string; actorUserId: string },
+  input: WorkbookConfigInput & {
+    centerId: string;
+    teacherId: string;
+    actorUserId: string;
+    initialCopies?: number | null;
+    now?: Date;
+  },
 ): Promise<{ ok: true; workbookId: string } | { ok: false; error: WorkbookConfigError }> {
   const configError = workbookConfigError(input);
   if (configError) return { ok: false, error: configError };
+  const buyerRule = input.buyerRule ?? "ANYONE";
+  const ruleError = buyerRuleError(buyerRule, input.classGroupId, 0);
+  if (ruleError) return { ok: false, error: ruleError };
+  const initialCopies = input.initialCopies ?? null;
+  if (
+    initialCopies !== null &&
+    (!Number.isInteger(initialCopies) || initialCopies < 1 || initialCopies > MAX_WORKBOOK_QUANTITY)
+  ) {
+    return { ok: false, error: "invalidQuantity" };
+  }
   // A PERSONAL workspace keeps no workbooks (D-Y13 item 7; backlog).
   const center = await tx.center.findFirst({ where: { id: input.centerId }, select: { kind: true } });
   if (!center) return { ok: false, error: "notFound" };
@@ -311,7 +457,9 @@ export async function createWorkbook(
       price: input.price,
       centerShareType: input.centerShareType,
       centerShareValue: input.centerShareValue,
+      buyerRule,
       createdBy: input.actorUserId,
+      ...(input.now ? { createdAt: input.now } : {}),
     },
   });
   await writeAuditRow(tx, {
@@ -326,9 +474,24 @@ export async function createWorkbook(
       price: workbook.price,
       centerShareType: workbook.centerShareType,
       centerShareValue: workbook.centerShareValue,
+      buyerRule: workbook.buyerRule,
       active: true,
     },
   });
+  if (initialCopies !== null) {
+    const received = await recordStockMovement(tx, {
+      centerId: input.centerId,
+      workbookId: workbook.id,
+      kind: "RECEIVED",
+      quantity: initialCopies,
+      note: null,
+      actorUserId: input.actorUserId,
+      ...(input.now ? { now: input.now } : {}),
+    });
+    // Unreachable for a workbook created a moment ago (validated above), but
+    // never leave a workbook without the copies the form said it received.
+    if (!received.ok) throw new Error(`createWorkbook: the copies were refused (${received.error})`);
+  }
   return { ok: true, workbookId: workbook.id };
 }
 
@@ -348,6 +511,13 @@ export async function updateWorkbook(
   if (input.classGroupId && !(await classForTeacher(tx, input.centerId, input.classGroupId, locked.teacherId))) {
     return { ok: false, error: "classNotFound" };
   }
+  const buyerRule = input.buyerRule ?? locked.buyerRule;
+  const ruleError = buyerRuleError(
+    buyerRule,
+    input.classGroupId,
+    buyerRule === "ANYONE" ? 0 : await attachedSessionCount(tx, input.centerId, input.workbookId),
+  );
+  if (ruleError) return { ok: false, error: ruleError };
   const before = await tx.workbook.findFirstOrThrow({
     where: { id: input.workbookId, centerId: input.centerId },
     select: { classGroupId: true, price: true, centerShareType: true, centerShareValue: true, active: true, title: true },
@@ -361,6 +531,7 @@ export async function updateWorkbook(
       centerShareType: input.centerShareType,
       centerShareValue: input.centerShareValue,
       active: input.active,
+      buyerRule,
     },
   });
   await writeAuditRow(tx, {
@@ -375,6 +546,7 @@ export async function updateWorkbook(
       centerShareType: before.centerShareType,
       centerShareValue: before.centerShareValue,
       active: before.active,
+      buyerRule: locked.buyerRule,
       titleChanged: false,
     },
     after: {
@@ -383,6 +555,7 @@ export async function updateWorkbook(
       centerShareType: input.centerShareType,
       centerShareValue: input.centerShareValue,
       active: input.active,
+      buyerRule,
       titleChanged: before.title !== input.title,
     },
   });
@@ -393,15 +566,30 @@ export async function updateWorkbook(
 
 export type StockMovementError =
   | "notFound"
-  | "inactive"
   | "invalidQuantity"
   | "reasonRequired"
-  | "notEnoughStock";
+  | "notEnoughStock"
+  | "invalidPrice"
+  | CenterCutError;
+
+/** Z6 (D-Z06 item 2) — a new price and cut set while receiving copies. */
+export type RestockConfig = {
+  price: number;
+  centerShareType: ShareType;
+  centerShareValue: number;
+};
 
 /**
  * Copies in (RECEIVED) or out (RETURNED to the teacher, or an ADJUSTMENT for
  * lost or damaged ones, with its reason). Out-movements are refused beyond
- * the copies on hand; an inactive workbook takes no new copies in.
+ * the copies on hand.
+ *
+ * Z6 (D-Z06 items 2–3): receiving copies makes the workbook active again
+ * (out of stock, or deactivated by hand), may set a new price and cut
+ * (`restock` — every later sale uses them, recorded sales keep theirs; a
+ * `workbook.update` audit row on the same transaction), and records the
+ * price in force on the movement (`unitPrice`). A return or adjustment that
+ * leaves 0 on hand makes the workbook inactive ("Out of stock").
  */
 export async function recordStockMovement(
   tx: Tx,
@@ -412,23 +600,67 @@ export async function recordStockMovement(
     quantity: number;
     note: string | null;
     actorUserId: string;
+    /** RECEIVED only: a new price and cut, applied when they differ from the current ones. */
+    restock?: RestockConfig | null;
     now?: Date;
   },
-): Promise<{ ok: true; movementId: string; onHand: number } | { ok: false; error: StockMovementError; onHand?: number }> {
+): Promise<
+  | { ok: true; movementId: string; onHand: number; active: boolean }
+  | { ok: false; error: StockMovementError; onHand?: number }
+> {
   if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_WORKBOOK_QUANTITY) {
     return { ok: false, error: "invalidQuantity" };
   }
   const note = input.note?.trim() || null;
   if (input.kind === "ADJUSTMENT" && !note) return { ok: false, error: "reasonRequired" };
+  const restock = input.kind === "RECEIVED" ? (input.restock ?? null) : null;
+  if (restock) {
+    const configError = workbookConfigError(restock);
+    if (configError) return { ok: false, error: configError };
+  }
 
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
-  if (input.kind === "RECEIVED" && !workbook.active) return { ok: false, error: "inactive" };
   const onHandBefore = await onHandUnderLock(tx, input.centerId, input.workbookId);
   if (input.kind !== "RECEIVED" && input.quantity > onHandBefore) {
     return { ok: false, error: "notEnoughStock", onHand: onHandBefore };
   }
   const onHandAfter = input.kind === "RECEIVED" ? onHandBefore + input.quantity : onHandBefore - input.quantity;
+
+  // A new price or cut, set with the copies (only when it actually differs).
+  let price = workbook.price;
+  if (
+    restock &&
+    (restock.price !== workbook.price ||
+      restock.centerShareType !== workbook.centerShareType ||
+      restock.centerShareValue !== workbook.centerShareValue)
+  ) {
+    await tx.workbook.updateMany({
+      where: { id: workbook.id, centerId: input.centerId },
+      data: { price: restock.price, centerShareType: restock.centerShareType, centerShareValue: restock.centerShareValue },
+    });
+    await writeAuditRow(tx, {
+      centerId: input.centerId,
+      actorUserId: input.actorUserId,
+      action: "workbook.update",
+      entityType: "Workbook",
+      entityId: workbook.id,
+      before: {
+        price: workbook.price,
+        centerShareType: workbook.centerShareType,
+        centerShareValue: workbook.centerShareValue,
+        titleChanged: false,
+      },
+      after: {
+        price: restock.price,
+        centerShareType: restock.centerShareType,
+        centerShareValue: restock.centerShareValue,
+        titleChanged: false,
+        source: "restock",
+      },
+    });
+    price = restock.price;
+  }
 
   const movement = await tx.workbookStockMovement.create({
     data: {
@@ -437,19 +669,32 @@ export async function recordStockMovement(
       kind: input.kind,
       quantity: input.quantity,
       note,
+      unitPrice: input.kind === "RECEIVED" ? price : null,
       recordedBy: input.actorUserId,
       ...(input.now ? { recordedAt: input.now } : {}),
     },
   });
+  // Out of stock at 0; copies in make it active again (D-Z06 item 3).
+  const activeAfter = input.kind === "RECEIVED" ? true : onHandAfter > 0 ? workbook.active : false;
+  const activeChanged =
+    activeAfter !== workbook.active && (await setActiveUnderLock(tx, input.centerId, workbook.id, activeAfter));
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
     action: WORKBOOK_STOCK_ACTION[input.kind],
     entityType: "WorkbookStockMovement",
     entityId: movement.id,
-    after: { workbookId: input.workbookId, kind: input.kind, quantity: input.quantity, onHandBefore, onHandAfter },
+    after: {
+      workbookId: input.workbookId,
+      kind: input.kind,
+      quantity: input.quantity,
+      onHandBefore,
+      onHandAfter,
+      ...(input.kind === "RECEIVED" ? { unitPrice: price } : {}),
+      ...(activeChanged ? { activeAfter } : {}),
+    },
   });
-  return { ok: true, movementId: movement.id, onHand: onHandAfter };
+  return { ok: true, movementId: movement.id, onHand: onHandAfter, active: activeAfter };
 }
 
 // ── Sales ───────────────────────────────────────────────────────────────────
@@ -467,7 +712,9 @@ export type SellWorkbookError =
   | "sessionNotFound"
   | "notEnoughStock"
   | "priceChanged"
-  | "amountTooLarge";
+  | "amountTooLarge"
+  | "notForThisBuyer"
+  | "notClassStudent";
 
 /**
  * Records one sale, paid in full. Under the workbook's lock: the copies on
@@ -478,6 +725,14 @@ export type SellWorkbookError =
  * on the row. `expectedUnitPrice` is the price the form showed: when the
  * workbook's price moved since, the sale is refused (`priceChanged`) rather
  * than charged at a price nobody saw.
+ *
+ * Z6 (D-Z06): the copies on hand are checked **before** `active`, so a
+ * workbook that ran out (and so went inactive) still answers
+ * `notEnoughStock` with its 0 — the desk's "out of stock" path. Then who may
+ * buy: CLASS_ONLY refuses anyone but the class's students (`notForThisBuyer`,
+ * walk-ins included); CLASS_WARN refuses them unless `outsideBuyerConfirmed`
+ * (`notClassStudent` — the screen's "Sell anyway" tick). A sale that leaves
+ * 0 on hand makes the workbook inactive.
  */
 export async function sellWorkbook(
   tx: Tx,
@@ -492,6 +747,8 @@ export async function sellWorkbook(
     /** Y14: the session and roster row the sale was made from, if any. */
     sessionId?: string | null;
     sessionAttendeeId?: string | null;
+    /** Z6 — the screen's "Sell anyway" tick for a CLASS_WARN workbook. */
+    outsideBuyerConfirmed?: boolean;
     now?: Date;
   },
 ): Promise<{ ok: true; sale: WorkbookSale } | { ok: false; error: SellWorkbookError; onHand?: number }> {
@@ -500,13 +757,13 @@ export async function sellWorkbook(
   }
   const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
   if (!workbook) return { ok: false, error: "notFound" };
+
+  const onHand = await onHandUnderLock(tx, input.centerId, input.workbookId);
+  if (input.quantity > onHand) return { ok: false, error: "notEnoughStock", onHand };
   if (!workbook.active) return { ok: false, error: "inactive" };
   if (input.expectedUnitPrice !== undefined && input.expectedUnitPrice !== workbook.price) {
     return { ok: false, error: "priceChanged" };
   }
-
-  const onHand = await onHandUnderLock(tx, input.centerId, input.workbookId);
-  if (input.quantity > onHand) return { ok: false, error: "notEnoughStock", onHand };
 
   const method = await findActivePaymentMethod(tx, input.centerId, input.paymentMethodId);
   if (!method) return { ok: false, error: "invalidMethod" };
@@ -522,6 +779,15 @@ export async function sellWorkbook(
     studentProfileId = profile.id;
   } else {
     buyerName = input.buyer.name?.trim().slice(0, WORKBOOK_BUYER_NAME_MAX) || null;
+  }
+
+  // Who may buy (D-Z06 item 4).
+  if (workbook.buyerRule !== "ANYONE") {
+    const inClass = studentProfileId !== null && (await isClassBuyer(tx, input.centerId, workbook, studentProfileId));
+    if (!inClass) {
+      if (workbook.buyerRule === "CLASS_ONLY") return { ok: false, error: "notForThisBuyer" };
+      if (!input.outsideBuyerConfirmed) return { ok: false, error: "notClassStudent" };
+    }
   }
 
   if (input.sessionId) {
@@ -563,6 +829,8 @@ export async function sellWorkbook(
       ...(input.now ? { soldAt: input.now } : {}),
     },
   });
+  // The last copy sold: out of stock (D-Z06 item 3).
+  const outOfStock = onHand - sale.quantity === 0 && (await setActiveUnderLock(tx, input.centerId, workbook.id, false));
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
@@ -581,18 +849,25 @@ export async function sellWorkbook(
       studentProfileId: sale.studentProfileId,
       walkIn: sale.studentProfileId === null,
       onHandAfter: onHand - sale.quantity,
+      ...(outOfStock ? { activeAfter: false } : {}),
     },
   });
   return { ok: true, sale };
 }
 
-export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequired";
+export type VoidWorkbookSaleError = "notFound" | "alreadyVoided" | "reasonRequired" | "workbookDeleted";
 
 /**
  * Voids a sale — never an update of its money (rule 2): only the four void
  * fields change. The copies go back in stock and the sale leaves every total
  * (a returned copy is a void, D-Y13 item 1). The workbook is locked first,
  * the order every stock write uses.
+ *
+ * Z6: a sale of a deleted workbook is never voided (`workbookDeleted` — the
+ * workbook was settled and emptied; a void would put copies back and move
+ * the position of a workbook nobody can see). A void that brings an
+ * out-of-stock workbook (inactive, 0 on hand) back above 0 makes it active
+ * again, as receiving copies does (D-Z06 item 3).
  */
 export async function voidWorkbookSale(
   tx: Tx,
@@ -602,10 +877,13 @@ export async function voidWorkbookSale(
   if (!reason) return { ok: false, error: "reasonRequired" };
   const peek = await tx.workbookSale.findFirst({
     where: { id: input.saleId, centerId: input.centerId },
-    select: { workbookId: true },
+    select: { workbookId: true, workbook: { select: { deletedAt: true } } },
   });
   if (!peek) return { ok: false, error: "notFound" };
-  if (!(await lockWorkbook(tx, input.centerId, peek.workbookId))) return { ok: false, error: "notFound" };
+  if (peek.workbook.deletedAt) return { ok: false, error: "workbookDeleted" };
+  const locked = await lockWorkbook(tx, input.centerId, peek.workbookId);
+  if (!locked) return { ok: false, error: "workbookDeleted" };
+  const onHandBefore = await onHandUnderLock(tx, input.centerId, peek.workbookId);
 
   const sale = await tx.workbookSale.findFirst({ where: { id: input.saleId, centerId: input.centerId } });
   if (!sale) return { ok: false, error: "notFound" };
@@ -615,6 +893,8 @@ export async function voidWorkbookSale(
     data: { voided: true, voidReason: reason, voidedAt: input.now ?? new Date(), voidedBy: input.actorUserId },
   });
   if (changed.count !== 1) return { ok: false, error: "alreadyVoided" };
+  const reactivated =
+    !locked.active && onHandBefore === 0 && (await setActiveUnderLock(tx, input.centerId, locked.id, true));
   await writeAuditRow(tx, {
     centerId: input.centerId,
     actorUserId: input.actorUserId,
@@ -629,7 +909,7 @@ export async function voidWorkbookSale(
       teacherShareSnapshot: sale.teacherShareSnapshot,
       voided: false,
     },
-    after: { voided: true },
+    after: { voided: true, ...(reactivated ? { activeAfter: true } : {}) },
   });
   return { ok: true, workbookId: sale.workbookId };
 }
@@ -697,4 +977,59 @@ export async function payWorkbookTeacher(
     },
   });
   return { ok: true, paymentId: payment.id, position: positionAfter };
+}
+
+// ── Deleting (Z6, D-Z06 item 6) ─────────────────────────────────────────────
+
+export type DeleteWorkbookError = "notFound" | "copiesOnHand" | "notSettled";
+
+/**
+ * Whether a workbook may be deleted right now: nothing on hand (sold out, or
+ * the rest returned to the teacher) and the teacher's position exactly 0
+ * (settled — neither owed nor paid ahead). The page offers Delete on this;
+ * `deleteWorkbook` re-checks it under the lock.
+ */
+export function deleteBlocker(figures: Pick<WorkbookFigures, "onHand" | "position">): DeleteWorkbookError | null {
+  if (figures.onHand !== 0) return "copiesOnHand";
+  if (figures.position !== 0) return "notSettled";
+  return null;
+}
+
+/**
+ * The soft delete (`workbook.manage`): sets `deletedAt`/`deletedBy` (and
+ * `active = false`) — never a hard delete. The workbook leaves every list
+ * and picker; its sales, movements, payments and session links stay, and
+ * every analytics figure keeps counting its sales (they are read from
+ * `WorkbookSale`, never through the workbook list). Audited
+ * `workbook.delete` with the figures it was deleted at (ids and numbers
+ * only).
+ */
+export async function deleteWorkbook(
+  tx: Tx,
+  input: { centerId: string; workbookId: string; actorUserId: string; now?: Date },
+): Promise<{ ok: true } | { ok: false; error: DeleteWorkbookError; onHand?: number; position?: number }> {
+  const workbook = await lockWorkbook(tx, input.centerId, input.workbookId);
+  if (!workbook) return { ok: false, error: "notFound" };
+  const onHand = await onHandUnderLock(tx, input.centerId, input.workbookId);
+  const position = await positionUnderLock(tx, input.centerId, input.workbookId);
+  const blocker = deleteBlocker({ onHand, position });
+  if (blocker) return { ok: false, error: blocker, onHand, position };
+  await tx.workbook.updateMany({
+    where: { id: workbook.id, centerId: input.centerId, deletedAt: null },
+    data: { deletedAt: input.now ?? new Date(), deletedBy: input.actorUserId, active: false },
+  });
+  const sold = await tx.$queryRaw<{ copies: bigint; sales: bigint }[]>`
+    SELECT COALESCE(SUM(s."quantity"), 0)::bigint AS "copies", COUNT(*)::bigint AS "sales"
+    FROM "WorkbookSale" s
+    WHERE s."centerId" = ${input.centerId} AND s."workbookId" = ${workbook.id} AND s."voided" = false`;
+  await writeAuditRow(tx, {
+    centerId: input.centerId,
+    actorUserId: input.actorUserId,
+    action: "workbook.delete",
+    entityType: "Workbook",
+    entityId: workbook.id,
+    before: { teacherId: workbook.teacherId, active: workbook.active, onHand, position },
+    after: { deleted: true, copiesSold: moneyNumber(sold[0]?.copies), sales: moneyNumber(sold[0]?.sales) },
+  });
+  return { ok: true };
 }

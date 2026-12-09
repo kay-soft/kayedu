@@ -29,6 +29,16 @@
  *     unchanged); voiding the payment leaves the sale; a session not today or
  *     closed sells nothing; the three callers sell on the payment's own
  *     transaction (static).
+ * Z6 (D-Z06) adds section 11 — stock, buyers and deleting:
+ * 11. a workbook created with copies (one RECEIVED movement at its price);
+ *     restock at a new price (later sales only; the movement records it);
+ *     out of stock at 0 by a sale, a return or an adjustment, active again
+ *     by receiving or a void; the three buyer rules (the class's enrolment,
+ *     an attached session's roster, the warning's tick, no walk-in for
+ *     "only"), at the desk too; a workbook that ran out is still reported
+ *     out of stock at a session; delete only when empty and settled — a soft
+ *     delete that leaves every list, refuses every write, and keeps every
+ *     analytics figure; the CHECKs and the migration (static).
  * Needs a reachable (staging or local) database; cleans up after itself.
  */
 import { readFileSync } from "node:fs";
@@ -36,7 +46,7 @@ import { join } from "node:path";
 
 import { gatePrisma } from "./lib/gate-db.ts";
 import { DEFAULT_ROLE_GRANTS, PERMISSIONS, can, editableActionsFor } from "../lib/auth/permissions.ts";
-import { workbookSalesTotals } from "../lib/db/analytics.ts";
+import { teacherWorkbookLine, workbookSalesTotals } from "../lib/db/analytics.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
 import { recordPayment, sessionReceiptTotals, voidPayment, writePaymentRecordAudit } from "../lib/db/payments.ts";
 import { closeSession } from "../lib/db/session-lifecycle.ts";
@@ -47,6 +57,7 @@ import {
   sellSessionWorkbooksOrThrow,
   sessionWorkbookTotals,
   SessionWorkbookRefusal,
+  workbookOffers,
 } from "../lib/db/session-workbooks.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
@@ -54,6 +65,9 @@ import { scopedWith } from "../lib/db/scoped.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import {
   createWorkbook,
+  deleteBlocker,
+  deleteWorkbook,
+  isClassBuyer,
   payWorkbookTeacher,
   recordStockMovement,
   sellWorkbook,
@@ -479,6 +493,7 @@ async function main() {
   );
 
   await sessionSection({ centerA, centerB, manager, desk, teacher, ownClass, methodA, buyer, buyerB });
+  await z6Section({ centerA, manager, desk, teacher, ownClass, methodA, buyer });
 }
 
 // ── 10. Y14 — workbooks bought at a session ──────────────────────────────────
@@ -732,6 +747,314 @@ async function sessionSection(f: {
   check(
     "The Y14 migration enables RLS on SessionWorkbook and adds the same-branch trigger (static)",
     y14.includes(`ALTER TABLE "SessionWorkbook" ENABLE ROW LEVEL SECURITY;`) && /CREATE TRIGGER "SessionWorkbook_same_center"/.test(y14),
+  );
+}
+
+// ── 11. Z6 — stock, buyers and deleting ─────────────────────────────────────
+
+async function z6Section(f: { centerA: Row; manager: Row; desk: Row; teacher: Row; ownClass: Row; methodA: Row; buyer: Row }) {
+  console.log("\n11. Z6 — stock at creation, restock at a price, out of stock, who can buy, delete");
+  const A = f.centerA.id;
+  const tx = <T,>(fn: (t: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<T>) => prisma.$transaction(fn);
+  const isActive = async (id: string) => (await prisma.workbook.findUniqueOrThrow({ where: { id } })).active;
+  const onHand = async (id: string) => (await workbookFiguresFor(prisma, A, id)).onHand;
+  const create = (input: Partial<Parameters<typeof createWorkbook>[1]> & { title: string }) =>
+    tx((t) =>
+      createWorkbook(t, {
+        centerId: A, actorUserId: f.manager.id, teacherId: f.teacher.id, price: 5_000,
+        centerShareType: "PERCENTAGE", centerShareValue: 20, classGroupId: null, ...input,
+      }),
+    );
+  const sell = (workbookId: string, input: Partial<Parameters<typeof sellWorkbook>[1]> = {}) =>
+    tx((t) =>
+      sellWorkbook(t, {
+        centerId: A, workbookId, quantity: 1, paymentMethodId: f.methodA.id,
+        buyer: { kind: "walkIn", name: null }, actorUserId: f.desk.id, ...input,
+      }),
+    );
+  const stock = (workbookId: string, kind: "RECEIVED" | "RETURNED" | "ADJUSTMENT", quantity: number, extra: Partial<Parameters<typeof recordStockMovement>[1]> = {}) =>
+    tx((t) =>
+      recordStockMovement(t, {
+        centerId: A, workbookId, kind, quantity, note: kind === "ADJUSTMENT" ? NOTE : null, actorUserId: f.manager.id, ...extra,
+      }),
+    );
+
+  // Starting stock (D-Z06 item 1).
+  const withStock = await create({ title: `${TITLE} z6 stock`, initialCopies: 2 });
+  if (!withStock.ok) throw new Error(`z6 create: ${withStock.error}`);
+  const bookId = withStock.workbookId;
+  const firstMoves = await prisma.workbookStockMovement.findMany({ where: { centerId: A, workbookId: bookId } });
+  check(
+    "New workbook with \"Copies received now\": one RECEIVED movement at its price, on hand 2, its own audit row beside workbook.create",
+    firstMoves.length === 1 && firstMoves[0].kind === "RECEIVED" && firstMoves[0].quantity === 2 && firstMoves[0].unitPrice === 5_000 &&
+      (await onHand(bookId)) === 2 &&
+      (await prisma.auditLog.count({ where: { centerId: A, action: "workbook.stock.received", entityId: firstMoves[0].id } })) === 1,
+  );
+  const badCopies = await create({ title: `${TITLE} z6 bad`, initialCopies: 0 });
+  check("A starting quantity of 0 is refused, and no workbook is written", !badCopies.ok && badCopies.error === "invalidQuantity");
+
+  // Restock at a price (D-Z06 item 2).
+  const early = await sell(bookId, { expectedUnitPrice: 5_000 });
+  const updatesBefore = await prisma.auditLog.count({ where: { centerId: A, action: "workbook.update", entityId: bookId } });
+  const restocked = await stock(bookId, "RECEIVED", 3, { restock: { price: 6_000, centerShareType: "PERCENTAGE", centerShareValue: 25 } });
+  const restockMove = restocked.ok ? await prisma.workbookStockMovement.findUniqueOrThrow({ where: { id: restocked.movementId } }) : null;
+  const book = await prisma.workbook.findUniqueOrThrow({ where: { id: bookId } });
+  const earlyRow = early.ok ? await prisma.workbookSale.findUniqueOrThrow({ where: { id: early.sale.id } }) : null;
+  check(
+    "Receive copies at a new price: the workbook's price and cut change, the movement records 6000, a workbook.update row (source restock), the earlier sale keeps 5000",
+    restocked.ok && restockMove?.unitPrice === 6_000 && book.price === 6_000 && book.centerShareValue === 25 &&
+      (await prisma.auditLog.count({ where: { centerId: A, action: "workbook.update", entityId: bookId } })) === updatesBefore + 1 &&
+      earlyRow?.unitPriceSnapshot === 5_000 && earlyRow?.amount === 5_000,
+  );
+  const stalePrice = await sell(bookId, { expectedUnitPrice: 5_000 });
+  const later = await sell(bookId, { expectedUnitPrice: 6_000 });
+  check(
+    "After the restock a stale form's old price is refused, and a later sale freezes the new price and cut (25% of 6000)",
+    !stalePrice.ok && stalePrice.error === "priceChanged" &&
+      later.ok && later.sale.unitPriceSnapshot === 6_000 && later.sale.centerShareSnapshot === workbookSaleSplit(6_000, 1, "PERCENTAGE", 25).centerShare,
+  );
+  const same = await stock(bookId, "RECEIVED", 1, { restock: { price: 6_000, centerShareType: "PERCENTAGE", centerShareValue: 25 } });
+  check(
+    "Receiving at the unchanged price writes no workbook.update row",
+    same.ok && (await prisma.auditLog.count({ where: { centerId: A, action: "workbook.update", entityId: bookId } })) === updatesBefore + 1,
+  );
+  const badRestock = await stock(bookId, "RECEIVED", 1, { restock: { price: 1_000, centerShareType: "FIXED", centerShareValue: 1_001 } });
+  check("A restock cut above the new price is refused (the class rule), nothing received", !badRestock.ok && badRestock.error === "fixedAbovePrice");
+
+  // Out of stock at 0 (D-Z06 item 3).
+  const left = await onHand(bookId);
+  const last = await sell(bookId, { quantity: left, expectedUnitPrice: 6_000 });
+  const lastAudit = last.ok ? await prisma.auditLog.findFirst({ where: { centerId: A, action: "workbook.sale", entityId: last.sale.id } }) : null;
+  check(
+    "Selling the last copies makes the workbook inactive on the same transaction (the sale's audit row says so)",
+    last.ok && !(await isActive(bookId)) && (await onHand(bookId)) === 0 &&
+      (lastAudit?.after as Record<string, unknown> | null)?.activeAfter === false,
+  );
+  const emptySale = await sell(bookId, { expectedUnitPrice: 6_000 });
+  check("A sale of a workbook that ran out answers notEnoughStock with 0 (not inactive)", !emptySale.ok && emptySale.error === "notEnoughStock" && emptySale.onHand === 0);
+  const back = last.ok ? await tx((t) => voidWorkbookSale(t, { centerId: A, saleId: last.sale.id, reason: VOID_REASON, actorUserId: f.desk.id })) : null;
+  check("Voiding that sale brings the copies back and makes it active again", back !== null && back.ok && (await isActive(bookId)) && (await onHand(bookId)) === left);
+  await stock(bookId, "ADJUSTMENT", left);
+  const afterAdjust = await isActive(bookId);
+  await stock(bookId, "RECEIVED", 2);
+  const afterReceive = await isActive(bookId);
+  await stock(bookId, "RETURNED", 2);
+  check(
+    "An adjustment to 0 and a return to 0 make it inactive; receiving copies makes it active again",
+    !afterAdjust && afterReceive && !(await isActive(bookId)) && (await onHand(bookId)) === 0,
+  );
+  await prisma.workbook.update({ where: { id: bookId }, data: { active: false } });
+  const handOff = await stock(bookId, "RECEIVED", 1);
+  check("Receiving copies on a workbook deactivated by hand makes it active again", handOff.ok && handOff.active && (await isActive(bookId)));
+
+  // Who can buy (D-Z06 item 4).
+  const enrolled = await student(A, "WBC-Z6-E");
+  await prisma.enrollment.create({ data: scopedData(A, { classGroupId: f.ownClass.id, studentProfileId: enrolled.id }) });
+  const noClassRule = await create({ title: `${TITLE} z6 rule-no-class`, buyerRule: "CLASS_WARN" });
+  check("A rule other than Anyone without a class (or a session) is refused (buyerRuleNeedsClass)", !noClassRule.ok && noClassRule.error === "buyerRuleNeedsClass");
+  const only = await create({ title: `${TITLE} z6 only`, classGroupId: f.ownClass.id, buyerRule: "CLASS_ONLY", initialCopies: 10 });
+  if (!only.ok) throw new Error(`z6 only: ${only.error}`);
+  const onlyId = only.workbookId;
+  const [walkInOnly, outsiderOnly, memberOnly] = [
+    await sell(onlyId, { expectedUnitPrice: 5_000 }),
+    await sell(onlyId, { buyer: { kind: "student", studentProfileId: f.buyer.id }, outsideBuyerConfirmed: true }),
+    await sell(onlyId, { buyer: { kind: "student", studentProfileId: enrolled.id } }),
+  ];
+  check(
+    "\"This class's students only\": a walk-in and a student outside the class are refused (notForThisBuyer, even with the tick); an enrolled student buys",
+    !walkInOnly.ok && walkInOnly.error === "notForThisBuyer" && !outsiderOnly.ok && outsiderOnly.error === "notForThisBuyer" && memberOnly.ok,
+  );
+  const toWarn = await tx((t) =>
+    updateWorkbook(t, {
+      centerId: A, workbookId: onlyId, actorUserId: f.manager.id, title: `${TITLE} z6 only`, classGroupId: f.ownClass.id,
+      price: 5_000, centerShareType: "PERCENTAGE", centerShareValue: 20, active: true, buyerRule: "CLASS_WARN",
+    }),
+  );
+  const ruleAudit = await prisma.auditLog.findFirst({ where: { centerId: A, action: "workbook.update", entityId: onlyId }, orderBy: { createdAt: "desc" } });
+  const [outsiderNoTick, outsiderTick, walkInTick] = [
+    await sell(onlyId, { buyer: { kind: "student", studentProfileId: f.buyer.id } }),
+    await sell(onlyId, { buyer: { kind: "student", studentProfileId: f.buyer.id }, outsideBuyerConfirmed: true }),
+    await sell(onlyId, { outsideBuyerConfirmed: true }),
+  ];
+  check(
+    "\"This class's students\" (warn): outside the class needs the tick (notClassStudent without it); with it a student or a walk-in buys; the edit's audit row carries the rule before → after",
+    toWarn.ok && !outsiderNoTick.ok && outsiderNoTick.error === "notClassStudent" && outsiderTick.ok && walkInTick.ok &&
+      (ruleAudit?.before as Record<string, unknown> | null)?.buyerRule === "CLASS_ONLY" &&
+      (ruleAudit?.after as Record<string, unknown> | null)?.buyerRule === "CLASS_WARN",
+  );
+  const dropClass = await tx((t) =>
+    updateWorkbook(t, {
+      centerId: A, workbookId: onlyId, actorUserId: f.manager.id, title: `${TITLE} z6 only`, classGroupId: null,
+      price: 5_000, centerShareType: "PERCENTAGE", centerShareValue: 20, active: true,
+    }),
+  );
+  check("Clearing the class of a limited workbook with no session is refused (buyerRuleNeedsClass)", !dropClass.ok && dropClass.error === "buyerRuleNeedsClass");
+
+  // "The class" includes the sessions it is attached to.
+  const today = todayInTimezone(DEFAULT_TIMEZONE);
+  const oneOff = await prisma.session.create({
+    data: {
+      centerId: A, classGroupId: null, teacherId: f.teacher.id, date: today, startTime: "00:00", endTime: "23:59",
+      priceSnapshot: 10_000, timezone: DEFAULT_TIMEZONE, title: "WBC z6 revision", centerShareType: "PERCENTAGE", centerShareValue: 20,
+    },
+  });
+  const loose = await create({ title: `${TITLE} z6 loose`, initialCopies: 5 });
+  if (!loose.ok) throw new Error(`z6 loose: ${loose.error}`);
+  await tx((t) => attachSessionWorkbook(t, { centerId: A, sessionId: oneOff.id, workbookId: loose.workbookId, actorUserId: f.manager.id }));
+  const looseOnly = await tx((t) =>
+    updateWorkbook(t, {
+      centerId: A, workbookId: loose.workbookId, actorUserId: f.manager.id, title: `${TITLE} z6 loose`, classGroupId: null,
+      price: 5_000, centerShareType: "PERCENTAGE", centerShareValue: 20, active: true, buyerRule: "CLASS_ONLY",
+    }),
+  );
+  const attendee = await student(A, "WBC-Z6-R");
+  const rosterRow = await createAttendance(prisma, {
+    centerId: A, sessionId: oneOff.id, studentProfileId: attendee.id, enrollmentId: null, isDropIn: true, recordedBy: f.desk.id,
+  });
+  const looseBook = { id: loose.workbookId, classGroupId: null };
+  const [rosterBuys, strangerBuys] = [
+    await sell(loose.workbookId, { buyer: { kind: "student", studentProfileId: attendee.id }, sessionId: oneOff.id, sessionAttendeeId: rosterRow.id }),
+    await sell(loose.workbookId, { buyer: { kind: "student", studentProfileId: f.buyer.id } }),
+  ];
+  check(
+    "A workbook with no class but an attached session may be limited; that session's roster counts as the class (isClassBuyer), anyone else is refused",
+    looseOnly.ok && (await isClassBuyer(prisma, A, looseBook, attendee.id)) && !(await isClassBuyer(prisma, A, looseBook, f.buyer.id)) &&
+      rosterBuys.ok && !strangerBuys.ok && strangerBuys.error === "notForThisBuyer",
+  );
+  const lastLink = await tx((t) => detachSessionWorkbook(t, { centerId: A, sessionId: oneOff.id, workbookId: loose.workbookId, actorUserId: f.manager.id }));
+  check("Detaching its last session is refused while the rule needs it (buyerRuleNeedsClass)", !lastLink.ok && lastLink.error === "buyerRuleNeedsClass");
+
+  // At the desk: the warning refuses the confirm unless ticked; a workbook that ran out is still "out of stock".
+  const classSession = await prisma.session.create({
+    data: {
+      centerId: A, classGroupId: f.ownClass.id, teacherId: f.teacher.id, date: today, startTime: "00:01", endTime: "23:59",
+      priceSnapshot: 10_000, timezone: DEFAULT_TIMEZONE,
+    },
+  });
+  const ranOut = await create({ title: `${TITLE} z6 ran-out`, classGroupId: f.ownClass.id, initialCopies: 1 });
+  if (!ranOut.ok) throw new Error(`z6 ran-out: ${ranOut.error}`);
+  await sell(ranOut.workbookId);
+  const offered = await offeredWorkbooks(prisma, A, classSession);
+  const offers = workbookOffers(offered, "en");
+  const warnOffer = offers.find((row) => row.id === onlyId);
+  check(
+    "The class's session offers a workbook that ran out (inactive, 0 on hand) as a row, and the limited one with its rule and the class's students",
+    offers.some((row) => row.id === ranOut.workbookId && row.onHand === 0) &&
+      warnOffer?.buyerRule === "CLASS_WARN" && (warnOffer.classBuyers ?? []).includes(enrolled.id) && !(warnOffer.classBuyers ?? []).includes(f.buyer.id) &&
+      warnOffer.className !== null,
+  );
+  const deskSale = (purchases: Parameters<typeof sellSessionWorkbooksOrThrow>[1]["purchases"]) =>
+    tx((t) =>
+      sellSessionWorkbooksOrThrow(t, {
+        centerId: A, sessionId: classSession.id, purchases, paymentMethodId: f.methodA.id,
+        buyer: { kind: "student", studentProfileId: f.buyer.id }, sessionAttendeeId: null, actorUserId: f.desk.id,
+      }),
+    ).then((outcome) => ({ ok: true as const, outcome }), (error: unknown) => {
+      if (error instanceof SessionWorkbookRefusal) return { ok: false as const, error: error.error };
+      throw error;
+    });
+  const salesBefore = await prisma.workbookSale.count({ where: { centerId: A, sessionId: classSession.id } });
+  const unticked = await deskSale([{ workbookId: onlyId, quantity: 1, expectedUnitPrice: 5_000 }]);
+  const ticked = await deskSale([{ workbookId: onlyId, quantity: 1, expectedUnitPrice: 5_000, outsideConfirmed: true }]);
+  const outRow = await deskSale([{ workbookId: ranOut.workbookId, quantity: 1, expectedUnitPrice: 5_000 }]);
+  check(
+    "At the desk: a buyer outside the class without \"Sell anyway\" refuses the workbook part (notClassStudent, nothing sold); with it, it sells; a workbook that ran out is reported out of stock, not \"no longer offered\"",
+    !unticked.ok && unticked.error === "notClassStudent" && ticked.ok && ticked.outcome.sales.length === 1 &&
+      outRow.ok && outRow.outcome.outOfStock.length === 1 && outRow.outcome.outOfStock[0].onHand === 0 &&
+      (await prisma.workbookSale.count({ where: { centerId: A, sessionId: classSession.id } })) === salesBefore + 1,
+  );
+
+  // Delete (D-Z06 item 6).
+  const del = await create({ title: `${TITLE} z6 delete`, price: 2_000, centerShareType: "FIXED", centerShareValue: 500, initialCopies: 3 });
+  if (!del.ok) throw new Error(`z6 delete: ${del.error}`);
+  const delId = del.workbookId;
+  await sell(delId, { quantity: 2 });
+  const remove = () => tx((t) => deleteWorkbook(t, { centerId: A, workbookId: delId, actorUserId: f.manager.id }));
+  const withCopies = await remove();
+  await stock(delId, "RETURNED", 1);
+  const owed = await remove();
+  await tx((t) => payWorkbookTeacher(t, { centerId: A, workbookId: delId, kind: "PAYOUT", amount: 3_000, note: null, actorUserId: f.manager.id }));
+  const figuresBefore = await workbookFiguresFor(prisma, A, delId);
+  const analyticsBefore = await workbookSalesTotals(prisma, A, { from: null, to: null }, DEFAULT_TIMEZONE);
+  const lineBefore = await teacherWorkbookLine(prisma, A, f.teacher.id, { from: null, to: null }, DEFAULT_TIMEZONE);
+  check(
+    "Delete is refused with copies on hand (copiesOnHand) and while the teacher is owed (notSettled); deleteBlocker agrees",
+    !withCopies.ok && withCopies.error === "copiesOnHand" && !owed.ok && owed.error === "notSettled" && owed.position === 3_000 &&
+      deleteBlocker(figuresBefore) === null,
+  );
+  const deleted = await remove();
+  const row = await prisma.workbook.findUniqueOrThrow({ where: { id: delId } });
+  const dbA = scopedWith(prisma, ctxFor(A, "MANAGER"));
+  check(
+    "Empty and settled: the delete is soft (deletedAt, deletedBy, inactive) and the workbook leaves the scoped list, its page and the count",
+    deleted.ok && row.deletedAt !== null && row.deletedBy === f.manager.id && !row.active &&
+      (await dbA.workbooks.findById(delId)) === null && !(await dbA.workbooks.list()).some((book) => book.id === delId) &&
+      (await dbA.workbooks.count({ id: delId })) === 0,
+  );
+  const analyticsAfter = await workbookSalesTotals(prisma, A, { from: null, to: null }, DEFAULT_TIMEZONE);
+  const lineAfter = await teacherWorkbookLine(prisma, A, f.teacher.id, { from: null, to: null }, DEFAULT_TIMEZONE);
+  check(
+    "Its sales, movements and payments stay, and every figure keeps counting them (Analytics' block, the teacher's line)",
+    (await prisma.workbookSale.count({ where: { centerId: A, workbookId: delId } })) === 1 &&
+      (await prisma.workbookStockMovement.count({ where: { centerId: A, workbookId: delId } })) === 2 &&
+      (await prisma.workbookTeacherPayment.count({ where: { centerId: A, workbookId: delId } })) === 1 &&
+      JSON.stringify(analyticsAfter) === JSON.stringify(analyticsBefore) && JSON.stringify(lineAfter) === JSON.stringify(lineBefore) &&
+      lineAfter.any && lineAfter.copies > 0,
+    JSON.stringify([analyticsBefore, analyticsAfter, lineBefore, lineAfter]),
+  );
+  const delSale = await prisma.workbookSale.findFirstOrThrow({ where: { centerId: A, workbookId: delId } });
+  const [afterSell, afterStock, afterPay, afterVoid, again] = [
+    await sell(delId),
+    await stock(delId, "RECEIVED", 1),
+    await tx((t) => payWorkbookTeacher(t, { centerId: A, workbookId: delId, kind: "ADVANCE", amount: 100, note: null, actorUserId: f.manager.id })),
+    await tx((t) => voidWorkbookSale(t, { centerId: A, saleId: delSale.id, reason: VOID_REASON, actorUserId: f.desk.id })),
+    await remove(),
+  ];
+  check(
+    "A deleted workbook takes no sale, stock or payment (notFound), its sales can't be voided (workbookDeleted), and a second delete is notFound",
+    !afterSell.ok && afterSell.error === "notFound" && !afterStock.ok && afterStock.error === "notFound" &&
+      !afterPay.ok && afterPay.error === "notFound" && !afterVoid.ok && afterVoid.error === "workbookDeleted" &&
+      !again.ok && again.error === "notFound",
+  );
+  const deleteAudit = await prisma.auditLog.findFirst({ where: { centerId: A, action: "workbook.delete", entityId: delId } });
+  check(
+    "workbook.delete is audited with ids and numbers only",
+    deleteAudit !== null && forbiddenAuditKey(deleteAudit.before) === null && forbiddenAuditKey(deleteAudit.after) === null &&
+      (deleteAudit.after as Record<string, unknown>).copiesSold === 2 && (deleteAudit.before as Record<string, unknown>).position === 0 &&
+      !JSON.stringify([deleteAudit.before, deleteAudit.after]).includes(TITLE),
+  );
+
+  // The database's own rules, and the migration.
+  const refused = async (fn: () => Promise<unknown>) => fn().then(() => false, () => true);
+  check(
+    "The database refuses a half-set delete and a deleted workbook that is active",
+    (await refused(() => prisma.workbook.update({ where: { id: onlyId }, data: { deletedAt: new Date() } }))) &&
+      (await refused(() => prisma.workbook.update({ where: { id: onlyId }, data: { deletedAt: new Date(), deletedBy: f.manager.id, active: true } }))),
+  );
+  check(
+    "The database refuses a price on a movement that isn't RECEIVED, and a non-positive price",
+    (await refused(() =>
+      prisma.workbookStockMovement.create({ data: { centerId: A, workbookId: onlyId, kind: "RETURNED", quantity: 1, unitPrice: 100, recordedBy: f.manager.id } }),
+    )) &&
+      (await refused(() =>
+        prisma.workbookStockMovement.create({ data: { centerId: A, workbookId: onlyId, kind: "RECEIVED", quantity: 1, unitPrice: 0, recordedBy: f.manager.id } }),
+      )),
+  );
+  // The SQL itself, without its `--` comments (they name what the diff did not hold).
+  const z6 = readFileSync(join(ROOT, "prisma", "migrations", "20261209160000_z6_workbook_stock_buyers_delete", "migration.sql"), "utf8")
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n");
+  check(
+    "The Z6 migration adds the CHECKs and the out-of-stock backfill, and drops nothing (static)",
+    /"Workbook_deleted_pair"/.test(z6) && /"Workbook_deleted_inactive"/.test(z6) && /"WorkbookStockMovement_unit_price"/.test(z6) &&
+      /UPDATE "Workbook" w SET "active" = false/.test(z6) && !/DROP (INDEX|TABLE|COLUMN)/i.test(z6),
+  );
+  const actions = readFileSync(join(ROOT, "app", "[locale]", "(center)", "workbooks", "actions.ts"), "utf8");
+  check(
+    "Delete is under workbook.manage and no new permission exists (static)",
+    actions.slice(actions.indexOf("export async function deleteWorkbookAction(")).match(/actionScope\("([^"]+)"\)/)?.[1] === "workbook.manage" &&
+      !(PERMISSIONS as readonly string[]).includes("workbook.delete"),
   );
 }
 

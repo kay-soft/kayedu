@@ -27,15 +27,18 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
+import { teacherWorkbookLine } from "@/lib/db/analytics";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
-import { formatRating } from "@/lib/format";
+import { formatDayRange, formatMoney, formatNumber, formatRating } from "@/lib/format";
 import { fullName, localName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
+import { centreTimeZone, dateKey, monthRangeUtc, todayInTimezone } from "@/lib/scheduling";
+import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
 import { ResultsRegion } from "@/components/shared/results-region";
 
@@ -54,6 +57,12 @@ const MAX_BLOCK_CANDIDATES = 8;
  * The id in the URL is a **membership** id and is resolved through the scoped
  * helper, so a teacher id from another center resolves to "not found" rather
  * than to a row (docs/02 §5).
+ *
+ * Z6 (D-Z06 item 7): with `workbook.view`, a small **Workbooks** card —
+ * this month's copies sold, what the teacher earned and was paid for
+ * workbooks (from the month's start, or the data window's floor if later),
+ * and what is owed now (a balance). Shown only for a teacher with a
+ * workbook here; a deleted workbook keeps counting.
  */
 export default async function TeacherDetailPage({
   params,
@@ -82,13 +91,21 @@ export default async function TeacherDetailPage({
   // leak"): this page must never reveal which other centres this teacher
   // works at, so nothing here queries across centres — everything below is
   // scoped to this center alone.
-  const [classes, blocks, rating] = await Promise.all([
+  const timeZone = centreTimeZone(ctx.settings);
+  const month = monthRangeUtc(todayInTimezone(timeZone));
+  // Rule 9: never before the data window's floor (a calendar day of this branch).
+  const floorDay = db.visibilityFloor ? new Date(`${dateKey(db.visibilityFloor)}T00:00:00.000Z`) : null;
+  const workbookFrom = floorDay && floorDay > month.start ? floorDay : month.start;
+  const [classes, blocks, rating, workbooks] = await Promise.all([
     db.classGroups.list({ teacherId: teacher.userId }),
     db.studentBlocks.list({ scope: "TEACHER", refId: teacher.userId }),
     // M17, spec §5 "Teacher ratings": platform-wide by the teacher's global
     // id, average-only — the same shape the teacher's own dashboard and
     // Discover cards read, never a centre-privileged view of the count.
     teacherRatingAverage(prisma, teacher.userId),
+    ctxCan(ctx, "workbook.view")
+      ? teacherWorkbookLine(prisma, ctx.center.id, teacher.userId, { from: workbookFrom, to: month.end }, timeZone)
+      : Promise.resolve(null),
   ]);
 
   // A block stores the student's *User* id; the name shown is this center's
@@ -242,6 +259,28 @@ export default async function TeacherDetailPage({
                 value={rating.average !== null ? formatRating(rating.average, locale) : t("rating.none")}
               />
             </DetailCard>
+
+            {workbooks?.any ? (
+              <DetailCard
+                title={t("workbooks.title")}
+                description={t("workbooks.period", { range: formatDayRange(workbookFrom, month.end, locale) })}
+                contentClassName="gap-0"
+              >
+                <DetailRow label={t("workbooks.copies")} value={formatNumber(workbooks.copies, locale)} />
+                <DetailRow label={t("workbooks.earned")} value={formatMoney(workbooks.earned, locale)} />
+                <DetailRow label={t("workbooks.paid")} value={formatMoney(workbooks.paid, locale)} />
+                <div className="flex flex-col gap-1 border-b border-border-subtle py-2 last:border-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <span className="text-sm text-text-secondary">{t("workbooks.owedNow")}</span>
+                  <WorkbookPositionBadge position={workbooks.owed} />
+                </div>
+                <Link
+                  href={`${ROUTES.centerWorkbooks}?teacher=${encodeURIComponent(teacher.userId)}`}
+                  className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-medium text-brand focus-ring hover:underline md:min-h-0"
+                >
+                  {t("workbooks.open")}
+                </Link>
+              </DetailCard>
+            ) : null}
 
             <DetailCard title={t("blocks.title")} description={t("blocks.description")}>
               {canBlock ? (

@@ -318,7 +318,12 @@ export function CheckInConfirmPanel({
                   ) : null}
                   {workbooks.length > 0 ? (
                     <div className="mt-2">
-                      <WorkbookPurchaseRows offers={workbooks} idPrefix={`checkin-${student.id}`} />
+                      <WorkbookPurchaseRows
+                        offers={workbooks}
+                        idPrefix={`checkin-${student.id}`}
+                        buyerId={student.id}
+                        joiningClass={enrolling}
+                      />
                     </div>
                   ) : null}
                 </>

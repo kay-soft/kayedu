@@ -64,13 +64,43 @@ const priceField = z
   .transform((value) => parseEgpToPiastres(value, MAX_PRICE_PIASTRES))
   .refine((value): value is number => value !== null && value >= 1, "invalidPrice");
 
+/** Z6 (D-Z06 item 4) — who may buy a workbook. */
+export const WORKBOOK_BUYER_RULES = ["ANYONE", "CLASS_WARN", "CLASS_ONLY"] as const;
+export type WorkbookBuyerRuleValue = (typeof WORKBOOK_BUYER_RULES)[number];
+
+const buyerRuleField = z
+  .enum(WORKBOOK_BUYER_RULES, { error: "invalidBuyerRule" })
+  .optional()
+  .transform((value) => value ?? "ANYONE");
+
 const configFields = {
   title: z.string().trim().min(1, "required").max(WORKBOOK_TITLE_MAX, "tooLong"),
   classGroupId: optionalRef,
   price: priceField,
   centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }),
   shareValue: z.string().trim().min(1, "required"),
+  buyerRule: buyerRuleField,
 };
+
+/** A rule other than Anyone needs the workbook's class on the form (sessions are checked on the server). */
+function needsClass(value: { buyerRule: WorkbookBuyerRuleValue; classGroupId: string | null }, ctx: z.RefinementCtx): boolean {
+  if (value.buyerRule !== "ANYONE" && !value.classGroupId) {
+    ctx.addIssue({ code: "custom", path: ["buyerRule"], message: "buyerRuleNeedsClass" });
+    return false;
+  }
+  return true;
+}
+
+/** Z6 (D-Z06 item 1) — the optional "Copies received now" (empty = none). */
+const optionalQuantityField = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value ? Number(toAsciiDigits(value)) : null))
+  .refine(
+    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_WORKBOOK_QUANTITY),
+    "invalidQuantity",
+  );
 
 /**
  * The branch's cut against the workbook's own price — the class rule
@@ -97,10 +127,12 @@ function resolveCut(
 }
 
 export const workbookCreateSchema = z
-  .object({ ...base, ...configFields, teacherId: recordId })
+  .object({ ...base, ...configFields, teacherId: recordId, initialCopies: optionalQuantityField })
   .transform((value, ctx) => {
     const centerShareValue = resolveCut(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
+    // A rule other than Anyone needs the class: a new workbook has no session yet.
+    if (!needsClass(value, ctx)) return z.NEVER;
     return {
       locale: value.locale,
       teacherId: value.teacherId,
@@ -109,6 +141,8 @@ export const workbookCreateSchema = z
       price: value.price,
       centerShareType: value.centerShareType,
       centerShareValue,
+      buyerRule: value.buyerRule,
+      initialCopies: value.initialCopies,
     };
   });
 
@@ -117,6 +151,8 @@ export const workbookUpdateSchema = z
   .transform((value, ctx) => {
     const centerShareValue = resolveCut(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
+    // The class may also come from attached sessions: the server decides
+    // (`buyerRuleNeedsClass` when neither exists).
     return {
       locale: value.locale,
       id: value.id,
@@ -125,10 +161,18 @@ export const workbookUpdateSchema = z
       price: value.price,
       centerShareType: value.centerShareType,
       centerShareValue,
+      buyerRule: value.buyerRule,
       active: value.active,
     };
   });
 
+/**
+ * Stock in or out. Z6 (D-Z06 item 2): Receive copies also posts the price per
+ * copy and the cut (pre-filled with the current ones) and the values it
+ * showed (`shown*`); `restock` is the new price and cut only when they
+ * differ from what the dialog showed, else null — so an untouched dialog
+ * never writes a price back over one changed meanwhile.
+ */
 export const workbookStockSchema = z
   .object({
     ...base,
@@ -136,11 +180,38 @@ export const workbookStockSchema = z
     kind: z.enum(["RECEIVED", "RETURNED", "ADJUSTMENT"], { error: "required" }),
     quantity: quantityField,
     note: optionalText(WORKBOOK_NOTE_MAX),
+    price: z.string().trim().optional(),
+    centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).optional(),
+    shareValue: z.string().trim().optional(),
+    shownPrice: z.string().trim().optional(),
+    shownShareType: z.string().trim().optional(),
+    shownShareValue: z.string().trim().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.kind === "ADJUSTMENT" && !value.note) {
       ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
     }
+  })
+  .transform((value, ctx) => {
+    const out = { locale: value.locale, workbookId: value.workbookId, kind: value.kind, quantity: value.quantity, note: value.note };
+    if (value.kind !== "RECEIVED" || value.price === undefined || value.centerShareType === undefined) {
+      return { ...out, restock: null };
+    }
+    const price = parseEgpToPiastres(toAsciiDigits(value.price), MAX_PRICE_PIASTRES);
+    if (price === null || price < 1) {
+      ctx.addIssue({ code: "custom", path: ["price"], message: value.price ? "invalidPrice" : "required" });
+      return z.NEVER;
+    }
+    const centerShareValue = resolveCut(
+      { centerShareType: value.centerShareType, shareValue: value.shareValue ?? "", price },
+      ctx,
+    );
+    if (centerShareValue === z.NEVER) return z.NEVER;
+    const unchanged =
+      String(price) === value.shownPrice &&
+      value.centerShareType === value.shownShareType &&
+      String(centerShareValue) === value.shownShareValue;
+    return { ...out, restock: unchanged ? null : { price, centerShareType: value.centerShareType, centerShareValue } };
   });
 
 export const workbookSaleSchema = z
@@ -160,12 +231,17 @@ export const workbookSaleSchema = z
       .trim()
       .regex(/^\d{1,10}$/, "priceChanged")
       .transform((value) => Number(value)),
+    /** Z6 — "Sell anyway" for a buyer outside the class (a CLASS_WARN workbook). */
+    outsideBuyerConfirmed: checkbox,
   })
   .superRefine((value, ctx) => {
     if (value.buyerKind === "student" && !value.studentProfileId) {
       ctx.addIssue({ code: "custom", path: ["studentProfileId"], message: "studentRequired" });
     }
   });
+
+/** Z6 (D-Z06 item 6) — delete a settled workbook with nothing on hand (`workbook.manage`). */
+export const workbookDeleteSchema = z.object({ ...base, workbookId: recordId });
 
 export const workbookSaleVoidSchema = z.object({
   ...base,
@@ -207,6 +283,8 @@ export type WorkbookPurchase = {
   quantity: number;
   /** Piastres per copy as the panel showed it — a moved price is refused (`priceChanged`). */
   expectedUnitPrice: number;
+  /** Z6 — the row's "Sell anyway" tick for a buyer outside the class (CLASS_WARN). */
+  outsideConfirmed?: boolean;
 };
 
 /**
@@ -217,6 +295,8 @@ export type WorkbookPurchase = {
 export const BUY_WORKBOOK_FIELD = "buyWorkbook";
 export const workbookQuantityField = (workbookId: string) => `buyWorkbookQty.${workbookId}`;
 export const workbookPriceField = (workbookId: string) => `buyWorkbookPrice.${workbookId}`;
+/** Z6 — the row's "Sell anyway" tick (present = ticked). */
+export const workbookAnywayField = (workbookId: string) => `buyWorkbookAnyway.${workbookId}`;
 
 const purchaseSchema = z.object({
   workbookId: recordId,
@@ -254,7 +334,7 @@ export function workbookPurchasesFrom(
         message === "priceChanged" ? "priceChanged" : message === "notFound" ? "notFound" : "invalidQuantity";
       return { ok: false, error, workbookId: id };
     }
-    purchases.push(parsed.data);
+    purchases.push({ ...parsed.data, outsideConfirmed: formData.get(workbookAnywayField(id)) === "on" });
   }
   return { ok: true, purchases };
 }
@@ -285,6 +365,10 @@ export function sessionSaleErrorKey(error: string): string {
       return "workbook.tooMany";
     case "notEnoughStock":
       return "workbook.outOfStock";
+    case "notForThisBuyer":
+      return "workbook.notForThisBuyer";
+    case "notClassStudent":
+      return "workbook.notClassStudent";
     default:
       // notFound, inactive, notOffered: the panel's list is stale.
       return "workbook.unavailable";
@@ -308,7 +392,7 @@ export type WorkbookActionState = {
   error?: string;
   errorValues?: Record<string, number | string>;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid" | "attached" | "detached";
+  status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid" | "attached" | "detached" | "deleted";
   saleId?: string;
   workbookId?: string;
 };

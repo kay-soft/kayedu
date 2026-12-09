@@ -78,7 +78,13 @@ import {
 } from "../lib/db/parents.ts";
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
-import { createWorkbook, payWorkbookTeacher, recordStockMovement, sellWorkbook } from "../lib/db/workbooks.ts";
+import {
+  createWorkbook,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  workbookFiguresFor,
+} from "../lib/db/workbooks.ts";
 import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/session-workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import type { DiscountInput } from "../lib/money.ts";
@@ -1717,6 +1723,113 @@ async function seedWorkbooks(ctx: Centre, today: Date) {
 }
 
 /**
+ * Z6 (D-Z06): two more Downtown workbooks of Mona El-Sayed's
+ * (teacher.downtown), through the real writers with a back-dated `now`:
+ * 1. **"Physics past papers (class only)"** — on her class (the one the
+ *    Physics revision workbook is on), EGP 60 a copy, a 20% cut, **Who can
+ *    buy: This class's students only**; created with 15 copies received
+ *    (`initialCopies`), two sold to a student enrolled in that class.
+ * 2. **"Chemistry summary sheets (sold out)"** — no class, EGP 30 a copy, a
+ *    FIXED cut of EGP 5; created with 4 copies; three sold (a walk-in, a
+ *    student), the last copy returned to the teacher — 0 on hand, so it went
+ *    inactive (Out of stock) — and a payout of everything owed (EGP 75): the
+ *    teacher is settled, so its page offers **Delete**.
+ * RESUMABLE: found by title (a deleted one too — it stays deleted); each step
+ * is skipped once its row exists.
+ */
+async function seedZ6Workbooks(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.mona;
+  const method = ctx.methods[0];
+  if (!teacherId || !method) return;
+  const at = (daysAgo: number) => zonedDateTimeToUtc(dateKey(addDays(today, -daysAgo)), toMinutes("17:45"), ctx.tz);
+  const run = <T,>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(fn, WRITE_TRANSACTION_OPTIONS);
+  const ensure = async (input: {
+    title: string;
+    classGroupId: string | null;
+    price: number;
+    centerShareType: "FIXED" | "PERCENTAGE";
+    centerShareValue: number;
+    buyerRule: "ANYONE" | "CLASS_ONLY";
+    initialCopies: number;
+    daysAgo: number;
+  }) => {
+    const found = await prisma.workbook.findFirst({ where: { centerId, title: input.title } });
+    if (found) return found.id;
+    const { daysAgo, ...config } = input;
+    const created = await run((tx) => createWorkbook(tx, { ...config, centerId, teacherId, actorUserId: manager, now: at(daysAgo) }));
+    if (!created.ok) throw new Error(`Workbook ${input.title}: ${created.error}`);
+    return created.workbookId;
+  };
+
+  // 1. Class only.
+  const klass = ctx.classes.find((row) => row.group.teacherId === teacherId)?.group.id ?? null;
+  if (klass) {
+    const onlyId = await ensure({
+      title: "Physics past papers (class only)", classGroupId: klass, price: 6_000,
+      centerShareType: "PERCENTAGE", centerShareValue: 20, buyerRule: "CLASS_ONLY", initialCopies: 15, daysAgo: 5,
+    });
+    const member = await prisma.enrollment.findFirst({
+      where: { centerId, classGroupId: klass, status: "ACTIVE" },
+      orderBy: [{ enrolledAt: "asc" }, { id: "asc" }],
+      select: { studentProfileId: true },
+    });
+    if (member && (await prisma.workbookSale.count({ where: { centerId, workbookId: onlyId } })) === 0) {
+      const sold = await run((tx) =>
+        sellWorkbook(tx, {
+          centerId, workbookId: onlyId, quantity: 2, paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: member.studentProfileId }, actorUserId: receptionist, now: at(3),
+        }),
+      );
+      if (!sold.ok) throw new Error(`Sell class-only workbook: ${sold.error}`);
+    }
+    line(`  workbooks: "Physics past papers (class only)" (class only, 15 received)`);
+  }
+
+  // 2. Sold out and settled.
+  const outId = await ensure({
+    title: "Chemistry summary sheets (sold out)", classGroupId: null, price: 3_000,
+    centerShareType: "FIXED", centerShareValue: 500, buyerRule: "ANYONE", initialCopies: 4, daysAgo: 6,
+  });
+  const student = ctx.students.find((row) => !row.login);
+  const sales: { quantity: number; studentProfileId: string | null; daysAgo: number }[] = [
+    { quantity: 2, studentProfileId: null, daysAgo: 5 },
+    { quantity: 1, studentProfileId: student?.profileId ?? null, daysAgo: 4 },
+  ];
+  const saleCount = await prisma.workbookSale.count({ where: { centerId, workbookId: outId } });
+  for (const [index, sale] of sales.entries()) {
+    if (index < saleCount) continue;
+    const sold = await run((tx) =>
+      sellWorkbook(tx, {
+        centerId, workbookId: outId, quantity: sale.quantity, paymentMethodId: method.id,
+        buyer: sale.studentProfileId ? { kind: "student", studentProfileId: sale.studentProfileId } : { kind: "walkIn", name: null },
+        actorUserId: receptionist, now: at(sale.daysAgo),
+      }),
+    );
+    if (!sold.ok) throw new Error(`Sell sold-out workbook: ${sold.error}`);
+  }
+  if ((await prisma.workbookStockMovement.count({ where: { centerId, workbookId: outId, kind: "RETURNED" } })) === 0) {
+    const returned = await run((tx) =>
+      recordStockMovement(tx, { centerId, workbookId: outId, kind: "RETURNED", quantity: 1, note: null, actorUserId: manager, now: at(3) }),
+    );
+    if (!returned.ok) throw new Error(`Return sold-out workbook: ${returned.error}`);
+  }
+  if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: outId } })) === 0) {
+    const owed = (await workbookFiguresFor(prisma, centerId, outId)).position;
+    if (owed > 0) {
+      const paid = await run((tx) =>
+        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2) }),
+      );
+      if (!paid.ok) throw new Error(`Pay sold-out workbook: ${paid.error}`);
+    }
+  }
+  line(`  workbooks: "Chemistry summary sheets (sold out)" (0 on hand, settled)`);
+}
+
+/**
  * Y14 (D-Y14): a workbook bought in the same step as checking in, at
  * Downtown, through the real writers on ONE transaction per check-in —
  * `recordPayment` (+ its `payment.record` audit row) then
@@ -2821,6 +2934,8 @@ async function main() {
     await seedWorkbooks(ctx, today);
     // Y14 — workbooks bought at check-in, and one attached to an upcoming session.
     await seedWorkbookCheckIns(ctx, today);
+    // Z6 — a class-only workbook, and one sold out and settled (Delete can be tried).
+    await seedZ6Workbooks(ctx, today);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);

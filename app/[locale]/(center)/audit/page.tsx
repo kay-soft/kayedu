@@ -47,6 +47,8 @@ const DIFF_KEYS = [
   "discountTeacherPartSnapshot",
   // Z5 (D-Z05 item 4) — how a split was entered (percent of the discount, or an amount).
   "discountSplitKind",
+  // Z6 (D-Z06 item 4) — who may buy a workbook.
+  "buyerRule",
 ] as const;
 
 const MONEY_KEYS = new Set([

@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ctxCan, requireTeacherUser } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { prisma } from "@/lib/db/client";
+import { EMPTY_TEACHER_WORKBOOK_LINE, teacherWorkbookLine, type TeacherWorkbookLine } from "@/lib/db/analytics";
 import {
   earningsClassLabels,
   ownedWorkspaceSources,
@@ -31,6 +32,11 @@ export async function generateMetadata(): Promise<Metadata> {
  * The teacher's own window everywhere: `teacherHistoryDays` (U6) — no centre
  * window binds the teacher's portal. A workspace-only account reaches it from
  * the minimal shell; an account with neither sees the empty state.
+ *
+ * Z6 (D-Z06 item 7): each branch card gains the teacher's Workbooks line —
+ * copies sold, earned and paid in the period (the same clamped range), and
+ * owed now — where the teacher may see their own workbooks
+ * (`workbook.own.view`). A deleted workbook keeps counting.
  */
 export default async function TeacherEarningsPage({
   searchParams,
@@ -60,6 +66,27 @@ export default async function TeacherEarningsPage({
 
   const result = await teacherEarnings(prisma, user.id, sources, choice, now);
   const classLabels = await earningsClassLabels(prisma, result.sources, locale);
+  const workbookBranches = new Set(
+    (scope?.inView ?? []).filter((ctx) => ctxCan(ctx, "workbook.own.view")).map((ctx) => ctx.center.id),
+  );
+  const workbookLines: Record<string, TeacherWorkbookLine> = Object.fromEntries(
+    await Promise.all(
+      result.sources
+        .filter((entry) => entry.source.kind === "BRANCH" && workbookBranches.has(entry.source.centerId))
+        .map(async (entry) => {
+          // A period wholly before the window reads nothing; owed is a balance either way.
+          const line = await teacherWorkbookLine(
+            prisma,
+            entry.source.centerId,
+            user.id,
+            entry.range ? { from: entry.range.start, to: entry.range.end } : { from: null, to: null },
+            entry.source.timeZone,
+          );
+          const value = entry.range ? line : { ...EMPTY_TEACHER_WORKBOOK_LINE, owed: line.owed, any: line.any };
+          return [entry.source.centerId, value] as const;
+        }),
+    ),
+  );
   const todayIso = dateKey(todayInTimezone(commonTimeZone(sources.map((source) => source.timeZone)), now));
 
   return (
@@ -74,6 +101,7 @@ export default async function TeacherEarningsPage({
         sources={result.sources}
         summary={result.summary}
         classLabels={classLabels}
+        workbooks={workbookLines}
       />
     </div>
   );

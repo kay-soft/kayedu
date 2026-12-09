@@ -609,6 +609,81 @@ export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date;
   };
 }
 
+/** One teacher's workbook line at one branch (Z6, D-Z06 item 7). */
+export type TeacherWorkbookLine = {
+  /** Copies in non-voided sales made in the period. */
+  copies: number;
+  /** Teacher shares of those sales (frozen snapshots). */
+  earned: number;
+  /** What the branch paid the teacher for workbooks in the period (advances + payouts). */
+  paid: number;
+  /** The position over every workbook now: > 0 owed, < 0 paid ahead (a balance — the whole history, D-Y13 item 13). */
+  owed: number;
+  /** The teacher has a workbook here (deleted ones included): the line shows only then. */
+  any: boolean;
+};
+
+export const EMPTY_TEACHER_WORKBOOK_LINE: TeacherWorkbookLine = { copies: 0, earned: 0, paid: 0, owed: 0, any: false };
+
+/**
+ * The Workbooks line of the teacher's Earnings and of the centre's teacher
+ * page (Z6, D-Z06 item 7), at one branch: copies sold, earned and paid in the
+ * period (the branch's calendar days, like `workbookSalesTotals`), and what
+ * is owed now. Sales and payments are read from their own tables by
+ * `teacherId`, never through the workbook list — so a **deleted** workbook
+ * keeps counting.
+ */
+export async function teacherWorkbookLine(
+  db: Db,
+  centerId: string,
+  teacherId: string,
+  range: DateRange,
+  timeZone: string,
+): Promise<TeacherWorkbookLine> {
+  const instants = rangeInstants(range, timeZone);
+  const soldIn = Prisma.sql`${instants.gte ? Prisma.sql`AND s."soldAt" >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND s."soldAt" < ${instants.lt}` : Prisma.empty}`;
+  const paidIn = Prisma.sql`${instants.gte ? Prisma.sql`AND p."paidAt" >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND p."paidAt" < ${instants.lt}` : Prisma.empty}`;
+  const rows = await db.$queryRaw<
+    { copies: bigint; earned: bigint; paid: bigint; earnedAll: bigint; paidAll: bigint; books: bigint }[]
+  >`
+    SELECT
+      COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "copies",
+      COALESCE((SELECT SUM(s."teacherShareSnapshot") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "earned",
+      COALESCE((SELECT SUM(p."amount") FROM "WorkbookTeacherPayment" p
+                WHERE p."centerId" = ${centerId} AND p."teacherId" = ${teacherId} ${paidIn}), 0)::bigint AS "paid",
+      COALESCE((SELECT SUM(s."teacherShareSnapshot") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided"), 0)::bigint AS "earnedAll",
+      COALESCE((SELECT SUM(p."amount") FROM "WorkbookTeacherPayment" p
+                WHERE p."centerId" = ${centerId} AND p."teacherId" = ${teacherId}), 0)::bigint AS "paidAll",
+      (SELECT COUNT(*) FROM "Workbook" w WHERE w."centerId" = ${centerId} AND w."teacherId" = ${teacherId})::bigint AS "books"`;
+  const row = rows[0];
+  if (!row) return EMPTY_TEACHER_WORKBOOK_LINE;
+  return {
+    copies: moneyNumber(row.copies),
+    earned: moneyNumber(row.earned),
+    paid: moneyNumber(row.paid),
+    owed: moneyNumber(row.earnedAll) - moneyNumber(row.paidAll),
+    any: moneyNumber(row.books) > 0,
+  };
+}
+
+/** Sums the line over several branches (the teacher's all-branches Earnings). */
+export function sumTeacherWorkbookLines(lines: Iterable<TeacherWorkbookLine>): TeacherWorkbookLine {
+  const total = { ...EMPTY_TEACHER_WORKBOOK_LINE };
+  for (const line of lines) {
+    total.copies += line.copies;
+    total.earned += line.earned;
+    total.paid += line.paid;
+    total.owed += line.owed;
+    total.any = total.any || line.any;
+  }
+  return total;
+}
+
 /** One branch's workbook sales over a range (optionally one teacher's workbooks). */
 export async function workbookSalesTotals(
   db: Db,
