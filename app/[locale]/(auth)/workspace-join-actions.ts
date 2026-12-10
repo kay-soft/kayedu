@@ -35,7 +35,7 @@ export async function previewWorkspaceShareCodeAction(
   if (!user) return { error: "signInRequired" };
   const parsed = workspaceShareCodeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const result = await previewWorkspaceShareCode(prisma, { userId: user.id, code: parsed.data.code, ip: await clientIp() });
+  const result = await previewWorkspaceShareCode(prisma, { userId: user.id, code: parsed.data.code, ip: await clientIp(), locale: parsed.data.locale });
   if (!result.ok) return { error: result.error };
   return { status: "preview", preview: { workspaceName: result.workspaceName, teacherName: result.teacherName } };
 }

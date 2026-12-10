@@ -75,7 +75,7 @@ import { WORKSPACE_SHARE_CODE_DAYS } from "../../lib/workspace-share-code.ts";
 import type { Catalog } from "./catalog.ts";
 import { SEED_EMAIL_DOMAIN } from "./domain.ts";
 import { hashString, hhmm, makeRng, pool, toMinutes, type PhoneBook } from "./helpers.ts";
-import { generatePerson, parentFirstName } from "./names.ts";
+import { arabicNameFor, bilingualName, generatePerson, parentFirstName } from "./names.ts";
 import {
   DEV_W_CODES,
   DISCOVER_STUDENT,
@@ -190,12 +190,13 @@ async function ensureDowntownProfile(
         centerId,
         studentCode,
         gradeId: spec.gradeId,
-        firstName: spec.first,
-        lastName: spec.last,
+        ...bilingualName(spec.first, spec.last),
         email: spec.email?.toLowerCase() ?? null,
         phone: spec.phone,
         parentFirstName: spec.parentFirst,
         parentLastName: spec.parentLast,
+        parentFirstNameAr: arabicNameFor(spec.parentFirst),
+        parentLastNameAr: arabicNameFor(spec.parentLast),
         parentPhone: parentPhone.canonical,
         profileCompletedAt: new Date(),
       },
@@ -218,8 +219,8 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
   const taken = new Set<string>();
   const out: DowntownStudent[] = [];
   for (let index = 1; index <= PREMIUM_DOWNTOWN_CLASS.newStudents; index += 1) {
-    const person = generatePerson(rng, taken, { arabic: index === 4 });
-    const parent = parentFirstName(rng, person.arabicScript, person.firstName);
+    const person = generatePerson(rng, taken);
+    const parent = parentFirstName(rng, person.firstName);
     const nn = String(index).padStart(2, "0");
     const key = `downtown:wstudent:${nn}`;
     const email = `${person.slug}.dw${nn}@${SEED_EMAIL_DOMAIN}`;
@@ -227,7 +228,16 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
     const user =
       (await ctx.prisma.user.findUnique({ where: { email } })) ??
       (await createPerson(
-        { firstName: person.firstName, lastName: person.lastName, email, phone: phone.raw, altPhone: null, locale: "en" }, // Y1 (D-Y01): every seeded account is English
+        {
+          firstName: person.firstName,
+          lastName: person.lastName,
+          firstNameAr: person.firstNameAr,
+          lastNameAr: person.lastNameAr,
+          email,
+          phone: phone.raw,
+          altPhone: null,
+          locale: "en", // Y1 (D-Y01): every seeded account is English
+        },
 
         ctx.prisma,
       ));
@@ -603,7 +613,7 @@ async function ensureWorkspaceStudent(
     ctx.prisma,
     ownerId,
     workspaceId,
-    { firstName: input.first, lastName: input.last, phone: input.phone.raw, gradeId: input.gradeId },
+    { ...bilingualName(input.first, input.last), phone: input.phone.raw, gradeId: input.gradeId },
     { now },
   );
   if (!added.ok) failed(`workspace student ${input.first}`, added);

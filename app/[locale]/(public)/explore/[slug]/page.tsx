@@ -63,9 +63,9 @@ export default async function ExploreBranchPage({
 
   const now = new Date();
   const [classes, revisions, user] = await Promise.all([
-    publicClassesForBranch(prisma, branch, now),
+    publicClassesForBranch(prisma, branch, now, {}, locale),
     // Y16 (D-Y16): the branch's upcoming revisions, under its classes.
-    publicRevisionsForBranch(prisma, branch, now),
+    publicRevisionsForBranch(prisma, branch, now, {}, locale),
     getCurrentUser(),
   ]);
   const teachers = publicTeachersOf(classes);

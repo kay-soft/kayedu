@@ -119,6 +119,7 @@ components/
   shared/                       # tables, filters, receipt, id-card, kpi-card, field.tsx;
                                 #   R6: dialog-shell.tsx (DialogShell, FormSection, DialogLauncher), action-bar.tsx;
                                 #   R10b: detail-layout.tsx (DetailLayout, DetailCard), person-avatar.tsx; center/delete-record-card.tsx
+                                #   Z12: name-pair-fields.tsx (NamePairFields — a person name, English + Arabic)
 lib/
   grade-warning.ts              # Y8 — gradeMismatches (the one grade-check rule) and the warning step's types; pure, no @/ imports
   schedule-request-view.ts      # Y10 — summarizeScheduleRequest: one description of a reschedule / cancel / end-class request for every page that lists one
@@ -312,11 +313,12 @@ lib/
   id-card.ts                    # renders the card SVG from that layout
   qr.ts                         # QR modules -> an SVG path
   identity.ts                   # duplicate-match predicate + contact normalizing (pure)
+  person-name.ts                # Z12: displayName / localPersonName — the one person-name resolver (pure)
   storage-paths.ts              # pure storage-path primitives (no runtime imports)
   routes.ts                     # locale-less pathnames + role home paths
   format.ts                     # locale-aware number/date formatting
   i18n/  request.ts  routing.ts  navigation.ts
-  validation/                   # zod schemas per entity, incl. pagination helpers (people.ts, §14)
+  validation/                   # zod schemas per entity, incl. pagination helpers (people.ts, §14); Z12: person-name.ts (the one name validator)
     teacher.ts                   # session-description edit, teacher block-list, class-request schemas, no @/ imports (M7)
     student.ts                   # reserve-class / cancel-reservation schemas (M8)
     approvals.ts                  # accept/decline schemas (Approvals; Y9: declineRequestSchema with the block)
@@ -702,7 +704,10 @@ Every centre-creating path calls it and **only** it: `lib/db/platform.ts`'s **`p
 
 **Catalog pickers and filters (U3) — education system → grade → subject.** A subject exists once and links to its grades (`CatalogSubjectGrade`). The cascade is one pure module, `lib/catalog-picker.ts` (`buildCatalogPicker` for forms, `buildCatalogFilter` for a centre's filters, `gradesForSystem` / `subjectsForGrade` / `filterSubjectsForGrade`), and two client components: **`CatalogPickerFields`** (`components/center/`) for every form — class create/edit, the one-time session, the teacher's class request and the centre-directory request — and **`GradeSubjectFilterFields`** (`components/shared/`) for every GET filter bar that has both (classes, Discover, Explore). In a form the system narrows the grades, the subject is disabled until a grade is chosen and lists only the subjects linked to it *and offered here*, a grade change clears a subject that no longer fits, and picking a grade with no system fills the system in; where the record stores no system (one-time session, requests) the system is a narrowing aid that posts nothing. An existing record's own grade and subject stay selectable (labelled inactive) so it saves unchanged. In a filter the grade comes first, a chosen grade narrows the subjects, no grade lists every subject once, and a grade change clears an unfitting subject **before** the form re-submits. The server is authoritative: `isPairOffered` (`lib/db/catalog.ts`) — both picks active, neither entry deactivated, the pair linked — is checked by `classes/actions.ts` on create and whenever an edit changes the pair, by `createOneOffSession`, and by the teacher's class-request action (`subjectNotInGrade`); the centre-directory request checks the catalog link only (`isPairLinked`). A subject with no grade has no pair to check. Filters with only one of the two (the Sessions list's subject) simply list each subject once.
 
-**Catalog entries are bilingual; person names are not (M13).** Every `Catalog*` row carries `nameAr` and `nameEn` and renders in the active locale, so "IGCSE Physics" reads correctly in both. **A person's name is single-valued** — one name per relationship (`01-data-model.md` §6), not one per locale. This is a modelling decision, not an i18n gap: a human's name is not a translatable string, and storing two produces two records of the same person that drift apart. Render a name as stored, in either locale.
+**Catalog entries and person names are bilingual (M13; person names since Z12, D-Z12).** Every `Catalog*` row carries `nameAr` and `nameEn` and renders in the active locale, so "IGCSE Physics" reads correctly in both. **A person has a name in English and in Arabic** — `firstName`/`lastName` (Latin) and `firstNameAr`/`lastNameAr` on `User`, `Membership`, `StudentProfile` (and the parent contact), still one pair per relationship (`01-data-model.md` §6). M13 called a name single-valued because a name is not a translatable string; Z12 keeps that half — the two names are **typed by a person**, never translated by the app — and adds the second spelling a bilingual product needs.
+- **Shown:** only through `lib/person-name.ts` — `displayName(person, locale)` (Arabic in `ar`, English in `en`, each falling back to the other; `"-"` single-name placeholder hidden), `localDisplayName(local, account, locale)` / `localPersonName` (a branch's record over the account's, per language as a pair), `displayFirstName`, `displayInitials`, `otherLanguageName` (a picker's `altLabel`), `parentNameFields`. A server reader that builds a name takes the reader's `locale` (a request-bound helper may call `getLocale()`); a print uses the page's, the ID card its own (`dir`), a notice the reader's at read time (`presentNotifications` → `loadNotificationSubjects(…, locale)`). `check:design` fails on a raw name join in a `.tsx`.
+- **Typed:** only through `components/shared/name-pair-fields.tsx` (`NamePairFields`; `PersonFields` wraps it) and validated by `lib/validation/person-name.ts` (`personNameFields`, `parentNameFields` + `refineParentName`, `requiredParentNameFields`) on the client and the server.
+- **Searched:** in both languages, through the same helpers as before (`studentSearchWhere`, `teacherSearchWhere`, `lib/picker-search.ts`).
 
 ---
 

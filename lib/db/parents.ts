@@ -13,6 +13,7 @@ import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import type { PersonNameFields } from "../person-name.ts";
 
 /**
  * Family links (F3 — OD-6 decided; docs/00-master-product-spec.md §5.1
@@ -133,6 +134,9 @@ async function createInvitation(
     issuingCenterId?: string | null;
     declaredParentFirstName?: string | null;
     declaredParentLastName?: string | null;
+    // Z12 (D-Z12): the parent's name in Arabic, beside the English one.
+    declaredParentFirstNameAr?: string | null;
+    declaredParentLastNameAr?: string | null;
     declaredParentPhone?: string | null;
   },
 ): Promise<{ id: string; code: string }> {
@@ -151,6 +155,28 @@ async function createInvitation(
     select: { id: true },
   });
   return { id: row.id, code };
+}
+
+/** Z12: an invitation's declared parent as a name pair, or null when none was declared. */
+function declaredParentPair(
+  row:
+    | {
+        declaredParentFirstName: string | null;
+        declaredParentLastName: string | null;
+        declaredParentFirstNameAr: string | null;
+        declaredParentLastNameAr: string | null;
+      }
+    | null
+    | undefined,
+): PersonNameFields | null {
+  if (!row) return null;
+  const pair = {
+    firstName: row.declaredParentFirstName,
+    lastName: row.declaredParentLastName,
+    firstNameAr: row.declaredParentFirstNameAr,
+    lastNameAr: row.declaredParentLastNameAr,
+  };
+  return Object.values(pair).some(Boolean) ? pair : null;
 }
 
 export type FamilyError =
@@ -184,6 +210,8 @@ export async function issueStudentInvitation(
     studentUserId: string;
     declaredParentFirstName: string;
     declaredParentLastName: string;
+    declaredParentFirstNameAr?: string | null;
+    declaredParentLastNameAr?: string | null;
     declaredParentPhone: string | null;
   },
 ): Promise<IssuedCode | FamilyRefusal> {
@@ -203,6 +231,8 @@ export async function issueStudentInvitation(
       createdBy: input.studentUserId,
       declaredParentFirstName: input.declaredParentFirstName,
       declaredParentLastName: input.declaredParentLastName,
+      declaredParentFirstNameAr: input.declaredParentFirstNameAr ?? null,
+      declaredParentLastNameAr: input.declaredParentLastNameAr ?? null,
       declaredParentPhone: input.declaredParentPhone,
     });
     return { ok: true, code: created.code, invitationId: created.id, studentUserId: input.studentUserId } as const;
@@ -234,6 +264,8 @@ export async function regenerateStudentInvitation(
       createdBy: input.studentUserId,
       declaredParentFirstName: old.declaredParentFirstName,
       declaredParentLastName: old.declaredParentLastName,
+      declaredParentFirstNameAr: old.declaredParentFirstNameAr,
+      declaredParentLastNameAr: old.declaredParentLastNameAr,
       declaredParentPhone: old.declaredParentPhone,
     });
     return { ok: true, code: created.code, invitationId: created.id, studentUserId: old.studentUserId } as const;
@@ -529,6 +561,8 @@ export type BranchFamilyAccess = {
     since: Date;
     /** The parent the child declared on the invitation, when there is one. */
     declaredParentName: string | null;
+    /** Z12 (D-Z12): the declared parent's name pair — shown through `displayName` in the reader's language. */
+    declaredParent: PersonNameFields | null;
   }[];
   /** This branch's live code for the student, if one is waiting. */
   pendingCode: { hint: string; createdAt: Date } | null;
@@ -552,9 +586,9 @@ export async function familyAccessForStudent(
       where: { studentUserId: profile.userId, status: ACTIVE },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
-        parentUser: { select: { firstName: true, lastName: true } },
+        parentUser: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
         invitation: {
-          select: { source: true, issuingCenterId: true, declaredParentFirstName: true, declaredParentLastName: true },
+          select: { source: true, issuingCenterId: true, declaredParentFirstName: true, declaredParentLastName: true, declaredParentFirstNameAr: true, declaredParentLastNameAr: true },
         },
       },
     }),
@@ -569,6 +603,8 @@ export async function familyAccessForStudent(
       id: link.id,
       parentFirstName: link.parentUser.firstName,
       parentLastName: link.parentUser.lastName,
+      parentFirstNameAr: link.parentUser.firstNameAr,
+      parentLastNameAr: link.parentUser.lastNameAr,
       origin:
         link.source === "LEGACY_VERIFIED"
           ? "legacy"
@@ -581,6 +617,7 @@ export async function familyAccessForStudent(
       declaredParentName:
         [link.invitation?.declaredParentFirstName, link.invitation?.declaredParentLastName].filter(Boolean).join(" ") ||
         null,
+      declaredParent: declaredParentPair(link.invitation),
     })),
     pendingCode: pending ? { hint: pending.codeHint, createdAt: pending.createdAt } : null,
     slotsUsed,
@@ -602,6 +639,8 @@ export type AccountFamily = {
     hint: string;
     createdAt: Date;
     declaredParentName: string | null;
+    /** Z12 (D-Z12): the declared parent's name pair — shown through `displayName` in the reader's language. */
+    declaredParent: PersonNameFields | null;
     branchName: string | null;
   }[];
   slotsUsed: number;
@@ -625,6 +664,8 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
           select: {
             firstName: true,
             lastName: true,
+            firstNameAr: true,
+            lastNameAr: true,
             studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true } } } },
           },
         },
@@ -633,7 +674,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
     db.familyLink.findMany({
       where: { studentUserId: userId, status: ACTIVE },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: { parentUser: { select: { firstName: true, lastName: true } } },
+      include: { parentUser: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
     }),
     db.familyInvitation.findMany({
       where: { studentUserId: userId, status: PENDING },
@@ -656,6 +697,8 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       linkId: link.id,
       firstName: link.studentUser.firstName,
       lastName: link.studentUser.lastName,
+      firstNameAr: link.studentUser.firstNameAr,
+      lastNameAr: link.studentUser.lastNameAr,
       since: link.createdAt,
       branches: [...new Set(link.studentUser.studentProfiles.map((profile) => profile.center.name))],
     })),
@@ -663,6 +706,8 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       linkId: link.id,
       firstName: link.parentUser.firstName,
       lastName: link.parentUser.lastName,
+      firstNameAr: link.parentUser.firstNameAr,
+      lastNameAr: link.parentUser.lastNameAr,
       since: link.createdAt,
     })),
     invitations: invitations.map((row) => ({
@@ -671,6 +716,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       hint: row.codeHint,
       createdAt: row.createdAt,
       declaredParentName: [row.declaredParentFirstName, row.declaredParentLastName].filter(Boolean).join(" ") || null,
+      declaredParent: declaredParentPair(row),
       branchName: row.issuingCenter?.name ?? null,
     })),
     slotsUsed: parentRows.length + invitations.length,

@@ -15,10 +15,10 @@ import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { platformAbuseWatch, WATCH_DAYS, WATCH_LIMIT_KEYS, type WatchRow } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
 import { formatNumber } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { LIMITS, limitValues } from "@/lib/limits";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminWatch");
@@ -73,7 +73,7 @@ export default async function AdminWatchPage() {
                   <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-[1.4]">
                     <span className="flex flex-wrap items-center gap-2">
                       <Link href={ROUTES.adminUser(row.userId)} className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium">
-                        {fullName(row)}
+                        {displayName(row, locale)}
                       </Link>
                       {row.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}
                     </span>
@@ -106,7 +106,7 @@ export default async function AdminWatchPage() {
                       {t("open")}
                     </LinkButton>
                     {row.bannedAt || row.isPlatformAdmin || row.userId === admin.id ? null : (
-                      <BanUserButton userId={row.userId} name={fullName(row)} compact />
+                      <BanUserButton userId={row.userId} name={displayName(row, locale)} compact />
                     )}
                   </div>
                 </li>

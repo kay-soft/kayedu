@@ -13,6 +13,11 @@ import { looksLikePhone, phoneMatchesQuery } from "./phone.ts";
 
 export type PickerSearchable = {
   label: string;
+  /**
+   * Z12 (D-Z12): a person's name in the other language — the label is the
+   * page's language — so a picker finds them by either name.
+   */
+  altLabel?: string | null;
   phone?: string | null;
 };
 
@@ -35,7 +40,8 @@ export function matchesPicker(query: string, item: PickerSearchable): boolean {
   if (folded === "") return true;
   if (looksLikePhone(query)) return phoneMatchesQuery(item.phone, query);
   const name = foldPickerText(item.label);
+  const alt = item.altLabel ? foldPickerText(item.altLabel) : "";
   return folded
     .split(" ")
-    .every((word) => name.includes(word) || phoneMatchesQuery(item.phone, word));
+    .every((word) => name.includes(word) || (alt !== "" && alt.includes(word)) || phoneMatchesQuery(item.phone, word));
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import {
   AccountEmailForm,
@@ -28,13 +28,12 @@ import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
-import { fullName, localName } from "@/lib/identity";
-import { personInitials } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
 import { HubShell } from "@/components/shell/hub-shell";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import type { ShellUser } from "@/components/shell/app-shell";
 import { ACCOUNT_HUB_HINT } from "@/lib/routes";
+import { displayInitials, displayName, localDisplayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Account");
@@ -48,6 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * each branch's record of them is shown read-only (rule 4).
  */
 export default async function AccountPage({ searchParams }: PageProps<"/[locale]/account">) {
+  const locale = await getLocale();
   const { from } = await searchParams;
   const experience = await resolveAccountExperience(typeof from === "string" ? from : undefined);
   const [frame, user, authUser] = await Promise.all([
@@ -87,6 +87,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               className="lg:col-span-2"
               firstName={user.firstName}
               lastName={user.lastName}
+              firstNameAr={user.firstNameAr ?? ""}
+              lastNameAr={user.lastNameAr ?? ""}
               contactPhone={user.contactPhone ?? ""}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
@@ -124,7 +126,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
                         askBranch: tOnFile("askBranch"),
                       }}
                       roleLabel={tRoles(record.role)}
-                      name={fullName(localName(record, user))}
+                      name={localDisplayName(record, user, locale)}
                     />
                   </li>
                 ))}
@@ -163,9 +165,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // U1: from the branch hub there is no branch, so a neutral shell — no sidebar.
   if (!frame) {
     const hubUser: ShellUser = {
-      name: fullName(user),
+      name: displayName(user, locale),
       email: user.email,
-      initials: personInitials(user.firstName, user.lastName),
+      initials: displayInitials(user, locale),
       roleKey: "",
     };
     return (

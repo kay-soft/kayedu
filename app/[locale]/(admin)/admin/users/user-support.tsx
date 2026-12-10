@@ -14,6 +14,7 @@ import {
   updateUserProfileAction,
 } from "@/app/[locale]/(admin)/admin/users/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
@@ -234,6 +235,9 @@ export function EditUserButton(props: {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): "" for an account with no Arabic name yet — required before save. */
+  firstNameAr: string;
+  lastNameAr: string;
   contactPhone: string;
   preferredLocale: "ar" | "en";
 }) {
@@ -257,6 +261,8 @@ function EditUserDialog({
   userId,
   firstName,
   lastName,
+  firstNameAr,
+  lastNameAr,
   contactPhone,
   preferredLocale,
 }: {
@@ -265,6 +271,8 @@ function EditUserDialog({
   userId: string;
   firstName: string;
   lastName: string;
+  firstNameAr: string;
+  lastNameAr: string;
   contactPhone: string;
   preferredLocale: "ar" | "en";
 }) {
@@ -294,18 +302,13 @@ function EditUserDialog({
       <input type="hidden" name="userId" value={userId} />
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="admin-user-firstName">{t("firstName")}</Label>
-            <Input id="admin-user-firstName" name="firstName" required maxLength={60} defaultValue={firstName} aria-invalid={fieldError("firstName") ? true : undefined} />
-            {fieldError("firstName") ? <FieldError>{fieldError("firstName")}</FieldError> : null}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="admin-user-lastName">{t("lastName")}</Label>
-            <Input id="admin-user-lastName" name="lastName" required maxLength={60} defaultValue={lastName} aria-invalid={fieldError("lastName") ? true : undefined} />
-            {fieldError("lastName") ? <FieldError>{fieldError("lastName")}</FieldError> : null}
-          </div>
-        </div>
+        {/* Z12 (D-Z12): the account's name in English and in Arabic, both required. */}
+        <NamePairFields
+          idPrefix="admin-user"
+          values={{ firstName, lastName, firstNameAr, lastNameAr }}
+          error={(field) => state.fieldErrors?.[field]}
+          translateOther={(key) => errorText(key) ?? ""}
+        />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="admin-user-contactPhone">{t("contactPhone")}</Label>
           <Input

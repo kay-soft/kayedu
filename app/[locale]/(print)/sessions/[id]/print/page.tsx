@@ -14,9 +14,9 @@ import { closeSessionIfDayOver } from "@/lib/db/session-lifecycle";
 import { sessionDisplayName } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatMoney } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /**
  * The staff print view of a session's receipt (R2) — `session.view`, the
@@ -57,7 +57,7 @@ export default async function SessionPrintPage({
     .filter((attendee) => attendee.studentProfileId)
     .map((attendee) => ({
       id: attendee.id,
-      name: fullName(localName(attendee.studentProfile!, attendee.studentProfile!.user)),
+      name: localDisplayName(attendee.studentProfile!, attendee.studentProfile!.user, locale),
       studentCode: attendee.studentProfile!.studentCode,
       // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
       status: attendanceDisplay(attendee, session.closedAt !== null),
@@ -82,7 +82,7 @@ export default async function SessionPrintPage({
         className={className}
         session={session}
         contextRows={[
-          { label: tSheet("teacher"), value: fullName(session.teacher) },
+          { label: tSheet("teacher"), value: displayName(session.teacher, locale) },
           {
             label: tSheet("grade"),
             value:

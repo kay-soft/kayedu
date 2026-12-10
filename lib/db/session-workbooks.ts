@@ -500,7 +500,7 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
       voidReason: true,
       voidedAt: true,
       workbook: { select: { title: true, kind: true } },
-      studentProfile: { select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } } },
+      studentProfile: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } } },
     },
   });
   return rows.map((row) => ({

@@ -10,14 +10,14 @@ import { addMonthsToDay, billingToday, firstDueDay, shiftDay } from "@/lib/billi
 import { createCenterWithSettings } from "@/lib/db/platform";
 import { dayMarker } from "@/lib/scheduling";
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith, shownSurname } from "./support/ui";
 
 /**
  * Journey 1 — the platform admin (SYS Part A): provision a branch (and the
@@ -427,7 +427,7 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
   const title = `${tag} Support`;
   const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
   // Its own surname, not the title's tag: the desk picks the first text matching it (as in reception.spec).
-  const student = uniqueTag("Sus");
+  const student = nameTag(uniqueTag("Sus"));
   await registerStudent(manager, appLocale, student);
   await openDeskPanel(manager, appLocale, title, student);
   await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
@@ -479,7 +479,7 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
     // Money is read-only: switching the paid student to Absent (a void) is refused.
     await admin.goto(sessionPath);
     await expectHealthy(admin, appLocale);
-    const row = admin.getByRole("listitem").filter({ hasText: student }).first();
+    const row = admin.getByRole("listitem").filter({ hasText: shownSurname(student) }).first();
     await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
     const voidDialog = openDialog(admin);
     await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: support must not void");

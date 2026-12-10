@@ -49,7 +49,6 @@ import {
   visibilityWindowFloor,
 } from "@/lib/db/visibility";
 import { formatDayRange, formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import {
   centreTimeZone,
   dateKey,
@@ -61,6 +60,7 @@ import { toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ROUTES } from "@/lib/routes";
 import { centerSettingsFor } from "@/lib/db/platform";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Analytics (M6, spec §4.1 item 5): the shared date filter (M18, day/week/
@@ -227,11 +227,11 @@ export default async function AnalyticsPage({
   const secondaryCount = (showProfit ? 2 : 0) + 1 + (avgPerDay !== null ? 1 : 0);
 
   const teacherNameByUserId = new Map(
-    teacherMemberships.map((teacher) => [teacher.userId, fullName(localName(teacher, teacher.user))]),
+    teacherMemberships.map((teacher) => [teacher.userId, localDisplayName(teacher, teacher.user, locale)]),
   );
   const teacherOptions = teacherMemberships.map((teacher) => ({
     value: teacher.userId,
-    label: fullName(localName(teacher, teacher.user)),
+    label: localDisplayName(teacher, teacher.user, locale),
   }));
   const breakdownRows = byTeacher.map((row) => ({
     ...row,

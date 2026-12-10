@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { AddTeacherDialog } from "@/app/[locale]/(center)/teachers/add-teacher-dialog";
 import { GraduationCap, SearchX } from "lucide-react";
@@ -27,11 +27,11 @@ import { branchesWithPermission, ctxCan, getTenantContext, requirePermission } f
 import { parseListStatus, teacherListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
 import { teacherSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Teachers (spec §4.1 item 2) — a dashboard first: search and a paginated
@@ -49,6 +49,7 @@ export default async function TeachersPage({
 }: {
   searchParams: Promise<{ q?: string; page?: string; status?: string; subject?: string; grade?: string; current?: string }>;
 }) {
+  const locale = await getLocale();
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "teacher.manage");
@@ -112,7 +113,7 @@ export default async function TeachersPage({
 
   const rows: TeacherRowData[] = teachers.map((teacher) => ({
     membershipId: teacher.id,
-    name: fullName(localName(teacher, teacher.user)),
+    name: localDisplayName(teacher, teacher.user, locale),
     email: teacher.email,
     phone: teacher.phone,
     active: teacher.active,

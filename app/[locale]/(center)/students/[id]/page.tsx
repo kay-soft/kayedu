@@ -38,12 +38,12 @@ import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "
 import { scoped } from "@/lib/db/scoped";
 import { idCardGeneratedAt, signedUrlFor } from "@/lib/db/storage";
 import { formatDate, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
+import { displayName, localDisplayName, localPersonName, parentNameFields } from "@/lib/person-name";
 
 /**
  * One student at this center (spec §4.1 item 4): their record, their enrolment
@@ -181,9 +181,9 @@ export default async function StudentDetailPage({
     accountDiffers && !offeredAccountGrade && accountGradeId ? await catalogGradeById(prisma, accountGradeId) : null;
   const accountGradeLabel = accountGradeName ?? (globalAccountGrade ? catalogLabel(locale, globalAccountGrade) : null);
 
-  const personName = fullName(localName(student, student.user));
+  const personName = localDisplayName(student, student.user, locale);
   const gradeLabel = gradeOptions.find((option) => option.value === student.gradeId)?.label ?? null;
-  const parentName = [student.parentFirstName, student.parentLastName].filter(Boolean).join(" ");
+  const parentName = displayName(parentNameFields(student), locale);
   const visibleEnrollments = enrollments.filter((e) => e.status !== "REMOVED");
   // U8 — classes the student left themselves (a staff removal is not listed).
   const leftEnrollments = enrollments
@@ -252,7 +252,7 @@ export default async function StudentDetailPage({
             <DetailCard title={t("profileTitle")} description={t("profileDescription")}>
               <StudentProfileForm
                 studentProfileId={student.id}
-                name={localName(student, student.user)}
+                name={localPersonName(student, student.user)}
                 contact={{
                   email: student.email ?? "",
                   phone: student.phone ?? "",
@@ -263,6 +263,8 @@ export default async function StudentDetailPage({
                   studentCode: student.studentCode,
                   parentFirstName: student.parentFirstName ?? "",
                   parentLastName: student.parentLastName ?? "",
+                  parentFirstNameAr: student.parentFirstNameAr ?? "",
+                  parentLastNameAr: student.parentLastNameAr ?? "",
                   parentPhone: student.parentPhone ?? "",
                   parentAltPhone: student.parentAltPhone ?? "",
                 }}
@@ -307,7 +309,7 @@ export default async function StudentDetailPage({
                         {enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : tCommon("none")}
                       </Link>
                       <span className="text-xs text-text-muted">
-                        {fullName(enrollment.classGroup.teacher)}
+                        {displayName(enrollment.classGroup.teacher, locale)}
                         {enrollment.status === "BLOCKED"
                           ? ` · ${t("enrollments.blocked")}`
                           : ""}
@@ -379,7 +381,7 @@ export default async function StudentDetailPage({
                                 href={ROUTES.centerTeacher(teacher.id)}
                                 className="text-brand hover:underline"
                               >
-                                {fullName(localName(teacher, teacher.user))}
+                                {localDisplayName(teacher, teacher.user, locale)}
                               </Link>
                             ) : (
                               tTeachers("blocks.unknownTeacher")
@@ -527,7 +529,7 @@ async function ParentAccessCard({
       ) : (
         <ul className="flex flex-col gap-2">
           {access.links.map((link) => {
-            const parentName = fullName({ firstName: link.parentFirstName, lastName: link.parentLastName });
+            const parentName = displayName(parentNameFields(link), locale);
             return (
               <li key={link.id} className="flex flex-col gap-3 rounded-xl border border-border p-3">
                 <div className="flex min-w-0 flex-col gap-1">
@@ -536,9 +538,9 @@ async function ParentAccessCard({
                     <Badge variant="neutral">{t(`origin.${link.origin}`)}</Badge>
                     <span>{t("since", { date: formatDate(link.since, locale) })}</span>
                   </div>
-                  {link.declaredParentName ? (
+                  {link.declaredParent ? (
                     <p className="text-xs break-words text-text-secondary">
-                      {t("declared", { name: link.declaredParentName })}
+                      {t("declared", { name: displayName(link.declaredParent, locale) })}
                     </p>
                   ) : null}
                 </div>

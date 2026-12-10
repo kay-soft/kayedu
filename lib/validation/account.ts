@@ -2,7 +2,8 @@ import { z } from "zod";
 
 // Relative imports on purpose (matches lib/validation/auth.ts): the gates
 // parse with the real schemas outside the Next.js runtime.
-import { email, localeSchema, password, personName } from "./auth.ts";
+import { email, localeSchema, password } from "./auth.ts";
+import { personNameFields } from "./person-name.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { MAX_TEACHER_HISTORY_DAYS } from "../db/visibility.ts";
 import type { GradeBlockerView } from "./school-year.ts";
@@ -12,8 +13,7 @@ import type { GradeBlockerView } from "./school-year.ts";
  * carries every `Auth.errors` key these shared fields can produce.
  */
 export const accountProfileSchema = z.object({
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   // Normalized through lib/phone.ts — the one normalizer (rule 10).
   contactPhone: optionalPhone,
   preferredLocale: localeSchema,

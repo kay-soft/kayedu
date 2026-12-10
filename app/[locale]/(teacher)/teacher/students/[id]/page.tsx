@@ -19,11 +19,11 @@ import { scoped } from "@/lib/db/scoped";
 import { sessionDisplayName } from "@/lib/session-label";
 import { studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { attendanceDisplay } from "@/lib/attendance-rules";
+import { localDisplayName } from "@/lib/person-name";
 
 const ATTENDANCE_BADGE = {
   PRESENT: "success",
@@ -77,7 +77,7 @@ export default async function TeacherStudentDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={fullName(localName(student, student.user))}
+        title={localDisplayName(student, student.user, locale)}
         description={t("detailSubtitle")}
         action={
           <div className="flex flex-wrap items-center gap-2">

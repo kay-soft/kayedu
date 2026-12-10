@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 
 import {
@@ -68,7 +69,7 @@ export async function teacherShell(): Promise<ShellFrame> {
           ? TEACHER_WORKSPACE_ONLY_NAV
           : [{ href: ROUTES.teacherCenters, labelKey: "centers", icon: "centers" }],
         brand: PLATFORM_BRAND,
-        user: shellUser(session.user, "TEACHER"),
+        user: shellUser(session.user, "TEACHER", await getLocale()),
         experiences,
         defaultCollapsed,
         unreadNotifications,
@@ -105,7 +106,7 @@ export async function teacherShell(): Promise<ShellFrame> {
         hasWorkbooks,
       ),
       brand: scope.selected ? brandFromContext(scope.selected) : PLATFORM_BRAND,
-      user: shellUser(scope.user, "TEACHER"),
+      user: shellUser(scope.user, "TEACHER", await getLocale()),
       scope: { ...shellScope(teacherRelations, [], scope.selected?.center.id ?? null), mode: "teacher" },
       experiences,
       defaultCollapsed,

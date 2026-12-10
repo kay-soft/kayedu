@@ -16,12 +16,11 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { resolveAccountExperience } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { countUnread, listNotifications } from "@/lib/db/notifications";
-import { fullName } from "@/lib/identity";
-import { personInitials } from "@/lib/initials";
 import { presentNotifications } from "@/lib/notifications/present";
 import { ensureSoonNotices, notificationReach } from "@/lib/notifications/reach";
 import { ACCOUNT_HUB_HINT, notificationsPath } from "@/lib/routes";
 import { NOTIFICATIONS_PAGE_SIZE } from "@/lib/validation/notifications";
+import { displayInitials, displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Notifications");
@@ -107,9 +106,9 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/[l
   // From the branch hub there is no branch: the neutral hub shell (U1).
   if (!frame) {
     const hubUser: ShellUser = {
-      name: fullName(user),
+      name: displayName(user, locale),
       email: user.email,
-      initials: personInitials(user.firstName, user.lastName),
+      initials: displayInitials(user, locale),
       roleKey: "",
     };
     return (

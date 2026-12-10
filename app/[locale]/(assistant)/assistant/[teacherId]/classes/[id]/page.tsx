@@ -21,9 +21,9 @@ import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatTimeRange } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -270,7 +270,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
                     <li key={student.id} dir="auto" className="flex min-h-11 items-center text-sm text-text-primary">
-                      {fullName(student)}
+                      {displayName(student, locale)}
                     </li>
                   ))}
                 </ul>

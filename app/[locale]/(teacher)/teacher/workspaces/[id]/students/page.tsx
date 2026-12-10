@@ -20,9 +20,9 @@ import { prisma } from "@/lib/db/client";
 import { activeShareCodeExpiries } from "@/lib/db/workspace-share-codes";
 import { copyableWorkspaceStudents, listWorkspaceStudents } from "@/lib/db/workspace-students";
 import { formatDateTime } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { formatPhone } from "@/lib/phone";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("WorkspaceStudents");
@@ -60,7 +60,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
     workspaceName: group.workspaceName,
     students: group.students.map((student) => ({
       id: student.id,
-      label: `${fullName(student)} · ${formatPhone(student.phone)}`,
+      label: `${displayName(student, locale)} · ${formatPhone(student.phone)}`,
     })),
   }));
 
@@ -85,7 +85,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
             <li key={student.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4">
               <div className="flex min-w-0 items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="break-words text-sm font-semibold text-text-primary">{fullName(student)}</p>
+                  <p className="break-words text-sm font-semibold text-text-primary">{displayName(student, locale)}</p>
                   <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
                     <span className="tabular-nums">{t("code", { code: student.studentCode })}</span>
                     {student.phone ? (
@@ -105,7 +105,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                     <ShareCodeButton
                       workspaceId={ctx.center.id}
                       studentProfileId={student.id}
-                      studentName={fullName(student)}
+                      studentName={displayName(student, locale)}
                       hasActiveCode={activeCodes.has(student.id)}
                     />
                   ) : null}

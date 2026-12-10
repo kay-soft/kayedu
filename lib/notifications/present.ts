@@ -6,13 +6,13 @@ import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/not
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
-import { fullName } from "@/lib/identity";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName } from "@/lib/person-name";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
 export type PresentedNotification = {
@@ -56,7 +56,7 @@ export async function presentNotifications(
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
     getTranslations({ locale, namespace: "Roles" }),
-    loadNotificationSubjects(prisma, rows),
+    loadNotificationSubjects(prisma, rows, locale),
   ]);
   const fallback = t("fallback");
   const today = billingToday(now);
@@ -174,7 +174,7 @@ export async function presentNotifications(
       case "BILLING_PREMIUM_OVERDUE": {
         const account = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
         text = t(`kinds.${row.kind}`, {
-          teacher: account ? isolate(fullName(account)) : fallback,
+          teacher: account ? isolate(displayName(account, locale)) : fallback,
           date: billingDate(payload.day),
           when: payload.day && payload.day < today ? "past" : "future",
         });

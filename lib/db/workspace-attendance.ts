@@ -600,6 +600,9 @@ export type WorkspaceSessionRosterRow = {
   attendeeId: string | null;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   studentCode: string;
   /** Still ACTIVE in the class — only they can be checked in (D-W40 item 4). */
   enrolled: boolean;
@@ -632,7 +635,7 @@ export async function workspaceSessionRoster(
   options: { withPhones?: boolean } = {},
 ): Promise<WorkspaceSessionRosterRow[]> {
   const withPhones = options.withPhones === true;
-  const profileSelect = { id: true, firstName: true, lastName: true, studentCode: true, phone: withPhones } as const;
+  const profileSelect = { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true, phone: withPhones } as const;
   const zone = sessionTimeZone(session, null);
   const [enrollments, attendees] = await Promise.all([
     session.classGroupId
@@ -660,7 +663,18 @@ export async function workspaceSessionRoster(
   const closed = session.closedAt !== null;
   const enrolledIds = new Set(enrollments.map((row) => row.studentProfile.id));
   const byStudent = new Map(attendees.map((row) => [row.studentProfile!.id, row]));
-  const profiles = new Map<string, { id: string; firstName: string | null; lastName: string | null; studentCode: string; phone?: string | null }>();
+  const profiles = new Map<
+    string,
+    {
+      id: string;
+      firstName: string | null;
+      lastName: string | null;
+      firstNameAr: string | null;
+      lastNameAr: string | null;
+      studentCode: string;
+      phone?: string | null;
+    }
+  >();
   for (const row of enrollments) if (expectedAt(row, session, zone)) profiles.set(row.studentProfile.id, row.studentProfile);
   for (const row of attendees) if (row.studentProfile) profiles.set(row.studentProfile.id, row.studentProfile);
 
@@ -673,6 +687,8 @@ export async function workspaceSessionRoster(
       attendeeId: attendee?.id ?? null,
       firstName: profile.firstName ?? "",
       lastName: profile.lastName ?? "",
+      firstNameAr: profile.firstNameAr ?? "",
+      lastNameAr: profile.lastNameAr ?? "",
       studentCode: profile.studentCode,
       enrolled: enrolledIds.has(profile.id),
       status: attendee?.attendanceStatus ?? null,

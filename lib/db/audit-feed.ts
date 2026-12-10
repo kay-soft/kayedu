@@ -4,6 +4,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 // directly, outside the Next.js runtime.
 import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
 import { actorNames } from "./payments.ts";
+import { englishName, localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
  * The centre audit screen's reads (SEC-2b, D-06 (a), SEC-07). Centre-scoped
@@ -54,7 +55,8 @@ function feedOptionsWhere(options: AuditFeedOptions): Prisma.AuditLogWhereInput[
   return parts;
 }
 
-type Name = { firstName: string; lastName: string };
+// Z12 (D-Z12): a name pair — English + Arabic — shown through `displayName`.
+type Name = PersonNameValues;
 
 export type AuditEntry = {
   id: string;
@@ -140,7 +142,9 @@ export async function loadAuditFeed(
   const studentSelect = {
     firstName: true,
     lastName: true,
-    user: { select: { firstName: true, lastName: true } },
+    firstNameAr: true,
+    lastNameAr: true,
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
   } as const;
   const [payments, refunds, settlements, changes, expenses, workbookSales, stockMovements] = await Promise.all([
     paymentIds.size
@@ -203,8 +207,9 @@ export async function loadAuditFeed(
       ...workbookTeacherIds,
     ]),
   ]);
-  const student = (profile: { firstName: string | null; lastName: string | null; user: Name } | null | undefined): Name | null =>
-    profile ? { firstName: profile.firstName ?? profile.user.firstName, lastName: profile.lastName ?? profile.user.lastName } : null;
+  const student = (
+    profile: (Parameters<typeof localPersonName>[0] & { user: Parameters<typeof localPersonName>[1] }) | null | undefined,
+  ): Name | null => (profile ? localPersonName(profile, profile.user) : null);
 
   const entries = parsed.map(({ row, before, after }): AuditEntry => {
     const payment = row.entityType === "Payment" ? paymentById.get(row.entityId) : undefined;
@@ -267,16 +272,16 @@ export async function loadAuditFeed(
 export async function auditPeopleOptions(db: Db, centerId: string): Promise<{ id: string; name: Name }[]> {
   const rows = await db.membership.findMany({
     where: { centerId },
-    select: { userId: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+    select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   });
   const byUser = new Map<string, Name>();
   for (const row of rows) {
     if (byUser.has(row.userId)) continue;
-    byUser.set(row.userId, { firstName: row.firstName ?? row.user.firstName, lastName: row.lastName ?? row.user.lastName });
+    byUser.set(row.userId, localPersonName(row, row.user));
   }
   return [...byUser.entries()]
     .map(([id, name]) => ({ id, name }))
-    .sort((a, b) => `${a.name.firstName} ${a.name.lastName}`.localeCompare(`${b.name.firstName} ${b.name.lastName}`));
+    .sort((a, b) => englishName(a.name).localeCompare(englishName(b.name)));
 }
 
 export type UnpaidCheckIn = {
@@ -322,7 +327,7 @@ export async function loadUnpaidCheckIns(
         recordedBy: true,
         recordedAt: true,
         session: { select: { date: true } },
-        studentProfile: { select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } } },
+        studentProfile: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } } },
       },
     }),
     db.sessionAttendee.count({ where }),
@@ -334,10 +339,7 @@ export async function loadUnpaidCheckIns(
       attendeeId: row.id,
       sessionId: row.sessionId,
       sessionDate: row.session.date,
-      studentName: {
-        firstName: row.studentProfile?.firstName ?? row.studentProfile?.user.firstName ?? "",
-        lastName: row.studentProfile?.lastName ?? row.studentProfile?.user.lastName ?? "",
-      },
+      studentName: localPersonName(row.studentProfile, row.studentProfile?.user),
       status: row.attendanceStatus === "LATE" ? "LATE" : "PRESENT",
       recordedByName: recorders.get(row.recordedBy) ?? null,
       recordedAt: row.recordedAt,

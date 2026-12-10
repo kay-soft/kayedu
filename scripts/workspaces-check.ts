@@ -901,7 +901,8 @@ function freshPhone(): string {
 }
 
 /** The typed-name stem the cleanup finds placeholders by. */
-const PLACEHOLDER = (tag: string) => ({ firstName: "Typed", lastName: `${STEM}-${tag}-${RUN}` });
+// Z12 (D-Z12): a workspace student is typed with both names.
+const PLACEHOLDER = (tag: string) => ({ firstName: "Typed", lastName: `${STEM}-${tag}-${RUN}`, firstNameAr: "مكتوب", lastNameAr: "طالب" });
 
 async function addAuditShape(centerId: string, profileId: string) {
   const row = await prisma.auditLog.findFirst({ where: { centerId, entityType: "StudentProfile", entityId: profileId, action: "workspace.student.add" } });
@@ -973,6 +974,27 @@ async function workspaceStudents(fx: {
   console.log(`        (timing, informational: matched ${t1 - t0} ms, unmatched ${t2 - t1} ms)`);
   const p1Profile = matched.studentProfileId;
   const p5Profile = unmatched.studentProfileId;
+  // Z12 (D-Z12): both names land on the workspace profile; the placeholder User carries them too.
+  const typedPair = await prisma.studentProfile.findUniqueOrThrow({
+    where: { id: p5Profile },
+    select: { firstName: true, firstNameAr: true, lastNameAr: true, user: { select: { authId: true, firstNameAr: true } } },
+  });
+  check(
+    "Z12: a workspace student is stored with the English and the Arabic name (profile and placeholder)",
+    typedPair.firstName === "Typed" && typedPair.firstNameAr === "مكتوب" && typedPair.lastNameAr === "طالب" &&
+      (typedPair.user.authId !== null || typedPair.user.firstNameAr === "مكتوب"),
+    JSON.stringify(typedPair),
+  );
+  {
+    const { workspaceStudentAddSchema } = await import("../lib/validation/workspace-students.ts");
+    const base = { locale: "en", workspaceId: wsA, phone: "01012345678", firstName: "Typed", lastName: "Student" };
+    check(
+      "Z12: the Add student form requires the Arabic name too (Arabic letters only)",
+      !workspaceStudentAddSchema.safeParse(base).success &&
+        !workspaceStudentAddSchema.safeParse({ ...base, firstNameAr: "Typed", lastNameAr: "طالب" }).success &&
+        workspaceStudentAddSchema.safeParse({ ...base, firstNameAr: "مكتوب", lastNameAr: "طالب" }).success,
+    );
+  }
   const pendingFor = (profileId: string) => prisma.workspaceInvitation.findMany({ where: { studentProfileId: profileId, status: "PENDING" } });
   const p1Pending = await pendingFor(p1Profile);
   check("A match writes one PENDING invitation, addressed to the account", p1Pending.length === 1 && p1Pending[0].targetUserId === student.id && p1Pending[0].centerId === wsA);

@@ -2,6 +2,7 @@ import type { Page, TestInfo } from "@playwright/test";
 
 import { test } from "./fixtures";
 import { t, type AppLocale } from "./i18n";
+import { fillNamePair } from "./ui";
 
 /**
  * Sign-up is rate-limited per IP (10 an hour, lib/rate-limit.ts), so the
@@ -21,14 +22,15 @@ export type SignupIntent = "STUDENT" | "PARENT" | "TEACHER";
 export async function signUp(
   page: Page,
   locale: AppLocale,
-  person: { firstName: string; lastName: string; email: string },
+  /** Z12: the English name must be letters only (`nameTag` for a run tag); the Arabic one defaults. */
+  person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string },
   intent: SignupIntent = "STUDENT",
 ) {
   await page.goto(`/${locale}/register`);
   // The radio itself is visually hidden (`sr-only`); the card around it is the target.
   await page.locator("label").filter({ has: page.locator(`input[name="signupIntent"][value="${intent}"]`) }).click();
-  await page.getByLabel(t(locale, "Auth.fields.firstName"), { exact: true }).fill(person.firstName);
-  await page.getByLabel(t(locale, "Auth.fields.lastName"), { exact: true }).fill(person.lastName);
+  // Z12 (D-Z12): the name in English and in Arabic (the shared name block).
+  await fillNamePair(page, { first: person.firstName, last: person.lastName, firstAr: person.firstNameAr, lastAr: person.lastNameAr });
   await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(person.email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel(t(locale, "Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);

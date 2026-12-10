@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { ACCOUNTS, SEED } from "./support/accounts";
 import { closeNav, expect, expectHealthy, primaryNav, test } from "./support/fixtures";
@@ -251,7 +251,7 @@ test("a teacher who is also a student and a parent moves between all three, and 
   assertSafeToWrite("e2e: experience switcher fixture");
 
   const email = e2eEmail(e2eTag, "multi");
-  await signUp(page, appLocale, { firstName: "Multi", lastName: `Kind ${e2eTag}`, email }, "TEACHER");
+  await signUp(page, appLocale, { firstName: "Multi", lastName: `Kind ${nameTag(e2eTag)}`, email }, "TEACHER");
 
   // The three relations go straight in: the seed stays as it is, and deleting
   // this e2e account (the fixture, pass or fail) cascades all of them.
@@ -353,7 +353,7 @@ test("a default view is set in the switcher, honoured at sign-in, removed from A
   assertSafeToWrite("e2e: default view fixture");
 
   const email = e2eEmail(e2eTag, "default");
-  await signUp(page, appLocale, { firstName: "Default", lastName: `View ${e2eTag}`, email }, "TEACHER");
+  await signUp(page, appLocale, { firstName: "Default", lastName: `View ${nameTag(e2eTag)}`, email }, "TEACHER");
   const membershipId = await giveThreeExperiences(email, e2eTag);
 
   await page.goto(`/${appLocale}/parent`);

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -156,7 +157,7 @@ export async function approveClassRequestAction(
     if ("conflicts" in result) {
       return {
         error: "conflictsNeedConfirmation",
-        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
         conflictPolicy: "WARN",
       };
     }
@@ -249,7 +250,7 @@ export async function approveSessionRequestAction(
     if ("conflicts" in approved) {
       return {
         error: approved.error,
-        conflicts: await describeConflicts(prisma, ctx.center.id, approved.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+        conflicts: await describeConflicts(prisma, ctx.center.id, approved.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
         conflictPolicy: policy,
       };
     }
@@ -346,7 +347,7 @@ export async function approveRescheduleRequestAction(
     if ("conflicts" in result) {
       return {
         error: result.error,
-        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+        conflicts: await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
         conflictPolicy: policy,
       };
     }
@@ -365,7 +366,7 @@ export async function approveRescheduleRequestAction(
     newSessionId: result.newSessionId,
     conflicts:
       result.conflicts.length > 0
-        ? await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS))
+        ? await describeConflicts(prisma, ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale())
         : undefined,
     conflictPolicy: policy,
   };

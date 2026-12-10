@@ -459,7 +459,7 @@ function pureChecks() {
   check("…refuses overlapping rows as slotOverlap", !overlapping.success && overlapping.error.issues[0]?.message === "slotOverlap");
   const garbage = parseSlots("not json");
   check("…refuses garbage without throwing", !garbage.success);
-  const teacherSchema = teacherCreateSchema.safeParse({ locale: "en", firstName: "A", lastName: "B" });
+  const teacherSchema = teacherCreateSchema.safeParse({ locale: "en", firstName: "A", lastName: "B", firstNameAr: "أ", lastNameAr: "ب" });
   check("The new-teacher fields use the Add teacher schema: a name alone is refused (a phone or email is needed)", !teacherSchema.success);
 }
 
@@ -820,7 +820,7 @@ async function main() {
 
   // ── 8b. Y5: conflict lines link to what clashes; busy times for the picker ─
   console.log("\n8b. Y5 — conflict lines carry the clashing session/class; the picker's busy times");
-  const described = await describeConflicts(prisma, A, preview.conflicts);
+  const described = await describeConflicts(prisma, A, preview.conflicts, "en");
   const createdId = created.ok ? created.classGroupId : null;
   check(
     "Every described line carries the clashing session (in this centre) and its class — what the link opens",
@@ -833,7 +833,7 @@ async function main() {
   });
   check("…every linked session id is one of this centre's sessions", linkedSessions === new Set(described.map((line) => line.sessionId)).size);
   check("…and a room line names the other booking's teacher", described.every((line) => line.type !== "room" || line.bookedTeacherName !== null));
-  const describedInB = await describeConflicts(prisma, B, preview.conflicts);
+  const describedInB = await describeConflicts(prisma, B, preview.conflicts, "en");
   check(
     "Described from another centre, no session id resolves — a line never links out of its branch",
     describedInB.every((line) => line.sessionId === null && line.bookedTeacherName === null),

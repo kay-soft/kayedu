@@ -34,12 +34,12 @@ import {
   visibilityWindowFloor,
 } from "@/lib/db/visibility";
 import { formatDay, formatDayRange, formatMoney, formatNumber, formatPercent, formatTime } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, resolveSharedDateFilter, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
 import { discountsFilterSchema } from "@/lib/validation/analytics";
 import { toSharedDateFilterInput } from "@/lib/validation/date-filter";
+import { displayName } from "@/lib/person-name";
 
 /** One branch this page reads: the active one, or one branch of the roll-up. */
 type BranchScope = {
@@ -151,7 +151,7 @@ export default async function DiscountsAnalyticsPage({
   );
   const personName = (people: Map<string, { firstName: string; lastName: string }>, id: string, fallback: string) => {
     const name = people.get(id);
-    return name ? fullName(name) : fallback;
+    return name ? displayName(name, locale) : fallback;
   };
   const byLargest = (a: PartsRow, b: PartsRow) => b.total - a.total || a.name.localeCompare(b.name, locale);
 

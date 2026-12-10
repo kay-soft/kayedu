@@ -34,6 +34,7 @@ import { scoped } from "@/lib/db/scoped";
 import { branchName } from "@/lib/branch-name";
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/shared/empty-state";
+import { displayName } from "@/lib/person-name";
 
 export default async function StaffSettingsPage() {
   const ctx = await getTenantContext("center");
@@ -67,7 +68,7 @@ export default async function StaffSettingsPage() {
 
   const rows: MemberRowData[] = members.map((member) => ({
     membershipId: member.id,
-    name: `${member.user.firstName} ${member.user.lastName}`.trim(),
+    name: displayName(member.user, locale),
     email: member.user.email,
     role: member.role,
     active: member.active,
@@ -107,7 +108,7 @@ export default async function StaffSettingsPage() {
     siblingBranches = siblings.filter((branch) => branch.id !== ctx.center.id);
     branchGrantMembers = eligible.map((member) => ({
       membershipId: member.id,
-      name: `${member.user.firstName} ${member.user.lastName}`.trim(),
+      name: displayName(member.user, locale),
       role: member.role,
       grantedBranches: (grantsByMembership.get(member.id) ?? []).map((branch) => ({
         id: branch.id,

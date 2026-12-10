@@ -1,9 +1,9 @@
 import type { Prisma, PrismaClient, Role } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` exercises this
 // module directly, outside the Next.js runtime (same as lib/db/discover.ts).
-import { fullName } from "../identity.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { displayName } from "../person-name.ts";
 
 /**
  * A teacher's public profile (Y16, D-Y16) — the reads and the one writer.
@@ -56,12 +56,12 @@ export async function hiddenTeacherProfiles(db: Db, teacherUserIds: string[]): P
 }
 
 /** The account's own name — the platform-wide default the teacher set (never a branch's local record). */
-export async function teacherAccountName(db: Db, teacherUserId: string): Promise<string | null> {
+export async function teacherAccountName(db: Db, teacherUserId: string, locale: string): Promise<string | null> {
   const user = await db.user.findUnique({
     where: { id: teacherUserId },
-    select: { firstName: true, lastName: true },
+    select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
   });
-  return user ? fullName(user) : null;
+  return user ? displayName(user, locale) : null;
 }
 
 /**

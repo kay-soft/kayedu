@@ -341,13 +341,13 @@ async function main() {
     const prodEnv = { VERCEL_ENV: "production", REQUIRE_EMAIL_CONFIRMATION: "true" };
 
     const claimId = first.kind === "claimPending" ? first.claimId : "";
-    const unrelatedSees = (await pendingClaimsForCenter(prisma, otherCenter.id)).some((c) => c.id === claimId);
+    const unrelatedSees = (await pendingClaimsForCenter(prisma, otherCenter.id, "en")).some((c) => c.id === claimId);
     const unrelatedApprove = await approveAccountClaim(prisma, {
       claimId,
       centerId: otherCenter.id,
       actorUserId: manager.id,
     });
-    const ownSees = (await pendingClaimsForCenter(prisma, orgCenter.id)).some((c) => c.id === claimId);
+    const ownSees = (await pendingClaimsForCenter(prisma, orgCenter.id, "en")).some((c) => c.id === claimId);
     const approved = await approveAccountClaim(prisma, { claimId, centerId: orgCenter.id, actorUserId: manager.id });
     const afterApproval = await resolveAppIdentity(prisma, autoConfirmed, devEnv);
 
@@ -543,6 +543,8 @@ async function main() {
     const parsed = accountProfileSchema.parse({
       firstName: "Renamed",
       lastName: "Person",
+      firstNameAr: "معدل",
+      lastNameAr: "شخص",
       contactPhone: "+20 101 234 5678",
       preferredLocale: "en",
       locale: "en",
@@ -1035,10 +1037,10 @@ async function main() {
       { centerId: orgCenter.id, actorUserId: null, adding: "student" },
       { email: minorEmail, phone: null },
     );
-    const described = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }) : null;
+    const described = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }, "en") : null;
     // The same person, known at a sibling branch of the viewer's own organisation.
     await makeStudent(siblingCenter.id, minor);
-    const describedInOrg = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }) : null;
+    const describedInOrg = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }, "en") : null;
 
     // The per-staff budget, on the real resolver.
     const actor = await makeUser("lookup-actor");
@@ -1529,6 +1531,8 @@ async function main() {
         signupIntent: "STUDENT",
         firstName: "A",
         lastName: "B",
+        firstNameAr: "أ",
+        lastNameAr: "ب",
         email: "u1@kayedu.test",
         password,
         confirmPassword: password,
@@ -2699,6 +2703,23 @@ async function z11Limits() {
         ["the booking cap reads the value in force", /limitValue\("openBookings"\)/.test(bookings) && !/>= BOOKING_CAPS\./.test(bookings)],
         ["the workspace cap reads the value in force", /limitValue\("workspaceActive"\)/.test(workspaces) && !/>= WORKSPACE_ACTIVE_CAP/.test(workspaces)],
         ["RATE_LIMITS is derived from the registry (no literal limit in lib/rate-limit.ts)", !/limit: \d/.test(limiter) && /LIMITS\[key\]\.default/.test(limiter)],
+      ];
+    });
+
+    // Z12 (D-Z12): a person's two names are display data — never an identity key.
+    await assertSec("Z12", "names never match, link or refuse anyone: claims and duplicate matching are unchanged", () => {
+      const identity = read("lib/identity.ts");
+      const matchBody = identity.slice(identity.indexOf("export function contactMatchWhere("), identity.indexOf("// Z12 (D-Z12)"));
+      const dbIdentity = read("lib/db/identity.ts");
+      const resolveBody = dbIdentity.slice(dbIdentity.indexOf("export async function resolveContact("), dbIdentity.indexOf("export function seedLocalName("));
+      const linkBody = read("lib/auth/identity-link.ts");
+      const claimsBody = read("lib/db/account-claims.ts");
+      const auditKeys = read("lib/db/audit-row.ts");
+      return [
+        ["the contact matcher builds its where from email and phone only", !/Name/.test(matchBody) && /email/.test(matchBody) && /phone/.test(matchBody)],
+        ["resolveContact (duplicate matching) never reads a name", !/firstName|lastName|NameAr/.test(resolveBody)],
+        ["the sign-up link and the claim key on the confirmed email, never a name", !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(linkBody) && !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(claimsBody)],
+        ["an audit row may never carry the Arabic name or a parent's name", ["firstNameAr", "lastNameAr", "parentFirstName", "parentFirstNameAr"].every((key) => auditKeys.includes(`"${key}"`))],
       ];
     });
   } finally {

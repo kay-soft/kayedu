@@ -948,7 +948,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           take,
           include: {
             studentProfile: {
-              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+              select: { id: true, studentCode: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
             },
           },
         }),
@@ -963,7 +963,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             workbook: { select: { id: true, title: true, teacherId: true, kind: true } },
             studentProfile: {
-              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+              select: { id: true, studentCode: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
             },
           },
         }),
@@ -1478,7 +1478,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             // SEC-72: the requester's name only — never a whole `User` row
             // (authId, isPlatformAdmin, contacts) in a server component.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             classGroup: {
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
@@ -1504,7 +1504,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             // SEC-72: the requester's name only — never a whole `User` row
             // (authId, isPlatformAdmin, contacts) in a server component.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             classGroup: {
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
@@ -1554,7 +1554,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             id: true,
             requestedAt: true,
             // SEC-72: the requester's name only — never a whole `User` row.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             session: {
               select: {
                 id: true,

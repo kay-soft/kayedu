@@ -2,10 +2,10 @@ import type { Prisma, PrismaClient, Role, SessionBookingMode } from "@prisma/cli
 // Relative imports on purpose — `npm run check:student-portal` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/teacher-portal.ts).
-import { fullName, localName } from "../identity.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * Discover/Browse read helpers (M8, docs/04-design-system.md §10). A class
@@ -133,6 +133,8 @@ export async function teacherDisplayNames(
   db: PrismaClient,
   centerId: string,
   teacherUserIds: string[],
+  /** Z12: the reader's page language — names are shown in it. */
+  locale: string,
 ): Promise<Map<string, string>> {
   if (teacherUserIds.length === 0) return new Map();
 
@@ -142,12 +144,14 @@ export async function teacherDisplayNames(
       userId: true,
       firstName: true,
       lastName: true,
-      user: { select: { firstName: true, lastName: true } },
+      firstNameAr: true,
+      lastNameAr: true,
+      user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     },
   });
 
   return new Map(
-    rows.map((row) => [row.userId, fullName(localName(row, row.user))]),
+    rows.map((row) => [row.userId, localDisplayName(row, row.user, locale)]),
   );
 }
 

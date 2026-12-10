@@ -42,10 +42,10 @@ import { maskCode } from "@/lib/workbook-codes";
 import type { WorkbookKindValue } from "@/lib/validation/workbooks";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /** The most codes in stock the product page lists (oldest first). */
 const CODES_LISTED = 200;
@@ -171,7 +171,7 @@ export async function WorkbookDetailView({
   ]);
   const nameOf = (userId: string) => {
     const name = names.get(userId);
-    return name ? fullName(name) : t("unknownActor");
+    return name ? displayName(name, locale) : t("unknownActor");
   };
   const timeZone = centreTimeZone(ctx.settings);
   const teacherName = nameOf(book.teacherId);
@@ -399,7 +399,7 @@ export async function WorkbookDetailView({
               <ul className="flex flex-col gap-3 md:gap-0">
                 {sales.map((sale) => {
                   const buyer = sale.studentProfile
-                    ? fullName(localName(sale.studentProfile, sale.studentProfile.user))
+                    ? localDisplayName(sale.studentProfile, sale.studentProfile.user, locale)
                     : sale.buyerName ?? t("sales.walkIn");
                   const struck = sale.voided ? "line-through text-text-secondary" : "";
                   return (

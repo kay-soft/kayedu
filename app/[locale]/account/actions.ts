@@ -117,6 +117,8 @@ export async function updateAccountProfileAction(
   await updateAccountProfile(prisma, user.id, {
     firstName: parsed.data.firstName,
     lastName: parsed.data.lastName,
+    firstNameAr: parsed.data.firstNameAr,
+    lastNameAr: parsed.data.lastNameAr,
     contactPhone: parsed.data.contactPhone,
     locale: parsed.data.preferredLocale,
   });

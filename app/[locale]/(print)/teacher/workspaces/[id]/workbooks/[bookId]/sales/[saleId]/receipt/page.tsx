@@ -13,9 +13,9 @@ import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
 import { saleCodes } from "@/lib/db/workbooks";
 import { formatDateTime, formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone } from "@/lib/scheduling";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /**
  * **A workspace sale's receipt (Z8, D-Z08 item 2).** The branch receipt
@@ -50,7 +50,7 @@ export default async function WorkspaceWorkbookReceiptPage({
   const timeZone = centreTimeZone(ctx.settings);
   const recorder = names.get(sale.recordedBy);
   const buyer = sale.studentProfile
-    ? `${fullName(localName(sale.studentProfile, sale.studentProfile.user))} · ${sale.studentProfile.studentCode}`
+    ? `${localDisplayName(sale.studentProfile, sale.studentProfile.user, locale)} · ${sale.studentProfile.studentCode}`
     : sale.buyerName ?? t("walkIn");
 
   const rows: { label: string; value: string }[] = [
@@ -59,7 +59,7 @@ export default async function WorkspaceWorkbookReceiptPage({
     { label: t("unitPrice"), value: formatMoney(sale.unitPriceSnapshot, locale) },
     { label: t("method"), value: sale.methodLabelSnapshot },
     { label: t("buyer"), value: buyer },
-    { label: t("recordedBy"), value: recorder ? fullName(recorder) : "—" },
+    { label: t("recordedBy"), value: recorder ? displayName(recorder, locale) : "—" },
     { label: t("time"), value: formatDateTime(sale.soldAt, locale, timeZone) },
   ];
 

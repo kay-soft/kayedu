@@ -2,6 +2,8 @@ import { z } from "zod";
 
 // Relative on purpose: the people/security gates load this schema outside Next.
 import { PASSWORD_MAX_LENGTH, passwordChecks } from "../password-policy.ts";
+// Z12 (D-Z12): a person's name is typed in English and in Arabic — one helper.
+import { personNameFields } from "./person-name.ts";
 
 export const localeSchema = z.enum(["ar", "en"]);
 
@@ -50,8 +52,7 @@ export const signupIntentSchema = z.enum(["STUDENT", "PARENT", "TEACHER"], {
 });
 
 const signUpFields = {
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   email,
   password,
   confirmPassword: z.string().max(72, "tooLong"),

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
@@ -11,7 +12,6 @@ import type { Permission } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
@@ -49,6 +49,7 @@ import {
   workbookUpdateSchema,
   type WorkbookActionState,
 } from "@/lib/validation/workbooks";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Workbooks (Y13, D-Y13). Every action follows docs/02 §7:
@@ -537,6 +538,7 @@ export async function checkWorkbookBuyerAction(workbookId: string, studentProfil
  * by `sellWorkbook` under the lock.
  */
 export async function searchWorkbookBuyersAction(query: string): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await actionScope("workbook.sell");
   if (!isContext(scope)) return [];
   const args = parseActionArgs(searchArgs, [query]);
@@ -546,7 +548,7 @@ export async function searchWorkbookBuyersAction(query: string): Promise<TypeAhe
   const rows = await scoped(scope).students.search({ where: studentSearchWhere(trimmed), take: 8 });
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: ROUTES.centerStudent(row.id),
   }));

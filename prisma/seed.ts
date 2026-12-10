@@ -145,7 +145,7 @@ import { productionTargetReason } from "./seed-data/production-refs.ts";
 import { SEED_EMAIL_DOMAIN, mail } from "./seed-data/domain.ts";
 import { ensureCatalog, type Catalog, type SystemKey } from "./seed-data/catalog.ts";
 import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./seed-data/helpers.ts";
-import { generatePerson, parentFirstName } from "./seed-data/names.ts";
+import { arabicNameFor, bilingualName, generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
 import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-requests.ts";
 import { fileScheduleRequest } from "../lib/db/schedule-requests.ts";
@@ -307,8 +307,7 @@ async function linkAuth(user: User, def: PersonDef, isPlatformAdmin = false): Pr
   if (!def.email || !auth.has(def.email)) return user;
   const authId = await auth.ensure({
     email: def.email,
-    firstName: def.first,
-    lastName: def.last,
+    ...bilingualName(def.first, def.last),
     locale: def.locale ?? "en",
     // D-21 (a): the platform admin signs in with SEED_ADMIN_PASSWORD.
     admin: isPlatformAdmin,
@@ -335,8 +334,8 @@ async function ensurePerson(
   if (!user) {
     user = await createPerson(
       {
-        firstName: def.first,
-        lastName: def.last,
+        // Z12 (D-Z12): both names, English and Arabic.
+        ...bilingualName(def.first, def.last),
         email: def.email ?? null,
         phone: phone?.raw ?? null,
         altPhone: null,
@@ -560,8 +559,7 @@ async function seedCentre(
     const user = await ensurePerson(staff);
     staffIds[staff.key] = user.id;
     const local = {
-      firstName: staff.first,
-      lastName: staff.last,
+      ...bilingualName(staff.first, staff.last),
       email: staff.email ?? null,
       phone: phones.forKey(staff.key).canonical,
     };
@@ -656,8 +654,7 @@ async function orgOwnerId(): Promise<string> {
 async function addTeacher(centerId: string, def: PersonDef, actorUserId: string): Promise<string> {
   const phone = phones.forKey(def.key);
   const input = {
-    firstName: def.first,
-    lastName: def.last,
+    ...bilingualName(def.first, def.last),
     email: def.email ?? null,
     phone: phone.raw,
     altPhone: null,
@@ -745,7 +742,7 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
 
   for (const special of branch.specials) {
     const parent = parentOf(special);
-    const fallbackParent = parentFirstName(rng, false);
+    const fallbackParent = parentFirstName(rng);
     specs.push({
       key: special.key,
       first: special.first,
@@ -771,9 +768,9 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
   for (const slice of branch.mix) {
     const need = slice.count - (have.get(`${slice.system}:${slice.grade}`) ?? 0);
     for (let n = 0; n < need; n += 1) {
-      // Every tenth student is written in Arabic script (~10%).
-      const person = generatePerson(rng, taken, { arabic: index % 10 === 4 });
-      const parent = parentFirstName(rng, person.arabicScript, person.firstName);
+      // Z12 (D-Z12): every generated student has both names (English + Arabic).
+      const person = generatePerson(rng, taken);
+      const parent = parentFirstName(rng, person.firstName);
       const nn = String(index).padStart(2, "0");
       const key = `${branch.key}:student:${nn}`;
       specs.push({
@@ -788,7 +785,7 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
         parentPhoneKey: `${key}:parent`,
         // Older students carry their own number; younger ones do not.
         hasPhone: slice.grade.startsWith("Secondary") || slice.grade.startsWith("Grade") || slice.grade.startsWith("Year"),
-        locale: "en", // Y1 (D-Y01): every seeded account is English (names may still be Arabic script)
+        locale: "en", // Y1 (D-Y01): every seeded account is English (Z12: and has both names)
       });
       index += 1;
     }
@@ -818,8 +815,7 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
         existingUser ??
         (await createPerson(
           {
-            firstName: spec.first,
-            lastName: spec.last,
+            ...bilingualName(spec.first, spec.last),
             email: spec.email,
             phone: phone?.raw ?? null,
             altPhone: null,
@@ -834,12 +830,13 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
           centerId,
           studentCode: code,
           gradeId: spec.gradeId,
-          firstName: spec.first,
-          lastName: spec.last,
+          ...bilingualName(spec.first, spec.last),
           email: spec.email.toLowerCase(),
           phone: phone?.canonical ?? null,
           parentFirstName: spec.parentFirst,
           parentLastName: spec.parentLast,
+          parentFirstNameAr: arabicNameFor(spec.parentFirst),
+          parentLastNameAr: arabicNameFor(spec.parentLast),
           parentPhone: parentPhone.canonical,
           // A receptionist-entered profile is already whole (M18).
           profileCompletedAt: new Date(),
@@ -2904,6 +2901,8 @@ async function seedParents(centres: Centre[]) {
             studentUserId: row.userId,
             declaredParentFirstName: PARENTS.family.first,
             declaredParentLastName: PARENTS.family.last,
+            declaredParentFirstNameAr: arabicNameFor(PARENTS.family.first),
+            declaredParentLastNameAr: arabicNameFor(PARENTS.family.last),
             declaredParentPhone: phones.forKey(PARENTS.family.key).canonical,
           })
         : await issueBranchCode(prisma, { centerId: centre.center.id, studentProfileId: row.profileId, actorUserId: centre.actorId });
@@ -2932,6 +2931,8 @@ async function seedParents(centres: Centre[]) {
         createdBy: farida.userId,
         declaredParentFirstName: "Nadia",
         declaredParentLastName: "Salah",
+        declaredParentFirstNameAr: arabicNameFor("Nadia"),
+        declaredParentLastNameAr: arabicNameFor("Salah"),
         declaredParentPhone: phones.forKey("nk-farida:second-parent").canonical,
       },
       label: "Farida's invitation for a second parent",

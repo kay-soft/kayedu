@@ -41,13 +41,13 @@ import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-work
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { centerIdsMatch, parseScannedStudentInput } from "@/lib/id-card";
 import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Reception Desk (spec §4.1 item 8, reworked in R7): **Find a student** is a
@@ -158,7 +158,7 @@ export default async function ReceptionPage({
         })
       ).map((profile) => ({
         studentProfileId: profile.id,
-        name: fullName(localName(profile, profile.user)),
+        name: localDisplayName(profile, profile.user, locale),
         studentCode: profile.studentCode,
       }));
 
@@ -187,7 +187,7 @@ export default async function ReceptionPage({
     if (found) {
       selectedStudent = {
         id: found.id,
-        name: fullName(localName(found, found.user)),
+        name: localDisplayName(found, found.user, locale),
         code: found.studentCode,
         photoUrl: found.photoUrl,
       };
@@ -196,7 +196,7 @@ export default async function ReceptionPage({
       if (student) {
         selectedStudent = {
           id: student.id,
-          name: fullName(localName(student, student.user)),
+          name: localDisplayName(student, student.user, locale),
           code: student.studentCode,
           photoUrl: student.photoUrl,
         };
@@ -233,7 +233,7 @@ export default async function ReceptionPage({
     : new Map();
 
   // Session mode: the last few check-ins on the selected session.
-  const recent = attending ? await recentCheckIns(prisma, { centerId, sessionId: attending.id }) : [];
+  const recent = attending ? await recentCheckIns(prisma, { centerId, sessionId: attending.id, locale }) : [];
   const recentRows: RecentCheckInRow[] = await Promise.all(
     recent.map(async (row) => ({
       id: row.id,

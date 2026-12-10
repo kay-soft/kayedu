@@ -886,7 +886,7 @@ async function main() {
 
   // ── 3. Resolving a scan ──────────────────────────────────────────────────
   console.log("\n3. Resolving what was scanned or typed (centre-scoped)");
-  const resolve = (raw: string, centerId = A) => resolveStudentInput(prisma, { centerId, raw });
+  const resolve = (raw: string, centerId = A) => resolveStudentInput(prisma, { centerId, raw, locale: "en" });
   const monaResult = await resolve(studentQrPayload(A, "1001"));
   check("This centre's card resolves to this centre's student", monaResult.kind === "student" && monaResult.student.id === sMona.profile.id && monaResult.student.name === "Mona Hassan");
   check("A bare code resolves in THIS centre only (B's 1001 is a different person)", (await resolve("1001")).kind === "student" && ((await resolve("1001")) as { student: { id: string } }).student.id === sMona.profile.id);
@@ -1015,7 +1015,7 @@ async function main() {
   );
   const again = await pay(A, m1.id, at("11:07"));
   check("A second payment for the same student is refused (alreadyPaid) — a re-confirm never double-charges", !again.ok && again.error === "alreadyPaid");
-  const recent = await recentCheckIns(prisma, { centerId: A, sessionId: S_live.id });
+  const recent = await recentCheckIns(prisma, { centerId: A, sessionId: S_live.id, locale: "en" });
   check(
     "Recent check-ins: newest first, Present/Late only, scoped to the session",
     recent.length === 3 && recent[0].studentName === "Drew Dropin" && recent[recent.length - 1].studentName === "Mona Hassan" &&
@@ -1024,7 +1024,7 @@ async function main() {
   );
   check(
     "Recent check-ins are bounded and empty for another centre's lookup",
-    (await recentCheckIns(prisma, { centerId: B, sessionId: S_live.id })).length === 0,
+    (await recentCheckIns(prisma, { centerId: B, sessionId: S_live.id, locale: "en" })).length === 0,
   );
 
   // ── 6b. A booked student at the desk (F6) ──────────────────────────────

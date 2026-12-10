@@ -221,8 +221,16 @@ export async function authorizeWrite(
 /** Locks the teacher's `User` row — the cap's serialisation point (D-W21, like D-W36's assistant slots). */
 async function lockTeacher(tx: Tx, userId: string) {
   const rows = await tx.$queryRaw<
-    { id: string; firstName: string; lastName: string; email: string | null; phone: string | null }[]
-  >`SELECT "id", "firstName", "lastName", "email", "phone" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    {
+      id: string;
+      firstName: string;
+      lastName: string;
+      firstNameAr: string | null;
+      lastNameAr: string | null;
+      email: string | null;
+      phone: string | null;
+    }[]
+  >`SELECT "id", "firstName", "lastName", "firstNameAr", "lastNameAr", "email", "phone" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   return rows[0] ?? null;
 }
 

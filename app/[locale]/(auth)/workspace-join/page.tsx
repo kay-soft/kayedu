@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { JoinWorkspaceForm } from "@/components/workspaces/join-workspace-form";
 import { AuthCard } from "@/components/shared/auth-card";
 import { LinkButton } from "@/components/shared/link-button";
 import { getCurrentUser } from "@/lib/auth/session";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("WorkspaceJoin");
@@ -22,6 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * (`JoinWorkspaceForm`).
  */
 export default async function WorkspaceJoinPage() {
+  const locale = await getLocale();
   const user = await getCurrentUser();
   const t = await getTranslations("WorkspaceJoin");
   const next = `?next=${encodeURIComponent(ROUTES.workspaceJoin)}`;
@@ -29,7 +30,7 @@ export default async function WorkspaceJoinPage() {
   return (
     <AuthCard title={t("title")} description={t("description")}>
       <div className="flex flex-col gap-4">
-        {user ? <p className="text-sm text-text-secondary">{t("signedInAs", { name: fullName(user) })}</p> : null}
+        {user ? <p className="text-sm text-text-secondary">{t("signedInAs", { name: displayName(user, locale) })}</p> : null}
         <JoinWorkspaceForm
           signedIn={Boolean(user)}
           signInHref={`${ROUTES.login}${next}`}

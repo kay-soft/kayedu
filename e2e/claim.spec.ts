@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith, signUp, signUpProjectOnly } from "./support/signup";
-import { choose, field, openDialog } from "./support/ui";
+import { choose, field, fillNamePair, openDialog } from "./support/ui";
 
 /**
  * The account-claim journey (SEC-2a, D-01): a receptionist registers a
@@ -20,8 +20,8 @@ async function registerStudentWithEmail(page: Page, locale: AppLocale, lastName:
   await page.goto(`/${locale}/students`);
   await page.getByRole("button", { name: tr("Students.add"), exact: true }).click();
   const add = openDialog(page);
-  await add.getByLabel(field(tr("People.fields.firstName"))).fill("Claimy");
-  await add.getByLabel(field(tr("People.fields.lastName"))).fill(lastName);
+  // Z12: both names (the English one letters only).
+  await fillNamePair(add, { first: "Claimy", last: lastName });
   await add.getByLabel(field(tr("People.fields.email"))).fill(email);
   await add.getByLabel(field(tr("People.fields.phone"))).fill(`011${String(Date.now()).slice(-8)}`);
   await choose(add, tr("Students.fields.grade"), /.+/);
@@ -40,10 +40,10 @@ for (const outcome of ["approve", "decline"] as const) {
     signUpProjectOnly(testInfo);
     const email = e2eEmail(tag, "claim");
     const desk = await as("receptionist");
-    await registerStudentWithEmail(desk, appLocale, `Claim ${tag}`, email);
+    await registerStudentWithEmail(desk, appLocale, `Claim ${nameTag(tag)}`, email);
 
     // The person signs up with that email: no link, a pending claim.
-    await signUp(page, appLocale, { firstName: "Claimy", lastName: `Claim ${tag}`, email });
+    await signUp(page, appLocale, { firstName: "Claimy", lastName: `Claim ${nameTag(tag)}`, email });
     await expect(page).toHaveURL(/account-pending/);
     await expectHealthy(page, appLocale);
     // The heading itself: Next's route announcer repeats the page title as text.

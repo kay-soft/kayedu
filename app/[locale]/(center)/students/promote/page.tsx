@@ -23,9 +23,9 @@ import { prisma } from "@/lib/db/client";
 import { promotionActorNames, promotionPreview } from "@/lib/db/promotion";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow } from "@/lib/promotion";
 import { ROUTES } from "@/lib/routes";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Promote students (F4, docs/00 §4.1 item 4, docs/04 §11.23) — a bulk grade
@@ -91,7 +91,7 @@ export default async function PromoteStudentsPage({
   const students: PreviewStudent[] = rows.map((row) => ({
     id: row.id,
     code: row.studentCode,
-    name: fullName(localName(row, row.user)),
+    name: localDisplayName(row, row.user, locale),
     accountGrade: row.accountGradeId ? (accountGrades.get(row.accountGradeId) ?? null) : null,
     activeEnrollments: row.activeEnrollments,
   }));
@@ -99,6 +99,7 @@ export default async function PromoteStudentsPage({
   const actors = await promotionActorNames(
     prisma,
     batches.flatMap((batch) => [batch.createdBy, ...(batch.undoneBy ? [batch.undoneBy] : [])]),
+    locale,
   );
   const now = new Date();
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
@@ -12,7 +13,6 @@ import {
   workspaceSellWorkbook,
   workspaceVoidWorkbookSale,
 } from "@/lib/db/workspace-workbooks";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
 import { assistantTeacherRefSchema } from "@/lib/validation/assistants";
@@ -23,6 +23,7 @@ import {
   type WorkbookActionState,
 } from "@/lib/validation/workbooks";
 import { saleRefusal } from "@/app/[locale]/(teacher)/teacher/workspaces/workbook-refusals";
+import { displayName } from "@/lib/person-name";
 
 /**
  * An assistant selling the teacher's workbooks and codes in the teacher's
@@ -126,6 +127,7 @@ export async function assistantWorkspaceSearchBuyersAction(
   workspaceId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const args = parseActionArgs(workspaceSearchArgs, [workspaceId, query]);
   if (!args || args[1].length < 2) return [];
   const scope = await assistantActionScope(teacherId);
@@ -135,7 +137,7 @@ export async function assistantWorkspaceSearchBuyersAction(
   const rows = await searchWorkspaceBuyers(prisma, workspace.centerId, args[1]);
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(row),
+    primary: displayName(row, locale),
     secondary: row.studentCode,
     href: ROUTES.assistantWorkspace(teacherId, workspace.centerId),
   }));

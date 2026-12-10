@@ -22,8 +22,8 @@ import { ROUTES } from "@/lib/routes";
 type Params = { params: Promise<{ teacherUserId: string }> };
 
 /** Once per request — the metadata and the page share it. */
-const load = cache((teacherUserId: string) =>
-  publicTeacherProfile(prisma, decodeURIComponent(teacherUserId), new Date()),
+const load = cache(async (teacherUserId: string) =>
+  publicTeacherProfile(prisma, decodeURIComponent(teacherUserId), new Date(), await getLocale()),
 );
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {

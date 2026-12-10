@@ -33,8 +33,8 @@ import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
 import { gradePickerData } from "@/lib/student-grade-options";
 import { formatDate } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 /**
  * Account settings' two named extension points (F2). Each renders **nothing**
@@ -127,7 +127,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
     getTranslations("Family.parent"),
     getLocale(),
   ]);
-  const studentName = fullName(user);
+  const studentName = displayName(user, locale);
   const slotsFull = family.slotsUsed >= FAMILY_LIMITS.slotsPerStudent;
 
   return (
@@ -150,7 +150,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                 <ul className="flex flex-col gap-2">
                   {family.parents.map((parent) => (
                     <li key={parent.linkId} className="flex flex-col gap-0.5 rounded-xl border border-border p-3">
-                      <span className="text-sm font-medium break-words text-text-primary">{fullName(parent)}</span>
+                      <span className="text-sm font-medium break-words text-text-primary">{displayName(parent, locale)}</span>
                       <span className="text-xs text-text-secondary">
                         {tStudent("since", { date: formatDate(parent.since, locale) })}
                       </span>
@@ -171,7 +171,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-sm font-medium break-words text-text-primary">
                             {invitation.source === "STUDENT_INVITE"
-                              ? tStudent("pendingFor", { name: invitation.declaredParentName ?? "—" })
+                              ? tStudent("pendingFor", { name: invitation.declaredParent ? displayName(invitation.declaredParent, locale) : "—" })
                               : tStudent("pendingBranch", { branch: invitation.branchName ?? "—" })}
                           </span>
                           <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
@@ -223,7 +223,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                       className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-sm font-medium break-words text-text-primary">{fullName(child)}</span>
+                        <span className="text-sm font-medium break-words text-text-primary">{displayName(child, locale)}</span>
                         <span className="text-xs text-text-secondary">
                           {child.branches.length > 0 ? child.branches.join(" · ") : tParent("noBranch")}
                         </span>
@@ -231,7 +231,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                           {tParent("since", { date: formatDate(child.since, locale) })}
                         </span>
                       </div>
-                      <UnlinkChildButton linkId={child.linkId} childName={fullName(child)} />
+                      <UnlinkChildButton linkId={child.linkId} childName={displayName(child, locale)} />
                     </li>
                   ))}
                 </ul>
@@ -369,7 +369,8 @@ export async function PrivateClassSection() {
  * another teacher's code; their own is refused by the server.
  */
 export async function AssistantSection({ user }: AccountSectionProps) {
-  const [t, links] = await Promise.all([getTranslations("Account.assistant"), effectiveAssistantLinks(prisma, user.id)]);
+  const locale = await getLocale();
+  const [t, links] = await Promise.all([getTranslations("Account.assistant"), effectiveAssistantLinks(prisma, user.id, new Date(), locale)]);
 
   return (
     <PageSection title={t("title")} description={t("description")}>

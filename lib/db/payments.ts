@@ -18,6 +18,7 @@ import {
   adjustUnpaidSettlementsForReversal,
   type AdjustedSettlement,
 } from "./settlements.ts";
+import { localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
  * The financial ledger's write path (M5, docs/01-data-model.md §3 — read that
@@ -665,7 +666,8 @@ export async function sessionReceiptTotals(
   };
 }
 
-type PersonName = { firstName: string; lastName: string };
+// Z12 (D-Z12): a name pair (English + Arabic), shown through `displayName`.
+type PersonName = PersonNameValues;
 
 export type ReceiptVoidLine = {
   paymentId: string;
@@ -730,7 +732,9 @@ export async function sessionReceiptLines(
   const studentSelect = {
     firstName: true,
     lastName: true,
-    user: { select: { firstName: true, lastName: true } },
+    firstNameAr: true,
+    lastNameAr: true,
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
   } as const;
   const [voided, refunds, unpaid, discounted] = await Promise.all([
     db.payment.findMany({
@@ -794,10 +798,9 @@ export async function sessionReceiptLines(
     ]),
   ];
   const names = await actorNames(db, centerId, actorIds);
-  const student = (profile: { firstName: string | null; lastName: string | null; user: PersonName } | null): PersonName => ({
-    firstName: profile?.firstName ?? profile?.user.firstName ?? "",
-    lastName: profile?.lastName ?? profile?.user.lastName ?? "",
-  });
+  const student = (
+    profile: (Parameters<typeof localPersonName>[0] & { user: Parameters<typeof localPersonName>[1] }) | null,
+  ): PersonName => localPersonName(profile, profile?.user);
 
   return {
     voids: voided.map((row) => ({
@@ -846,11 +849,11 @@ export async function actorNames(
   const [users, memberships] = await Promise.all([
     db.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({
       where: { centerId, userId: { in: userIds } },
-      select: { userId: true, firstName: true, lastName: true },
+      select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   const local = new Map(memberships.map((m) => [m.userId, m]));
@@ -859,10 +862,7 @@ export async function actorNames(
       const membership = local.get(user.id);
       return [
         user.id,
-        {
-          firstName: membership?.firstName ?? user.firstName,
-          lastName: membership?.lastName ?? user.lastName,
-        },
+        localPersonName(membership, user),
       ];
     }),
   );

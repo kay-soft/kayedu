@@ -146,7 +146,7 @@ async function ClassesView({
   const t = await getTranslations("Explore");
   const now = new Date();
   const [classes, options, branchOptions, user] = await Promise.all([
-    searchPublicClasses(prisma, now, filters),
+    searchPublicClasses(prisma, now, filters, locale),
     publicFilterOptions(prisma),
     // Y15 — the Branch filter: every listed branch.
     publicBranchOptions(prisma),
@@ -266,7 +266,7 @@ async function RevisionsView({
       subjectId: filters.subjectId,
       gradeId: filters.gradeId,
       date: filters.date ? dayMarker(filters.date) : undefined,
-    }),
+    }, locale),
     publicFilterOptions(prisma),
     publicBranchOptions(prisma),
     getCurrentUser(),

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
@@ -41,7 +42,6 @@ import type { GradeChanged } from "@/lib/grade-warning";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { formatClockTime, formatDate } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
@@ -57,6 +57,7 @@ import {
   receptionStudentArgs,
   searchArgs,
 } from "@/lib/validation/action-args";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Reception Desk (spec §4.1 item 8): search a student, pick today's session
@@ -122,6 +123,7 @@ const SESSION_REFUSAL_ERROR: Record<ReceptionSessionRefusal, string> = {
 export async function searchStudentsForReceptionAction(
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return [];
   if (!ctxCan(ctx, "reception.use")) return [];
@@ -137,7 +139,7 @@ export async function searchStudentsForReceptionAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerReception}?studentId=${row.id}`,
   }));
@@ -261,6 +263,7 @@ export async function resolveReceptionInputAction(
   const resolved = await resolveStudentInput(prisma, {
     centerId: ctx.center.id,
     raw: input.slice(0, MAX_INPUT_LENGTH),
+    locale: validLocale,
   });
 
   switch (resolved.kind) {
@@ -299,7 +302,7 @@ export async function resolveReceptionStudentAction(
   const student: ReceptionStudent = {
     id: row.id,
     userId: row.userId,
-    name: fullName(localName(row, row.user)),
+    name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
     photoPath: row.photoUrl,
     active: row.active,

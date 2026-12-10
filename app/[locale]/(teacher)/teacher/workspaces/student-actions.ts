@@ -62,8 +62,8 @@ export async function addWorkspaceStudentAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceStudentAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, firstName, lastName, phone, gradeId } = parsed.data;
-  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, phone, gradeId });
+  const { locale, workspaceId, firstName, lastName, firstNameAr, lastNameAr, phone, gradeId } = parsed.data;
+  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, firstNameAr, lastNameAr, phone, gradeId });
   if (!result.ok) return addRefusal(result.error);
   revalidateStudents(locale, workspaceId);
   return { status: "added" };

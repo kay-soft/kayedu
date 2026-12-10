@@ -170,7 +170,7 @@ export default async function TeacherSessionsPage({
       })),
     )),
   ];
-  const contact = others.length > 0 ? await requestContactFor(scope.user.id) : undefined;
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
 
   const counts = Object.fromEntries(
     TEACHER_SESSION_TABS.map((key) => [key, perBranch.reduce((sum, entry) => sum + entry.counts[key], 0)]),

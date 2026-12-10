@@ -925,7 +925,7 @@ async function checkPendingCounts(
     ).length,
     enrolments: (await dbA.reservations.listPending()).length,
     bookings: (await dbA.sessionBookings.listPending()).length,
-    accountClaims: (await pendingClaimsForCenter(prisma, centerId)).length,
+    accountClaims: (await pendingClaimsForCenter(prisma, centerId, "en")).length,
   };
   check(
     "Each tab count equals the rows in that tab's queue (class, session, schedule changes, enrolments, bookings, claims)",

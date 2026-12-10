@@ -32,7 +32,6 @@ import { teacherRatingAverage } from "@/lib/db/ratings";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { formatDayRange, formatMoney, formatNumber, formatRating } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { mediaUploadsEnabled } from "@/lib/media";
@@ -41,6 +40,7 @@ import { centreTimeZone, dateKey, monthRangeUtc, todayInTimezone } from "@/lib/s
 import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName, localPersonName } from "@/lib/person-name";
 
 const MAX_BLOCK_CANDIDATES = 8;
 
@@ -125,7 +125,7 @@ export default async function TeacherDetailPage({
       blockId: block.id,
       studentProfileId: profile?.id ?? null,
       name: profile
-        ? fullName(localName(profile, profile.user))
+        ? localDisplayName(profile, profile.user, locale)
         : t("blocks.unknownStudent"),
       studentCode: profile?.studentCode ?? null,
       reason: block.reason,
@@ -147,12 +147,12 @@ export default async function TeacherDetailPage({
           })
         ).map((profile) => ({
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
         }))
       : [];
 
-  const personName = fullName(localName(teacher, teacher.user));
+  const personName = localDisplayName(teacher, teacher.user, locale);
   const photoSrc = teacherPhotoSrc(ctx.center.id, teacher.userId, teacher.photoKey);
   const canBlock = ctxCan(ctx, "student.block");
 
@@ -184,7 +184,7 @@ export default async function TeacherDetailPage({
             <DetailCard title={t("profileTitle")} description={t("profileDescription")}>
               <TeacherProfileForm
                 membershipId={teacher.id}
-                name={localName(teacher, teacher.user)}
+                name={localPersonName(teacher, teacher.user)}
                 contact={{
                   email: teacher.email ?? "",
                   phone: teacher.phone ?? "",

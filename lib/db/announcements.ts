@@ -184,8 +184,8 @@ export async function listAnnouncements(
       publishedAt: true,
       unpublishedAt: true,
       organization: { select: { id: true, name: true, nameEn: true } },
-      publishedBy: { select: { firstName: true, lastName: true } },
-      unpublishedBy: { select: { firstName: true, lastName: true } },
+      publishedBy: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+      unpublishedBy: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     },
   });
   return { ok: true, rows };

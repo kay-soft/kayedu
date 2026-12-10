@@ -2,7 +2,8 @@ import { z } from "zod";
 
 // Relative imports on purpose (matches lib/validation/account.ts): the gates
 // parse with the real schemas outside the Next.js runtime.
-import { localeSchema, personName } from "./auth.ts";
+import { localeSchema } from "./auth.ts";
+import { requiredParentNameFields } from "./person-name.ts";
 import { normalizePhone } from "../phone.ts";
 
 /**
@@ -49,8 +50,8 @@ const declaredPhone = z
 /** Account → Family → Invite a parent. */
 export const inviteParentSchema = z.object({
   locale: localeSchema,
-  parentFirstName: personName,
-  parentLastName: personName,
+  // Z12 (D-Z12): the parent's name in English and in Arabic, both required here.
+  ...requiredParentNameFields,
   parentPhone: declaredPhone,
 });
 

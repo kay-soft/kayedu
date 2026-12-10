@@ -1,8 +1,9 @@
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, field, openDialog } from "./support/ui";
+import { choose, field, fillNamePair, openDialog, shownSurname } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -50,12 +51,11 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
 
   // The receptionist registers a brand-new student (unique name and phone).
   const desk = await as("receptionist");
-  const last = uniqueTag("Lst");
+  const last = nameTag(uniqueTag("Lst"));
   await desk.goto(`/${appLocale}/students`);
   await desk.getByRole("button", { name: msg("Students.add"), exact: true }).click();
   const add = openDialog(desk);
-  await add.getByLabel(field(msg("People.fields.firstName"))).fill("Eetoo");
-  await add.getByLabel(field(msg("People.fields.lastName"))).fill(last);
+  await fillNamePair(add, { first: "Eetoo", last });
   await add.getByLabel(field(msg("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
   // Y8: Primary 4 — a grade Downtown offers but no Downtown class teaches, so
   // enrolling this student in any class below meets the grade warning.
@@ -70,7 +70,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await expect(desk.getByText(msg("Reception.sessionMode.attending")).first()).toBeVisible();
   const input = desk.getByPlaceholder(msg("Reception.sessionMode.placeholder"));
   await input.fill(last);
-  await desk.getByText(new RegExp(last)).first().click();
+  await desk.getByText(shownSurname(last)).first().click();
   // Y8: a one-time session has no class — the panel offers no "Enrol in the class".
   await expect(desk.getByRole("button", { name: msg("Reception.submit"), exact: true })).toBeVisible();
   await expect(desk.getByRole("button", { name: msg("Reception.joinChoice.enrol"), exact: true })).toHaveCount(0);
@@ -81,12 +81,12 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // A receptionist cannot correct attendance (no `attendance.correct` /
   // `payment.void` in the baseline, spec §3) — the roster's buttons are off.
   await desk.goto(sessionPath);
-  const deskRow = desk.getByRole("listitem").filter({ hasText: last }).first();
+  const deskRow = desk.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
   await expect(deskRow.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true })).toBeDisabled();
 
   // The manager switches the paid student to Absent: the payment is voided, with a reason.
   await manager.goto(sessionPath);
-  const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
   await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
   const voidDialog = openDialog(manager);
   await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: checked in by mistake");
@@ -109,7 +109,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // Y8: the manager enrols the new student from their page — a class of another
   // grade stops at "Is this the right student?" before anything is written.
   await manager.goto(`/${appLocale}/students?q=${encodeURIComponent(last)}`);
-  await manager.getByRole("link", { name: new RegExp(last) }).first().click();
+  await manager.getByRole("link", { name: shownSurname(last) }).first().click();
   await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
   const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
   // A seeded class of another grade (Secondary 3), never "the first": a journey running at the same
@@ -156,8 +156,8 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
 
   // The receptionist checks a student in: the session's discount is pre-filled,
   // and without payment.discount it cannot be changed or removed.
-  const lastOne = uniqueTag("Dsa");
-  const lastTwo = uniqueTag("Dsb");
+  const lastOne = nameTag(uniqueTag("Dsa"));
+  const lastTwo = nameTag(uniqueTag("Dsb"));
   await registerStudent(manager, appLocale, lastOne);
   await registerStudent(manager, appLocale, lastTwo);
   const desk = await as("receptionist");
@@ -185,7 +185,7 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   // Z5 (D-Z05 item 1) — a third student: 20 %, split by percent (the default
   // for a percent discount), the branch bears 25 % of it; the preview shows
   // each part in money and in percent.
-  const lastThree = uniqueTag("Dsc");
+  const lastThree = nameTag(uniqueTag("Dsc"));
   await registerStudent(manager, appLocale, lastThree);
   await openDeskPanel(manager, appLocale, title, lastThree);
   await manager.getByRole("button", { name: msg("Discounts.control.change"), exact: true }).click();
@@ -204,7 +204,7 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   // The roster: every paid row carries the green Discount badge, the amount in its name.
   await manager.goto(sessionPath);
   for (const last of [lastOne, lastTwo, lastThree]) {
-    const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+    const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
     await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
   }
   // Z5 (D-Z05 item 3) — the receipt reads at a glance: the summary block
@@ -239,7 +239,7 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   await expect(manager.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true }).first()).toBeVisible();
 
   // The receptionist checks a student in with "Bought" ticked: one confirm, one receipt.
-  const last = uniqueTag("Wbk");
+  const last = nameTag(uniqueTag("Wbk"));
   await registerStudent(manager, appLocale, last);
   const desk = await as("receptionist");
   await openDeskPanel(desk, appLocale, title, last);
@@ -250,7 +250,7 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
 
   // The roster: the book badge on the student's row, with the sale and its Void.
   await manager.goto(sessionPath);
-  const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
   await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
   // exact: the payment's own "Void — recorded by mistake" sits on the same row.
   await expect(row.getByRole("button", { name: msg("Workbooks.void.button"), exact: true })).toBeVisible();

@@ -29,6 +29,7 @@ import {
 } from "../lib/auth/experiences.ts";
 import type { CenterRelation } from "../lib/auth/relations.ts";
 import { profileFromMetadata } from "../lib/auth/identity-link.ts";
+import { accountProfileSchema } from "../lib/validation/account.ts";
 import { onboardingPath } from "../lib/auth/onboarding.ts";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow, undoDeadline } from "../lib/promotion.ts";
 import { gradePickerData } from "../lib/student-grade-options.ts";
@@ -221,6 +222,41 @@ check(
     profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: { signup_intent: 7 } }).signupIntent === null &&
     profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: {} }).signupIntent === null,
 );
+// ── Z12 (D-Z12): the account's name in English and in Arabic ──────────────
+{
+  const meta = profileFromMetadata({
+    id: "x",
+    email: "a@b.c",
+    user_metadata: { first_name: "Mona", last_name: "Hassan", first_name_ar: "منى", last_name_ar: "حسن".repeat(40) },
+  });
+  check(
+    "Z12: sign-up metadata carries the Arabic name beside the English one (capped at 60 like it)",
+    meta.firstName === "Mona" && meta.firstNameAr === "منى" && (meta.lastNameAr ?? "").length === 60,
+  );
+  check(
+    "Z12: a sign-up without an Arabic name (a direct GoTrue call) stores none — it is asked for on Account settings",
+    profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: { first_name: "Mona", last_name: "Hassan" } }).firstNameAr === null,
+  );
+  const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
+  check("Z12: signUpAction sends first_name_ar / last_name_ar in the auth metadata", /first_name_ar:\s*firstNameAr/.test(signUp) && /last_name_ar:\s*lastNameAr/.test(signUp));
+  check(
+    "Z12: the account profile schema requires both names",
+    !accountProfileSchema.safeParse({ firstName: "Mona", lastName: "Hassan", contactPhone: "", preferredLocale: "en", locale: "en" }).success &&
+      accountProfileSchema.safeParse({
+        firstName: "Mona",
+        lastName: "Hassan",
+        firstNameAr: "منى",
+        lastNameAr: "حسن",
+        contactPhone: "",
+        preferredLocale: "en",
+        locale: "en",
+      }).success,
+  );
+  check("Z12: updateAccountProfile writes the Arabic name on the User row", /firstNameAr:\s*input\.firstNameAr/.test(profileWrite));
+  for (const file of ["app/[locale]/(auth)/register/register-form.tsx", "app/[locale]/account/account-forms.tsx"]) {
+    check(`Z12: ${file} types the name through NamePairFields`, /<NamePairFields\b/.test(code(file)));
+  }
+}
 const intentReaders = sources.filter((file) => /\bsignupIntent\b/.test(code(file))).sort();
 const NEVER_READ_INTENT = [
   "lib/auth/permissions.ts",

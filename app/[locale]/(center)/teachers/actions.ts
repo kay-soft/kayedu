@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -27,7 +28,6 @@ import {
   teacherSearchWhere,
 } from "@/lib/db/students";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
-import { fullName, localName } from "@/lib/identity";
 import { redirect } from "@/lib/i18n/navigation";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
@@ -48,6 +48,7 @@ import {
   parseActionArgs,
   searchArgs,
 } from "@/lib/validation/action-args";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Teachers (M3, revised). Every action follows docs/02 §7: getTenantContext()
@@ -97,6 +98,7 @@ function revalidateTeacherDetail(locale: string, teacherId: string): void {
 export async function searchTeachersTypeAheadAction(
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await teacherScope();
   if (isPickBranch(scope)) return [];
   if (!scope) return [];
@@ -112,7 +114,7 @@ export async function searchTeachersTypeAheadAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.phone ? formatPhone(row.phone) : (row.email ?? undefined),
     href: ROUTES.centerTeacher(row.id),
   }));
@@ -131,6 +133,7 @@ export async function searchBlockCandidatesAction(
   teacherMembershipId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return [];
   if (!ctxCan(ctx, "student.block")) return [];
@@ -157,7 +160,7 @@ export async function searchBlockCandidatesAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerTeacher(teacherMembershipId)}?q=${encodeURIComponent(row.studentCode)}`,
   }));
@@ -186,9 +189,12 @@ export async function lookupPersonByPhoneAction(
   if (resolution.kind === "rateLimited") return { status: "rateLimited" };
   if (resolution.kind !== "matched") return { status: "notFound" };
 
-  const match = await describeMatch(scope.ctx.center.id, resolution.match, {
-    phone: normalized,
-  });
+  const match = await describeMatch(
+    scope.ctx.center.id,
+    resolution.match,
+    { phone: normalized },
+    await getLocale(),
+  );
   return { status: "found", match };
 }
 
@@ -205,7 +211,7 @@ export async function createTeacherAction(
   const parsed = teacherCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, firstName, lastName, email, phone, altPhone, linkUserId, branchId, isTrustedTeacher } =
+  const { locale, firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, branchId, isTrustedTeacher } =
     parsed.data;
 
   // F1: the teacher lands at the branch the form names — only where the
@@ -222,7 +228,7 @@ export async function createTeacherAction(
   const result = await createTeacherMembership(
     prisma,
     scope.ctx.center.id,
-    { firstName, lastName, email, phone, altPhone, locale },
+    { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale },
     {
       actorUserId: scope.ctx.user.id,
       linkUserId,
@@ -264,6 +270,8 @@ export async function updateTeacherAction(
     membershipId,
     firstName,
     lastName,
+    firstNameAr,
+    lastNameAr,
     email,
     phone,
     altPhone,
@@ -278,6 +286,8 @@ export async function updateTeacherAction(
   await scope.db.teachers.update(teacher.id, {
     firstName,
     lastName,
+    firstNameAr,
+    lastNameAr,
     email,
     phone,
     altPhone,

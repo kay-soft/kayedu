@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { ACCOUNTS, SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
@@ -105,7 +105,7 @@ test("a student with no centre sees their pending and declined requests", async 
 
 test("@write a new sign-up onboards, enrols instantly, completes the profile once, sees the schedule", async ({ page, appLocale, msg, e2eTag: tag }, testInfo) => {
   signUpProjectOnly(testInfo);
-  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Student ${tag}`, email: e2eEmail(tag, "student") });
+  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Student ${nameTag(tag)}`, email: e2eEmail(tag, "student") });
   // A Student sign-up with no branch lands on "Your studies" (F4): the account
   // grade, then an optional parent invite (skipped here), then Discover.
   await expect(page).toHaveURL(/\/student\/onboarding/);
@@ -174,7 +174,7 @@ test("Revisions and teacher profiles (Y16): the Revisions tab lists the seeded 6
 
 test("@write a new sign-up who is not enrolled anywhere books the 60-seat revision (Y16)", async ({ page, appLocale, msg, e2eTag: tag }, testInfo) => {
   signUpProjectOnly(testInfo);
-  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Reviser ${tag}`, email: e2eEmail(tag, "reviser") });
+  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Reviser ${nameTag(tag)}`, email: e2eEmail(tag, "reviser") });
   await expect(page).toHaveURL(/\/student\/onboarding/);
   await choose(page, msg("Account.study.picker.system"), /.+/);
   await choose(page, msg("Account.study.picker.grade"), /.+/);

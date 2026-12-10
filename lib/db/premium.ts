@@ -42,6 +42,9 @@ export type PremiumAccount = {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   email: string | null;
   premiumUntil: Date | null;
 };
@@ -69,12 +72,22 @@ const ACCOUNT_SELECT = {
   id: true,
   firstName: true,
   lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
   email: true,
   premiumUntil: true,
 } as const;
 
-function toAccount(row: { id: string; firstName: string; lastName: string; email: string | null; premiumUntil: Date | null }): PremiumAccount {
-  return { userId: row.id, firstName: row.firstName, lastName: row.lastName, email: row.email, premiumUntil: row.premiumUntil };
+function toAccount(row: {
+  id: string;
+  firstName: string;
+  lastName: string;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
+  email: string | null;
+  premiumUntil: Date | null;
+}): PremiumAccount {
+  return { userId: row.id, firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr, email: row.email, premiumUntil: row.premiumUntil };
 }
 
 /** One account by its exact email, for a platform admin; `null` for no match (or a blank email). */

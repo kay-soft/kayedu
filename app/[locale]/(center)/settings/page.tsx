@@ -22,12 +22,12 @@ export default async function GeneralSettingsPage() {
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "center.settings.edit");
 
+  const locale = await getLocale();
   const [settings, blocks] = await Promise.all([
     scoped(ctx).settings.get(),
-    listTeacherRequestBlocks(prisma, ctx.center.id),
+    listTeacherRequestBlocks(prisma, ctx.center.id, locale),
   ]);
   const t = await getTranslations("Settings.general");
-  const locale = await getLocale();
 
   return (
     <div className="flex flex-col gap-6">

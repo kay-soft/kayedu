@@ -1,10 +1,14 @@
 /**
  * Name pools for the demo seed (P1). All fictional: first names and family
  * names are common Egyptian ones, recombined at random — no real person is
- * meant. Each carries a Latin spelling (`en`) and its Arabic script (`ar`), so
- * ~10% of students can be written in Arabic script while the rest use Latin
- * (a person has ONE name per relationship, never a locale pair — CLAUDE.md
- * rule 5; the choice of script is made once, here, per person).
+ * meant. Each carries a Latin spelling (`en`) and its Arabic script (`ar`).
+ *
+ * Z12 (D-Z12): every seeded and generated person gets **both** names — the
+ * English name in `firstName`/`lastName` and the matching Arabic one in
+ * `firstNameAr`/`lastNameAr` (a person's two names are the same person, typed,
+ * never a translation the app makes; here the seed is the one typing).
+ * `arabicNameFor` gives the Arabic spelling of a named account's English name
+ * and refuses a name it does not know, so no seeded person lacks one.
  */
 import type { Rng } from "./helpers.ts";
 
@@ -122,25 +126,83 @@ export const FAMILY: NamePart[] = [
   { en: "Rizk", ar: "رزق" },
 ];
 
+/** Names used by the named demo accounts (plan.ts) that the pools above do not carry. */
+const EXTRA_NAMES: NamePart[] = [
+  { en: "Abdelaziz", ar: "عبد العزيز" },
+  { en: "Abdelhamid", ar: "عبد الحميد" },
+  { en: "Abouzeid", ar: "أبو زيد" },
+  { en: "Adly", ar: "عدلي" },
+  { en: "Ashraf", ar: "أشرف" },
+  { en: "Ehab", ar: "إيهاب" },
+  { en: "Elshamy", ar: "الشامي" },
+  { en: "Ezzat", ar: "عزت" },
+  { en: "Fawzy", ar: "فوزي" },
+  { en: "Fekry", ar: "فكري" },
+  { en: "Gerges", ar: "جرجس" },
+  { en: "Hala", ar: "هالة" },
+  { en: "Hanan", ar: "حنان" },
+  { en: "Hesham", ar: "هشام" },
+  { en: "Hisham", ar: "هشام" },
+  { en: "Hoda", ar: "هدى" },
+  { en: "Kamal", ar: "كمال" },
+  { en: "Mahran", ar: "مهران" },
+  { en: "Mervat", ar: "ميرفت" },
+  { en: "Mina", ar: "مينا" },
+  { en: "Mona", ar: "منى" },
+  { en: "Nadia", ar: "نادية" },
+  { en: "Noha", ar: "نهى" },
+  { en: "Nourhan", ar: "نورهان" },
+  { en: "Rami", ar: "رامي" },
+  { en: "Rania", ar: "رانيا" },
+  { en: "Rasha", ar: "رشا" },
+  { en: "Samar", ar: "سمر" },
+  { en: "Sameh", ar: "سامح" },
+  { en: "Sherine", ar: "شيرين" },
+  { en: "Wael", ar: "وائل" },
+  { en: "Wahba", ar: "وهبة" },
+  { en: "Yara", ar: "يارا" },
+  { en: "Yasser", ar: "ياسر" },
+];
+
+const ARABIC_BY_ENGLISH = new Map<string, string>(
+  [...MALE_FIRST, ...FEMALE_FIRST, ...FAMILY, ...EXTRA_NAMES].map((part) => [part.en, part.ar]),
+);
+
+/**
+ * The Arabic spelling of a seeded English name part. A name the seed does not
+ * know is refused (the seed stops) rather than stored without its Arabic pair.
+ */
+export function arabicNameFor(english: string): string {
+  const arabic = ARABIC_BY_ENGLISH.get(english);
+  if (!arabic) throw new Error(`seed: no Arabic spelling for "${english}" — add it to prisma/seed-data/names.ts (Z12)`);
+  return arabic;
+}
+
+/** Both names of a named seed person, from its English first and last name. */
+export function bilingualName(first: string, last: string) {
+  return { firstName: first, lastName: last, firstNameAr: arabicNameFor(first), lastNameAr: arabicNameFor(last) };
+}
+
 export type GeneratedPerson = {
+  /** English (Latin) — Z12: always; the Arabic pair rides beside it. */
   firstName: string;
   lastName: string;
+  firstNameAr: string;
+  lastNameAr: string;
   /** Latin slug used to build a unique, readable example.com address. */
   slug: string;
-  arabicScript: boolean;
   female: boolean;
 };
 
 /**
  * One unique person per call (unique on the English "first last" within
- * `taken`). `arabic` says whether this person is written in Arabic script —
- * the caller decides it by position (every tenth student), so the share is a
- * steady ~10% rather than whatever a random draw happened to give.
+ * `taken`), with the matching Arabic name (Z12). Before Z12 every tenth
+ * student was written in Arabic script *instead*; now every person has both.
  */
 export function generatePerson(
   rng: Rng,
   taken: Set<string>,
-  options: { arabic: boolean; female?: boolean },
+  options: { female?: boolean } = {},
 ): GeneratedPerson {
   for (;;) {
     const female = options.female ?? rng.chance(0.5);
@@ -149,12 +211,12 @@ export function generatePerson(
     const key = `${first.en} ${family.en}`;
     if (taken.has(key)) continue;
     taken.add(key);
-    const arabicScript = options.arabic;
     return {
-      firstName: arabicScript ? first.ar : first.en,
-      lastName: arabicScript ? family.ar : family.en,
+      firstName: first.en,
+      lastName: family.en,
+      firstNameAr: first.ar,
+      lastNameAr: family.ar,
       slug: `${first.en}.${family.en}`.toLowerCase().replace(/[^a-z.]/g, ""),
-      arabicScript,
       female,
     };
   }
@@ -166,13 +228,11 @@ export function generatePerson(
  */
 export function parentFirstName(
   rng: Rng,
-  arabicScript: boolean,
   avoid?: string,
-): { name: string; female: boolean } {
+): { name: string; nameAr: string; female: boolean } {
   for (;;) {
     const female = rng.chance(0.5);
     const first = rng.pick(female ? FEMALE_FIRST : MALE_FIRST);
-    const name = arabicScript ? first.ar : first.en;
-    if (name !== avoid) return { name, female };
+    if (first.en !== avoid) return { name: first.en, nameAr: first.ar, female };
   }
 }

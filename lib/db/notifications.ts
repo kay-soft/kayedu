@@ -13,7 +13,6 @@ import type {
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/reservations.ts and lib/db/student-portal.ts).
 import { finalisationDue } from "../assessments.ts";
-import { fullName, localName } from "../identity.ts";
 import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
@@ -32,6 +31,7 @@ import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -732,7 +732,12 @@ export type NotificationSubjects = {
  * local name), one scoped read per workspace. Only ever for workspaces the
  * reader holds an invitation from or a linked profile at.
  */
-export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]): Promise<Map<string, string>> {
+export async function workspaceTeacherNames(
+  db: Db,
+  centerIds: readonly string[],
+  /** Z12: the reader's page language — names are shown in it. */
+  locale: string,
+): Promise<Map<string, string>> {
   const unique = [...new Set(centerIds)];
   if (unique.length === 0) return new Map();
   const centers = await db.center.findMany({
@@ -745,9 +750,9 @@ export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]
       if (!ownerUserId) return null;
       const membership = await db.membership.findFirst({
         where: scopedWhere(center.id, { userId: ownerUserId, role: "TEACHER" as const }),
-        select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+        select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
       });
-      return membership ? ([center.id, fullName(localName(membership, membership.user))] as const) : null;
+      return membership ? ([center.id, localDisplayName(membership, membership.user, locale)] as const) : null;
     }),
   );
   return new Map(rows.filter((row): row is readonly [string, string] => row !== null));
@@ -765,6 +770,8 @@ export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]
 export async function loadNotificationSubjects(
   db: Db,
   rows: readonly Pick<Notification, "kind" | "centerId" | "payload">[],
+  /** Z12: the reader's language — a person named in a notice is shown in it, at read time. */
+  locale: string = "en",
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<string, { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string> }>();
   for (const row of rows) {
@@ -850,7 +857,7 @@ export async function loadNotificationSubjects(
         return { classes, sessions, assessments };
       }),
     ),
-    workspaceTeacherNames(db, invitationCenterIds),
+    workspaceTeacherNames(db, invitationCenterIds, locale),
     systemIds.length
       ? db.catalogEducationSystem.findMany({ where: { id: { in: systemIds } }, select: { id: true, nameAr: true, nameEn: true } })
       : Promise.resolve([]),
@@ -858,7 +865,7 @@ export async function loadNotificationSubjects(
       ? db.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true, nameEn: true } })
       : Promise.resolve([]),
     accountIds.length
-      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true } })
+      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } })
       : Promise.resolve([]),
     announcementIds.length
       ? db.platformAnnouncement.findMany({
@@ -881,7 +888,7 @@ export async function loadNotificationSubjects(
     workspaceTeachers,
     educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
     organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
-    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName }])),
+    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
   };
 }

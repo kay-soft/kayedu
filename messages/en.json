@@ -7629,5 +7629,31 @@
       "dateInPast": "Choose today or a later date.",
       "dateTooFar": "Premium can be paid at most 400 days ahead — choose fewer months."
     }
+  },
+  "PersonName": {
+    "firstName": "First name",
+    "lastName": "Last name",
+    "en": {
+      "legend": "Name in English",
+      "parentLegend": "Parent's name in English",
+      "firstPlaceholder": "e.g. Ahmed",
+      "lastPlaceholder": "e.g. Hassan"
+    },
+    "ar": {
+      "legend": "Name in Arabic",
+      "parentLegend": "Parent's name in Arabic",
+      "firstPlaceholder": "مثال: أحمد",
+      "lastPlaceholder": "مثال: حسن"
+    },
+    "parentHint": "Optional. Once any part is typed, the English and the Arabic name are both needed.",
+    "errors": {
+      "required": "Required.",
+      "nameRequired": "Required.",
+      "tooLong": "Too long — 60 characters at most.",
+      "nameLatinOnly": "Use English letters only (spaces, hyphens and apostrophes are fine).",
+      "nameArabicOnly": "Use Arabic letters only (spaces are fine).",
+      "parentNameBoth": "Type the parent's name in English and in Arabic, or leave all four empty.",
+      "invalid": "Check this field."
+    }
   }
 }

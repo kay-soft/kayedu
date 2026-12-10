@@ -21,6 +21,9 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type AccountProfileInput = {
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name — required by the form, written beside the English one. */
+  firstNameAr: string;
+  lastNameAr: string;
   /** Already normalized by lib/phone.ts (the zod schema), or null. */
   contactPhone: string | null;
   locale: "ar" | "en";
@@ -38,6 +41,8 @@ export function updateAccountProfile(db: Db, userId: string, input: AccountProfi
     data: {
       firstName: input.firstName,
       lastName: input.lastName,
+      firstNameAr: input.firstNameAr,
+      lastNameAr: input.lastNameAr,
       contactPhone: input.contactPhone,
       locale: input.locale,
     },
@@ -84,6 +89,8 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         role: true,
         firstName: true,
         lastName: true,
+        firstNameAr: true,
+        lastNameAr: true,
         phone: true,
         center: { select: { id: true, name: true } },
       },
@@ -94,6 +101,8 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         id: true,
         firstName: true,
         lastName: true,
+        firstNameAr: true,
+        lastNameAr: true,
         phone: true,
         center: { select: { id: true, name: true } },
       },
@@ -109,6 +118,8 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       centerName: row.center.name,
       firstName: row.firstName,
       lastName: row.lastName,
+      firstNameAr: row.firstNameAr,
+      lastNameAr: row.lastNameAr,
       phone: row.phone,
     })),
     ...profiles.map((row) => ({
@@ -119,6 +130,8 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       centerName: row.center.name,
       firstName: row.firstName,
       lastName: row.lastName,
+      firstNameAr: row.firstNameAr,
+      lastNameAr: row.lastNameAr,
       phone: row.phone,
     })),
   ];

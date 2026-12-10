@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { z } from "zod";
 
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -159,7 +160,7 @@ export async function checkSlotConflictsAction(
       { locale },
     );
     return {
-      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       policy,
     };
   } else if (value.kind === "newSession") {
@@ -179,7 +180,7 @@ export async function checkSlotConflictsAction(
       { locale },
     );
     return {
-      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       policy,
       holiday: preview.holiday,
     };
@@ -244,7 +245,7 @@ export async function checkSlotConflictsAction(
   }
 
   return {
-    conflicts: await describeConflicts(prisma, centerId, conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+    conflicts: await describeConflicts(prisma, centerId, conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
     policy,
   };
 }

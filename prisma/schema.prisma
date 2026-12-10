@@ -360,8 +360,16 @@ model User {
   id              String    @id @default(uuid())
   // Links to Supabase auth.users.id; kept as the app-side profile.
   authId          String?   @unique
+  // Z12 (D-Z12): `firstName`/`lastName` are the person's name in English
+  // (Latin script); `firstNameAr`/`lastNameAr` the same person's name in
+  // Arabic. Both are required on every form that types a name; shown only
+  // through lib/person-name.ts's `displayName` (the Arabic name in ar, the
+  // English one in en, each falling back to the other). Names never match,
+  // link or refuse anyone (rule 4).
   firstName       String
   lastName        String
+  firstNameAr     String?
+  lastNameAr      String?
   email           String?   @unique
   // SEC-2a (D-01): Supabase's `email_confirmed_at` for this login, mirrored on
   // every sync. Null for a staff-created person who has never signed in. When
@@ -797,8 +805,11 @@ model Membership {
   // but name and contact are what *this* center has on file — seeded from
   // User at creation, then editable here independently of what any other
   // center stores, and never written back to User.
+  // Z12 (D-Z12): English (firstName/lastName) + Arabic (…Ar) — see User.
   firstName        String?
   lastName         String?
+  firstNameAr      String?
+  lastNameAr       String?
   email            String?
   phone            String?
   altPhone         String?
@@ -1274,13 +1285,19 @@ model StudentProfile {
   // Center-local record for the student themselves — see the note on
   // Membership above. `User` stays the auth credential + platform default;
   // these are this center's own name/contact and never write back to it.
+  // Z12 (D-Z12): English (firstName/lastName) + Arabic (…Ar) — see User; the
+  // parent's contact name likewise (parentFirstName/LastName + …Ar).
   firstName          String?
   lastName           String?
+  firstNameAr        String?
+  lastNameAr         String?
   email              String?
   phone              String?
   altPhone           String?
   parentFirstName    String?
   parentLastName     String?
+  parentFirstNameAr  String?
+  parentLastNameAr   String?
   parentPhone        String?
   parentAltPhone     String?
   // Center-uploaded student photo (Storage `avatars/{centerId}/…`). It lives
@@ -2465,8 +2482,12 @@ model FamilyInvitation {
   issuingCenter           Center?                @relation(fields: [issuingCenterId], references: [id], onDelete: SetNull)
   createdBy               String
   createdAt               DateTime               @default(now())
-  declaredParentFirstName String?
-  declaredParentLastName  String?
+  // Z12 (D-Z12): English + Arabic, copied into a new branch profile's
+  // parent contact name (parentFirstName/…Ar) by `seedFromAccount`.
+  declaredParentFirstName   String?
+  declaredParentLastName    String?
+  declaredParentFirstNameAr String?
+  declaredParentLastNameAr  String?
   declaredParentPhone     String?
   status                  FamilyInvitationStatus @default(PENDING)
   acceptedBy              String?

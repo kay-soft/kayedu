@@ -100,8 +100,11 @@ export function adminUserSearchWhere(query: string): Prisma.UserWhereInput | und
       const phone = phoneContains(token);
       return {
         OR: [
+          // Z12 (D-Z12): either of the person's names.
           { firstName: contains },
           { lastName: contains },
+          { firstNameAr: contains },
+          { lastNameAr: contains },
           { email: contains },
           ...(phone
             ? [
@@ -170,6 +173,8 @@ const LIST_SELECT = {
   id: true,
   firstName: true,
   lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
   email: true,
   phone: true,
   contactPhone: true,
@@ -185,6 +190,9 @@ export type AdminUserRow = {
   id: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   email: string | null;
   phone: string | null;
   contactPhone: string | null;
@@ -210,6 +218,8 @@ function toRow(row: Prisma.UserGetPayload<{ select: typeof LIST_SELECT }>): Admi
     id: row.id,
     firstName: row.firstName,
     lastName: row.lastName,
+    firstNameAr: row.firstNameAr,
+    lastNameAr: row.lastNameAr,
     email: row.email,
     phone: row.phone,
     contactPhone: row.contactPhone,
@@ -271,6 +281,8 @@ const DETAIL_SELECT = {
   authId: true,
   firstName: true,
   lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
   email: true,
   phone: true,
   contactPhone: true,
@@ -296,17 +308,17 @@ const DETAIL_SELECT = {
   familyLinksAsParent: {
     where: LIVE_CHILD_LINK,
     orderBy: { createdAt: "asc" },
-    select: { id: true, studentUser: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, studentUser: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   },
   assistantsAsTeacher: {
     where: { revokedAt: null },
     orderBy: { createdAt: "asc" },
-    select: { id: true, assistant: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, assistant: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   },
   assistantLinks: {
     where: { revokedAt: null },
     orderBy: { createdAt: "asc" },
-    select: { id: true, teacher: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   },
 } satisfies Prisma.UserSelect;
 
@@ -334,7 +346,7 @@ export async function adminUserDetail(
   const row = await db.user.findUnique({ where: { id: input.userId }, select: DETAIL_SELECT });
   if (!row) return { ok: true, account: null };
   const [bannedByName, audit] = await Promise.all([
-    row.bannedBy ? db.user.findUnique({ where: { id: row.bannedBy }, select: { firstName: true, lastName: true } }) : null,
+    row.bannedBy ? db.user.findUnique({ where: { id: row.bannedBy }, select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } }) : null,
     db.auditLog.findMany({
       where: {
         entityType: "User",
@@ -343,7 +355,7 @@ export async function adminUserDetail(
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: USER_PAGE_AUDIT_LIMIT,
-      select: { id: true, action: true, createdAt: true, actor: { select: { id: true, firstName: true, lastName: true } } },
+      select: { id: true, action: true, createdAt: true, actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
     }),
   ]);
   return { ok: true, account: { ...row, bannedByName, audit } };
@@ -355,6 +367,9 @@ export type OwnerRow = {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   email: string | null;
   bannedAt: Date | null;
   organizations: {
@@ -380,7 +395,7 @@ export async function platformOwnerList(
     where: { role: "OWNER", active: true, removedAt: null, center: PLATFORM_CENTER },
     orderBy: [{ user: { firstName: "asc" } }, { user: { lastName: "asc" } }, { id: "asc" }],
     select: {
-      user: { select: { id: true, firstName: true, lastName: true, email: true, bannedAt: true } },
+      user: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, bannedAt: true } },
       center: {
         select: {
           organization: {
@@ -404,7 +419,7 @@ export async function platformOwnerList(
     const { user } = membership;
     const owner =
       byUser.get(user.id) ??
-      ({ userId: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, bannedAt: user.bannedAt, organizations: [] } satisfies OwnerRow);
+      ({ userId: user.id, firstName: user.firstName, lastName: user.lastName, firstNameAr: user.firstNameAr, lastNameAr: user.lastNameAr, email: user.email, bannedAt: user.bannedAt, organizations: [] } satisfies OwnerRow);
     byUser.set(user.id, owner);
     const organization = membership.center.organization;
     if (!owner.organizations.some((existing) => existing.id === organization.id)) {
@@ -432,6 +447,9 @@ export type WatchRow = WatchCounts & {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   email: string | null;
   bannedAt: Date | null;
   isPlatformAdmin: boolean;
@@ -531,14 +549,14 @@ export async function platformAbuseWatch(
     .slice(0, WATCH_LIMIT);
   const users = await db.user.findMany({
     where: { id: { in: ranked.map((item) => item.userId) } },
-    select: { id: true, firstName: true, lastName: true, email: true, bannedAt: true, isPlatformAdmin: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, bannedAt: true, isPlatformAdmin: true },
   });
   const byId = new Map(users.map((user) => [user.id, user]));
   const rows: WatchRow[] = [];
   for (const item of ranked) {
     const user = byId.get(item.userId);
     if (!user) continue; // a bucket key that names no account
-    rows.push({ ...item.entry, userId: user.id, firstName: user.firstName, lastName: user.lastName, email: user.email, bannedAt: user.bannedAt, isPlatformAdmin: user.isPlatformAdmin, total: item.total });
+    rows.push({ ...item.entry, userId: user.id, firstName: user.firstName, lastName: user.lastName, firstNameAr: user.firstNameAr, lastNameAr: user.lastNameAr, email: user.email, bannedAt: user.bannedAt, isPlatformAdmin: user.isPlatformAdmin, total: item.total });
   }
   return { ok: true, rows, since };
 }
@@ -697,6 +715,9 @@ export async function setTemporaryPassword(
 export type AdminProfileInput = {
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair — required by the form; optional to a gate. */
+  firstNameAr?: string | null;
+  lastNameAr?: string | null;
   /** Already normalized by lib/phone.ts (the zod schema), or null. */
   contactPhone: string | null;
   locale: "ar" | "en";
@@ -717,15 +738,18 @@ export async function updateUserByAdmin(
     if (!(await isPlatformAdminUser(tx, input.actorUserId))) return { ok: false as const, error: "forbidden" as const };
     const current = await tx.user.findUnique({
       where: { id: input.userId },
-      select: { firstName: true, lastName: true, contactPhone: true, locale: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, contactPhone: true, locale: true },
     });
     if (!current) return { ok: false as const, error: "accountNotFound" as const };
     const next = input.profile;
-    const changed = (["firstName", "lastName", "contactPhone", "locale"] as const).filter((field) => current[field] !== next[field]);
+    // Z12: the Arabic name counts as a change only when the form sent it (a gate may not).
+    const changed = (["firstName", "lastName", "firstNameAr", "lastNameAr", "contactPhone", "locale"] as const).filter(
+      (field) => next[field] !== undefined && (current[field] ?? null) !== (next[field] ?? null),
+    );
     if (changed.length === 0) return { ok: true as const, changed: [] };
     await tx.user.update({
       where: { id: input.userId },
-      data: { firstName: next.firstName, lastName: next.lastName, contactPhone: next.contactPhone, locale: next.locale },
+      data: { firstName: next.firstName, lastName: next.lastName, firstNameAr: next.firstNameAr, lastNameAr: next.lastNameAr, contactPhone: next.contactPhone, locale: next.locale },
     });
     await writeAuditRow(tx, {
       centerId: null,

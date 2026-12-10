@@ -25,11 +25,11 @@ import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus, expectedCountsForSessions } from "@/lib/db/sessions";
 import { sessionDisplayName } from "@/lib/session-label";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
+import { localDisplayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -92,7 +92,7 @@ export default async function CenterDashboardPage() {
   ]);
 
   const teacherNameByUserId = new Map(
-    teacherMemberships.map((teacher) => [teacher.userId, fullName(localName(teacher, teacher.user))]),
+    teacherMemberships.map((teacher) => [teacher.userId, localDisplayName(teacher, teacher.user, locale)]),
   );
   const withStatus = todaySessions
     .map((row) => ({ row, displayStatus: deriveSessionDisplayStatus(row, now, timeZone) }))

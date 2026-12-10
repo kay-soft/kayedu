@@ -2,8 +2,8 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:security` exercises this module
 // directly, outside the Next.js runtime.
-import { fullName, localName } from "../identity.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { localDisplayName } from "../person-name.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -56,6 +56,8 @@ export function countPendingClaimsForCenter(db: Db, centerId: string): Promise<n
 export async function pendingClaimsForCenter(
   db: Db,
   centerId: string,
+  /** Z12: the reader's page language — the name is shown in it. */
+  locale: string,
 ): Promise<PendingAccountClaim[]> {
   const claims = await db.accountClaim.findMany({
     where: { status: "PENDING", targetUser: targetKnownHere(centerId) },
@@ -69,14 +71,16 @@ export async function pendingClaimsForCenter(
         select: {
           firstName: true,
           lastName: true,
+          firstNameAr: true,
+          lastNameAr: true,
           studentProfiles: {
             where: { centerId },
-            select: { firstName: true, lastName: true },
+            select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
             take: 1,
           },
           memberships: {
             where: { centerId },
-            select: { firstName: true, lastName: true, role: true },
+            select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, role: true },
             take: 1,
           },
         },
@@ -93,7 +97,7 @@ export async function pendingClaimsForCenter(
       id: claim.id,
       email: claim.email,
       createdAt: claim.createdAt,
-      name: fullName(localName(local, user)),
+      name: localDisplayName(local, user, locale),
       relation: profile ? "student" : membership?.role === "TEACHER" ? "teacher" : "staff",
     };
   });

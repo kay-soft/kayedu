@@ -9,6 +9,7 @@ import { runInTransaction } from "./session-lifecycle.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { copyBranchSetup } from "./branches.ts";
+import { displayName, englishName } from "../person-name.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 
 /**
@@ -243,7 +244,15 @@ export const WORKSPACE_PAYMENT_METHOD_NAME = "Cash";
 
 export type PersonalWorkspaceRowInput = {
   /** The teacher who owns it — their personal organization is created on first use. */
-  owner: { id: string; firstName: string; lastName: string; email: string | null; phone: string | null };
+  owner: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    firstNameAr?: string | null;
+    lastNameAr?: string | null;
+    email: string | null;
+    phone: string | null;
+  };
   name: string;
 };
 
@@ -281,7 +290,13 @@ export async function createPersonalWorkspace(
   const organization =
     existing ??
     (await tx.organization.create({
-      data: { name: `${input.owner.firstName} ${input.owner.lastName}`.trim(), ownerUserId: input.owner.id },
+      // Z12 (D-Z12): the organization's (Arabic) name and its English name
+      // from the teacher's two names — `displayName` falls back between them.
+      data: {
+        name: displayName(input.owner, "ar"),
+        nameEn: englishName(input.owner) || null,
+        ownerUserId: input.owner.id,
+      },
       select: { id: true },
     }));
   const created = await tx.center.create({
@@ -309,6 +324,8 @@ export async function createPersonalWorkspace(
       joinedAt: new Date(),
       firstName: input.owner.firstName,
       lastName: input.owner.lastName,
+      firstNameAr: input.owner.firstNameAr,
+      lastNameAr: input.owner.lastNameAr,
       email: input.owner.email,
       phone: input.owner.phone,
     },

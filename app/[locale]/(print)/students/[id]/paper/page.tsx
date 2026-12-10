@@ -12,9 +12,9 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
+import { displayName, localDisplayName, parentNameFields } from "@/lib/person-name";
 
 /**
  * "Print as paper" (spec §4.1 item 4) — the student's record on A4, for the
@@ -52,7 +52,7 @@ export default async function StudentPaperPrintPage({
       <PrintToolbar
         backHref={ROUTES.centerStudent(student.id)}
         backLabel={t("print.back")}
-        title={fullName(localName(student, student.user))}
+        title={localDisplayName(student, student.user, locale)}
         hint={t("print.hint")}
         printLabel={t("print.print")}
       />
@@ -62,7 +62,7 @@ export default async function StudentPaperPrintPage({
           <div className="min-w-0">
             <p className="text-xs text-text-secondary">{ctx.center.name}</p>
             <h2 className="text-xl font-bold text-text-primary">
-              {fullName(localName(student, student.user))}
+              {localDisplayName(student, student.user, locale)}
             </h2>
             <p className="mt-1 text-sm text-text-secondary">
               <Ltr>{student.studentCode}</Ltr>
@@ -114,9 +114,7 @@ export default async function StudentPaperPrintPage({
               <DetailRow
                 stacked
                 label={t("fields.parentName")}
-                value={[student.parentFirstName, student.parentLastName]
-                  .filter(Boolean)
-                  .join(" ")}
+                value={displayName(parentNameFields(student), locale)}
               />
               <DetailRow
                 stacked
@@ -153,7 +151,7 @@ export default async function StudentPaperPrintPage({
                     {enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : tCommon("none")}
                   </span>
                   <span className="text-text-secondary">
-                    {fullName(enrollment.classGroup.teacher)}
+                    {displayName(enrollment.classGroup.teacher, locale)}
                   </span>
                 </li>
               ))}

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -50,7 +51,6 @@ import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { scopedData } from "@/lib/db/tenant-scope";
-import { fullName, localName } from "@/lib/identity";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
@@ -93,6 +93,7 @@ import {
   SessionWorkbookRefusal,
 } from "@/lib/db/session-workbooks";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -144,6 +145,7 @@ export async function searchAddAttendeeCandidatesAction(
   sessionId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await sessionScope();
   if (isPickBranch(scope)) return [];
   const { ctx, db } = scope;
@@ -181,7 +183,7 @@ export async function searchAddAttendeeCandidatesAction(
   return Promise.all(
     rows.map(async (row) => ({
       id: row.id,
-      primary: fullName(localName(row, row.user)),
+      primary: localDisplayName(row, row.user, locale),
       secondary: row.studentCode,
       href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
       photoUrl:
@@ -349,7 +351,7 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, email, phone, linkUserId, joinAs } =
+  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs } =
     parsed.data;
   const centerId = ctx.center.id;
 
@@ -387,7 +389,7 @@ export async function addNewAttendeeAction(
   let userId: string | null = null;
   let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
   if (resolution.kind === "matched") {
-    const match = await describeMatch(centerId, resolution.match, contact);
+    const match = await describeMatch(centerId, resolution.match, contact, locale);
     described = match;
     if (linkUserId !== resolution.match.user.id) {
       return { status: "matchFound", match };
@@ -402,7 +404,7 @@ export async function addNewAttendeeAction(
     return { error: "matchGone" };
   }
 
-  const name = seedLocalName(resolution, { firstName, lastName }, described);
+  const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
   let studentProfileId: string;
   try {
@@ -411,7 +413,7 @@ export async function addNewAttendeeAction(
         userId ??
         (
           await createPerson(
-            { firstName, lastName, email, phone, altPhone: null, locale },
+            { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone: null, locale },
             tx,
           )
         ).id;
@@ -430,6 +432,8 @@ export async function addNewAttendeeAction(
           studentCode: code,
           firstName: name.firstName,
           lastName: name.lastName,
+          firstNameAr: name.firstNameAr,
+          lastNameAr: name.lastNameAr,
           email,
           phone,
         }),
@@ -1008,7 +1012,7 @@ const MAX_SHOWN_CONFLICTS = 30;
 /** Conflicts → the print-ready list a form shows (R3, `SlotConflictNotice`). */
 async function shownConflicts(ctx: TenantContext, conflicts: DatedConflict[]) {
   return conflicts.length > 0
-    ? describeConflicts(prisma, ctx.center.id, conflicts.slice(0, MAX_SHOWN_CONFLICTS))
+    ? describeConflicts(prisma, ctx.center.id, conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale())
     : undefined;
 }
 

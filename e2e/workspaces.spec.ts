@@ -12,14 +12,14 @@ import { addDays, dateKey, todayInTimezone, zonedClock } from "@/lib/scheduling"
 
 import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { arabicTag, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
 import { E2E_ASSESSMENT_PREFIX, removeE2eAssessments } from "../scripts/lib/e2e-assessments";
 
 import { fillBuilderQuestions } from "./support/assessment-fixtures";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, field, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * PERSONAL workspaces (W8a, D-W38): a platform admin gives a tagged fixture
@@ -282,7 +282,9 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
   const teacher = { email: e2eEmail(e2eTag, "ws-teacher"), first: "Wst", last: `Teacher ${e2eTag}` };
   const pupil = { email: e2eEmail(e2eTag, "ws-student"), first: "Wss", last: `Student ${e2eTag}` };
   // The name the teacher types: the profile's own local record (it carries the tag for the teardown).
-  const typed = { first: "Typed", last: `Pupil ${e2eTag}` };
+  // Z12 (D-Z12): typed in English (letters only — `nameTag`) and in Arabic; each page shows its own.
+  const typed = { first: "Typed", last: `Pupil ${nameTag(e2eTag)}`, firstAr: "مكتوب", lastAr: `تلميذ ${arabicTag(e2eTag)}` };
+  const typedShown = appLocale === "ar" ? `${typed.firstAr} ${typed.lastAr}` : `${typed.first} ${typed.last}`;
   const national = `011${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
   const userIds: string[] = [];
   const centerIds: string[] = [];
@@ -346,21 +348,20 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     await expectHealthy(page, locale);
     await page.getByRole("button", { name: msg("WorkspaceStudents.add.button"), exact: true }).first().click();
     const dialog = openDialog(page);
-    await dialog.getByLabel(field(msg("People.fields.firstName"))).fill(typed.first);
-    await dialog.getByLabel(field(msg("People.fields.lastName"))).fill(typed.last);
+    await fillNamePair(dialog, typed);
     await dialog.getByLabel(field(msg("People.fields.phone"))).fill(national);
     await dialog.getByRole("button", { name: msg("WorkspaceStudents.add.submit"), exact: true }).click();
     await expect(dialog).toBeHidden();
-    const card = page.getByRole("listitem").filter({ hasText: typed.last });
+    const card = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(card).toBeVisible();
     await expect(card.getByText(msg("WorkspaceStudents.row.notLinked"), { exact: true })).toBeVisible();
 
     // …and enrols them in the class.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/classes/${classId}`);
     await expectHealthy(page, locale);
-    await choose(page, msg("WorkspaceStudents.roster.student"), `${typed.first} ${typed.last}`);
+    await choose(page, msg("WorkspaceStudents.roster.student"), typedShown);
     await page.getByRole("button", { name: msg("WorkspaceStudents.roster.enrol"), exact: true }).click();
-    await expect(page.getByRole("listitem").filter({ hasText: typed.last })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) })).toBeVisible();
 
     // The student finds the invitation on the hub, with the teacher's and the workspace's names, and confirms.
     await studentPage.goto(`/${locale}/select-center`);
@@ -381,7 +382,7 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     // The teacher now reads "Linked" — and still the typed record, never the account's own name.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/students`);
     await expectHealthy(page, locale);
-    const linkedCard = page.getByRole("listitem").filter({ hasText: typed.last });
+    const linkedCard = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(linkedCard.getByText(msg("WorkspaceStudents.row.linked"), { exact: true })).toBeVisible();
     await expect(page.getByText(pupil.last)).toHaveCount(0);
   } finally {

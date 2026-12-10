@@ -4,6 +4,7 @@ import { z } from "zod";
 // (`npm run check:workspaces`) parse through the real schemas.
 import { localeSchema } from "./auth.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { PERSON_NAME_MAX_LENGTH, personNameFields } from "./person-name.ts";
 
 /**
  * W8b (D-W39) form schemas: adding a workspace student, copying one from
@@ -15,9 +16,7 @@ import { optionalPhone } from "./phone-schema.ts";
 const recordId = z.string().trim().min(1, "notFound").max(64, "notFound");
 
 /** A name part — the same 60 as `WORKSPACE_STUDENT_NAME_MAX` (lib/db/workspace-students.ts). */
-export const WORKSPACE_STUDENT_NAME_MAX_LENGTH = 60;
-
-const namePart = z.string().trim().min(1, "nameRequired").max(WORKSPACE_STUDENT_NAME_MAX_LENGTH, "tooLong");
+export const WORKSPACE_STUDENT_NAME_MAX_LENGTH = PERSON_NAME_MAX_LENGTH;
 
 /** Required here: a workspace student is added by phone (D-W27). */
 const requiredPhone = optionalPhone.refine((value): value is string => value !== null, "phoneRequired");
@@ -33,8 +32,8 @@ const base = { locale: localeSchema, workspaceId: recordId };
 
 export const workspaceStudentAddSchema = z.object({
   ...base,
-  firstName: namePart,
-  lastName: namePart,
+  // Z12 (D-Z12): English + Arabic, both required.
+  ...personNameFields,
   phone: requiredPhone,
   gradeId: optionalGrade,
 });

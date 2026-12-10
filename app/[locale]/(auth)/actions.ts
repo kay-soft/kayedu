@@ -184,7 +184,7 @@ export async function signUpAction(
   if (!parsed.success) {
     return { fieldErrors: fieldErrorsFrom(parsed.error) };
   }
-  const { firstName, lastName, email, password, locale, next } = parsed.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, email, password, locale, next } = parsed.data;
   const invite = "invite" in parsed.data ? parsed.data.invite : null;
   const signupIntent = "signupIntent" in parsed.data ? parsed.data.signupIntent : undefined;
 
@@ -218,7 +218,15 @@ export async function signUpAction(
       // `signup_intent` (F4) rides in the metadata so it survives the
       // confirm-email round trip; `resolveAppIdentity` stores it on the new
       // User. It routes onboarding and authorises nothing.
-      data: { first_name: firstName, last_name: lastName, locale, signup_intent: signupIntent },
+      // Z12 (D-Z12): the name in English and in Arabic, both typed on the form.
+      data: {
+        first_name: firstName,
+        last_name: lastName,
+        first_name_ar: firstNameAr,
+        last_name_ar: lastNameAr,
+        locale,
+        signup_intent: signupIntent,
+      },
     },
   });
 

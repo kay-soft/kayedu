@@ -4,6 +4,8 @@
 >
 > **Language (Y1, D-Y01):** every seeded account is English — `User.locale` is `en`, set explicitly (the schema default is now `en` too) — so signing in lands at `/en/...` for all of them. Switching the language while signed in saves the choice to that account, and the next sign-in follows it. `npm run seed:verify` checks it.
 >
+> **Names (Z12, D-Z12):** every seeded and generated person has **two names** — the English one listed here and its Arabic spelling (`prisma/seed-data/names.ts`: generated people draw a matching pair; named accounts take theirs from `arabicNameFor`, so Mona El-Sayed is منى السيد). Arabic pages show the Arabic name, English pages the English one; search finds either. Branch records, parent contact names, workspace students and the declared parents of family invitations carry both. Before Z12 every tenth generated student was written in Arabic script *instead* of English; now nobody is — each has both. `seed:verify` checks it ("Z12 — every seeded person has a name in English and in Arabic").
+>
 > The blueprint these come from is `prisma/seed-data/plan.ts` — `npm run seed:verify` checks this file lists every account in it, at the configured domain.
 
 ## Accounts

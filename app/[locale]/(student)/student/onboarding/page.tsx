@@ -7,9 +7,9 @@ import { listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
 import { redirect } from "@/lib/i18n/navigation";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { gradePickerData } from "@/lib/student-grade-options";
+import { displayName } from "@/lib/person-name";
 
 /**
  * "Your studies" (F4, docs/00 §4.3 item 0, docs/04 §11.23) — where a person who
@@ -48,7 +48,7 @@ export default async function StudentOnboardingPage() {
         data={data}
         gradeId={user!.gradeId ?? ""}
         canInviteParent={canInviteParent}
-        studentName={fullName(user!)}
+        studentName={displayName(user!, locale)}
       />
     </div>
   );

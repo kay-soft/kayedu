@@ -3,7 +3,8 @@ import { z } from "zod";
 // Relative imports on purpose — `npm run check:admin` exercises the real
 // schemas outside the Next.js runtime (same reasoning as
 // lib/validation/settings.ts).
-import { localeSchema, personName } from "./auth.ts";
+import { localeSchema } from "./auth.ts";
+import { personNameFields } from "./person-name.ts";
 import { optionalPhone } from "./phone-schema.ts";
 import { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS } from "../admin-user-filters.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
@@ -365,8 +366,7 @@ export const adminUserTargetSchema = z.object({
 export const adminUserProfileSchema = z.object({
   locale: localeSchema,
   userId: userIdField,
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   // Normalized through lib/phone.ts — the one normalizer (rule 10).
   contactPhone: optionalPhone,
   preferredLocale: localeSchema,

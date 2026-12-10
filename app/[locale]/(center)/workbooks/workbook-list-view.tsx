@@ -21,10 +21,10 @@ import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
 import { EMPTY_WORKBOOK_FIGURES, sumWorkbookFigures, workbookFigures } from "@/lib/db/workbooks";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
 import { workbookFilterSchema, type WorkbookKindValue } from "@/lib/validation/workbooks";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /**
  * **The Workbooks list and the Codes list (Y13, D-Y13 item 3; Z7, D-Z07
@@ -96,7 +96,7 @@ export async function WorkbookListView({
 
   const teacherName = (id: string) => {
     const name = names.get(id);
-    return name ? fullName(name) : t("unknownTeacher");
+    return name ? displayName(name, locale) : t("unknownTeacher");
   };
   const className = (book: (typeof all)[number]) =>
     book.classGroup ? sessionDisplayName(locale, { classGroup: book.classGroup }) : null;
@@ -120,7 +120,7 @@ export async function WorkbookListView({
     ).entries(),
   ].map(([value, label]) => ({ value, label }));
 
-  const teacherOptions = teacherRows.map((row) => ({ value: row.userId, label: fullName(localName(row, row.user)) }));
+  const teacherOptions = teacherRows.map((row) => ({ value: row.userId, label: localDisplayName(row, row.user, locale) }));
   const classOptions = classRows.map((row) => ({
     value: row.id,
     label: sessionDisplayName(locale, { classGroup: row }),

@@ -281,8 +281,10 @@ export async function assistantExperienceSources(
   prisma: PrismaClient,
   userId: string,
   now: Date = new Date(),
+  /** Z12: the switcher's language — the teacher's name is shown in it. */
+  locale: string = "en",
 ): Promise<AssistantExperienceSource[]> {
-  return (await effectiveAssistantLinks(prisma, userId, now)).map((link) => ({
+  return (await effectiveAssistantLinks(prisma, userId, now, locale)).map((link) => ({
     teacherUserId: link.teacherUserId,
     teacherName: link.teacherName,
   }));

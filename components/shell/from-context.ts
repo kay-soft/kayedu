@@ -10,7 +10,8 @@ import type {
 } from "@/components/shell/app-shell";
 import type { CenterRelation, OwnerOrgGroup, TenantContext } from "@/lib/auth/tenant";
 import type { TenantRole } from "@/lib/auth/permissions";
-import { personInitials } from "@/lib/initials";
+// Z12 (D-Z12): the signed-in person's name and monogram in the page's language.
+import { displayInitials, displayName } from "@/lib/person-name";
 
 /**
  * One experience's shell, as data (F2): what its layout hands `AppShell`, and
@@ -35,16 +36,6 @@ export const PLATFORM_BRAND: ShellBrand = {
   platform: true,
 };
 
-function initials(user: User): string {
-  return personInitials(user.firstName, user.lastName);
-}
-
-function fullName(user: User): string {
-  return [user.firstName, user.lastName.replace(/^-+$/, "")]
-    .filter(Boolean)
-    .join(" ")
-    .trim();
-}
 
 /** Center branding is data, not code — logo + theme color come from the row. */
 export function brandFromContext(ctx: TenantContext): ShellBrand {
@@ -72,11 +63,11 @@ export function brandFromRollup(
   };
 }
 
-export function shellUser(user: User, role: TenantRole): ShellUser {
+export function shellUser(user: User, role: TenantRole, locale: string): ShellUser {
   return {
-    name: fullName(user),
+    name: displayName(user, locale),
     email: user.email,
-    initials: initials(user),
+    initials: displayInitials(user, locale),
     roleKey: role,
   };
 }

@@ -91,7 +91,7 @@ async function loadCenterSchedule(
       ...history.map((row) => row.session.teacherId),
     ]),
   ];
-  const names = await teacherDisplayNames(prisma, centerId, teacherIds);
+  const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
 
   const upcoming = futureSessions.map((row) => ({
     centerId,
@@ -146,6 +146,7 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
               prisma,
               centerId,
               booked.filter((entry) => entry.centerId === centerId).map((entry) => entry.session.teacherId),
+              locale,
             ),
           ] as const,
       ),

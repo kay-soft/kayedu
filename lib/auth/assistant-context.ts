@@ -40,7 +40,7 @@ export const getAssistantSession = cache(async (teacherUserId: string): Promise<
     redirect({ href: ROUTES.login, locale: await getLocale() });
     throw new Error("redirect failed");
   }
-  const link = await findEffectiveAssistantLink(prisma, { assistantUserId: user.id, teacherUserId });
+  const link = await findEffectiveAssistantLink(prisma, { assistantUserId: user.id, teacherUserId, locale: await getLocale() });
   return link ? { user, link } : null;
 });
 

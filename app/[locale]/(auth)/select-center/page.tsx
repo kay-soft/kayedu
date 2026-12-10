@@ -48,7 +48,7 @@ export default async function SelectCenterPage({
     listExperiences(user!.id),
     getActiveCenterId(),
     getLastExperienceCookie(),
-    pendingWorkspaceInvitations(prisma, user!.id),
+    pendingWorkspaceInvitations(prisma, user!.id, locale),
   ]);
 
   // U7: one experience → straight into it, never the hub (a parent with no

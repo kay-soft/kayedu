@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signUp, signUpProjectOnly } from "./support/signup";
-import { dayFromToday, field, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
+import { dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
  * Journey 2 — the owner (SYS Part A): an organization with two branches, the
@@ -184,8 +184,8 @@ test("@write invite journey: a guest registers from the link with no intent card
     await expect(emailField).toHaveValue(email);
     await expect(emailField).toHaveAttribute("readonly", "");
 
-    await guest.getByLabel(msg("Auth.fields.firstName"), { exact: true }).fill("Invited");
-    await guest.getByLabel(msg("Auth.fields.lastName"), { exact: true }).fill(`Receptionist ${e2eTag}`);
+    // Z12: both names (the English one letters only).
+    await fillNamePair(guest, { first: "Invited", last: `Receptionist ${nameTag(e2eTag)}` });
     await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
     await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
     const toast = guest
@@ -209,7 +209,7 @@ test("@write invite journey: an invitee already signed in with the invited email
   signUpProjectOnly(testInfo);
   assertSafeToWrite("e2e: invite journey (signed in)");
   const email = e2eEmail(e2eTag, "joiner");
-  await signUp(page, appLocale, { firstName: "Signed", lastName: `In ${e2eTag}`, email });
+  await signUp(page, appLocale, { firstName: "Signed", lastName: `In ${nameTag(e2eTag)}`, email });
 
   const owner = await as("owner");
   await selectBranch(owner, appLocale, SEED.downtown);

@@ -34,7 +34,6 @@ import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
@@ -47,6 +46,7 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { sessionListFilterSchema } from "@/lib/validation/sessions";
 import { dateFilterSchema, toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 
 /**
  * Today's Sessions dashboard (spec §4.1 item 7): a KPI row, filters (date/
@@ -181,7 +181,7 @@ export default async function SessionsPage({
   const pageEntries = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const teacherByUserId = new Map(
-    teachers.map((teacher) => [teacher.userId, fullName(localName(teacher, teacher.user))]),
+    teachers.map((teacher) => [teacher.userId, localDisplayName(teacher, teacher.user, locale)]),
   );
 
   const slotLabel = (slot: { date: Date; startTime: string }) => ({
@@ -222,7 +222,8 @@ export default async function SessionsPage({
 
   const teacherOptions = teachers.map((teacher) => ({
     value: teacher.userId,
-    label: fullName(localName(teacher, teacher.user)),
+    label: localDisplayName(teacher, teacher.user, locale),
+    altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
   }));

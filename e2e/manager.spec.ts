@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
-import { E2E_USER_PREFIX, e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t, tPattern } from "./support/i18n";
-import { choose, dayFromToday, escapeRegExp, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -161,7 +161,8 @@ test("@write one-time session: create, reschedule, cancel (confirmed) — and a 
 test("@write class: create with a weekly row and a brand-new teacher in one step, then delete both", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
   const tag = uniqueTag();
-  const lastName = `Teach${tag}`;
+  // Z12: a typed English name is letters only.
+  const lastName = `Teach${nameTag(tag)}`;
   await page.goto(`/${appLocale}/classes`);
 
   // Y6: holidays are managed from Classes — the header's Holidays button opens
@@ -183,8 +184,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // Teacher: New teacher (R6) — created in the same transaction as the class.
   await dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true }).click();
-  await dialog.getByLabel(field(msg("People.fields.firstName"))).fill("Eetoo");
-  await dialog.getByLabel(field(msg("People.fields.lastName"))).fill(lastName);
+  await fillNamePair(dialog, { first: "Eetoo", last: lastName });
   await dialog.getByLabel(field(msg("People.fields.phone"))).first().fill(`010${String(Date.now()).slice(-8)}`);
 
   // Room (the first one), its combinable extra if offered (R3), a custom period, one weekly row.
@@ -234,7 +234,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // The class lists with its new teacher; open it and delete it (it never ran).
   await page.goto(`/${appLocale}/classes`);
-  const row = page.getByRole("listitem").filter({ hasText: lastName }).first();
+  const row = page.getByRole("listitem").filter({ hasText: shownSurname(lastName) }).first();
   // DES: the row's name is its link (the separate "Open" button is gone).
   await row.locator('a[href*="/classes/"]').first().click();
   await expect(page).toHaveURL(/\/classes\/[0-9a-f-]{36}$/);
@@ -249,7 +249,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // The teacher created with it has no class or session left — delete them too.
   await page.goto(`/${appLocale}/teachers`);
-  await page.locator('main a[href*="/teachers/"]').filter({ hasText: lastName }).first().click();
+  await page.locator('main a[href*="/teachers/"]').filter({ hasText: shownSurname(lastName) }).first().click();
   await page.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
   await page.getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/teachers(\\?.*)?$`));

@@ -8,8 +8,8 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { scoped } from "@/lib/db/scoped";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * "Print as ID card" (spec §4.1 item 4).
@@ -47,7 +47,7 @@ export default async function StudentCardPrintPage({
       <PrintToolbar
         backHref={ROUTES.centerStudent(student.id)}
         backLabel={t("print.back")}
-        title={fullName(localName(student, student.user))}
+        title={localDisplayName(student, student.user, locale)}
         hint={t("print.cardHint")}
         printLabel={t("print.print")}
       />

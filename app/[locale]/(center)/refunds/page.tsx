@@ -15,8 +15,8 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatMoney } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { sessionDisplayName } from "@/lib/session-label";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * The refunds ledger (spec §4.1 item 12): every payment marked `REFUNDED` at
@@ -61,7 +61,7 @@ export default async function RefundsPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-text-primary">
-                      {fullName(localName(studentProfile, studentProfile.user))}
+                      {localDisplayName(studentProfile, studentProfile.user, locale)}
                     </p>
                     {/* Money is never coloured (§11.9), and red is the void
                         colour; the locale's own minus, never a glued hyphen. */}

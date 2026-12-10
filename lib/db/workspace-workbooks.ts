@@ -358,14 +358,23 @@ export async function searchWorkspaceBuyers(
       active: true,
       AND: tokens.map((token) => {
         const contains = { contains: token, mode: "insensitive" as const };
-        return { OR: [{ studentCode: contains }, { firstName: contains }, { lastName: contains }] };
+        return {
+          OR: [
+            { studentCode: contains },
+            // Z12 (D-Z12): either of the person's names.
+            { firstName: contains },
+            { lastName: contains },
+            { firstNameAr: contains },
+            { lastNameAr: contains },
+          ],
+        };
       }),
     }),
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }, { id: "asc" }],
     take: 8,
-    select: { id: true, firstName: true, lastName: true, studentCode: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true },
   });
-  return rows.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", studentCode: row.studentCode }));
+  return rows.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "", studentCode: row.studentCode }));
 }
 
 /** Whether a workspace student counts as the product's class's (the Sell dialog's warning). */

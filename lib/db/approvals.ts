@@ -376,7 +376,7 @@ function approvalHooks(
       if (!options.can("teacher.manage")) throw new RequestStepRefusal("forbidden");
       const user = await tx.user.findUnique({
         where: { id: request.requestedBy },
-        select: { firstName: true, lastName: true, email: true, locale: true },
+        select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, locale: true },
       });
       if (!user) throw new RequestStepRefusal("notFound");
       const added = await addTeacherMembership(
@@ -385,6 +385,8 @@ function approvalHooks(
         {
           firstName: user.firstName,
           lastName: user.lastName,
+          firstNameAr: user.firstNameAr,
+          lastNameAr: user.lastNameAr,
           email: user.email,
           phone: contactPhone,
           altPhone: null,

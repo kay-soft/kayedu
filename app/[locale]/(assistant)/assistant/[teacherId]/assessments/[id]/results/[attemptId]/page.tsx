@@ -31,7 +31,7 @@ export default async function AssistantAttemptResultPage({
   const now = new Date();
   const branches = await assistantAssessmentBranches(scope, "assessments.review");
   const reads = await Promise.all(
-    branches.map((entry) => readAttemptResult(prisma, { userId: scope.user.id }, entry.teacher, id, attemptId, now)),
+    branches.map((entry) => readAttemptResult(prisma, { userId: scope.user.id }, entry.teacher, id, attemptId, now, locale)),
   );
   if (reads.some((read) => !read.ok && read.error === "draft")) {
     // A draft has no results: its builder, for an assistant who may manage it (D-W01).

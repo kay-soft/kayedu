@@ -20,9 +20,9 @@ import { Label } from "@/components/ui/label";
 import type { WorkspaceSessionRosterRow } from "@/lib/db/workspace-attendance";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { fullName } from "@/lib/identity";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_SESSION_STATE, type WorkspaceSessionActionState } from "@/lib/validation/workspace-sessions";
+import { displayName } from "@/lib/person-name";
 
 type SessionAction = (state: WorkspaceSessionActionState, formData: FormData) => Promise<WorkspaceSessionActionState>;
 
@@ -154,7 +154,7 @@ function RosterRow({
   const tErrors = useTranslations("WorkspaceSession.errors");
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
-  const name = fullName(row);
+  const name = displayName(row, locale);
 
   const [absentOpen, setAbsentOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);

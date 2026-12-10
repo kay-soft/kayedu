@@ -11,9 +11,10 @@ import {
   unlinkChildAction,
 } from "@/app/[locale]/account/family-actions";
 import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
-import { Field, FieldGrid } from "@/components/shared/field";
+import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { AnchorButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
@@ -141,14 +142,13 @@ function InviteParentDialog({
       <input type="hidden" name="locale" value={locale} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-        <FieldGrid>
-          <Field id="invite-first" label={t("firstName")} error={fieldError("parentFirstName")}>
-            <Input id="invite-first" name="parentFirstName" autoComplete="off" required maxLength={60} />
-          </Field>
-          <Field id="invite-last" label={t("lastName")} error={fieldError("parentLastName")}>
-            <Input id="invite-last" name="parentLastName" autoComplete="off" required maxLength={60} />
-          </Field>
-        </FieldGrid>
+        {/* Z12 (D-Z12): the parent's name in English and in Arabic, both required here. */}
+        <NamePairFields
+          idPrefix="invite"
+          parent
+          error={(field) => state.fieldErrors?.[field]}
+          translateOther={(key) => tErrors(key)}
+        />
         <Field id="invite-phone" label={t("phone")} hint={t("phoneHint")} error={fieldError("parentPhone")}>
           <Input
             id="invite-phone"

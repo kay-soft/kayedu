@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { JoinFamilyForm } from "@/components/family/join-family-form";
 import { AuthCard } from "@/components/shared/auth-card";
@@ -9,8 +9,8 @@ import { SignOutButton } from "@/components/shell/sign-out-button";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import { isStudentAccount } from "@/lib/db/parents";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Family.join");
@@ -27,6 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * action refuses it regardless (`acceptFamilyCode`).
  */
 export default async function FamilyJoinPage() {
+  const locale = await getLocale();
   const user = await getCurrentUser();
   const [t, tParent] = await Promise.all([getTranslations("Family.join"), getTranslations("Family.parent")]);
   const studentAccount = user ? await isStudentAccount(prisma, user.id) : false;
@@ -36,7 +37,7 @@ export default async function FamilyJoinPage() {
     <AuthCard title={t("title")} description={t("description")}>
       <div className="flex flex-col gap-4">
         {user ? (
-          <p className="text-sm text-text-secondary">{t("signedInAs", { name: fullName(user) })}</p>
+          <p className="text-sm text-text-secondary">{t("signedInAs", { name: displayName(user, locale) })}</p>
         ) : null}
 
         {studentAccount ? (

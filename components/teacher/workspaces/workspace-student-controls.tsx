@@ -12,6 +12,7 @@ import {
   removeWorkspaceEnrollmentAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -19,10 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import {
-  IDLE_WORKSPACE_STUDENT_STATE,
-  WORKSPACE_STUDENT_NAME_MAX_LENGTH,
-} from "@/lib/validation/workspace-students";
+import { IDLE_WORKSPACE_STUDENT_STATE } from "@/lib/validation/workspace-students";
 
 /**
  * Teacher → Workspaces → Students and a class's roster (W8b, D-W39; docs/04
@@ -107,14 +105,8 @@ function AddStudentDialog({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
-        <FieldGrid>
-          <Field id="ws-student-first" label={tPeople("firstName")} error={message(errors.firstName)}>
-            <Input id="ws-student-first" name="firstName" required maxLength={WORKSPACE_STUDENT_NAME_MAX_LENGTH} autoComplete="off" />
-          </Field>
-          <Field id="ws-student-last" label={tPeople("lastName")} error={message(errors.lastName)}>
-            <Input id="ws-student-last" name="lastName" required maxLength={WORKSPACE_STUDENT_NAME_MAX_LENGTH} autoComplete="off" />
-          </Field>
-        </FieldGrid>
+        {/* Z12 (D-Z12): the student's name in English and in Arabic, both required. */}
+        <NamePairFields idPrefix="ws-student" error={(field) => errors[field]} translateOther={(key) => message(key) ?? ""} />
         <FieldGrid>
         <Field id="ws-student-phone" label={tPeople("phone")} hint={t("phoneHint")} error={message(errors.phone)}>
           <Input id="ws-student-phone" name="phone" type="tel" inputMode="tel" dir="ltr" required maxLength={20} autoComplete="off" />

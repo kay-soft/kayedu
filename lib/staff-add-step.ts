@@ -54,7 +54,7 @@ export async function runGradeStep(
 ): Promise<GradeStepResult> {
   const { studentProfileId, targetGradeId, targetKind, decision, locale } = params;
   const centerId = ctx.center.id;
-  const layers = await studentGradeCheck(prisma, centerId, studentProfileId, targetGradeId);
+  const layers = await studentGradeCheck(prisma, centerId, studentProfileId, targetGradeId, locale);
   if (!layers || !targetGradeId) return { proceed: true, changed: null, move: null };
 
   // "Change their grade here" only with `student.promote` (the student page's

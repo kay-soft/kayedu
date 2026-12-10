@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { classLabelSelect } from "./assessments.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { localPersonName } from "../person-name.ts";
 
 /**
  * The assistant's Classes pages (W7b, D-W37 item 4), read-only: the teacher's
@@ -43,7 +44,7 @@ export type AssistantClassListRow = Awaited<ReturnType<typeof assistantClassList
 const ROSTER_SELECT = {
   id: true,
   studentProfile: {
-    select: { id: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   },
 } as const;
 
@@ -98,8 +99,8 @@ export async function assistantClassDetail(
     sessions,
     roster: roster.map((row) => ({
       id: row.studentProfile.id,
-      firstName: row.studentProfile.firstName ?? row.studentProfile.user.firstName,
-      lastName: row.studentProfile.lastName ?? row.studentProfile.user.lastName,
+      // Z12: the branch's name pair (English + Arabic), falling back as a pair.
+      ...localPersonName(row.studentProfile, row.studentProfile.user),
     })),
   };
 }

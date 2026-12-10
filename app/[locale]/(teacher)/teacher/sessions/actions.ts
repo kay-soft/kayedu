@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
@@ -14,7 +15,6 @@ import { scoped } from "@/lib/db/scoped";
 import { sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { studentSearchWhere } from "@/lib/db/students";
 import { taughtByTeacherWhere, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dayMarker, startOfSessionDay } from "@/lib/scheduling";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -25,6 +25,7 @@ import {
 } from "@/lib/validation/teacher";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { paramsSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Session-description edit only (spec §4.2 item 2). Attendance and payments
@@ -47,6 +48,7 @@ export async function searchOwnSessionStudentsTypeAheadAction(
   currentParams: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await teacherActionScope();
   if (!scope) return [];
   const args = parseActionArgs(paramsSearchArgs, [currentParams, query]);
@@ -76,7 +78,7 @@ export async function searchOwnSessionStudentsTypeAheadAction(
       if (several) params.set("branch", branch.id);
       return {
         id: row.id,
-        primary: fullName(localName(row, row.user)),
+        primary: localDisplayName(row, row.user, locale),
         secondary: several ? `${row.studentCode} · ${branch.name}` : row.studentCode,
         href: `${ROUTES.teacherSessions}?${params.toString()}`,
       };

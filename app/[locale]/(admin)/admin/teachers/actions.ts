@@ -15,10 +15,10 @@ import {
   type PremiumAccount,
   type PremiumWriteResult,
 } from "@/lib/db/premium";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { premiumGrantSchema, premiumLookupSchema, premiumRevokeSchema } from "@/lib/validation/admin";
+import { displayName } from "@/lib/person-name";
 
 /**
  * The Teachers page (W6, D-W35): `requirePlatformAdmin()` → zod → the real
@@ -27,19 +27,19 @@ import { premiumGrantSchema, premiumLookupSchema, premiumRevokeSchema } from "@/
  * Platform admin only, by nav and by direct call.
  */
 
-function view(account: PremiumAccount, now: Date): PremiumAccountView {
+function view(account: PremiumAccount, now: Date, locale: string): PremiumAccountView {
   return {
     userId: account.userId,
-    name: fullName(account),
+    name: displayName(account, locale),
     email: account.email,
     status: premiumStatus(account.premiumUntil, now),
   };
 }
 
 /** The account as it is now, for the answer to a refused write. */
-async function current(adminId: string, userId: string): Promise<PremiumAccountView | null> {
+async function current(adminId: string, userId: string, locale: string): Promise<PremiumAccountView | null> {
   const found = await findPremiumAccountById(prisma, { actorUserId: adminId, userId });
-  return found.ok && found.account ? view(found.account, new Date()) : null;
+  return found.ok && found.account ? view(found.account, new Date(), locale) : null;
 }
 
 const DATE_ERRORS = new Set(["invalidDate", "dateInPast", "dateTooFar", "notLater"]);
@@ -52,12 +52,12 @@ async function answer(
   status: NonNullable<PremiumActionState["status"]>,
 ): Promise<PremiumActionState> {
   if (!result.ok) {
-    const account = await current(adminId, userId);
+    const account = await current(adminId, userId, locale);
     if (DATE_ERRORS.has(result.error)) return { account, fieldErrors: { endDay: result.error } };
     return { account, error: result.error };
   }
   revalidatePath(`/${locale}${ROUTES.adminTeachers}`);
-  return { account: view(result.account, new Date()), status };
+  return { account: view(result.account, new Date(), locale), status };
 }
 
 export async function lookupPremiumAccountAction(
@@ -70,7 +70,7 @@ export async function lookupPremiumAccountAction(
 
   const found = await findPremiumAccountByEmail(prisma, { actorUserId: admin.id, email: parsed.data.email });
   if (!found.ok) return { error: found.error };
-  return { account: found.account ? view(found.account, new Date()) : null };
+  return { account: found.account ? view(found.account, new Date(), parsed.data.locale) : null };
 }
 
 export async function grantPremiumAction(

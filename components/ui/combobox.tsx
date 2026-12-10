@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 export type ComboboxOption = {
   value: string;
   label: string;
+  /** Z12: matched, never shown — a person's name in the other language. */
+  altLabel?: string | null;
   /** Matched through `lib/phone.ts` and shown under the name. */
   phone?: string | null;
   /** A muted second line (when there is no phone). */

@@ -583,6 +583,73 @@ function checkInitials() {
   }
 }
 
+// ── Z12. Person names (D-Z12) ───────────────────────────────────────────────
+
+/** A raw person-name join in source: a template interpolating a name part, two parts side by side in JSX, or an array join. */
+const RAW_NAME_PATTERNS: RegExp[] = [
+  /\$\{[^}]*\.(?:parentF|parentL|f|l)(?:irst|ast)Name(?:Ar)?\b[^}]*\}/,
+  /\{[\w.?!]+\.(?:first|parentFirst)Name(?:Ar)?\}\s*\{?["' ]*\}?\s*\{[\w.?!]+\.(?:last|parentLast)Name(?:Ar)?\}/,
+  /\[[\w.?!]+\.(?:first|parentFirst)Name(?:Ar)?,\s*[\w.?!]+\.(?:last|parentLast)Name(?:Ar)?\]/,
+];
+
+export function rawNameJoin(source: string): string | null {
+  for (const pattern of RAW_NAME_PATTERNS) {
+    const hit = source.match(pattern);
+    if (hit) return hit[0];
+  }
+  return null;
+}
+
+/** A name input posted outside the shared name block. */
+const NAME_INPUT = /name=["'](?:parent)?(?:F|f)irstName(?:Ar)?["']|name=["'](?:parent)?(?:L|l)astName(?:Ar)?["']/;
+
+function checkPersonNames() {
+  console.log("\nPerson names (Z12)");
+  const flagged = [
+    "<p>{`${user.firstName} ${user.lastName}`}</p>",
+    "<span>{row.firstName} {row.lastName}</span>",
+    "const n = [student.parentFirstName, student.parentLastName].join(' ');",
+    "title={`${a.firstNameAr} ${a.lastNameAr}`}",
+  ];
+  const fine = [
+    "<p>{displayName(user, locale)}</p>",
+    "<NamePairFields values={{ firstName, lastName }} />",
+    "firstName={account.firstName}",
+  ];
+  check(
+    "The raw-name rule flags template, JSX and array joins and passes displayName",
+    flagged.every((line) => rawNameJoin(line) !== null) && fine.every((line) => rawNameJoin(line) === null),
+    `missed: ${flagged.filter((line) => rawNameJoin(line) === null).join(" | ")}; false: ${fine.filter((line) => rawNameJoin(line) !== null).join(" | ")}`,
+  );
+
+  const offenders = FILES.filter((file) => file.endsWith(".tsx"))
+    .map((file) => ({ file, hit: rawNameJoin(stripComments(read(file))) }))
+    .filter((row) => row.hit !== null);
+  check(
+    "No .tsx builds a person's name from its parts — every display goes through lib/person-name.ts's displayName",
+    offenders.length === 0,
+    offenders.map((row) => `${row.file}: ${row.hit}`).join("; "),
+  );
+
+  const inputs = FILES.filter((file) => file.endsWith(".tsx") && file !== "components/shared/name-pair-fields.tsx").filter(
+    (file) => NAME_INPUT.test(stripComments(read(file))),
+  );
+  check(
+    "Every form types a name through NamePairFields (English + Arabic, both required)",
+    inputs.length === 0,
+    inputs.join(", "),
+  );
+  const block = read("components/shared/name-pair-fields.tsx");
+  check(
+    "NamePairFields renders the English pair LTR and the Arabic pair RTL",
+    /dir=\{script === "en" \? "ltr" : "rtl"\}/.test(block) && /lang=\{script\}/.test(block),
+  );
+  check(
+    "lib/identity.ts no longer exports a one-language name join (fullName/localName)",
+    !/export function (fullName|localName)\b/.test(read("lib/identity.ts")),
+  );
+}
+
 // ── 9. Detail pages ─────────────────────────────────────────────────────────
 
 const DETAIL_PAGES = [
@@ -1287,6 +1354,7 @@ checkNoDecorativeAccents();
 checkPages();
 checkShellBrandName();
 checkInitials();
+checkPersonNames();
 checkDetailPages();
 checkAddDialogs();
 console.log("\nDensity (Y4)");

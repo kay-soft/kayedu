@@ -2,6 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 
 import { formatFullDate } from "@/lib/format";
 
+import { arabicTag } from "../../scripts/lib/e2e-users";
+
 import { SEED } from "./accounts";
 import { expect } from "./fixtures";
 import { t, type AppLocale } from "./i18n";
@@ -135,4 +137,34 @@ export async function submitConfirmingConflicts(dialog: Locator, locale: AppLoca
     await dialog.page().waitForTimeout(500);
   }
   throw new Error(`"${submitName}" never went through (a DENY conflict, or a refusal)`);
+}
+
+/**
+ * Z12 (D-Z12): types a person's name in English and in Arabic — the shared
+ * `NamePairFields` block, located by the inputs' names (both groups use the
+ * labels "First name" / "Last name"). `parent` fills the parent's four fields.
+ * The Arabic first name defaults to a fixed fictional one, the Arabic surname to
+ * `arabicTag(last)` — unique per run, so `shownSurname(last)` finds the row on an
+ * Arabic page too.
+ */
+export async function fillNamePair(
+  scope: Page | Locator,
+  name: { first: string; last: string; firstAr?: string; lastAr?: string },
+  options: { parent?: boolean } = {},
+) {
+  const key = (field: string) => (options.parent ? `parent${field[0].toUpperCase()}${field.slice(1)}` : field);
+  await scope.locator(`input[name="${key("firstName")}"]`).fill(name.first);
+  await scope.locator(`input[name="${key("lastName")}"]`).fill(name.last);
+  await scope.locator(`input[name="${key("firstNameAr")}"]`).fill(name.firstAr ?? "تجربة");
+  await scope.locator(`input[name="${key("lastNameAr")}"]`).fill(name.lastAr ?? arabicTag(name.last));
+}
+
+/** Z12: a surname typed through `fillNamePair` (default Arabic), as either page language shows it. */
+export function shownSurname(last: string): RegExp {
+  return eitherName(last, arabicTag(last));
+}
+
+/** Z12: matches a person's name as either page language shows it (English or Arabic). */
+export function eitherName(english: string, arabic: string): RegExp {
+  return new RegExp(`${escapeRegExp(english)}|${escapeRegExp(arabic)}`);
 }

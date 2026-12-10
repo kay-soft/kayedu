@@ -8,6 +8,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { normalizeEmail } from "../identity.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { personNameFields } from "./person-name.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money.ts";
 import {
@@ -36,7 +37,6 @@ const optionalRef = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : null));
 
-const personName = z.string().trim().min(1, "required").max(60, "tooLong");
 
 const optionalEmail = z
   .string()
@@ -145,8 +145,7 @@ export const setAttendanceSchema = z
 export const addNewAttendeeSchema = z.object({
   ...base,
   sessionId: recordId,
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
   status: noClientStatus,

@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
@@ -71,7 +72,7 @@ async function refusal(
   if (result.conflicts) {
     return {
       error: "conflictsNeedConfirmation",
-      conflicts: await describeConflicts(prisma, workspaceId, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, workspaceId, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       conflictPolicy: "WARN",
     };
   }

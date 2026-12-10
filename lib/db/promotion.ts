@@ -6,6 +6,7 @@ import { centerGradeById, nextGrade } from "./catalog.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { isWithinUndoWindow, MAX_PROMOTION_STUDENTS } from "../promotion.ts";
+import { displayName } from "../person-name.ts";
 
 /**
  * Bulk grade promotion (F4, docs/00 §4.1 item 4): previewable, partial and
@@ -82,7 +83,9 @@ export async function promotionPreview(
       studentCode: true,
       firstName: true,
       lastName: true,
-      user: { select: { firstName: true, lastName: true, gradeId: true } },
+      firstNameAr: true,
+      lastNameAr: true,
+      user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, gradeId: true } },
     },
   });
   if (students.length === 0) return [];
@@ -103,7 +106,9 @@ export async function promotionPreview(
     studentCode: student.studentCode,
     firstName: student.firstName,
     lastName: student.lastName,
-    user: { firstName: student.user.firstName, lastName: student.user.lastName },
+    firstNameAr: student.firstNameAr,
+    lastNameAr: student.lastNameAr,
+    user: { firstName: student.user.firstName, lastName: student.user.lastName, firstNameAr: student.user.firstNameAr, lastNameAr: student.user.lastNameAr },
     accountGradeId:
       student.user.gradeId && student.user.gradeId !== fromGradeId ? student.user.gradeId : null,
     activeEnrollments: enrolmentCount.get(student.id) ?? 0,
@@ -279,12 +284,14 @@ export async function undoGradePromotion(
 export async function promotionActorNames(
   db: PrismaClient | Tx,
   userIds: string[],
+  /** Z12: the reader's page language. */
+  locale: string,
 ): Promise<Map<string, string>> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Map();
   const users = await db.user.findMany({
     where: { id: { in: ids } },
-    select: { id: true, firstName: true, lastName: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
   });
-  return new Map(users.map((user) => [user.id, `${user.firstName} ${user.lastName}`.trim()]));
+  return new Map(users.map((user) => [user.id, displayName(user, locale)]));
 }

@@ -17,13 +17,13 @@ import {
   type PlatformAuditFilters,
 } from "@/lib/db/support-sessions";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { platformAuditParamsSchema } from "@/lib/validation/admin";
 import { auditRangeBounds, firstParam, parseAuditFilterParams } from "@/lib/validation/audit";
 import { parsePageParam } from "@/lib/validation/people";
+import { displayName } from "@/lib/person-name";
 
 type RawParams = Record<string, string | string[] | undefined>;
 
@@ -116,7 +116,7 @@ export async function AuditView({
           fromTime={fromTime ?? ""}
           to={shared.to ?? ""}
           toTime={toTime ?? ""}
-          people={options.admins.map((person) => ({ id: person.id, label: fullName(person) }))}
+          people={options.admins.map((person) => ({ id: person.id, label: displayName(person, locale) }))}
           branches={platformScope ? options.branches.map((branch) => ({ id: branch.id, label: branch.name })) : undefined}
           todayIso={dateKey(todayInTimezone(timeZone, now))}
           resetHref={listHref({ filters: false })}
@@ -180,7 +180,7 @@ export async function AuditView({
                   ) : null}
                   <span className="min-w-0 truncate text-sm text-text-secondary md:flex-1">
                     <span className="block text-xs text-text-muted md:sr-only">{t("columns.who")}</span>
-                    {row.actor ? fullName(row.actor) : t("system")}
+                    {row.actor ? displayName(row.actor, locale) : t("system")}
                   </span>
                   <span className="min-w-0 text-sm text-text-secondary md:flex-1">
                     <span className="block text-xs text-text-muted md:sr-only">{t("columns.record")}</span>

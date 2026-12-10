@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -29,7 +30,6 @@ import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { studentSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import {
   type ClassPeriodError,
   type ScheduleConflict,
@@ -64,6 +64,7 @@ import {
 } from "@/lib/validation/classes";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Classes, schedules, enrollment and the holiday calendar (M4). Every action
@@ -134,6 +135,7 @@ async function conflictRefusal(
       prisma,
       ctx.center.id,
       refusal.conflicts.slice(0, MAX_SHOWN_CONFLICTS),
+      await getLocale(),
     ),
     conflictPolicy: "WARN",
   };
@@ -164,7 +166,7 @@ async function sessionsOutcome(
     },
     conflicts:
       report.conflicts.length > 0
-        ? await describeConflicts(prisma, ctx.center.id, shownConflicts(report.conflicts))
+        ? await describeConflicts(prisma, ctx.center.id, shownConflicts(report.conflicts), await getLocale())
         : undefined,
   };
 }
@@ -186,6 +188,7 @@ export async function searchEnrollCandidatesAction(
   classGroupId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await classScope();
   if (isPickBranch(scope)) return [];
   if (!scope) return [];
@@ -214,7 +217,7 @@ export async function searchEnrollCandidatesAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerClass(classGroupId)}?q=${encodeURIComponent(row.studentCode)}`,
   }));
@@ -433,12 +436,12 @@ export async function createClassWithNewTeacherAction(
   });
   if (!refs.ok) return { fieldErrors: refs.fieldErrors };
 
-  const { firstName, lastName, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
   const result = await createClassWithNewTeacher(
     prisma,
     scope.ctx.center.id,
     {
-      teacher: { firstName, lastName, email, phone, altPhone, locale: classData.locale },
+      teacher: { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale: classData.locale },
       linkUserId,
       isTrustedTeacher,
       class: {
@@ -1045,7 +1048,7 @@ export async function removeHolidayAction(formData: FormData): Promise<HolidayRe
     if (result.error === "notFound") return { error: "notFound" };
     return {
       error: "conflictsNeedConfirmation",
-      conflicts: await describeConflicts(prisma, scope.ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, scope.ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       conflictPolicy: "WARN",
     };
   }

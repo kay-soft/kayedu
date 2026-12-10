@@ -81,7 +81,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export async function ensureStudentProfile(
   tx: Prisma.TransactionClient,
   centerId: string,
-  user: Pick<User, "id" | "firstName" | "lastName" | "email" | "phone" | "altPhone" | "gradeId">,
+  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "altPhone" | "gradeId">,
 ) {
   const existing = await tx.studentProfile.findFirst({
     where: { userId: user.id, centerId },
@@ -96,6 +96,8 @@ export async function ensureStudentProfile(
       studentCode,
       firstName: user.firstName,
       lastName: user.lastName,
+      firstNameAr: user.firstNameAr,
+      lastNameAr: user.lastNameAr,
       email: user.email,
       phone: user.phone,
       altPhone: user.altPhone,

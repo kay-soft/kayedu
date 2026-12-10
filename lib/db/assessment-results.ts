@@ -15,7 +15,6 @@ import {
 } from "../assessment-results.ts";
 import { attemptEnd, finalisationDue, hasClosed, percentage, totalPoints, type AssessmentTiming } from "../assessments.ts";
 import { can } from "../auth/permissions.ts";
-import { fullName, localName } from "../identity.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { finaliseIfDue } from "./assessment-attempts.ts";
 import { assistantMayAt } from "./assistant-acting.ts";
@@ -25,6 +24,7 @@ import { teacherPortalHistoryFloor } from "./teacher-portal.ts";
 import { assistantReadFloor, teacherHistoryFloor } from "./visibility.ts";
 import { resolveWorkspaceAccess, workspaceCan } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The teacher's results (W4, D-W11, D-W33), one branch at a time: a page in All
@@ -60,10 +60,13 @@ import { scopedWhere } from "./tenant-scope.ts";
 
 export type ResultsRefusal = "forbidden" | "notFound" | "draft";
 
-const NAME_SELECT = { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } } as const;
+const NAME_SELECT = { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } } as const;
 
-function studentName(row: { firstName: string | null; lastName: string | null; user: { firstName: string; lastName: string } }): string {
-  return fullName(localName(row, row.user));
+function studentName(
+  row: Parameters<typeof localDisplayName>[0] & { user: Parameters<typeof localDisplayName>[1] },
+  locale: string,
+): string {
+  return localDisplayName(row, row.user, locale);
 }
 
 async function holdsResultsAuthority(db: PrismaClient, actor: AssessmentActor, teacher: AssessmentTeacher): Promise<boolean> {
@@ -186,6 +189,8 @@ export async function readAssessmentResults(
   teacher: AssessmentTeacher,
   assessmentId: string,
   now: Date,
+  /** Z12: the reader's page language — the students' names are shown in it (the pages pass it; gates read English). */
+  locale: string = "en",
 ): Promise<ResultsRead> {
   const owned = await ownedPublished(db, actor, teacher, assessmentId, now);
   if (!owned.ok) return owned;
@@ -232,10 +237,10 @@ export async function readAssessmentResults(
     row,
     enrolments.map((enrolment) => ({
       studentProfileId: enrolment.studentProfileId,
-      name: studentName(enrolment.studentProfile),
+      name: studentName(enrolment.studentProfile, locale),
       enrolledAt: enrolment.enrolledAt,
     })),
-    attempts.map((attempt) => ({ ...attempt, name: studentName(attempt.studentProfile) })),
+    attempts.map((attempt) => ({ ...attempt, name: studentName(attempt.studentProfile, locale) })),
     now,
   );
   const summary = summariseResults(students);
@@ -310,6 +315,8 @@ export async function readAttemptResult(
   assessmentId: string,
   attemptId: string,
   now: Date,
+  /** Z12: the reader's page language (the pages pass it; gates read English). */
+  locale: string = "en",
 ): Promise<AttemptResultRead> {
   const owned = await ownedPublished(db, actor, teacher, assessmentId, now);
   if (!owned.ok) return owned;
@@ -350,7 +357,7 @@ export async function readAttemptResult(
     assessmentId,
     title: row.title,
     zone,
-    studentName: studentName(attempt.studentProfile),
+    studentName: studentName(attempt.studentProfile, locale),
     left: enrolled === null,
     startedAt: attempt.startedAt,
   };

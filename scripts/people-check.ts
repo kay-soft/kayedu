@@ -32,7 +32,9 @@ import {
 } from "../lib/db/tenant-scope.ts";
 import { loadExperiences, resolveLastExperience } from "../lib/auth/experiences.ts";
 import { clearStaleDefaultExperience, resolveDefaultExperience } from "../lib/auth/default-experience.ts";
-import { fullName, localName } from "../lib/identity.ts";
+import { displayName, localDisplayName, localPersonName, otherLanguageName } from "../lib/person-name.ts";
+import { nameScriptError } from "../lib/validation/person-name.ts";
+import { matchesPicker } from "../lib/picker-search.ts";
 import {
   createPerson,
   describeMatch,
@@ -43,7 +45,7 @@ import {
 } from "../lib/db/identity.ts";
 import { formatPhone, normalizePhone, phoneTelHref, phoneWhatsAppNumber } from "../lib/phone.ts";
 import { checkRateLimit } from "../lib/rate-limit.ts";
-import { claimStudentCode } from "../lib/db/students.ts";
+import { claimStudentCode, studentSearchWhere, teacherSearchWhere } from "../lib/db/students.ts";
 import { createTeacherMembership } from "../lib/db/teacher-membership.ts";
 import { classCoverKeyOf, setClassCoverKey, setTeacherPhotoKey, teacherPhotoKeyById } from "../lib/db/media.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
@@ -868,7 +870,7 @@ async function registerStudent(
   let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
   let linkTo: string | null = null;
   if (resolution.kind === "matched") {
-    described = await describeMatch(centerId, resolution.match, contact);
+    described = await describeMatch(centerId, resolution.match, contact, "en");
     if (described.existingHere === "student" || !described.linkable) {
       throw new Error("unexpected alreadyStudent in fixture");
     }
@@ -1664,11 +1666,11 @@ async function main() {
   );
   check(
     "The display name for Center A now reflects the rename",
-    fullName(localName(studentAAfterRename, userAfterRename)) === "Mona-CenterA Hassan-CenterA",
+    localDisplayName(studentAAfterRename, userAfterRename, "en") === "Mona-CenterA Hassan-CenterA",
   );
   check(
     "Center B's display name is unaffected by Center A's rename",
-    fullName(localName(studentBAfterRename, userAfterRename)) === "Mona Hassan",
+    localDisplayName(studentBAfterRename, userAfterRename, "en") === "Mona Hassan",
   );
 
   // The same independence holds for the teacher shared by both centers.
@@ -1697,10 +1699,10 @@ async function main() {
 
   // A record whose local name was never seeded (the older staff-invite path,
   // untouched by this change) still displays something sensible: the fallback
-  // to the global User's name (lib/identity.ts `localName()`).
+  // to the global User's name (lib/person-name.ts `localPersonName()`).
   check(
     "A record with no local name falls back to the global User's name",
-    fullName(localName(teacherBAfterRename, teacherUserAfterRename)) === "Sara Nabil",
+    localDisplayName(teacherBAfterRename, teacherUserAfterRename, "en") === "Sara Nabil",
   );
 
   // ── 9. The schemas reject what the UI must not store ───────────────────
@@ -1751,6 +1753,8 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
       phone: "12345",
     }).success,
   );
@@ -1760,6 +1764,8 @@ async function main() {
       locale: "en",
       firstName: "  ",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
     }).success,
   );
   check(
@@ -1768,6 +1774,8 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
     })),
   );
   check(
@@ -1776,6 +1784,8 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
     }).success,
   );
   check(
@@ -1784,6 +1794,8 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
     }).success,
   );
   check(
@@ -1792,6 +1804,8 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
       email: TEACHER_EMAIL,
     }).success,
   );
@@ -1801,9 +1815,107 @@ async function main() {
       locale: "en",
       firstName: "A",
       lastName: "B",
+      firstNameAr: "أ",
+      lastNameAr: "ب",
       email: TEACHER_EMAIL,
     })),
   );
+
+
+  // ── Z12 (D-Z12): every person has a name in Arabic and in English ─────────
+  {
+    const both = { locale: "en", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن" };
+    const issue = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }, field: string) =>
+      result.success ? null : (result.error?.issues.find((row) => row.path[0] === field)?.message ?? null);
+    check("Z12: a student needs both names — English and Arabic", studentCreateSchema.safeParse(both).success);
+    check(
+      "Z12: a missing Arabic name is refused (an old record edited with one language missing must add it)",
+      issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "" }), "firstNameAr") === "required",
+    );
+    check(
+      "Z12: a missing English name is refused",
+      issue(studentCreateSchema.safeParse({ ...both, lastName: " " }), "lastName") === "required",
+    );
+    check(
+      "Z12: the English name takes Latin letters, spaces, hyphens and apostrophes only",
+      issue(studentCreateSchema.safeParse({ ...both, firstName: "منى" }), "firstName") === "nameLatinOnly" &&
+        issue(studentCreateSchema.safeParse({ ...both, firstName: "Mona2" }), "firstName") === "nameLatinOnly" &&
+        studentCreateSchema.safeParse({ ...both, firstName: "Mary-Ann", lastName: "O'Neil Smith" }).success,
+    );
+    check(
+      "Z12: the Arabic name takes Arabic letters and spaces only",
+      issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "Mona" }), "firstNameAr") === "nameArabicOnly" &&
+        issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "منى٢" }), "firstNameAr") === "nameArabicOnly" &&
+        studentCreateSchema.safeParse({ ...both, firstNameAr: "عبد الرحمن" }).success &&
+        nameScriptError("مُنى", "arabic") === null,
+    );
+    check(
+      "Z12: a teacher needs both names too (the same helper)",
+      !teacherCreateSchema.safeParse({ locale: "en", firstName: "A", lastName: "B", email: TEACHER_EMAIL }).success &&
+        teacherCreateSchema.safeParse({ ...both, email: TEACHER_EMAIL }).success,
+    );
+    check(
+      "Z12: a parent's name is optional as a whole, but once any part is typed all four are required",
+      studentCreateSchema.safeParse(both).success &&
+        issue(studentCreateSchema.safeParse({ ...both, parentFirstName: "Samir" }), "parentFirstNameAr") === "parentNameBoth" &&
+        studentCreateSchema.safeParse({
+          ...both,
+          parentFirstName: "Samir",
+          parentLastName: "Hassan",
+          parentFirstNameAr: "سمير",
+          parentLastNameAr: "حسن",
+        }).success,
+    );
+
+    const person = { firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن" };
+    check(
+      "Z12: displayName shows the Arabic name in ar and the English name in en",
+      displayName(person, "ar") === "منى حسن" && displayName(person, "en") === "Mona Hassan",
+    );
+    check(
+      "Z12: displayName falls back to the other language when one is empty",
+      displayName({ firstName: "Mona", lastName: "Hassan" }, "ar") === "Mona Hassan" &&
+        displayName({ firstName: "", lastName: "", firstNameAr: "منى", lastNameAr: "حسن" }, "en") === "منى حسن",
+    );
+    check("Z12: the single-name placeholder '-' is not shown", displayName({ firstName: "Mona", lastName: "-" }, "en") === "Mona");
+    check(
+      "Z12: a branch's local name falls back to the account's as a pair, never mixing languages half-way",
+      localPersonName({ firstName: "Local", lastName: "Name", firstNameAr: null, lastNameAr: null }, person).firstNameAr === "" &&
+        localPersonName({ firstName: null, lastName: null }, person).firstNameAr === "منى",
+    );
+    check(
+      "Z12: a picker finds a person by either name (the other language rides as altLabel)",
+      matchesPicker("منى", { label: "Mona Hassan", altLabel: otherLanguageName(person, "en") }) &&
+        matchesPicker("mona", { label: "منى حسن", altLabel: otherLanguageName(person, "ar") }),
+    );
+
+    // Search finds a person by either name, through the one students/teachers helpers.
+    await prisma.studentProfile.update({ where: { id: inA.profileId }, data: { firstNameAr: "منى", lastNameAr: "زد-تجربة" } });
+    const byArabic = await prisma.studentProfile.findMany({
+      where: { centerId: centerA.id, ...studentSearchWhere("زد-تجربة") },
+      select: { id: true },
+    });
+    const byEnglish = await prisma.studentProfile.findMany({
+      where: { centerId: centerA.id, ...studentSearchWhere("Mona-CenterA") },
+      select: { id: true },
+    });
+    check(
+      "Z12: student search finds a person by their Arabic or their English name",
+      byArabic.some((row) => row.id === inA.profileId) && byEnglish.some((row) => row.id === inA.profileId),
+    );
+    const teacherWhere = teacherSearchWhere("منى") as { AND: { OR: Record<string, unknown>[] }[] };
+    check(
+      "Z12: teacher search matches the Arabic name columns too",
+      JSON.stringify(teacherWhere).includes("firstNameAr") && JSON.stringify(teacherWhere).includes("lastNameAr"),
+    );
+    {
+      const { contactMatchWhere } = await import("../lib/identity.ts");
+      check(
+        "Z12: names never match, link or refuse anyone — the contact matcher keys on email and phone only",
+        !/Name/.test(JSON.stringify(contactMatchWhere({ email: "z12@kayedu.test", phone: "01012345678" }))),
+      );
+    }
+  }
 
   // Deleting the center takes its memberships with it; the person does not.
   await prisma.center.delete({ where: { id: centerA.id } });

@@ -294,7 +294,7 @@ export async function listPlatformAudit(
       take: PLATFORM_AUDIT_PAGE_SIZE,
       skip: (page - 1) * PLATFORM_AUDIT_PAGE_SIZE,
       include: {
-        actor: { select: { id: true, firstName: true, lastName: true } },
+        actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
         center: { select: { id: true, name: true } },
       },
     }),
@@ -355,7 +355,7 @@ export async function platformAuditFilterOptions(
     ids.length
       ? db.user.findMany({
           where: { id: { in: ids } },
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
           orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
           take: PLATFORM_AUDIT_PEOPLE_MAX,
         })

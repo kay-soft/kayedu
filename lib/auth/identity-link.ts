@@ -56,6 +56,9 @@ const metadataSchema = z.object({
   first_name: capped(60).optional(),
   last_name: capped(60).optional(),
   full_name: capped(121).optional(),
+  // Z12 (D-Z12): the Arabic name, typed on the sign-up form beside the English one.
+  first_name_ar: capped(60).optional(),
+  last_name_ar: capped(60).optional(),
   locale: z.enum(["ar", "en"]).catch("en").optional(),
   // F4: client-controlled like the rest — anything but one of the three
   // values is dropped. It routes onboarding and authorises nothing.
@@ -65,6 +68,8 @@ const metadataSchema = z.object({
 export function profileFromMetadata(identity: AuthIdentity): {
   firstName: string;
   lastName: string;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   locale: "ar" | "en";
   signupIntent: SignupIntent | null;
 } {
@@ -72,18 +77,20 @@ export function profileFromMetadata(identity: AuthIdentity): {
   const meta = parsed.success ? parsed.data : {};
   const locale = meta.locale ?? "en";
   const signupIntent = meta.signup_intent ?? null;
+  // Z12: the Arabic pair rides alongside, only when the form sent it.
+  const ar = { firstNameAr: meta.first_name_ar || null, lastNameAr: meta.last_name_ar || null };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
-  if (first || last) return { firstName: first || "-", lastName: last || "-", locale, signupIntent };
+  if (first || last) return { firstName: first || "-", lastName: last || "-", ...ar, locale, signupIntent };
 
   const full = meta.full_name ?? "";
   if (full) {
     const [head, ...rest] = full.split(/\s+/);
-    return { firstName: head.slice(0, 60), lastName: rest.join(" ").slice(0, 60) || "-", locale, signupIntent };
+    return { firstName: head.slice(0, 60), lastName: rest.join(" ").slice(0, 60) || "-", ...ar, locale, signupIntent };
   }
 
   const local = (identity.email?.split("@")[0] ?? "user").slice(0, 60);
-  return { firstName: local || "user", lastName: "-", locale, signupIntent };
+  return { firstName: local || "user", lastName: "-", ...ar, locale, signupIntent };
 }
 
 function confirmedAt(identity: AuthIdentity): Date | null {
@@ -154,6 +161,8 @@ export async function resolveAppIdentity(
         phone: null,
         firstName: profile.firstName,
         lastName: profile.lastName,
+        firstNameAr: profile.firstNameAr,
+        lastNameAr: profile.lastNameAr,
         locale: profile.locale,
         signupIntent: profile.signupIntent,
       },

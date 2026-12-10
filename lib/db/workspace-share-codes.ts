@@ -239,7 +239,8 @@ export type WorkspaceJoinError =
 
 export type WorkspaceJoinRefusal = { ok: false; error: WorkspaceJoinError };
 
-type RedeemContext = { userId: string; code: unknown; ip: string; now?: Date };
+/** Z12: `locale` is the reader's page language — the preview names the teacher in it. */
+type RedeemContext = { userId: string; code: unknown; ip: string; now?: Date; locale?: string };
 
 /** The account checks and the rate limit, before any code is looked up. */
 async function redeemerGate(db: Db, input: RedeemContext): Promise<WorkspaceJoinError | null> {
@@ -312,7 +313,7 @@ export async function previewWorkspaceShareCode(
   if (!row) return { ok: false, error: "invalidCode" };
   const blocked = await accountRefusal(db, row, input.userId);
   if (blocked) return { ok: false, error: blocked };
-  const teachers = await workspaceTeacherNames(db, [row.centerId]);
+  const teachers = await workspaceTeacherNames(db, [row.centerId], input.locale ?? "en");
   return { ok: true, workspaceName: row.center.name, teacherName: teachers.get(row.centerId) ?? null };
 }
 

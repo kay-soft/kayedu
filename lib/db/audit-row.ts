@@ -55,6 +55,13 @@ export const FORBIDDEN_AUDIT_KEYS: ReadonlySet<string> = new Set([
   "name",
   "firstName",
   "lastName",
+  // Z12 (D-Z12): the Arabic name pair, and the parent's names, likewise.
+  "firstNameAr",
+  "lastNameAr",
+  "parentFirstName",
+  "parentLastName",
+  "parentFirstNameAr",
+  "parentLastNameAr",
   "fullName",
   "studentName",
   "teacherName",

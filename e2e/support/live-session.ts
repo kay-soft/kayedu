@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect } from "./fixtures";
 import { t, type AppLocale } from "./i18n";
-import { choose, dayFromToday, field, openDialog, pickDate, submitConfirmingConflicts } from "./ui";
+import { choose, dayFromToday, field, fillNamePair, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./ui";
 
 /**
  * A live one-time session at the desk — shared by `reception.spec.ts` (where
@@ -52,8 +52,8 @@ export async function registerStudent(page: Page, locale: AppLocale, last: strin
   await page.goto(`/${locale}/students`);
   await page.getByRole("button", { name: tr("Students.add"), exact: true }).click();
   const add = openDialog(page);
-  await add.getByLabel(field(tr("People.fields.firstName"))).fill("Dees");
-  await add.getByLabel(field(tr("People.fields.lastName"))).fill(last);
+  // Z12: both names; `last` must be letters only (`nameTag`), its Arabic pair is `arabicTag(last)`.
+  await fillNamePair(add, { first: "Dees", last });
   await add.getByLabel(field(tr("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
   await add.getByRole("button", { name: tr("Students.add"), exact: true }).click();
   await expect(add).toBeHidden();
@@ -67,6 +67,6 @@ export async function openDeskPanel(page: Page, locale: AppLocale, title: string
   await card.getByRole("link", { name: tr("Reception.card.startAttending") }).or(card.getByRole("button", { name: tr("Reception.card.startAttending") })).first().click();
   await expect(page.getByText(tr("Reception.sessionMode.attending")).first()).toBeVisible();
   await page.getByPlaceholder(tr("Reception.sessionMode.placeholder")).fill(last);
-  await page.getByText(new RegExp(last)).first().click();
+  await page.getByText(shownSurname(last)).first().click();
   await expect(page.getByRole("button", { name: tr("Reception.submit"), exact: true })).toBeVisible();
 }

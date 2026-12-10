@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 
 import { PLATFORM_BRAND, shellUser, type ShellFrame } from "@/components/shell/from-context";
@@ -30,7 +31,7 @@ export async function parentShell(): Promise<ShellFrame> {
       experience: "parent",
       nav: navForExperience("parent", "PARENT"),
       brand: PLATFORM_BRAND,
-      user: shellUser(session.user, "PARENT"),
+      user: shellUser(session.user, "PARENT", await getLocale()),
       experiences,
       defaultCollapsed,
       unreadNotifications,

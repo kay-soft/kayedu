@@ -21,12 +21,12 @@ import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
 import { readEndClassRequest, readRescheduleRequest } from "@/lib/teacher-requests";
+import { displayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -82,7 +82,7 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
     canRequest ? pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : [],
   ]);
   const sessions = (detail?.sessions ?? []).slice(0, SHOWN_SESSIONS);
-  const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: fullName(student) })).sort((a, b) => a.name.localeCompare(b.name));
+  const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: displayName(student, locale) })).sort((a, b) => a.name.localeCompare(b.name));
   const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
   const pendingEnd = pending.find((row) => row.type === "END_CLASS" && row.target.classGroupId === classGroup.id);
   const className = sessionDisplayName(locale, { classGroup });

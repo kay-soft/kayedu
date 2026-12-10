@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import type { Page } from "@playwright/test";
 
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
@@ -58,7 +58,7 @@ test("Sign out of all other devices: the other browser is signed out on its next
   assertSafeToWrite("e2e: account sessions fixture");
 
   const email = e2eEmail(e2eTag, "devices");
-  await signUp(page, appLocale, { firstName: "Two", lastName: `Devices ${e2eTag}`, email });
+  await signUp(page, appLocale, { firstName: "Two", lastName: `Devices ${nameTag(e2eTag)}`, email });
 
   // A second browser, signed in to the same account.
   const otherContext = await browser.newContext({ ...testInfo.project.use });
@@ -100,7 +100,7 @@ test("a demoted manager sees the role notice, a deactivated one lands home with 
   test.setTimeout(10 * 60_000);
 
   const email = e2eEmail(e2eTag, "former");
-  const lastName = `Former ${e2eTag}`;
+  const lastName = `Former ${nameTag(e2eTag)}`;
   await signUp(page, appLocale, { firstName: "Access", lastName, email });
 
   // The membership goes straight in; deleting this e2e account (the fixture,

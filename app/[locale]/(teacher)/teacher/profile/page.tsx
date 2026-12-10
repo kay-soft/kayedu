@@ -23,9 +23,9 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ownPhotoOptions, teacherAccountName, teacherProfileSettings } from "@/lib/db/teacher-profiles";
 import { ROUTES } from "@/lib/routes";
-import { fullName, localName } from "@/lib/identity";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { MAX_COVER_BYTES, MAX_PHOTO_BYTES, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
+import { localDisplayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("TeacherProfile");
@@ -76,7 +76,7 @@ export default async function TeacherProfilePage() {
       teacherUserId,
       scope.contexts.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })),
     ),
-    teacherAccountName(prisma, teacherUserId),
+    teacherAccountName(prisma, teacherUserId, await getLocale()),
   ]);
 
   return (
@@ -91,7 +91,7 @@ export default async function TeacherProfilePage() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-4">
           {perBranch.map(({ ctx, membership }) => {
             if (!membership) return null;
-            const name = fullName(localName(membership, membership.user));
+            const name = localDisplayName(membership, membership.user, locale);
             const photoSrc = teacherPhotoSrc(ctx.center.id, ctx.user.id, membership.photoKey);
             return (
               <Card key={ctx.center.id} className="@container">
@@ -162,7 +162,7 @@ export default async function TeacherProfilePage() {
                   key={`${ctx.center.id}:${classGroup.id}`}
                   subjectName={catalogLabelWithSelection(locale, classGroup.subject)}
                   branchName={ctx.center.name}
-                  teacherName={membership ? fullName(localName(membership, membership.user)) : ""}
+                  teacherName={membership ? localDisplayName(membership, membership.user, locale) : ""}
                   imageUrl={classImageSrc(ctx.center.id, classGroup.id, {
                     coverKey: classGroup.coverKey,
                     teacherPhotoKey: membership?.photoKey,

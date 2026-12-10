@@ -5,8 +5,8 @@ import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialo
 import { Badge } from "@/components/ui/badge";
 import type { OfferedWorkbook, SessionWorkbookSaleLine } from "@/lib/db/session-workbooks";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { sessionDisplayName } from "@/lib/session-label";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * A workspace session's **Workbooks** (Z8, D-Z08 items 3–4; docs/04 §11.37):
@@ -63,7 +63,7 @@ export async function WorkspaceSessionWorkbooks({
           <h3 className="text-xs font-medium text-text-secondary">{t("salesTitle")}</h3>
           <ul className="flex flex-col gap-2">
             {sales.map((sale) => {
-              const buyer = sale.student ? fullName(localName(sale.student, sale.student.user)) : sale.buyerName ?? t("walkIn");
+              const buyer = sale.student ? localDisplayName(sale.student, sale.student.user, locale) : sale.buyerName ?? t("walkIn");
               const struck = sale.voided ? "line-through text-text-secondary" : "";
               return (
                 <li key={sale.saleId} className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2">

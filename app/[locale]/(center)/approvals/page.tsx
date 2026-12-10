@@ -36,7 +36,6 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { requesterProfiles, type RequesterProfile } from "@/lib/db/teacher-requests";
 import { formatDate, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { piastresToInputValue } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
@@ -51,6 +50,7 @@ import {
   scheduleRequestTarget,
 } from "@/lib/teacher-requests";
 import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
+import { displayName } from "@/lib/person-name";
 
 /** The `?type=` tabs (F7), in the order they are drawn. */
 const APPROVALS_TABS = [
@@ -153,7 +153,7 @@ export default async function ApprovalsPage({
     shows("classRequests", "sessionRequests", "scheduleChanges") ? db.rooms.list() : [],
     shows("classRequests", "sessionRequests", "scheduleChanges") ? db.roomLinks.list() : [],
     shows("classRequests") ? db.terms.listActive() : [],
-    shows("accountClaims") ? pendingClaimsForCenter(prisma, ctx.center.id) : [],
+    shows("accountClaims") ? pendingClaimsForCenter(prisma, ctx.center.id, locale) : [],
     // F6 — pending single-session bookings; an expired one is left out.
     shows("bookings") ? db.sessionBookings.listPending() : [],
   ]);
@@ -183,7 +183,7 @@ export default async function ApprovalsPage({
   const scheduleTargets = await scheduleRequestTargets(prisma, ctx.center.id, scheduleIds);
   const requesterName = (id: string) => {
     const profile = profiles.get(id);
-    return profile ? fullName(profile) : tCommon("none");
+    return profile ? displayName(profile, locale) : tCommon("none");
   };
 
   // `subjects`/`grades` come from `scoped(ctx)`'s catalog collections, which
@@ -730,7 +730,7 @@ export default async function ApprovalsPage({
                     key={reservation.id}
                     kind="reservation"
                     kindLabel={t("kinds.reservation")}
-                    requesterName={fullName(reservation.student)}
+                    requesterName={displayName(reservation.student, locale)}
                     headline={[t("reservations.headline"), classLabel].join(" — ")}
                     requestedOn={t("reservations.requestedOn", {
                       date: formatDate(reservation.requestedAt, locale),
@@ -769,7 +769,7 @@ export default async function ApprovalsPage({
                     key={booking.id}
                     kind="booking"
                     kindLabel={t("kinds.booking")}
-                    requesterName={fullName(booking.student)}
+                    requesterName={displayName(booking.student, locale)}
                     headline={[t("bookings.headline"), classLabel].join(" — ")}
                     requestedOn={t("reservations.requestedOn", {
                       date: formatDate(booking.requestedAt, locale),

@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 
@@ -6,11 +7,10 @@ import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { assistantExperienceKey } from "@/lib/auth/experiences";
 import { assistantNavItems } from "@/lib/assistant-nav";
 import { getAssistantScope } from "@/lib/auth/assistant-context";
-import { fullName } from "@/lib/identity";
-import { personInitials } from "@/lib/initials";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { ACCOUNT_HUB_HINT } from "@/lib/routes";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
+import { displayInitials, displayName } from "@/lib/person-name";
 
 /**
  * The assistant experience's shell (W7a, D-W36; W7b, D-W37; docs/04 §11.36):
@@ -25,6 +25,7 @@ import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
  * (`ACCOUNT_HUB_HINT`): their frame would need this route's teacher.
  */
 export async function assistantShell(teacherUserId: string): Promise<ShellFrame> {
+  const locale = await getLocale();
   const session = await getAssistantScope(teacherUserId);
   if (!session) notFound();
 
@@ -42,9 +43,9 @@ export async function assistantShell(teacherUserId: string): Promise<ShellFrame>
       nav: assistantNavItems(teacherUserId, session.acting),
       brand: PLATFORM_BRAND,
       user: {
-        name: fullName(session.user),
+        name: displayName(session.user, locale),
         email: session.user.email,
-        initials: personInitials(session.user.firstName, session.user.lastName),
+        initials: displayInitials(session.user, locale),
         roleKey: "ASSISTANT",
       },
       experiences,

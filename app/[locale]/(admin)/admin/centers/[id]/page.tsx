@@ -41,6 +41,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 /**
  * A center's support view (spec §4.4 "controlled privileged support access").
@@ -297,7 +298,7 @@ export default async function AdminCenterDetailPage({
                     ) : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
-                    {entry.actor ? `${entry.actor.firstName} ${entry.actor.lastName}`.trim() : t("detail.unknownActor")}
+                    {entry.actor ? displayName(entry.actor, locale) : t("detail.unknownActor")}
                   </span>
                 </li>
               ))}

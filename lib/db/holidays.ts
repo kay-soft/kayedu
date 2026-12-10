@@ -313,6 +313,7 @@ export async function previewHolidayRemoval(
       db,
       centerId,
       plan.conflicted.flatMap(({ conflicts }) => conflicts),
+      locale,
     ),
     keptOther: past ? 0 : tagged - plan.clear.length - plan.conflicted.length,
   };

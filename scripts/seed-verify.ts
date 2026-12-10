@@ -791,6 +791,42 @@ async function main() {
   const yToday = todayInTimezone(DEFAULT_TIMEZONE);
   const yUser = (local: string) => prisma.user.findUnique({ where: { email: mail(local) }, select: { id: true, authId: true } });
 
+  // ── Z12 (D-Z12) ───────────────────────────────────────────────────────────
+  console.log("  Z12 — every seeded person has a name in English and in Arabic");
+  {
+    const LATIN = /^[\p{Script=Latin}\p{M}\s'’-]+$/u;
+    const ARABIC = /^[\p{Script=Arabic}\p{M}\s]+$/u;
+    const users = await prisma.user.findMany({
+      where: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } },
+      select: { email: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
+    });
+    const badUsers = users.filter(
+      (row) => !LATIN.test(`${row.firstName} ${row.lastName}`) || !ARABIC.test(`${row.firstNameAr ?? ""} ${row.lastNameAr ?? ""}`) || !row.firstNameAr || !row.lastNameAr,
+    );
+    check(
+      "Every account on the seed domain has an English (Latin) and an Arabic name",
+      users.length > 0 && badUsers.length === 0,
+      `${badUsers.length} of ${users.length} lack one, e.g. ${badUsers[0]?.email ?? ""}`,
+    );
+    const seedCenters = { center: { kind: "BRANCH" as const, slug: { in: centers.map((center) => center.slug) } } };
+    const localsMissing =
+      (await prisma.studentProfile.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } })) +
+      (await prisma.membership.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } }));
+    check("Every branch record (student and staff) carries both names", localsMissing === 0, `${localsMissing} records lack the Arabic name`);
+    const parentsMissing = await prisma.studentProfile.count({
+      where: { ...seedCenters, parentFirstName: { not: null }, OR: [{ parentFirstNameAr: null }, { parentLastNameAr: null }] },
+    });
+    check("Every seeded parent contact name is in both languages", parentsMissing === 0, `${parentsMissing} lack the Arabic parent name`);
+    const workspaceMissing = await prisma.studentProfile.count({
+      where: {
+        center: { kind: "PERSONAL", organization: { owner: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } } } },
+        user: { email: null },
+        OR: [{ firstNameAr: null }, { lastNameAr: null }],
+      },
+    });
+    check("Every workspace student the seed typed has both names", workspaceMissing === 0, `${workspaceMissing} lack the Arabic name`);
+  }
+
   // ── Y1 ────────────────────────────────────────────────────────────────────
   console.log("  Y1 — English for every account");
   {

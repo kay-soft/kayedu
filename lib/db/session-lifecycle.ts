@@ -24,6 +24,7 @@ import {
 } from "../scheduling.ts";
 import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
  * Session lifecycle (R2, docs/00-master-product-spec.md §5.1 "Session
@@ -710,7 +711,8 @@ export async function closeEndedSessions(
 
 // ── Receipt data (R2: closed time/mode + "Changes during session") ─────────
 
-type PersonName = { firstName: string; lastName: string };
+// Z12 (D-Z12): a name pair (English + Arabic), shown through `displayName`.
+type PersonName = PersonNameValues;
 
 export type SessionAttendanceChangeRow = {
   id: string;
@@ -733,11 +735,11 @@ async function staffNames(db: Db, centerId: string, userIds: string[]): Promise<
   const [users, memberships] = await Promise.all([
     db.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({
       where: { centerId, userId: { in: userIds } },
-      select: { userId: true, firstName: true, lastName: true },
+      select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   const membershipByUserId = new Map(memberships.map((m) => [m.userId, m]));
@@ -746,7 +748,7 @@ async function staffNames(db: Db, centerId: string, userIds: string[]): Promise<
       const membership = membershipByUserId.get(user.id);
       return [
         user.id,
-        { firstName: membership?.firstName ?? user.firstName, lastName: membership?.lastName ?? user.lastName },
+        localPersonName(membership, user),
       ];
     }),
   );
@@ -775,10 +777,7 @@ export async function listSessionAttendanceChanges(
   return rows.map((row) => ({
     id: row.id,
     studentProfileId: row.studentProfileId,
-    studentName: {
-      firstName: row.studentProfile.firstName ?? row.studentProfile.user.firstName,
-      lastName: row.studentProfile.lastName ?? row.studentProfile.user.lastName,
-    },
+    studentName: localPersonName(row.studentProfile, row.studentProfile.user),
     fromStatus: row.fromStatus,
     toStatus: row.toStatus,
     changedAt: row.changedAt,
@@ -1001,21 +1000,18 @@ export async function sessionClosure(
   const [user, membership] = await Promise.all([
     db.user.findUnique({
       where: { id: session.closedBy },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findFirst({
       where: { centerId, userId: session.closedBy },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   return {
     closedAt: session.closedAt,
     closeMode: session.closeMode,
     closedByName: user
-      ? {
-          firstName: membership?.firstName ?? user.firstName,
-          lastName: membership?.lastName ?? user.lastName,
-        }
+      ? localPersonName(membership, user)
       : null,
   };
 }

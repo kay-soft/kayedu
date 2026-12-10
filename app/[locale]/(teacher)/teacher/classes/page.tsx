@@ -292,7 +292,7 @@ export default async function TeacherClassesPage({
       })),
     )),
   ];
-  const contact = others.length > 0 ? await requestContactFor(scope.user.id) : undefined;
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
   const requests = perBranch
     .flatMap((entry) => entry.requests.map((request) => ({ request, entry })))
     .sort((a, b) => b.request.createdAt.getTime() - a.request.createdAt.getTime());

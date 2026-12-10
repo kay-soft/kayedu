@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
@@ -20,7 +21,6 @@ import {
   workspaceVoidWorkbookSale,
 } from "@/lib/db/workspace-workbooks";
 import type { WorkspaceActor } from "@/lib/db/workspace-attendance";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, workspaceSearchArgs, workspaceWorkbookBuyerArgs } from "@/lib/validation/action-args";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -39,6 +39,7 @@ import {
   type WorkbookActionState,
 } from "@/lib/validation/workbooks";
 import { codeLineValues, configRefusal, saleRefusal, stockRefusal } from "./workbook-refusals";
+import { displayName } from "@/lib/person-name";
 
 /**
  * Teacher → Workspaces → Workbooks and Codes, and a session's workbooks (Z8,
@@ -259,6 +260,7 @@ export async function workspaceCheckWorkbookBuyerAction(
 
 /** The Sell dialog's buyer search: the owner's workspace students by name or code (never a phone). */
 export async function workspaceSearchWorkbookBuyersAction(workspaceId: string, query: string): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const args = parseActionArgs(workspaceSearchArgs, [workspaceId, query]);
   if (!args || args[1].length < 2) return [];
   const user = await getCurrentUser();
@@ -268,7 +270,7 @@ export async function workspaceSearchWorkbookBuyersAction(workspaceId: string, q
   const rows = await searchWorkspaceBuyers(prisma, access.centerId, args[1]);
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(row),
+    primary: displayName(row, locale),
     secondary: row.studentCode,
     href: ROUTES.teacherWorkspaceStudents(access.centerId),
   }));

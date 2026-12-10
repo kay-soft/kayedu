@@ -23,7 +23,6 @@ import { schedulePruneAfterResponse } from "@/lib/db/audit-prune-after";
 import { prisma } from "@/lib/db/client";
 import { visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
@@ -31,6 +30,7 @@ import { auditRangeBounds, auditTrailDefaultFloor, firstParam, parseAuditFilterP
 import { cn } from "@/lib/utils";
 import { parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { displayName } from "@/lib/person-name";
 
 const PAGE_SIZE = 50;
 
@@ -197,7 +197,7 @@ export default async function AuditPage({
           fromTime={filters.from ? (filters.fromTime ?? "") : ""}
           to={filters.to ?? ""}
           toTime={filters.to ? (filters.toTime ?? "") : ""}
-          people={people.map((person) => ({ id: person.id, label: fullName(person.name) }))}
+          people={people.map((person) => ({ id: person.id, label: displayName(person.name, locale) }))}
           todayIso={dateKey(todayInTimezone(timeZone, now))}
           resetHref={hrefFor(filter, 1, false)}
         />
@@ -252,14 +252,14 @@ export default async function AuditPage({
                     <span>
                       {t("meta", {
                         time: formatDateTime(entry.createdAt, locale, timeZone),
-                        name: entry.actorName ? fullName(entry.actorName) : t("system"),
+                        name: entry.actorName ? displayName(entry.actorName, locale) : t("system"),
                       })}
                     </span>
                     {/* W7b (D-W18): the teacher acted through an assistant — never the assistant's name. */}
                     {entry.viaAssistant ? <Badge variant="neutral">{t("viaAssistant")}</Badge> : null}
                   </p>
                   {entry.subjectName ? (
-                    <p className="text-sm text-text-primary" dir="auto">{fullName(entry.subjectName)}</p>
+                    <p className="text-sm text-text-primary" dir="auto">{displayName(entry.subjectName, locale)}</p>
                   ) : null}
                   {entry.reason ? (
                     <p className="text-xs text-text-secondary">{t("reason", { reason: entry.reason })}</p>
@@ -297,13 +297,13 @@ export default async function AuditPage({
             {unpaid?.rows.map((row) => (
               <article key={row.attendeeId} className="flex flex-col gap-1 rounded-xl border border-border p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-text-primary">{fullName(row.studentName)}</p>
+                  <p className="text-sm font-semibold text-text-primary">{displayName(row.studentName, locale)}</p>
                   <Badge variant="warning">{t(`status.${row.status}`)}</Badge>
                 </div>
                 <p className="text-xs text-text-secondary">
                   {t("unpaidMeta", {
                     date: formatDate(row.sessionDate, locale),
-                    name: row.recordedByName ? fullName(row.recordedByName) : t("system"),
+                    name: row.recordedByName ? displayName(row.recordedByName, locale) : t("system"),
                     time: formatDateTime(row.recordedAt, locale, timeZone),
                   })}
                 </p>

@@ -48,13 +48,13 @@ import {
   formatTimeRange,
 } from "@/lib/format";
 import { effectiveCapacity } from "@/lib/rooms";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 const MAX_CANDIDATES = 8;
 
@@ -225,7 +225,7 @@ export default async function SessionDetailPage({
     return {
       studentProfileId,
       attendeeId: attendee?.id ?? null,
-      name: fullName(localName(profile, profile.user)),
+      name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
@@ -303,7 +303,7 @@ export default async function SessionDetailPage({
         })
       : null,
   ]);
-  const teacherName = fullName(session.teacher);
+  const teacherName = displayName(session.teacher, locale);
   const className = sessionDisplayName(locale, session);
   const kind = sessionKind(session);
   const canDelete = deleteBlockers !== null && deleteBlockers.length === 0;
@@ -365,7 +365,7 @@ export default async function SessionDetailPage({
       candidateRows.map(
         async (profile): Promise<AttendeeCandidate> => ({
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
           photoUrl: await signPhoto(profile.photoUrl),
         }),
@@ -376,7 +376,7 @@ export default async function SessionDetailPage({
         async (profile): Promise<BookedStudent> => ({
           bookingId: bookingIdByUserId.get(profile.userId)!,
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
           photoUrl: canCheckInHere ? await signPhoto(profile.photoUrl) : null,
         }),

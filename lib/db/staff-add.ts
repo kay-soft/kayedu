@@ -4,7 +4,6 @@ import type { Enrollment, Payment, Prisma, PrismaClient, SessionAttendee } from 
 // exercise this module directly, outside the Next.js runtime.
 import { catalogLabel } from "../catalog.ts";
 import { gradeMismatches, isHigherGrade, type GradeWarning } from "../grade-warning.ts";
-import { localName } from "../identity.ts";
 import { sessionDisplayName } from "../session-label.ts";
 import { createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -15,6 +14,7 @@ import { runInTransaction, SessionClosedError, type SessionClosedReason } from "
 import { sellSessionWorkbooksOrThrow, SessionWorkbookRefusal, type SessionSalesOutcome } from "./session-workbooks.ts";
 import type { WorkbookPurchase } from "../validation/workbooks.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { displayFirstName, localPersonName } from "../person-name.ts";
 
 /**
  * Y8 (D-Y08) — staff adding a student who is not enrolled. Three writers and
@@ -48,6 +48,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type StudentGradeLayers = {
   branchGradeId: string | null;
   accountGradeId: string | null;
+  /** Z12: the student's first name as shown in the reader's language (`displayFirstName`). */
   firstName: string;
 };
 
@@ -61,6 +62,8 @@ export async function studentGradeCheck(
   centerId: string,
   studentProfileId: string,
   targetGradeId: string | null,
+  /** Z12: the reader's page language — the first name in the prompt is shown in it. */
+  locale: string = "en",
 ): Promise<StudentGradeLayers | null> {
   if (!targetGradeId) return null;
   const profile = await db.studentProfile.findFirst({
@@ -69,7 +72,9 @@ export async function studentGradeCheck(
       gradeId: true,
       firstName: true,
       lastName: true,
-      user: { select: { gradeId: true, firstName: true, lastName: true } },
+      firstNameAr: true,
+      lastNameAr: true,
+      user: { select: { gradeId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     },
   });
   if (!profile) return null;
@@ -77,7 +82,7 @@ export async function studentGradeCheck(
   return {
     branchGradeId: profile.gradeId,
     accountGradeId: profile.user.gradeId,
-    firstName: localName(profile, profile.user).firstName,
+    firstName: displayFirstName(localPersonName(profile, profile.user), locale),
   };
 }
 

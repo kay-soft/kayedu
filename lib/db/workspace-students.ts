@@ -125,6 +125,9 @@ async function regate(tx: Tx, actorUserId: string, workspaceId: string, now: Dat
 export type WorkspaceStudentInput = {
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair — required by the form; optional to a gate or the seed. */
+  firstNameAr?: string | null;
+  lastNameAr?: string | null;
   /** As typed; normalised through lib/phone.ts. */
   phone: string;
   gradeId: string | null;
@@ -158,6 +161,9 @@ export async function addWorkspaceStudent(
   const firstName = input.firstName.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX);
   const lastName = input.lastName.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX);
   if (!firstName || !lastName) return { ok: false, error: "nameRequired" };
+  // Z12 (D-Z12): the Arabic name, required by the form (a gate may omit it).
+  const firstNameAr = input.firstNameAr?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
+  const lastNameAr = input.lastNameAr?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
   const phone = normalizePhone(input.phone);
   if (!phone) return { ok: false, error: "invalidPhone" };
   if (input.gradeId) {
@@ -174,7 +180,7 @@ export async function addWorkspaceStudent(
     const duplicate = await tx.studentProfile.count({ where: scopedWhere(access.centerId, { phone }) });
     if (duplicate > 0) return { ok: false, error: "duplicatePhone" };
 
-    const placeholder = await createPlaceholderPerson({ firstName, lastName, locale: "ar" }, tx);
+    const placeholder = await createPlaceholderPerson({ firstName, lastName, firstNameAr, lastNameAr, locale: "ar" }, tx);
     const studentCode = await claimStudentCode(tx, access.centerId);
     const profile = await tx.studentProfile.create({
       data: {
@@ -184,6 +190,8 @@ export async function addWorkspaceStudent(
         gradeId: input.gradeId,
         firstName,
         lastName,
+        firstNameAr,
+        lastNameAr,
         phone,
         // A teacher-typed record is complete at creation, like a desk-registered one (M18).
         profileCompletedAt: now,
@@ -221,14 +229,14 @@ export async function copyWorkspaceStudent(
   if (!from) return { ok: false, error: "notFound" };
   const profile = await db.studentProfile.findFirst({
     where: scopedWhere(from.centerId, { id: source.studentProfileId }),
-    select: { firstName: true, lastName: true, phone: true, gradeId: true },
+    select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, phone: true, gradeId: true },
   });
   if (!profile?.phone || !profile.firstName || !profile.lastName) return { ok: false, error: "notFound" };
   return addWorkspaceStudent(
     db,
     actorUserId,
     workspaceId,
-    { firstName: profile.firstName, lastName: profile.lastName, phone: profile.phone, gradeId: profile.gradeId },
+    { firstName: profile.firstName, lastName: profile.lastName, firstNameAr: profile.firstNameAr, lastNameAr: profile.lastNameAr, phone: profile.phone, gradeId: profile.gradeId },
     { ...options, source: "copied" },
   );
 }
@@ -515,14 +523,19 @@ export type PendingWorkspaceInvitation = {
 };
 
 /** The hub's invitation cards (D-W39 item 7): the workspace's name and its teacher's, nothing else. */
-export async function pendingWorkspaceInvitations(db: Db, userId: string): Promise<PendingWorkspaceInvitation[]> {
+export async function pendingWorkspaceInvitations(
+  db: Db,
+  userId: string,
+  /** Z12: the reader's page language (the teacher's name). */
+  locale: string = "en",
+): Promise<PendingWorkspaceInvitation[]> {
   const rows = await db.workspaceInvitation.findMany({
     where: pendingForUser(userId),
     orderBy: { createdAt: "desc" },
     take: 20,
     select: { id: true, centerId: true, createdAt: true, center: { select: { name: true } } },
   });
-  const teachers = await workspaceTeacherNames(db, rows.map((row) => row.centerId));
+  const teachers = await workspaceTeacherNames(db, rows.map((row) => row.centerId), locale);
   return rows.map((row) => ({
     id: row.id,
     workspaceName: row.center.name,
@@ -622,6 +635,9 @@ export type WorkspaceStudentRow = {
   studentCode: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
@@ -635,6 +651,8 @@ function toStudentRow(row: {
   studentCode: string;
   firstName: string | null;
   lastName: string | null;
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
@@ -647,6 +665,8 @@ function toStudentRow(row: {
     studentCode: row.studentCode,
     firstName: row.firstName ?? "",
     lastName: row.lastName ?? "",
+    firstNameAr: row.firstNameAr ?? "",
+    lastNameAr: row.lastNameAr ?? "",
     phone: row.phone,
     gradeId: row.gradeId,
     grade: row.grade,
@@ -661,6 +681,8 @@ const STUDENT_ROW_SELECT = {
   studentCode: true,
   firstName: true,
   lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
   phone: true,
   gradeId: true,
   grade: GRADE_NAME,
@@ -698,12 +720,12 @@ export async function workspaceClassRoster(db: Db, centerId: string, classGroupI
       }),
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
       take: 1000,
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   return {
     roster: enrollments.map((row): WorkspaceRosterRow => ({ enrollmentId: row.id, student: toStudentRow(row.studentProfile) })),
-    enrollable: students.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "" })),
+    enrollable: students.map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "" })),
   };
 }
 
@@ -740,14 +762,14 @@ export async function copyableWorkspaceStudents(
         where: scopedWhere(workspace.id, { active: true, phone: { not: null } }),
         orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
         take: 500,
-        select: { id: true, firstName: true, lastName: true, phone: true },
+        select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, phone: true },
       });
       return {
         workspaceId: workspace.id,
         workspaceName: workspace.name,
         students: rows
           .filter((row) => row.phone && !taken.has(row.phone))
-          .map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", phone: row.phone as string })),
+          .map((row) => ({ id: row.id, firstName: row.firstName ?? "", lastName: row.lastName ?? "", firstNameAr: row.firstNameAr ?? "", lastNameAr: row.lastNameAr ?? "", phone: row.phone as string })),
       };
     }),
   );

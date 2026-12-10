@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 
 /** A centre's teacher, as the pickers list them: the `User` id, the local name, the local phone. */
-export type TeacherOption = { value: string; label: string; phone: string | null };
+export type TeacherOption = { value: string; label: string; phone: string | null; altLabel?: string | null };
 
 /**
  * The teacher picker for every class and session dialog (R6): the shared
@@ -36,6 +36,7 @@ export function TeacherPicker({
   const options: ComboboxOption[] = teachers.map((teacher) => ({
     value: teacher.value,
     label: teacher.label,
+    altLabel: teacher.altLabel,
     phone: teacher.phone,
   }));
 

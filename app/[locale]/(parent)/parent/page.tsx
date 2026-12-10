@@ -85,7 +85,7 @@ async function loadChildSchedule(
       ...history.map((row) => row.session.teacherId),
     ]),
   ];
-  const names = await teacherDisplayNames(prisma, centerId, teacherIds);
+  const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
 
   const toUpcoming = (row: (typeof futureSessions)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
     sessionId: row.id,

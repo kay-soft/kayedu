@@ -82,7 +82,7 @@ export async function listAdminNotes(
     where: subjectWhere(input.subject),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: NOTES_CAP,
-    select: { id: true, body: true, createdAt: true, author: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, body: true, createdAt: true, author: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   });
   return { ok: true, rows };
 }

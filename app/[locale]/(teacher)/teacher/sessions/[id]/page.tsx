@@ -40,12 +40,12 @@ import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import { Link } from "@/lib/i18n/navigation";
+import { localDisplayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -116,7 +116,7 @@ export default async function TeacherSessionDetailPage({
       .filter((attendee) => attendee.studentProfileId)
       .map(async (attendee) => ({
         id: attendee.id,
-        name: fullName(localName(attendee.studentProfile!, attendee.studentProfile!.user)),
+        name: localDisplayName(attendee.studentProfile!, attendee.studentProfile!.user, locale),
         studentCode: attendee.studentProfile!.studentCode,
         // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
         status: attendanceDisplay(attendee, closed),
@@ -157,7 +157,7 @@ export default async function TeacherSessionDetailPage({
     .filter((profile) => !arrivedProfileIds.has(profile.id))
     .map((profile) => ({
       bookingId: bookingIdByUserId.get(profile.userId)!,
-      name: fullName(localName(profile, profile.user)),
+      name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
     }));
   // Cancelling is the same gate as confirming (`reservation.manage.own`); the

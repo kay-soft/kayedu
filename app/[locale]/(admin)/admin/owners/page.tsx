@@ -11,9 +11,9 @@ import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { platformOwnerList } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminOwners");
@@ -45,7 +45,7 @@ export default async function AdminOwnersPage() {
               <CardHeader>
                 <CardTitle className="flex min-w-0 flex-wrap items-center gap-2">
                   <Link href={ROUTES.adminUser(owner.userId)} className="min-w-0 truncate rounded-sm focus-ring hover:underline">
-                    {fullName(owner)}
+                    {displayName(owner, locale)}
                   </Link>
                   {owner.bannedAt ? <Badge variant="danger">{t("banned")}</Badge> : null}
                 </CardTitle>

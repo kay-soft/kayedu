@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import type { AdminUserActionState } from "@/app/[locale]/(admin)/admin/users/action-state";
@@ -16,7 +17,6 @@ import {
 } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
 import { presentGradeBlockers } from "@/lib/grade-blockers";
-import { fullName } from "@/lib/identity";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { setLoginPassword } from "@/lib/supabase/admin-auth";
@@ -28,6 +28,7 @@ import {
   banUserSchema,
 } from "@/lib/validation/admin";
 import { fieldErrorsFrom } from "@/lib/validation/form";
+import { displayName } from "@/lib/person-name";
 
 /**
  * Users (Y19, D-Y19): `requirePlatformAdmin()` → zod → the real
@@ -42,6 +43,7 @@ function revalidateUser(locale: string, userId: string) {
 
 /** The type-ahead under the Users search box: up to 8 accounts, each linking its page. */
 export async function searchUsersTypeAheadAction(query: string): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const admin = await requirePlatformAdmin();
   const args = parseActionArgs(searchArgs, [query]);
   if (!args) return [];
@@ -51,7 +53,7 @@ export async function searchUsersTypeAheadAction(query: string): Promise<TypeAhe
   if (!found.ok) return [];
   return found.rows.map((row) => ({
     id: row.id,
-    primary: fullName(row),
+    primary: displayName(row, locale),
     secondary: row.email ?? (row.phone ? formatPhone(row.phone) : row.contactPhone ? formatPhone(row.contactPhone) : undefined),
     href: ROUTES.adminUser(row.id),
   }));
@@ -114,11 +116,11 @@ export async function updateUserProfileAction(_prev: AdminUserActionState, formD
   const admin = await requirePlatformAdmin();
   const parsed = adminUserProfileSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, firstName, lastName, contactPhone, preferredLocale } = parsed.data;
+  const { locale, userId, firstName, lastName, firstNameAr, lastNameAr, contactPhone, preferredLocale } = parsed.data;
   const result = await updateUserByAdmin(prisma, {
     actorUserId: admin.id,
     userId,
-    profile: { firstName, lastName, contactPhone, locale: preferredLocale },
+    profile: { firstName, lastName, firstNameAr, lastNameAr, contactPhone, locale: preferredLocale },
   });
   if (!result.ok) return { error: result.error };
   revalidateUser(locale, userId);

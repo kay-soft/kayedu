@@ -33,11 +33,11 @@ import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Students (spec §4.1 item 4) — a dashboard first: search, filter and a
@@ -96,7 +96,7 @@ export default async function StudentsPage({
 
   const rows: StudentRowData[] = students.map((student) => ({
     studentProfileId: student.id,
-    name: fullName(localName(student, student.user)),
+    name: localDisplayName(student, student.user, locale),
     studentCode: student.studentCode,
     gradeName: student.grade ? catalogLabelWithSelection(locale, student.grade) : null,
     contact: formatPhone(student.parentPhone ?? student.phone) || student.email,
