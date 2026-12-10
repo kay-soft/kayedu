@@ -4,7 +4,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 
 /**
- * **Codes (Z7, D-Z07 item 5; docs/04 §11.46).** The branch's codes products —
+ * **Codes (Z7, D-Z07 item 5; docs/04 §11.54).** The branch's codes products —
  * access codes for a teacher's online sessions, sold one code per copy on the
  * workbook ledger. `workbook.view` (no new matrix action, D-Z07 item 6); the
  * list is Workbooks' own (`WorkbookListView`, CODE kind only). No code is

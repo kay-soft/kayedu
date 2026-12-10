@@ -54,9 +54,9 @@ import { codeLineValues, configRefusal, saleRefusal, stockRefusal } from "./work
 
 const FORBIDDEN: WorkbookActionState = { error: "forbidden" };
 
-async function ownerActor(): Promise<WorkspaceActor | null> {
-  const user = await getCurrentUser();
-  return user ? { actorUserId: user.id, teacherUserId: user.id } : null;
+// The signed-in user (each action resolves it itself, SEC-44) as both actor and teacher.
+function ownerActor(user: { id: string }): WorkspaceActor {
+  return { actorUserId: user.id, teacherUserId: user.id };
 }
 
 function revalidateProducts(locale: string, workspaceId: string, workbookId?: string): void {
@@ -77,8 +77,9 @@ export async function workspaceCreateWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, ...input } = parsed.data;
@@ -92,8 +93,9 @@ export async function workspaceUpdateWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookUpdateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, id, ...input } = parsed.data;
@@ -107,8 +109,9 @@ export async function workspaceRecordStockAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookStockSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, ...input } = parsed.data;
@@ -122,8 +125,9 @@ export async function workspaceAddCodesAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookCodesAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, workbookId, codes: text, note, restock } = parsed.data;
@@ -143,8 +147,9 @@ export async function workspaceRemoveCodesAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookCodesRemoveSchema.safeParse({
     ...Object.fromEntries(formData),
     codeIds: [...new Set(formData.getAll(CODE_ID_FIELD).map((value) => String(value)))],
@@ -161,8 +166,9 @@ export async function workspaceSellWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, workbookId, quantity, buyerKind, studentProfileId, buyerName, expectedUnitPrice, sessionId, outsideBuyerConfirmed } =
@@ -186,8 +192,9 @@ export async function workspaceVoidWorkbookSaleAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, saleId, reason, codesUsed } = parsed.data;
@@ -202,8 +209,9 @@ export async function workspaceDeleteWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceWorkbookDeleteSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, workbookId } = parsed.data;
@@ -219,8 +227,9 @@ export async function workspaceSessionWorkbookLinkAction(
   _state: WorkbookActionState,
   formData: FormData,
 ): Promise<WorkbookActionState> {
-  const actor = await ownerActor();
-  if (!actor) return FORBIDDEN;
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const actor = ownerActor(user);
   const parsed = workspaceSessionWorkbookLinkSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, sessionId, workbookId, intent } = parsed.data;

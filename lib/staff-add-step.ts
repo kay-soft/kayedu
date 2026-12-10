@@ -25,7 +25,8 @@ import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warn
  * step writes nothing for it: it checks `class.manage` and `student.promote`
  * and that the classes are still exactly the ones the confirmation named
  * (`moveClassIds`), and hands back the plan — the caller runs the move and
- * the add as ONE transaction (`moveThenAdd`, or `enrolAndCheckIn`'s `move`),
+ * the add as ONE transaction (the move-then-add writer in `lib/db/staff-add.ts`, or `enrolAndCheckIn`'s `move` —
+ * this module writes nothing and names no writer, which `check:enrollment` asserts),
  * so a refused add moves nothing.
  */
 export type GradeStepResult =

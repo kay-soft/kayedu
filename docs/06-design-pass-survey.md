@@ -113,6 +113,9 @@ Both pages render in the signed-out frame (`AuthFrame`) with the language toggle
 ### `app/[locale]/(center)/analytics/page.tsx`
 Filter bar: date control and teacher select had **different label treatment** (date inline in the trigger, teacher visually hidden), so they shared no baseline; Reset floated; `pt-6` gaps on the table cards; accent borders on KPIs. **R10a:** `FilterBar` + labelled `FilterField`s, the date control is the only date affordance, KPI cards neutral, table cards even. Tables were already stacked cards below `md`.
 
+### `app/[locale]/(center)/analytics/discounts/page.tsx` — **Z5 (new)**
+The Discounts page (D-Z05 item 2): `PageHeader` ("Discounts", back to Analytics), one filter card (the shared date filter; the Branch select under the roll-up), then Totals, By who gave them, By teacher, Sessions with the most discount and Session-wide discounts — stacked rows in a `Card` at every width, never a sideways scroll; one `EmptyState` when the period has none. `04-design-system.md` §11.42. *(Added in CP-A: Z5 left it out of this survey.)*
+
 ### `app/[locale]/(center)/approvals/page.tsx`
 Empty state: icon + title + hint but **no action**; Approve/Decline buttons were different widths (text length) and right-aligned on mobile. **R10a:** empty state links to Teachers; the two actions are equal-width in a two-column grid, full-width below `lg`. **W7b:** a class or session request filed by the teacher's assistant shows a neutral "via assistant" badge beside the kind badge; the requester is still the teacher.
 
@@ -150,6 +153,12 @@ The workbooks list: `PageHeader` with New workbook (`workbook.manage`), one filt
 
 ### `app/[locale]/(center)/workbooks/[id]/page.tsx` — **Y13 (new)**
 One workbook: `PageHeader` (Edit, Sell), the stat cards, then Details, Stock (Receive / Return / Adjust), Sales (receipt link, Void) and Teacher payments (Pay teacher) as `PageSection`s; every dialog is the shared `DialogShell`. docs/04 §11.44.
+
+### `app/[locale]/(center)/codes/page.tsx` — **Z7 (new)**
+The branch's codes products (D-Z07 item 5): the Workbooks list's own `WorkbookListView` for the CODE kind — its `PageHeader` (New codes product), filters, `StatCard`s, stacked cards below `lg` and ledger rows from `lg`, with "codes" for "copies". No code is shown on the list. `04-design-system.md` §11.54. *(Added in CP-A.)*
+
+### `app/[locale]/(center)/codes/[id]/page.tsx` — **Z7 (new)**
+One codes product: `WorkbookDetailView` for the CODE kind — its `PageHeader`, the stat cards, Details, Stock with **Add codes**, **Codes in stock** (masked, oldest first), Sales (Void with "This code was already used"), Settlement and Delete. `04-design-system.md` §11.54. *(Added in CP-A.)*
 
 ### `app/[locale]/(center)/refunds/page.tsx`
 Consistent (PageHeader, card, empty state, bordered rows). No change.
@@ -301,6 +310,9 @@ Earnings (D-W29, D-W41). `PageHeader` "Earnings", then one filter card: the shar
 
 ### `app/[locale]/(teacher)/teacher/workbooks/page.tsx` — **Y13 (new)**
 The teacher's own workbooks, read-only: the Branch filter under All branches, a card per branch (its totals and position badge) and a card per workbook with a 2/4-up figure grid. docs/04 §11.44.
+
+### `app/[locale]/(teacher)/teacher/codes/page.tsx` — **Z7 (new)**
+The teacher's own codes products, read-only: Teacher → Workbooks' `TeacherProductsView` (its `PageHeader`, the Branch filter under All branches, a card per branch and per product) for codes only — "EGP x a code", In stock, Sold, Earned, Paid to you. Never a code. `04-design-system.md` §11.54. *(Added in CP-A.)*
 
 ### `app/[locale]/(teacher)/teacher/centers/page.tsx`
 `pt-6` on the empty-state card; each "teach here" card drew its own `charAt(0)` initial. **R10a:** both fixed (`teach-at-center-card.tsx`).

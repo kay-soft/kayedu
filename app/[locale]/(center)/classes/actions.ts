@@ -21,7 +21,6 @@ import {
   type SessionSyncReport,
 } from "@/lib/db/class-sessions";
 import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
-import type { Prisma } from "@prisma/client";
 import { enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { movedNote, runGradeStep } from "@/lib/staff-add-step";
@@ -828,14 +827,7 @@ export async function enrollStudentAction(
   // class's row lock, in a transaction, through the one staff enrolment
   // (`enrolStudent` → `claimClassSeat`, reactivating this pair's removed row,
   // if any), audited `enrollment.create` with where it was pressed (Y8).
-  const enrol = (tx: Prisma.TransactionClient) =>
-    enrolStudent(tx, {
-      centerId: scope.ctx.center.id,
-      classGroupId,
-      studentProfileId,
-      actorUserId: scope.ctx.user.id,
-      source,
-    });
+  const enrolInput = { centerId: scope.ctx.center.id, classGroupId, studentProfileId, actorUserId: scope.ctx.user.id, source };
   let seat: Awaited<ReturnType<typeof enrolStudent>>;
   if (step.move) {
     // Z4 (D-Z04) — "Move them up": leave the old grade's classes, change the
@@ -843,7 +835,7 @@ export async function enrollStudentAction(
     const moved = await moveThenAdd(
       prisma,
       { centerId: scope.ctx.center.id, studentProfileId, actorUserId: scope.ctx.user.id, plan: step.move.plan },
-      enrol,
+      (tx) => enrolStudent(tx, enrolInput),
     );
     if (!moved.ok && moved.refused === "move") return { error: moved.error };
     seat = moved.result;
@@ -852,7 +844,10 @@ export async function enrollStudentAction(
       for (const leftId of step.move.plan.classGroupIds) revalidateClassDetail(locale, leftId);
     }
   } else {
-    seat = await runInTransaction(prisma, enrol);
+    // SEC-13 pins this exact shape: the seat claim in its own transaction.
+    seat = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, enrolInput),
+    );
   }
   revalidateStudentDetail(locale, studentProfileId);
   if (!seat.ok) {

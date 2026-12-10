@@ -446,6 +446,30 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };
 
+/**
+ * True when the page renders `<Name` for a component it imports from a repo
+ * module (the `@/` alias or a relative path) whose source renders `<PageHeader`.
+ * One level only: a view that itself delegates the header is not followed.
+ */
+function rendersViewWithPageHeader(page: string, source: string): boolean {
+  const imports = source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g);
+  for (const [, names, specifier] of imports) {
+    let base: string;
+    if (specifier.startsWith("@/")) base = specifier.slice(2);
+    else if (specifier.startsWith(".")) base = norm(join(page, "..", specifier));
+    else continue;
+    const file = [`${base}.tsx`, `${base}.ts`, `${base}/index.tsx`].find((candidate) => existsSync(join(ROOT, candidate)));
+    if (!file || !/<PageHeader\b/.test(read(file))) continue;
+    const rendered = names
+      .split(",")
+      .map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop()!)
+      .filter(Boolean)
+      .some((name) => new RegExp(`<${name}\\b`).test(source));
+    if (rendered) return true;
+  }
+  return false;
+}
+
 function checkPages() {
   console.log("\nPages");
 
@@ -462,7 +486,12 @@ function checkPages() {
   const missing: string[] = [];
   for (const page of pages) {
     if (page in PAGEHEADER_EXEMPT) continue;
-    if (/<PageHeader\b/.test(read(page))) continue;
+    const pageSource = read(page);
+    if (/<PageHeader\b/.test(pageSource)) continue;
+    // Z6/Z7 old -> new: a page may render a shared view that opens with PageHeader
+    // (Workbooks and Codes share `WorkbookListView` / `WorkbookDetailView`,
+    // the teacher's two pages `TeacherProductsView`): followed one import deep.
+    if (rendersViewWithPageHeader(page, pageSource)) continue;
     // A route group's (or the settings section's) layout may supply it.
     const segments = page.split("/");
     let covered = false;
@@ -492,9 +521,11 @@ function checkShellBrandName() {
   check("The sidebar avatar takes brand.name", /<BrandAvatar[^>]*\bname=\{brand\.name\}/.test(flatShell));
   check("The branch switcher takes brand.name", /<BranchSwitcher[^>]*\bactiveName=\{brand\.name\}/.test(flatShell));
   // Y23 (D-Y23): where there is no branch the label is KayEdu's logo, otherwise brand.name.
+  // Z3 (D-Z03 item 2) old -> new: the name sits in its own wrapping <span title={brand.name}>
+  // (two lines at 375px, an ellipsis below it) instead of bare text — same rule, new markup.
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
-    /\{brand\.platform \? <KayEduLogo size="sm" \/> : brand\.name\}\s*<\/span>/.test(shell),
+    /\{brand\.platform \? \(\s*<KayEduLogo size="sm" \/>\s*\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the

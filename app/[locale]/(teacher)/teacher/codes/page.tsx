@@ -4,7 +4,7 @@ import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teach
 import { scoped } from "@/lib/db/scoped";
 
 /**
- * **The teacher's Codes (Z7, D-Z07; docs/04 §11.46).** Their codes products per
+ * **The teacher's Codes (Z7, D-Z07; docs/04 §11.54).** Their codes products per
  * branch — codes in stock and sold, earned, paid, and the position — the
  * Workbooks page's own view (`TeacherProductsView`) for the CODE kind only.
  * `workbook.own.view`, checked by the view as Workbooks checks it. Counts and

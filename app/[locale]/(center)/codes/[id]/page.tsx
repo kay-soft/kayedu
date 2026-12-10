@@ -4,7 +4,7 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 
 /**
- * **One codes product (Z7, D-Z07; docs/04 §11.46).** `workbook.view` (no new
+ * **One codes product (Z7, D-Z07; docs/04 §11.54).** `workbook.view` (no new
  * matrix action, D-Z07 item 6); the page is Workbooks' own
  * (`WorkbookDetailView`) with Add codes, the codes in stock and each sale's
  * codes. A workbook opened here is redirected to `/workbooks/[id]`.

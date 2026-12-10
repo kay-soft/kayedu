@@ -811,11 +811,14 @@ async function main() {
   // No N+1: the statement count does not grow with the number of sessions.
   const logged = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
   let statements = 0;
-  logged.$on("query", () => {
+  let queries: string[] = [];
+  logged.$on("query", (event) => {
     statements += 1;
+    queries.push(event.query.replace(/\$\d+/g, "$").replace(/\s+/g, " ").slice(0, 160));
   });
   await cardsAt(NOW, ALL, logged as unknown as PrismaClient);
   const before = statements;
+  const beforeQueries = queries;
   for (const [i, teacher] of [t1, t2, t4].entries()) {
     const extra = await createOneOffSession(
       prisma,
@@ -839,12 +842,19 @@ async function main() {
     if (!extra.ok) throw new Error(`fixture refused: ${JSON.stringify(extra)}`);
   }
   statements = 0;
+  queries = [];
   const grown = await cardsAt(NOW, ALL, logged as unknown as PrismaClient);
+  // On a failure, name the statements the second read ran that the first did not.
+  const extraQueries = [...queries];
+  for (const query of beforeQueries) {
+    const at = extraQueries.indexOf(query);
+    if (at >= 0) extraQueries.splice(at, 1);
+  }
   await logged.$disconnect();
   check(
     "No N+1: with three more sessions and teachers the same number of statements runs",
     grown.length === 7 && statements === before && before <= 16,
-    `before=${before} after=${statements} cards=${grown.length}`,
+    `before=${before} after=${statements} cards=${grown.length}${extraQueries.length ? ` extra: ${extraQueries.join(" | ")}` : ""}`,
   );
 
   // ── 2. Session mode: the id in the URL is untrusted ──────────────────────
