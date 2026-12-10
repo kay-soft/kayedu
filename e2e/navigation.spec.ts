@@ -60,6 +60,7 @@ const ROLES: RoleCase[] = [
   { account: "studentDowntown", nav: EXPECTED_STUDENT_NAV, home: "/student/schedule" },
   { account: "parentFamily", nav: EXPECTED_PARENT_NAV, home: "/parent" },
   // W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): the shared oracle (+ Users, Owners, Watch).
+  // Z11 (D-Z11): + Limits (/admin/limits), through the same shared constant.
   { account: "admin", nav: EXPECTED_ADMIN_NAV, home: "/admin/centers" },
   // X1: an assistant-only account has one experience and lands in its shell,
   // under the teacher's id (`/assistant/<teacherUserId>`).

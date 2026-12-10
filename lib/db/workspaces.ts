@@ -4,6 +4,7 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 // directly, outside the Next.js runtime (the same reasoning as
 // lib/db/assistants.ts and lib/db/platform.ts). The client is injected.
 import { requirePremium } from "../auth/premium.ts";
+import { LIMITS, limitValue } from "../limits.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
 import { CONFLICT_POLICY } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -57,8 +58,12 @@ type Tx = Prisma.TransactionClient;
 
 const TEACHER: Role = "TEACHER";
 
-/** D-W21: at most this many ACTIVE (not archived) workspaces per teacher. */
-export const WORKSPACE_ACTIVE_CAP = 100;
+/**
+ * D-W21: at most this many ACTIVE (not archived) workspaces per teacher — the
+ * **default** (Z11, D-Z11: registry key `workspaceActive` in `lib/limits.ts`;
+ * the writers and pages read the value in force). Kept for the gates.
+ */
+export const WORKSPACE_ACTIVE_CAP = LIMITS.workspaceActive.default;
 
 /** A workspace name's length, trimmed. */
 export const WORKSPACE_NAME_MAX = 80; // = WORKSPACE_NAME_MAX_LENGTH (lib/validation/workspaces.ts)
@@ -264,7 +269,7 @@ export async function createWorkspace(
     if (!owner) return { ok: false, error: "notFound" };
     if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
     const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= WORKSPACE_ACTIVE_CAP) return { ok: false, error: "workspaceCapReached", active };
+    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     const rows = await createPersonalWorkspace(tx, { owner, name });
     await writeAuditRow(tx, {
       centerId: rows.center.id,
@@ -392,7 +397,7 @@ export async function unarchiveWorkspace(
     if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
     if (!access.archivedAt) return { ok: false, error: "notArchived" };
     const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= WORKSPACE_ACTIVE_CAP) return { ok: false, error: "workspaceCapReached", active };
+    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     await tx.center.update({ where: { id: access.centerId }, data: { archivedAt: null, archivedByUserId: null } });
     await writeAuditRow(tx, {
       centerId: access.centerId,

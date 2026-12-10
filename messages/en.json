@@ -204,7 +204,8 @@
     "codes": "Codes",
     "myClasses": "My classes",
     "billing": "Billing",
-    "announcements": "Announcements"
+    "announcements": "Announcements",
+    "limits": "Limits"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -5674,15 +5675,131 @@
     "legend": "Class requests and session bookings: made · cancelled by them · rejected by a branch. Teacher requests: new class or session requests filed. Recent attempts: what the rate limiter counts for this account in its current window.",
     "caps": {
       "title": "Self-service limits",
-      "description": "The limits every account already has, for reference.",
+      "description": "The limits in force now, read-only. Change them on Limits.",
+      "change": "Change limits",
+      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
+    }
+  },
+  "AdminLimits": {
+    "title": "Limits",
+    "subtitle": "Every rate limit and cap in KayEdu. A change is in force from the next request, everywhere; Reset to default removes it. Each change is recorded in the audit log.",
+    "columns": {
+      "limit": "Limit",
+      "value": "In force",
+      "default": "Default",
+      "range": "Allowed",
+      "actions": "Actions"
+    },
+    "changed": "Changed",
+    "floor": "Security floor",
+    "range": "{min}–{max}",
+    "defaultIs": "default {value}",
+    "updatedAt": "Changed {when}",
+    "counts": {
+      "rate": "Counted {per}, every {window}",
+      "cap": "Held at once, per account"
+    },
+    "per": {
+      "account": "per account",
+      "ip": "per network (IP address)",
+      "email": "per email address",
+      "branch": "per branch"
+    },
+    "window": {
+      "minutes": "{count, plural, one {minute} other {# minutes}}",
+      "hours": "{count, plural, one {hour} other {# hours}}",
+      "days": "{count, plural, one {day} other {# days}}"
+    },
+    "groups": {
+      "signIn": {
+        "title": "Sign-in and sign-up",
+        "description": "Per email and per network, before Supabase is asked. A security floor: they can be raised, never switched off."
+      },
+      "identity": {
+        "title": "Contact lookups",
+        "description": "Every path that can show who owns a phone or an email — per staff member and per branch. A security floor."
+      },
+      "account": {
+        "title": "Account settings",
+        "description": "Changes that check the current password (password, email). A security floor."
+      },
+      "codes": {
+        "title": "One-time codes",
+        "description": "Parent, assistant and workspace share codes — every try counts, right or wrong. A security floor."
+      },
+      "selfService": {
+        "title": "Student self-service",
+        "description": "Reserving, enrolling and booking from the student portal, across every branch. Staff are not limited by these."
+      },
+      "teachHere": {
+        "title": "Teacher requests",
+        "description": "\"Request to teach here\" — a new class or a session at a branch."
+      },
+      "workspaces": {
+        "title": "Premium teachers' workspaces",
+        "description": "Adding and inviting students, share codes, and how many workspaces a teacher keeps active."
+      },
+      "assessments": {
+        "title": "Exams and homework",
+        "description": "Starting an attempt and saving answers, per student."
+      }
+    },
+    "items": {
+      "signInPerEmail": "Sign-in attempts per email",
+      "signInPerIp": "Sign-in attempts per network",
+      "signUpPerEmail": "Sign-ups per email",
+      "signUpPerIp": "Sign-ups per network",
+      "resendPerEmail": "Confirmation emails resent per email",
+      "resendPerIp": "Confirmation emails resent per network",
+      "identityLookupPerUser": "Contact lookups per staff member",
+      "identityLookupPerCenter": "Contact lookups per branch",
+      "accountVerifyPerUser": "Current-password checks per account",
+      "accountVerifyPerIp": "Current-password checks per network",
+      "familyJoinPerUser": "Parent code tries per account",
+      "familyJoinPerIp": "Parent code tries per network",
+      "assistantJoinPerUser": "Assistant code tries per account",
+      "assistantJoinPerIp": "Assistant code tries per network",
+      "workspaceJoinPerUser": "Workspace share code tries per account",
+      "workspaceJoinPerIp": "Workspace share code tries per network",
       "openReservations": "Open class requests per account",
       "activeEnrollments": "Active enrolments when joining instantly",
       "openBookings": "Open session bookings per account",
-      "selfServicePerUser": "Self-service actions per account, per hour",
-      "selfServicePerIp": "Self-service actions per network, per hour",
-      "teachRequestPerUser": "Teacher requests per account, per day",
-      "teachRequestPerIp": "Teacher requests per network, per day",
-      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
+      "selfServicePerUser": "Self-service actions per account",
+      "selfServicePerIp": "Self-service actions per network",
+      "teachRequestPerUser": "Teacher requests per account",
+      "teachRequestPerIp": "Teacher requests per network",
+      "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
+      "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
+      "workspaceShareCodePerUser": "Workspace share codes made per teacher",
+      "workspaceActive": "Active workspaces per teacher",
+      "assessmentWritePerUser": "Exam and homework saves per student"
+    },
+    "edit": {
+      "open": "Edit",
+      "openFor": "Edit {label}",
+      "title": "Edit: {label}",
+      "description": "A whole number inside the allowed range.",
+      "descriptionFloor": "A whole number inside the allowed range. This limit protects sign-in or a lookup: its maximum keeps it on.",
+      "value": "Value",
+      "hint": "Allowed {min}–{max}. Default {default}.",
+      "save": "Save",
+      "saved": "Limit saved — in force from the next request.",
+      "unchanged": "Nothing changed."
+    },
+    "reset": {
+      "open": "Reset to default",
+      "openFor": "Reset {label} to default",
+      "title": "Reset to default: {label}",
+      "description": "From {value} back to {default}, from the next request.",
+      "confirm": "Reset",
+      "done": "Back to the default."
+    },
+    "errors": {
+      "required": "Enter a number.",
+      "outOfRange": "Enter a whole number from {min} to {max}.",
+      "unknownLimit": "This limit no longer exists. Reload the page.",
+      "forbidden": "Only a platform administrator can change limits.",
+      "failed": "Couldn't save the limit. Try again."
     }
   },
   "Assistants": {

@@ -1775,6 +1775,33 @@ async function checkSessionBookings(
       !last.ok && last.error === "bookingLimit",
   );
 
+  // Z11 (D-Z11): the cap is the registry's value in force. Raised to 12 (a
+  // PlatformLimit row), the 11th and 12th bookings work and the 13th is
+  // refused; with the row gone (Reset) the default 10 applies again.
+  const keptLimit = await prisma.platformLimit.findUnique({ where: { key: "openBookings" } });
+  try {
+    await prisma.platformLimit.upsert({
+      where: { key: "openBookings" },
+      create: { key: "openBookings", value: 12, updatedById: heavy.id },
+      update: { value: 12, updatedById: heavy.id },
+    });
+    const raisedSessions = [];
+    for (let i = 0; i < 3; i += 1) raisedSessions.push(await session(many.id, 4 + BOOKING_CAPS.openBookings + 1 + i));
+    const eleventh = await book(manySessions.at(-1)!.id, heavy.id);
+    const twelfth = await book(raisedSessions[0].id, heavy.id);
+    const thirteenth = await book(raisedSessions[1].id, heavy.id);
+    check(
+      "Raised to 12 on /admin/limits: the 11th and 12th bookings work, the 13th is bookingLimit",
+      eleventh.ok && twelfth.ok && !thirteenth.ok && thirteenth.error === "bookingLimit",
+    );
+    await prisma.platformLimit.deleteMany({ where: { key: "openBookings" } });
+    const afterReset = await book(raisedSessions[2].id, heavy.id);
+    check("Reset to the default: holding 12, the next is bookingLimit again", !afterReset.ok && afterReset.error === "bookingLimit");
+  } finally {
+    await prisma.platformLimit.deleteMany({ where: { key: "openBookings" } });
+    if (keptLimit) await prisma.platformLimit.create({ data: { key: keptLimit.key, value: keptLimit.value, updatedById: keptLimit.updatedById } });
+  }
+
   // A started session takes no booking; a pending one expires and cannot be confirmed.
   const past = await session(instant.id, -1);
   const lateBook = await book(past.id, (await makeStudentUser("f6-late")).id);

@@ -83,6 +83,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "platform.branch.pause.end",
   "platform.center.",
   "platform.organization.",
+  // Z11 (D-Z11): a limit changed on /admin/limits — security (sign-in and lookup floors live there).
+  "platform.limits.",
   // The audit log's own maintenance.
   "audit.",
 ];

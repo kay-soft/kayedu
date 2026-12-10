@@ -1,7 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { createClient } from "@supabase/supabase-js";
 
-import { formatDay } from "@/lib/format";
+import { formatDay, formatNumber } from "@/lib/format";
 import { loadAuditFeed } from "@/lib/db/audit-feed";
 
 import { deleteAuditRows, deletePlatformPayments } from "../scripts/lib/audit-maintenance";
@@ -723,6 +723,61 @@ test("@write internal notes: add a note on a center's admin page", async ({ as, 
     await db.adminNote.deleteMany({ where: { organizationId } });
     await db.center.deleteMany({ where: { id: founded.center.id } });
     await db.organization.deleteMany({ where: { id: organizationId } });
+    await db.$disconnect();
+  }
+});
+
+// Z11 (D-Z11): the admin raises the open-bookings limit from 10 to 12 on
+// /admin/limits; Watch shows 12 (default 10); Reset puts it back. The 12th
+// booking itself is asserted by check:student-portal's Z11 section.
+test("@write limits: raise open bookings to 12, see it on Watch, reset to default", async ({ as, appLocale, msg }) => {
+  assertSafeToWrite("e2e: platform limit");
+  const db = new PrismaClient();
+  const started = new Date();
+  const kept = await db.platformLimit.findUnique({ where: { key: "openBookings" } });
+  const label = msg("AdminLimits.items.openBookings");
+  const n = (value: number) => formatNumber(value, appLocale);
+  try {
+    await db.platformLimit.deleteMany({ where: { key: "openBookings" } });
+    const page = await as("admin");
+    await page.goto(`/${appLocale}/admin/limits`);
+    await expectHealthy(page, appLocale);
+    await expect(page.getByRole("heading", { name: msg("AdminLimits.title"), level: 1 })).toBeVisible();
+    const row = rowWith(page, label);
+    await expect(row.getByText(msg("AdminLimits.floor"))).toHaveCount(0);
+
+    await row.getByRole("button", { name: msg("AdminLimits.edit.openFor", { label }) }).click();
+    const dialog = openDialog(page);
+    await dialog.getByLabel(field(msg("AdminLimits.edit.value"))).fill("12");
+    await dialog.getByRole("button", { name: msg("AdminLimits.edit.save"), exact: true }).click();
+    await expect(page.getByText(msg("AdminLimits.edit.saved"))).toBeVisible();
+    await expect(row.getByText(msg("AdminLimits.changed"), { exact: true })).toBeVisible();
+    await expect(row.getByText(n(12), { exact: true }).first()).toBeVisible();
+    expect((await db.platformLimit.findUnique({ where: { key: "openBookings" } }))?.value).toBe(12);
+
+    // Out of range: refused in the dialog, nothing changes.
+    await row.getByRole("button", { name: msg("AdminLimits.edit.openFor", { label }) }).click();
+    const again = openDialog(page);
+    await again.getByLabel(field(msg("AdminLimits.edit.value"))).fill("5000");
+    await again.getByRole("button", { name: msg("AdminLimits.edit.save"), exact: true }).click();
+    await expect(again.getByText(msg("AdminLimits.errors.outOfRange", { min: n(1), max: n(100) }))).toBeVisible();
+    await again.getByRole("button", { name: msg("Shared.cancel"), exact: true }).click();
+
+    await page.goto(`/${appLocale}/admin/watch`);
+    await expectHealthy(page, appLocale);
+    await expect(page.getByText(msg("AdminLimits.defaultIs", { value: n(10) }), { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: msg("AdminWatch.caps.change") })).toBeVisible();
+
+    await page.goto(`/${appLocale}/admin/limits`);
+    await rowWith(page, label).getByRole("button", { name: msg("AdminLimits.reset.openFor", { label }) }).click();
+    await openDialog(page).getByRole("button", { name: msg("AdminLimits.reset.confirm"), exact: true }).click();
+    await expect(page.getByText(msg("AdminLimits.reset.done"))).toBeVisible();
+    await expect(rowWith(page, label).getByText(msg("AdminLimits.changed"), { exact: true })).toHaveCount(0);
+    expect(await db.platformLimit.count({ where: { key: "openBookings" } })).toBe(0);
+  } finally {
+    await db.platformLimit.deleteMany({ where: { key: "openBookings" } });
+    if (kept) await db.platformLimit.create({ data: { key: kept.key, value: kept.value, updatedById: kept.updatedById } });
+    await deleteAuditRows(db, { action: "platform.limits.update", entityId: "openBookings", createdAt: { gte: started } });
     await db.$disconnect();
   }
 });

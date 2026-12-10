@@ -22,6 +22,7 @@ import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
 import { firstOverflowingSession } from "./session-seats.ts";
 import { notifyReservationResolved } from "./notifications.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
+import { LIMITS, limitValue } from "../limits.ts";
 
 /**
  * D-18 (SEC-2c, SEC-26): what one account may hold through the student
@@ -31,12 +32,17 @@ import { runInTransaction } from "./session-lifecycle.ts";
  * own identity only (identity-scoping, as `lib/db/student-portal.ts` reads a
  * student's own rows) and serialized per account, so parallel requests cannot
  * race past them. Staff enrolments are not limited by these.
+ *
+ * Z11 (D-Z11): the values live in the registry (`lib/limits.ts`, keys
+ * `openReservations`, `activeEnrollments`) and a platform admin may change
+ * them on `/admin/limits`; `reserveOrEnroll` reads the value in force. This
+ * constant is the **defaults**, kept for the gates.
  */
 export const SELF_SERVICE_CAPS = {
-  /** PENDING reservations at once — the 31st is refused until one resolves. */
-  openReservations: 30,
-  /** ACTIVE enrolments held when instant-enrolling — the 31st is refused. */
-  activeEnrollments: 30,
+  /** PENDING reservations at once — by default the 31st is refused until one resolves. */
+  openReservations: LIMITS.openReservations.default,
+  /** ACTIVE enrolments held when instant-enrolling — by default the 31st is refused. */
+  activeEnrollments: LIMITS.activeEnrollments.default,
 } as const;
 
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string`. */
@@ -335,12 +341,12 @@ export async function reserveOrEnroll(
   await lockSelfService(tx, studentUserId);
   if (classGroup.requiresConfirmation) {
     const open = await tx.reservation.count({ where: { studentId: studentUserId, status: "PENDING" } });
-    if (open >= SELF_SERVICE_CAPS.openReservations) return { ok: false, error: "reservationLimit" };
+    if (open >= (await limitValue("openReservations"))) return { ok: false, error: "reservationLimit" };
   } else {
     const active = await tx.enrollment.count({
       where: { status: ACTIVE_ENROLLMENT, studentProfile: { userId: studentUserId } },
     });
-    if (active >= SELF_SERVICE_CAPS.activeEnrollments) return { ok: false, error: "enrollmentLimit" };
+    if (active >= (await limitValue("activeEnrollments"))) return { ok: false, error: "enrollmentLimit" };
   }
 
   if (!classGroup.requiresConfirmation) {

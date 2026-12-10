@@ -518,6 +518,7 @@ Every account: the list pattern — one card with the type-ahead search (name, e
 
 ### `app/[locale]/(admin)/admin/watch/page.tsx` — **Y19 (new)**
 `PageHeader` (the last 7 days), one card of rows (stacked below `md`): account, the self-service counts, Total, **Open** · **Ban**; a legend, then the Self-service limits `dl`. Empty: a green "No self-service activity in this period." §11.50.
+**Z11:** the Self-service limits section reads the registry (`lib/limits.ts`) — the values in force, a muted "default N" beside a changed one — with **Change limits** (outline, full width below `sm`) to `/admin/limits`. §11.57.
 
 ### `app/[locale]/(admin)/admin/audit/page.tsx` — **Y20 (new)**
 KayEdu's audit: the list pattern — `ListFilters` (Who, Branch, Action, From / To; a sheet below `md` — Z10: Who is any user who acted, plus Category and From time / To time, §11.56), a count line, rows as stacked cards below `md` and a row from `md`; a support row carries the **KayEdu support** `danger` badge and its session block; Details is a 44px disclosure with the before/after JSON scrolling inside its own box only. §11.51.
@@ -533,6 +534,9 @@ The same list for one branch (no Branch filter or column), with a back link to t
 
 ### `app/[locale]/(admin)/admin/announcements/page.tsx` — **Y22 (new)**
 `PageHeader` with **New announcement**; one card per announcement (title in its own language, Published/Unpublished and audience badges, languages, Unpublish on a live one, the message, who published and unpublished); an info `EmptyState`. The New announcement dialog is wide (a sheet below `md`) with the Arabic and English fieldsets side by side from `md`. §11.53.
+
+### `app/[locale]/(admin)/admin/limits/page.tsx` — **Z11 (new)**
+`PageHeader`; one card per group (Sign-in and sign-up · Contact lookups · Account settings · One-time codes · Student self-service · Teacher requests · Premium teachers' workspaces · Exams and homework) with its description; rows stacked as cards below `md` (label, badges, what it counts; In force · Default · Allowed in three columns; Edit / Reset to default full width) and a `ListHeader` row from `md`. **Changed** is an `info` badge; **Security floor** a neutral badge with a shield. Edit is a narrow dialog (a sheet below `md`) with one numeric field, LTR, the range and default as its hint; Reset a narrow confirm. §11.57.
 
 ### `app/[locale]/(admin)/admin/billing/teachers/[id]/page.tsx` — **Y21 (new)**
 `PageHeader` (Back to billing, the email; Record premium payment, Open in Users); a Standing card (premium badge, last day, paid through; a three-column `dl` from `sm`); Payments as on the organization page. §11.52.

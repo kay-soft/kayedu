@@ -14,15 +14,13 @@ import {
 import { endEverySession } from "../auth/session-cutoff.ts";
 import { generateTemporaryPassword } from "../auth/temporary-password.ts";
 import { PREMIUM_ENDING_SOON_DAYS } from "../auth/premium.ts";
-import { RATE_LIMITS } from "../rate-limit.ts";
+import { LIMITS, type LimitKey } from "../limits.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, zonedDateTimeToUtc } from "../scheduling.ts";
 import { likeSearchToken } from "../like.ts";
 import { setAccountGrade, type AccountGradeResult } from "./account-study.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
 import { PLATFORM_CENTER } from "./platform.ts";
-import { BOOKING_CAPS } from "./session-bookings.ts";
-import { SELF_SERVICE_CAPS } from "./reservations.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 import { phoneContains, searchWords } from "./students.ts";
 
@@ -451,16 +449,21 @@ const EMPTY_COUNTS: WatchCounts = {
   rateLimited: 0,
 };
 
-/** D-18's caps, shown beside the watch for reference — read from where they are enforced. */
-export const WATCH_REFERENCE_CAPS = {
-  openReservations: SELF_SERVICE_CAPS.openReservations,
-  activeEnrollments: SELF_SERVICE_CAPS.activeEnrollments,
-  openBookings: BOOKING_CAPS.openBookings,
-  selfServicePerUser: RATE_LIMITS.selfServicePerUser.limit,
-  selfServicePerIp: RATE_LIMITS.selfServicePerIp.limit,
-  teachRequestPerUser: RATE_LIMITS.teachRequestPerUser.limit,
-  teachRequestPerIp: RATE_LIMITS.teachRequestPerIp.limit,
-} as const;
+/**
+ * The limits shown beside the watch (D-18's caps and the self-service and
+ * teach-here windows). Z11 (D-Z11 item 4): keys of the one registry
+ * (`lib/limits.ts`) — the page reads their values in force from it and links
+ * to `/admin/limits`, where they are changed.
+ */
+export const WATCH_LIMIT_KEYS = [
+  "openReservations",
+  "activeEnrollments",
+  "openBookings",
+  "selfServicePerUser",
+  "selfServicePerIp",
+  "teachRequestPerUser",
+  "teachRequestPerIp",
+] as const satisfies readonly LimitKey[];
 
 /** The per-account rate-limit keys the watch reads (`<limit>:<userId>`). */
 const WATCH_BUCKETS = ["selfServicePerUser", "teachRequestPerUser"] as const;
@@ -498,7 +501,7 @@ export async function platformAbuseWatch(
       _count: { _all: true },
     }),
     db.rateLimitBucket.findMany({
-      where: { OR: WATCH_BUCKETS.map((name) => ({ key: { startsWith: `${name}:` }, windowStart: { gt: new Date(now.getTime() - RATE_LIMITS[name].windowMs) } })) },
+      where: { OR: WATCH_BUCKETS.map((name) => ({ key: { startsWith: `${name}:` }, windowStart: { gt: new Date(now.getTime() - LIMITS[name].windowMs) } })) },
       select: { key: true, count: true },
     }),
   ]);

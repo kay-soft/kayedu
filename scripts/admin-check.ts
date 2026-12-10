@@ -134,6 +134,8 @@ import {
   type AdminUserFilters,
 } from "../lib/db/admin-users.ts";
 import { accountRestriction } from "../lib/auth/account-status.ts";
+import { LIMIT_KEYS, LIMITS } from "../lib/limits.ts";
+import { listPlatformLimits, PLATFORM_LIMIT_AUDIT_ACTION, setPlatformLimit } from "../lib/db/platform-limits.ts";
 import { completeForcedPasswordChange } from "../lib/auth/account.ts";
 import { latestSessionEndReason } from "../lib/auth/session-cutoff.ts";
 import { TEMPORARY_PASSWORD_PATTERN } from "../lib/auth/temporary-password.ts";
@@ -232,6 +234,8 @@ async function cleanup() {
   // Y22: notes (author RESTRICT), the premium payment, the plan, the workspace and its personal organization.
   await prisma.adminNote.deleteMany({ where: { OR: [{ author: { email: { startsWith: "admin-check-" } } }, { user: { email: { startsWith: Y22_EMAIL_PREFIX } } }] } });
   await deleteAuditRows(prisma, { action: "platform.note.create", actor: { email: { startsWith: "admin-check-" } } });
+  // Z11: the limit changes this gate made (its PlatformLimit row is restored by checkPlatformLimits itself).
+  await deleteAuditRows(prisma, { action: "platform.limits.update", actor: { email: { startsWith: "admin-check-" } } });
   const y22Orgs = await prisma.organization.findMany({
     where: { OR: [{ name: { in: [Y22_ORG_NAME, Y22_IDLE_ORG_NAME] } }, { owner: { email: { startsWith: Y22_EMAIL_PREFIX } } }] },
     select: { id: true },
@@ -736,6 +740,7 @@ async function main() {
   await checkSupportMode(admin.id, centerA.id, centerB.id);
   await checkBilling(admin.id);
   await checkDashboardHealthNotes(admin.id);
+  await checkPlatformLimits(admin.id);
 }
 
 // ── 8. F1: organizations, the branch limit, "add to an existing organization" ─
@@ -1425,7 +1430,7 @@ async function checkAdminUsers(adminId: string, centerId: string) {
 
   // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);
-  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit; Y21: + billing; Y22: + announcements)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
+  check("The admin nav is the shared EXPECTED_ADMIN_NAV (+ users, owners, watch; Y20: + audit; Y21: + billing; Y22: + announcements; Z11: + limits)", JSON.stringify(navKeys) === JSON.stringify(EXPECTED_ADMIN_NAV));
   const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
     (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
   );
@@ -2202,6 +2207,91 @@ async function checkDashboardHealthNotes(adminId: string) {
     const source = stripComments(readSource(join(process.cwd(), file)));
     check(`${file} reads branches through PLATFORM_CENTER (BRANCH_ONLY), never a kind of its own`,
       /PLATFORM_CENTER/.test(source) && !/kind:\s*"(BRANCH|PERSONAL)"/.test(source) && /isPlatformAdminUser\(/.test(source));
+  }
+}
+
+// ── 14. Z11 (D-Z11): platform limits ────────────────────────────────────────
+
+async function checkPlatformLimits(adminId: string) {
+  console.log("\nZ11 — platform limits (/admin/limits)");
+  const KEY = "workspaceInvitePerUser" as const;
+  const kept = await prisma.platformLimit.findUnique({ where: { key: KEY } });
+  const plain = await prisma.user.create({ data: { firstName: "Plain", lastName: "Z11", email: `${Y22_EMAIL_PREFIX}z11-plain@kayedu.test`, locale: "en" } });
+  try {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+
+    // ── 14a. Admin only ───────────────────────────────────────────────────────
+    for (const actorUserId of [null, plain.id]) {
+      const list = await listPlatformLimits(prisma, { actorUserId: actorUserId ?? "" });
+      const set = await setPlatformLimit(prisma, { actorUserId: actorUserId ?? "", key: KEY, value: 5 });
+      const reset = await setPlatformLimit(prisma, { actorUserId: actorUserId ?? "", key: KEY, value: null });
+      check(`${actorUserId === null ? "No actor" : "A plain account"} is refused the list, an edit and a reset (forbidden)`,
+        !list.ok && !set.ok && set.error === "forbidden" && !reset.ok && reset.error === "forbidden");
+    }
+    check("…and nothing was stored", (await prisma.platformLimit.count({ where: { key: KEY } })) === 0);
+
+    // ── 14b. The page's rows: every registry limit, in order, default when no row ─
+    const listed = await listPlatformLimits(prisma, { actorUserId: adminId });
+    const row = listed.ok ? listed.rows.find((entry) => entry.key === KEY) : undefined;
+    check("The admin's list holds every registry limit, registry order",
+      listed.ok && listed.rows.map((entry) => entry.key).join() === LIMIT_KEYS.join());
+    check(`…${KEY} with no row reads its default (${LIMITS[KEY].default}), marked default`, row?.value === LIMITS[KEY].default && row.isDefault && row.updatedAt === null);
+
+    // ── 14c. Edit and Reset, audited ──────────────────────────────────────────
+    const edit = await setPlatformLimit(prisma, { actorUserId: adminId, key: KEY, value: 25 });
+    const afterEdit = await listPlatformLimits(prisma, { actorUserId: adminId });
+    const edited = afterEdit.ok ? afterEdit.rows.find((entry) => entry.key === KEY) : undefined;
+    const reset = await setPlatformLimit(prisma, { actorUserId: adminId, key: KEY, value: null });
+    const rows = await prisma.auditLog.findMany({
+      where: { actorUserId: adminId, action: PLATFORM_LIMIT_AUDIT_ACTION, entityId: KEY },
+      orderBy: { createdAt: "asc" },
+    });
+    const payload = (value: unknown) => value as { key?: unknown; value?: unknown; isDefault?: unknown } | null;
+    check("Edit stores the value; the list shows it, not default, with when", edit.ok && edited?.value === 25 && !edited.isDefault && edited.updatedAt !== null && edited.updatedById === adminId);
+    check("Reset removes the row", reset.ok && reset.changed && (await prisma.platformLimit.count({ where: { key: KEY } })) === 0);
+    check("Two platform.limits.update rows: no centre, the key, before → after (20 → 25, then 25 → 20 default)",
+      rows.length === 2 &&
+        rows.every((entry) => entry.centerId === null && entry.entityType === "PlatformLimit") &&
+        payload(rows[0].before)?.value === 20 && payload(rows[0].before)?.isDefault === true &&
+        payload(rows[0].after)?.value === 25 && payload(rows[0].after)?.isDefault === false &&
+        payload(rows[1].before)?.value === 25 && payload(rows[1].after)?.value === 20 && payload(rows[1].after)?.isDefault === true,
+      JSON.stringify(rows.map((entry) => [entry.before, entry.after])));
+    check("…carrying the key and counts only (no name, label or free text)",
+      rows.every((entry) => [entry.before, entry.after].every((side) => Object.keys((side ?? {}) as object).sort().join() === "isDefault,key,value")));
+    const outOfRange = await setPlatformLimit(prisma, { actorUserId: adminId, key: KEY, value: LIMITS[KEY].max + 1 });
+    check("An edit past the allowed range is refused (outOfRange), nothing stored",
+      !outOfRange.ok && outOfRange.error === "outOfRange" && (await prisma.platformLimit.count({ where: { key: KEY } })) === 0);
+  } finally {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+    if (kept) await prisma.platformLimit.create({ data: { key: kept.key, value: kept.value, updatedById: kept.updatedById } });
+  }
+
+  // ── 14d. Statics: page, actions, nav, Watch, labels ─────────────────────────
+  const page = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/limits/page.tsx")));
+  check("/admin/limits/page.tsx calls requirePlatformAdmin() and reads listPlatformLimits", /await requirePlatformAdmin\(\)/.test(page) && /listPlatformLimits\(/.test(page));
+  const actions = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/limits/actions.ts")));
+  const exported = [...actions.matchAll(/export async function (\w+)\([\s\S]*?\{([\s\S]*?)\n\}/g)];
+  check("Every limits action starts with requirePlatformAdmin() and writes through setPlatformLimit",
+    exported.length === 2 && exported.every(([, , body]) => /^\s*const admin = await requirePlatformAdmin\(\);/.test(body) && /setPlatformLimit\(/.test(body)),
+    exported.map(([, name]) => name).join(", "));
+  const writer = stripComments(readSource(join(process.cwd(), "lib/db/platform-limits.ts")));
+  check("The writer re-checks the admin inside its transaction and audits on it",
+    /runInTransaction\([\s\S]*isPlatformAdminUser\(tx,[\s\S]*writeAuditRow\(tx,/.test(writer));
+  const files = ["app", "components", "lib"].flatMap((dir) => sourceFiles(dir));
+  const limitWriters = files.filter((file) => /platformLimit\.(create|upsert|update|delete)/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Only lib/db/platform-limits.ts writes PlatformLimit", limitWriters.length === 1 && limitWriters[0] === "lib/db/platform-limits.ts", limitWriters.join(", "));
+  const otherNavs = (["center", "teacher", "student", "parent"] as const).flatMap((experience) =>
+    (["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT", "TEACHER", "STUDENT", "PARENT"] as const).map((role) => navForExperience(experience, role)),
+  );
+  check("No other experience's nav links /admin/limits", otherNavs.every((nav) => nav.every((item) => item.href !== "/admin/limits")));
+  const watch = stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/watch/page.tsx")));
+  check("Watch reads the limits from the registry (limitValues) and links /admin/limits",
+    /limitValues\(\)/.test(watch) && /ROUTES\.adminLimits/.test(watch) && !/WATCH_REFERENCE_CAPS/.test(watch));
+  const messages = (locale: string) => JSON.parse(readSource(join(process.cwd(), `messages/${locale}.json`))) as { AdminLimits?: { items?: Record<string, string> }; Nav?: Record<string, string> };
+  for (const locale of ["en", "ar"]) {
+    const data = messages(locale);
+    const missing = LIMIT_KEYS.filter((key) => !data.AdminLimits?.items?.[key]);
+    check(`Every registry limit has a ${locale} label, and Nav.limits exists`, missing.length === 0 && Boolean(data.Nav?.limits), missing.join(", "));
   }
 }
 

@@ -12,11 +12,12 @@ import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
-import { platformAbuseWatch, WATCH_DAYS, WATCH_REFERENCE_CAPS, type WatchRow } from "@/lib/db/admin-users";
+import { platformAbuseWatch, WATCH_DAYS, WATCH_LIMIT_KEYS, type WatchRow } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
 import { formatNumber } from "@/lib/format";
 import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
+import { LIMITS, limitValues } from "@/lib/limits";
 import { ROUTES } from "@/lib/routes";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,12 +33,13 @@ const COLUMNS = [
 /**
  * Watch (Y19, D-Y19): the accounts with the most self-service activity over
  * the last 7 days — counts only, ranked — each linking its user page and its
- * Ban. D-18's caps are shown for reference. Platform admin only.
+ * Ban. D-18's caps are shown read-only, from the registry (Z11), with a link
+ * to /admin/limits. Platform admin only.
  */
 export default async function AdminWatchPage() {
   const admin = await requirePlatformAdmin();
   const locale = await getLocale();
-  const t = await getTranslations("AdminWatch");
+  const [t, tLimits, limits] = await Promise.all([getTranslations("AdminWatch"), getTranslations("AdminLimits"), limitValues()]);
   const found = await platformAbuseWatch(prisma, { actorUserId: admin.id });
   const rows = found.ok ? found.rows : [];
   const n = (value: number) => formatNumber(value, locale);
@@ -115,24 +117,30 @@ export default async function AdminWatchPage() {
         </CardContent>
       </Card>
 
-      <PageSection title={t("caps.title")} description={t("caps.description")}>
+      {/* Z11 (D-Z11 item 4): the same registry /admin/limits edits — the values in force, read-only here. */}
+      <PageSection
+        title={t("caps.title")}
+        description={t("caps.description")}
+        action={
+          <LinkButton href={ROUTES.adminLimits} variant="outline" className="h-11 w-full sm:w-auto md:h-10">
+            {t("caps.change")}
+          </LinkButton>
+        }
+      >
         <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-          {(
-            [
-              ["openReservations", WATCH_REFERENCE_CAPS.openReservations],
-              ["activeEnrollments", WATCH_REFERENCE_CAPS.activeEnrollments],
-              ["openBookings", WATCH_REFERENCE_CAPS.openBookings],
-              ["selfServicePerUser", WATCH_REFERENCE_CAPS.selfServicePerUser],
-              ["selfServicePerIp", WATCH_REFERENCE_CAPS.selfServicePerIp],
-              ["teachRequestPerUser", WATCH_REFERENCE_CAPS.teachRequestPerUser],
-              ["teachRequestPerIp", WATCH_REFERENCE_CAPS.teachRequestPerIp],
-            ] as const
-          ).map(([key, value]) => (
-            <div key={key} className="flex flex-col gap-0.5">
-              <dt className="text-xs font-medium text-text-secondary">{t(`caps.${key}`)}</dt>
-              <dd className="text-sm font-semibold text-text-primary tabular-nums">{n(value)}</dd>
-            </div>
-          ))}
+          {WATCH_LIMIT_KEYS.map((key) => {
+            const value = limits[key];
+            const changed = value !== LIMITS[key].default;
+            return (
+              <div key={key} className="flex flex-col gap-0.5">
+                <dt className="text-xs font-medium text-text-secondary">{tLimits(`items.${key}`)}</dt>
+                <dd className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-text-primary tabular-nums">
+                  {n(value)}
+                  {changed ? <span className="text-xs font-normal text-text-muted">{tLimits("defaultIs", { value: n(LIMITS[key].default) })}</span> : null}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
         <p className="mt-3 text-xs text-text-muted">{t("caps.noIp")}</p>
       </PageSection>

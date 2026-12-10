@@ -238,6 +238,8 @@ export const ROUTES = {
   adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
   // Y22 (D-Y22): KayEdu's announcements to the platform's people.
   adminAnnouncements: "/admin/announcements",
+  // Z11 (D-Z11): every limit in lib/limits.ts — value, default, range, Edit, Reset.
+  adminLimits: "/admin/limits",
 } as const;
 
 /**

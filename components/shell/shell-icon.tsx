@@ -13,6 +13,7 @@ import {
   Crown,
   Eye,
   FileQuestion,
+  Gauge,
   KeyRound,
   GraduationCap,
   HandCoins,
@@ -66,6 +67,7 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   watch: Eye,
   billing: ReceiptText,
   announcements: Megaphone,
+  limits: Gauge,
 };
 
 export function ShellIcon({

@@ -41,7 +41,8 @@ export type ShellIconName =
   | "owners"
   | "watch"
   | "billing"
-  | "announcements";
+  | "announcements"
+  | "limits";
 
 export type ShellNavItem = {
   href: string;
@@ -189,6 +190,8 @@ const ADMIN_NAV: NavDef[] = [
   { href: ROUTES.adminBilling, labelKey: "billing", icon: "billing" },
   // Y22 (D-Y22): KayEdu's announcements, delivered in each person's bell.
   { href: ROUTES.adminAnnouncements, labelKey: "announcements", icon: "announcements" },
+  // Z11 (D-Z11): every rate limit and cap, changed here instead of in code.
+  { href: ROUTES.adminLimits, labelKey: "limits", icon: "limits" },
 ];
 
 /**

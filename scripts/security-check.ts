@@ -73,7 +73,9 @@ import {
 } from "../lib/db/parents.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
-import { reserveOrEnroll, SELF_SERVICE_CAPS } from "../lib/db/reservations.ts";
+import { reserveOrEnroll } from "../lib/db/reservations.ts";
+import { LIMIT_KEYS, LIMITS, limitValue, resolveLimits } from "../lib/limits.ts";
+import { PLATFORM_LIMIT_AUDIT_ACTION, setPlatformLimit } from "../lib/db/platform-limits.ts";
 import { addTeacherMembership } from "../lib/db/teacher-membership.ts";
 import { acceptInvitationFor, issueStaffInvitation } from "../lib/db/staff-membership.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
@@ -2355,7 +2357,8 @@ async function sec2cAssertions() {
       // Y9 (D-Y09), OLD -> NEW: "teach-here refused to anyone who already teaches" -> allowed.
       // What still holds: the branch's own rule (open, not blocked, a member uses their own forms).
       ["a teacher who teaches elsewhere may ask (no alreadyTeaching); the branch's rule is applied on the server", !/alreadyTeaching/.test(action) && /requestRefusal\(/.test(action) && /teacherRequestStanding\(/.test(action)],
-      ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in RATE_LIMITS && "teachRequestPerIp" in RATE_LIMITS],
+      // Z11 (D-Z11) OLD -> NEW: the limits are read from the registry (lib/limits.ts), not RATE_LIMITS's literals.
+      ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in LIMITS && "teachRequestPerIp" in LIMITS],
       ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
       [
         // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
@@ -2433,7 +2436,8 @@ async function sec2cAssertions() {
       const action = exportedBody("app/[locale]/(student)/student/discover/actions.ts", "reserveClassAction");
       return [
         [`the 29th alone, then two in parallel at 29 open: two ok, one reservationLimit (got ok=${okCount} refused=${refused})`, okCount === 2 && refused === 1],
-        [`never more than ${SELF_SERVICE_CAPS.openReservations} open (got ${open})`, open === SELF_SERVICE_CAPS.openReservations],
+        // Z11 (D-Z11) OLD -> NEW: SELF_SERVICE_CAPS's literal -> the registry's default (the same 30).
+        [`never more than ${LIMITS.openReservations.default} open (got ${open})`, open === LIMITS.openReservations.default],
         ["the 31st active self-enrolment is refused (enrollmentLimit), no seat taken", !instant.ok && instant.error === "enrollmentLimit" && seats === 0],
         ["the action is limited per account and per IP", /selfServicePerUser/.test(action) && /selfServicePerIp/.test(action)],
       ];
@@ -2563,6 +2567,144 @@ async function sec2cAssertions() {
       ["the gate client sets lock_timeout and statement_timeout on every transaction", gateDb.includes("set_config('lock_timeout'") && gateDb.includes("set_config('statement_timeout'")],
     ];
   });
+
+  await z11Limits();
+}
+
+// ── Z11: platform limits (D-Z11) ───────────────────────────────────────────
+//
+// The registry (lib/limits.ts) is the only source of a limit; a PlatformLimit
+// row overrides it within its range. Restores whatever row the key had on
+// staging before the run.
+
+/** A platform.limits.update payload, compared field by field (jsonb reorders keys). */
+function sameLimitAudit(payload: unknown, expected: { key: string; value: number; isDefault: boolean }): boolean {
+  const row = payload as { key?: unknown; value?: unknown; isDefault?: unknown } | null | undefined;
+  return row?.key === expected.key && row.value === expected.value && row.isDefault === expected.isDefault;
+}
+
+async function z11Limits() {
+  console.log("\ncheck:security — Z11 (platform limits)\n");
+  const KEY = "teachRequestPerUser" as const;
+  const before = await prisma.platformLimit.findUnique({ where: { key: KEY } });
+  const admin = await makeUser("limits-admin");
+  await prisma.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true } });
+  const outsider = await makeUser("limits-outsider");
+  const auditRows = () =>
+    prisma.auditLog.findMany({ where: { actorUserId: admin.id, action: PLATFORM_LIMIT_AUDIT_ACTION }, orderBy: { createdAt: "asc" } });
+  try {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+
+    await assertSec("Z11", "a missing PlatformLimit row is the registry's default", async () => [
+      ["every registry default is today's constant (D-18 caps 30/30, bookings 10; sign-in 10/50; identity 20/60)", LIMITS.openReservations.default === 30 && LIMITS.activeEnrollments.default === 30 && LIMITS.openBookings.default === 10 && LIMITS.signInPerEmail.default === 10 && LIMITS.signInPerIp.default === 50 && LIMITS.identityLookupPerUser.default === 20 && LIMITS.identityLookupPerCenter.default === 60],
+      ["no rows: every value is its default", LIMIT_KEYS.every((key) => resolveLimits([])[key] === LIMITS[key].default)],
+      ["an unknown stored key is ignored", resolveLimits([{ key: "noSuchLimit", value: 5 }])[KEY] === LIMITS[KEY].default],
+      [`no row for ${KEY}: limitValue is the default (${LIMITS[KEY].default})`, (await limitValue(KEY)) === LIMITS[KEY].default],
+    ]);
+
+    await assertSec("Z11", "an out-of-range or unauthorised change is refused and writes nothing", async () => {
+      const { max } = LIMITS[KEY];
+      const tooHigh = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: max + 1 });
+      const zero = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 0 });
+      const fraction = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 2.5 });
+      const unknown = await setPlatformLimit(prisma, { actorUserId: admin.id, key: "noSuchLimit", value: 5 });
+      const floorOff = await setPlatformLimit(prisma, { actorUserId: admin.id, key: "signInPerEmail", value: 1_000 });
+      const outsiderTry = await setPlatformLimit(prisma, { actorUserId: outsider.id, key: KEY, value: 3 });
+      let checkRefused = false;
+      try {
+        await prisma.platformLimit.create({ data: { key: `${PREFIX}negative`, value: -1, updatedById: admin.id } });
+      } catch {
+        checkRefused = true;
+      }
+      await prisma.platformLimit.deleteMany({ where: { key: `${PREFIX}negative` } });
+      const floors = LIMIT_KEYS.filter((key) => LIMITS[key].floor);
+      return [
+        ["max + 1 is outOfRange", !tooHigh.ok && tooHigh.error === "outOfRange"],
+        ["0 is outOfRange (every min is 1)", !zero.ok && zero.error === "outOfRange"],
+        ["2.5 is outOfRange (whole numbers only)", !fraction.ok && fraction.error === "outOfRange"],
+        ["an unknown key is unknownLimit", !unknown.ok && unknown.error === "unknownLimit"],
+        ["a security-floor limit cannot be raised past its max (sign-in 1,000)", !floorOff.ok && floorOff.error === "outOfRange"],
+        ["a non-admin is forbidden", !outsiderTry.ok && outsiderTry.error === "forbidden"],
+        ["nothing was stored and nothing audited", (await prisma.platformLimit.count({ where: { key: KEY } })) === 0 && (await auditRows()).length === 0],
+        ["the database refuses a negative value (CHECK value >= 0)", checkRefused],
+        [
+          "the security floor covers sign-in, sign-up, resend, identity lookups, account verify and the codes; each max is 3× its default, min 1",
+          ["signInPerEmail", "signInPerIp", "identityLookupPerUser", "identityLookupPerCenter", "accountVerifyPerUser", "accountVerifyPerIp"].every((key) => floors.includes(key as never)) &&
+            floors.every((key) => LIMITS[key].max === LIMITS[key].default * 3 && LIMITS[key].min === 1),
+        ],
+        ["every limit has 1 <= min <= default <= max", LIMIT_KEYS.every((key) => LIMITS[key].min >= 1 && LIMITS[key].min <= LIMITS[key].default && LIMITS[key].default <= LIMITS[key].max)],
+      ];
+    });
+
+    await assertSec("Z11", "an override takes effect at the next check, is audited, and Reset puts the default back", async () => {
+      const set = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 3 });
+      const stored = await prisma.platformLimit.findUnique({ where: { key: KEY } });
+      const inForce = await limitValue(KEY);
+      // The limiter reads the value in force: 3 allowed, the 4th refused.
+      const subject = `${PREFIX}z11-${randomUUID()}`;
+      rateLimitKeys.add(`${KEY}:${subject}`);
+      await awayFromWindowEdge(LIMITS[KEY].windowMs);
+      let allowed = 0;
+      for (let i = 0; i < 4; i++) if (await checkRateLimits([{ name: KEY, key: subject }])) allowed++;
+      const again = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 3 });
+      const afterSet = await auditRows();
+      const reset = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: null });
+      const resetAgain = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: null });
+      const afterReset = await auditRows();
+      // An edit TO the default removes the row too.
+      await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 7 });
+      const toDefault = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: LIMITS[KEY].default });
+      // A stored value outside today's range is clamped on read, never trusted.
+      await prisma.platformLimit.upsert({
+        where: { key: KEY },
+        create: { key: KEY, value: 9_999, updatedById: admin.id },
+        update: { value: 9_999, updatedById: admin.id },
+      });
+      const clamped = await limitValue(KEY);
+      await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+      const first = afterSet[0];
+      const resetRow = afterReset[1];
+      return [
+        ["the admin's edit is stored", set.ok && set.changed && stored?.value === 3 && stored.updatedById === admin.id],
+        ["limitValue reads it at once", inForce === 3],
+        [`the limiter uses it: 3 of 4 calls allowed (got ${allowed})`, allowed === 3],
+        ["the same value again changes nothing and writes no audit row", again.ok && !again.changed && afterSet.length === 1],
+        [
+          "platform.limits.update: no centre, the admin, the key, before 10 (default) → after 3",
+          first?.centerId === null &&
+            first.entityType === "PlatformLimit" &&
+            first.entityId === KEY &&
+            sameLimitAudit(first.before, { key: KEY, value: 10, isDefault: true }) &&
+            sameLimitAudit(first.after, { key: KEY, value: 3, isDefault: false }),
+        ],
+        ["Reset deletes the row and audits 3 → 10 (default)", reset.ok && reset.changed && reset.after === LIMITS[KEY].default && sameLimitAudit(resetRow?.after, { key: KEY, value: 10, isDefault: true })],
+        ["Reset of a default changes nothing (no second row)", resetAgain.ok && !resetAgain.changed && afterReset.length === 2],
+        ["an edit to the default value removes the row", toDefault.ok && toDefault.changed && toDefault.after === LIMITS[KEY].default],
+        [`a stored 9,999 reads as the max (${LIMITS[KEY].max})`, clamped === LIMITS[KEY].max],
+        ["the audit action is kept 5 years", auditRetentionTier(PLATFORM_LIMIT_AUDIT_ACTION, "USER") === "FIVE_YEARS"],
+      ];
+    });
+
+    await assertSec("Z11", "code reads limits only through the registry, once per request", () => {
+      const limiter = read("lib/rate-limit.ts");
+      const checkBody = limiter.slice(limiter.indexOf("export async function checkRateLimits("));
+      const registry = read("lib/limits.ts");
+      const reservations = read("lib/db/reservations.ts");
+      const bookings = read("lib/db/session-bookings.ts");
+      const workspaces = read("lib/db/workspaces.ts");
+      return [
+        ["checkRateLimits reads limitValues() once, before its loop", /const values = await limitValues\(\);\s*for \(/.test(checkBody) && !/RATE_LIMITS\[/.test(checkBody)],
+        ["the overrides are read through React cache (once per request)", /export const limitValues = cache\(/.test(registry) && /platformLimit\.findMany/.test(registry)],
+        ["the reservation and enrolment caps read the value in force", /limitValue\("openReservations"\)/.test(reservations) && /limitValue\("activeEnrollments"\)/.test(reservations) && !/>= SELF_SERVICE_CAPS\./.test(reservations)],
+        ["the booking cap reads the value in force", /limitValue\("openBookings"\)/.test(bookings) && !/>= BOOKING_CAPS\./.test(bookings)],
+        ["the workspace cap reads the value in force", /limitValue\("workspaceActive"\)/.test(workspaces) && !/>= WORKSPACE_ACTIVE_CAP/.test(workspaces)],
+        ["RATE_LIMITS is derived from the registry (no literal limit in lib/rate-limit.ts)", !/limit: \d/.test(limiter) && /LIMITS\[key\]\.default/.test(limiter)],
+      ];
+    });
+  } finally {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+    if (before) await prisma.platformLimit.create({ data: { key: before.key, value: before.value, updatedById: before.updatedById } });
+  }
 }
 
 main()

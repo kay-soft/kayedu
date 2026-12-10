@@ -3180,3 +3180,16 @@ model AdminNote {
   @@index([organizationId, createdAt])
   @@index([userId, createdAt])
 }
+
+// Z11 (D-Z11): a platform admin's override of one limit in lib/limits.ts.
+// A missing row = the registry's default; a row is the value in force (clamped
+// into the registry's range on read). `key` is a registry key; `value` is a
+// count (CHECK value >= 0, hand-written). Reset to default deletes the row.
+// `updatedById` is the admin's User id — no FK, like AuditLog's actor: the
+// `platform.limits.update` audit row is the record of who changed what.
+model PlatformLimit {
+  key         String   @id
+  value       Int
+  updatedById String
+  updatedAt   DateTime @updatedAt
+}
