@@ -8,6 +8,7 @@ import {
   createAssessment,
   deleteAssessment,
   extendAssessment,
+  findClassSessionForExam,
   findOwnClassForExam,
   findOwnSessionForHomework,
   findTeacherAssessment,
@@ -127,9 +128,13 @@ export async function assistantSaveAssessmentAction(
     for (const candidate of managed.branches) {
       const classGroup = await findOwnClassForExam(prisma, candidate.teacher, classGroupId);
       if (classGroup) {
+        // Z9 (D-Z09 item 4): an exam from a session — the class's own live session,
+        // inside the assistant's floor; a session that does not qualify is not found.
+        const linked = sessionId ? await findClassSessionForExam(prisma, candidate.teacher, classGroup.id, sessionId) : null;
+        if (sessionId && (!linked || !withinAssistantFloor(candidate, linked.date))) return NOT_FOUND;
         branch = candidate;
-        zone = candidate.zone;
-        target = { classGroupId: classGroup.id, sessionId: null };
+        zone = linked ? sessionZone(linked, candidate.zone) : candidate.zone;
+        target = { classGroupId: classGroup.id, sessionId: linked?.id ?? null };
         break;
       }
     }
@@ -165,7 +170,7 @@ export async function assistantSaveAssessmentAction(
   const result =
     type === "HOMEWORK"
       ? await createAssessment(prisma, actor, branch.teacher, { type, sessionId: target!.sessionId!, draft })
-      : await createAssessment(prisma, actor, branch.teacher, { type, classGroupId: target!.classGroupId!, draft });
+      : await createAssessment(prisma, actor, branch.teacher, { type, classGroupId: target!.classGroupId!, sessionId: target!.sessionId, draft });
   if (!result.ok) return refusal(result);
   if (publishing) await publishAssessment(prisma, actor, branch.teacher, result.id, new Date());
   revalidateAssistant(locale, teacherId, result.id);

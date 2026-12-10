@@ -27,7 +27,7 @@ import { analyticsFilterSchema, expenseFilterSchema } from "../lib/validation/an
 import { classListFilterSchema } from "../lib/validation/classes.ts";
 import { dateFilterSchema } from "../lib/validation/date-filter.ts";
 import { sessionListFilterSchema } from "../lib/validation/sessions.ts";
-import { teacherSessionListFilterSchema } from "../lib/validation/teacher.ts";
+import { teacherSessionTabSchema } from "../lib/validation/teacher.ts";
 
 let failures = 0;
 
@@ -115,13 +115,9 @@ parses("Sessions: a specific date with every other filter on All", sessionListFi
   status: "",
 });
 
-parses("Teacher sessions: a date with grade/status/search on All", teacherSessionListFilterSchema, {
-  range: "week",
-  date: "2026-09-03",
-  gradeId: "",
-  status: "",
-  q: "",
-});
+// Z9 (D-Z09 item 1) old -> new: the teacher's Sessions page lost its date,
+// range, status, grade and search filters; it has Today / Upcoming / Past tabs.
+parses("Teacher sessions: the Upcoming tab", teacherSessionTabSchema, { tab: "upcoming" });
 
 parses("Analytics: a custom range with the teacher filter on All", analyticsFilterSchema, {
   range: "range",
@@ -157,8 +153,8 @@ check(
   !sessionListFilterSchema.safeParse({ range: "decade" }).success,
 );
 check(
-  "Teacher sessions: a bogus status is rejected",
-  !teacherSessionListFilterSchema.safeParse({ range: "week", status: "NONSENSE" }).success,
+  "Teacher sessions: no tab, or an unknown one, reads as Today (never a broken page)",
+  teacherSessionTabSchema.parse({}).tab === "today" && teacherSessionTabSchema.parse({ tab: "NONSENSE" }).tab === "today",
 );
 
 if (failures > 0) {

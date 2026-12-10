@@ -214,10 +214,19 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                           </>
                         ) : null}
                         {canManage && open && classGroup.active ? (
-                          <LinkButton href={`${routes.newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`}>
-                            <Plus className="size-4" aria-hidden />
-                            {t("addHomework")}
-                          </LinkButton>
+                          <>
+                            <LinkButton href={`${routes.newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`}>
+                              <Plus className="size-4" aria-hidden />
+                              {t("addHomework")}
+                            </LinkButton>
+                            {/* Z9 (D-Z09 item 4): an exam linked to this session, under the same grant. */}
+                            <LinkButton
+                              href={`${routes.newBase}?type=EXAM&class=${encodeURIComponent(classGroup.id)}&session=${encodeURIComponent(session.id)}`}
+                            >
+                              <Plus className="size-4" aria-hidden />
+                              {t("addSessionExam")}
+                            </LinkButton>
+                          </>
                         ) : null}
                       </div>
                     </li>

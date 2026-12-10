@@ -247,6 +247,8 @@ Blue KPI border; hand-labelled filter grid (in `session-filters.tsx`). **R10a:**
 
 **DES:** "Request a new session" is a closed disclosure above the list (docs/04 §14.9); Arabic counts in Arabic-Indic digits with proper plural forms.
 
+**Z9 (D-Z09 item 1):** the filter grid, the student search and the two KPI cards are gone (`session-filters.tsx` deleted). The page opens on **Today** (a Live session highlighted green), with **Upcoming** (14 days) and **Past** (newest first, U6) as `QueueTabs` with counts, the teacher `BranchFilter` under All branches, and `Pagination` (docs/04 §11.55).
+
 ### `app/[locale]/(teacher)/teacher/calendar/page.tsx` — **U7 (new)**
 The teacher's month calendar on the shared `SessionCalendar` (docs/04 §11.28): Held green, Upcoming blue, Cancelled grey, a legend, and the tapped day's sessions below with a text badge, branch (under All branches), room, present/late/absent counts and a link to each session. A Branch filter under All branches. Dots only at 375px, 44px day targets. **W8d (D-W41 item 8):** the teacher's own workspace sessions join the month (left out when the Branch filter names a branch): the workspace's name on the branch line, a neutral **Private** text badge, no room, the counts and a link to the workspace session page.
 
@@ -321,6 +323,7 @@ The teacher's own codes products, read-only: Teacher → Workbooks' `TeacherProd
 Teacher session detail. Marked R10b but not among the four centre detail pages this pass covered — not touched.
 **T7:** a "Booked — not arrived (n)" card appears under the roster when students booked this session online and have not arrived (name, code LTR, Booked badge, and for `reservation.manage.own` the same **Cancel booking** button as the centre page, pinned to the teacher's own classes); nothing else on the page changed.
 **W2:** a **Class** row in the session's context card links to the new class page (only for the class's own teacher), and a **Homework** card under the description lists this session's assessments with **Add homework** (docs/04 §11.33).
+**Z9 (D-Z09 item 2):** the card is **Exams and homework** — the session's exams and homework with their state, **Add homework** and **Add exam for this session** (the class's own teacher only) in a wrapping row, full width below `sm`; the note card is **Session note** (docs/04 §11.55). The workspace session page carries the same card.
 
 ### `app/[locale]/(teacher)/teacher/students/[id]/page.tsx` — **R10b**
 Teacher view of a student. Marked R10b but not among the four centre detail pages this pass covered — not touched.

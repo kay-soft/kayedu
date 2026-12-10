@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getAssistantScope } from "@/lib/auth/assistant-context";
-import { findOwnClassForExam, findOwnSessionForHomework, homeworkDeadlineFor, sessionZone } from "@/lib/db/assessments";
+import { findClassSessionForExam, findOwnClassForExam, findOwnSessionForHomework, homeworkDeadlineFor, sessionZone } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { workspaceClasses } from "@/lib/db/workspaces";
@@ -29,7 +29,8 @@ import { sessionDisplayName } from "@/lib/session-label";
  * a homework's session must be inside the assistant's window.
  *
  * - `?type=HOMEWORK&session=…` — from the assistant's class page.
- * - `?type=EXAM&class=…` — from the class page or this step.
+ * - `?type=EXAM&class=…` — from the class page or this step; Z9 (D-Z09 item 4):
+ *   `&session=…` from a session links the exam to one of the class's live sessions.
  * - `?type=EXAM` alone — first choose one of the teacher's active classes.
  *
  * W9 (D-W42 item 9): the teacher's PERSONAL workspaces where `assistantCan`
@@ -123,19 +124,36 @@ export default async function AssistantNewAssessmentPage({
     if (!hit) notFound();
     const { entry, classGroup } = hit!;
     const label = sessionDisplayName(locale, { classGroup });
+    // Z9 (D-Z09 item 4): from a session — the class's own live session, inside the assistant's floor.
+    const linked = query.session ? await findClassSessionForExam(prisma, entry.teacher, classGroup.id, query.session) : null;
+    if (query.session && (!linked || !withinAssistantFloor(entry, linked.date))) notFound();
+    const zone = linked ? sessionZone(linked, entry.zone) : entry.zone;
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title={t("builder.newExamTitle")} description={placeName(entry) ? `${label} · ${placeName(entry)}` : label} back={back} />
+        <PageHeader
+          title={t("builder.newExamTitle")}
+          description={[label, linked ? `${formatDate(linked.date, locale)} · ${formatTimeRange(linked.startTime, linked.endTime, locale)}` : null, placeName(entry)]
+            .filter(Boolean)
+            .join(" · ")}
+          back={
+            linked && entry.isPrivate
+              ? { href: ROUTES.assistantWorkspaceSession(teacherId, entry.branch.centerId, linked.id), label: t("builder.backToSession") }
+              : linked
+                ? { href: ROUTES.assistantClass(teacherId, classGroup.id), label: t("builder.back") }
+                : back
+          }
+        />
         {readOnlyNotice(entry) ?? (
           <AssessmentBuilder
             mode="create"
             centerId={entry.branch.centerId}
             type="EXAM"
             classGroupId={classGroup.id}
-            zone={entry.zone}
+            sessionId={linked?.id}
+            zone={zone}
             nowMs={now.getTime()}
-            todayIso={dateKey(todayInTimezone(entry.zone, now))}
-            initial={newPayload("EXAM", null, entry.zone)}
+            todayIso={dateKey(todayInTimezone(zone, now))}
+            initial={newPayload("EXAM", null, zone)}
             surface={surface}
           />
         )}

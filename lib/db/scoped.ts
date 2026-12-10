@@ -1186,6 +1186,24 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           take: 1000,
         }),
 
+      /**
+       * Z9 (D-Z09 item 1): the same rows newest first, at most `take` (capped
+       * at 1000) — the teacher's Past tab, which merges each branch's first
+       * `page × size` rows in memory and pages the union. Moved-away sessions
+       * are left out, as in `search`.
+       */
+      searchLatest: (args: { where?: Prisma.SessionWhereInput; take: number }) =>
+        prisma.session.findMany({
+          where: scopedWhere(centerId, sessionInWindow({ ...args.where, ...NOT_MOVED_SESSION })),
+          orderBy: [{ date: "desc" }, { startTime: "desc" }],
+          select: { ...sessionListSelect(centerId), ...SESSION_MOVE_LINKS_SELECT },
+          take: Math.min(Math.max(args.take, 1), 1000),
+        }),
+
+      /** Z9: how many rows `search`/`searchLatest` would see (moved-away sessions left out). */
+      countListed: (where?: Prisma.SessionWhereInput) =>
+        prisma.session.count({ where: scopedWhere(centerId, sessionInWindow({ ...where, ...NOT_MOVED_SESSION })) }),
+
       findById: (id: string) =>
         prisma.session.findFirst({ where: scopedWhere(centerId, sessionInWindow({ id })) }),
 

@@ -121,6 +121,9 @@ export default async function AssistantWorkspaceSessionPage({
   // W9 (D-W42 item 9): homework from this session, with `assessments.manage` here, as the teacher's own (D-W03).
   const canAddHomework =
     writable && scopeCan(scope, "assessments.manage", centerId) && session.classGroupId !== null && displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED";
+  // Z9 (D-Z09 item 4): an exam linked to this session, under the same grant — while its class is active (D-W02).
+  const canAddExam = canAddHomework && session.classGroup?.active === true;
+  const newBase = assessmentRoutes({ kind: "assistant", teacherId }).newBase;
   const tAssessments = await getTranslations("TeacherAssessments");
 
   return (
@@ -146,12 +149,19 @@ export default async function AssistantWorkspaceSessionPage({
       {writable ? null : <FormMessage tone="info">{tAssistant("archivedNote")}</FormMessage>}
       {!canCheckIn && !canPay ? <FormMessage tone="info">{tAssistant("readOnlyNote")}</FormMessage> : null}
       {canAddHomework ? (
-        <LinkButton
-          href={`${assessmentRoutes({ kind: "assistant", teacherId }).newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`}
-          className="w-full sm:w-fit"
-        >
-          {tAssessments("addHomework")}
-        </LinkButton>
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <LinkButton href={`${newBase}?type=HOMEWORK&session=${encodeURIComponent(session.id)}`} className="w-full sm:w-fit">
+            {tAssessments("addHomework")}
+          </LinkButton>
+          {canAddExam ? (
+            <LinkButton
+              href={`${newBase}?type=EXAM&class=${encodeURIComponent(session.classGroupId!)}&session=${encodeURIComponent(session.id)}`}
+              className="w-full sm:w-fit"
+            >
+              {tAssessments("addSessionExam")}
+            </LinkButton>
+          ) : null}
+        </div>
       ) : null}
       <DetailLayout
         main={

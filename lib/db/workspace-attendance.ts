@@ -586,7 +586,7 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       priceSnapshot: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
-      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME } },
+      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, active: true } },
       rescheduledFrom: { select: { date: true, startTime: true } },
     },
   });

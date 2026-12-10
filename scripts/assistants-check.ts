@@ -432,6 +432,25 @@ function staticChecks() {
   );
   const assessmentActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"));
   check("The assistant's assessment actions never read the posted centreId (the branch comes from the row)", !/\bcenterId\b/.test(assessmentActions));
+  // Z9 (D-Z09 item 4): an exam from a session, by the assistant — the class must be
+  // the teacher's own (findOwnClassForExam), the session one of that class's live
+  // sessions (findClassSessionForExam) and inside the assistant's floor.
+  const assistantNewAssessment = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/new/page.tsx"));
+  check(
+    "Z9: an assistant's exam-for-a-session is found as the teacher's class, then the class's live session, inside the assistant's floor (action and page)",
+    [assessmentActions, assistantNewAssessment].every(
+      (source) => /findOwnClassForExam\(/.test(source) && /findClassSessionForExam\(prisma, (candidate|entry)\.teacher, classGroup\.id/.test(source) &&
+        /withinAssistantFloor\((candidate|entry), linked\.date\)/.test(source),
+    ),
+  );
+  const assistantWorkspaceSession = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/workspaces/[id]/sessions/[sessionId]/page.tsx"));
+  const assistantClassPage = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/classes/[id]/page.tsx"));
+  check(
+    "Z9: the assistant's session entries (Add homework, Add exam for this session) show only under assessments.manage",
+    /const canAddExam = canAddHomework &&/.test(assistantWorkspaceSession) && /scopeCan\(scope, "assessments\.manage", centerId\)/.test(assistantWorkspaceSession) &&
+      /type=EXAM&class=.*&session=/.test(assistantWorkspaceSession) &&
+      /canManage && open && classGroup\.active/.test(assistantClassPage) && /type=EXAM&class=.*&session=/.test(assistantClassPage),
+  );
   const requestActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/requests/actions.ts"));
   check(
     "A session request takes its branch from the class; a class request's named branch is only matched among the granted branches",

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
 import {
+  findClassSessionForExam,
   findOwnClassForExam,
   findOwnSessionForHomework,
   homeworkDeadlineFor,
@@ -33,7 +34,8 @@ import { sessionDisplayName } from "@/lib/session-label";
  * - `?type=HOMEWORK&session=…` — from a session page: the session must be the
  *   teacher's own class session (D-W03); the deadline is pre-filled.
  * - `?type=EXAM&class=…` — from a class page or this step: the teacher's own
- *   active class.
+ *   active class. Z9 (D-Z09 item 2): `&session=…` from a session page links
+ *   the exam to one of that class's live sessions (D-W02: optional).
  * - `?type=EXAM` alone — first choose the class (every branch in view that
  *   grants `assessment.manage.own`).
  *
@@ -123,14 +125,29 @@ export default async function NewAssessmentPage({
     if (!hit) notFound();
     const branch = teacherAt(hit!.ctx.center.id);
     const label = sessionDisplayName(locale, { classGroup: hit!.found });
+    // Z9 (D-Z09 item 2): "Add exam for this session" — the class's own live session, else not found.
+    const linked = params.session
+      ? await findClassSessionForExam(prisma, branch.teacher, hit!.found.id, params.session)
+      : null;
+    if (params.session && !linked) notFound();
+    const zone = linked ? sessionZone(linked, branch.zone) : branch.zone;
     const readOnly = readOnlyNotice(branch);
     const place = placeName(branch);
     return (
       <div className="flex flex-col gap-6">
         <PageHeader
           title={t("builder.newExamTitle")}
-          description={place ? `${label} · ${place}` : label}
-          back={back}
+          description={[label, linked ? `${formatDate(linked.date, locale)} · ${formatTimeRange(linked.startTime, linked.endTime, locale)}` : null, place]
+            .filter(Boolean)
+            .join(" · ")}
+          back={
+            linked
+              ? {
+                  href: isPrivate(branch) ? ROUTES.teacherWorkspaceSession(branch.ctx.center.id, linked.id) : ROUTES.teacherSession(linked.id),
+                  label: t("builder.backToSession"),
+                }
+              : back
+          }
         />
         {readOnly ?? (
           <AssessmentBuilder
@@ -138,10 +155,11 @@ export default async function NewAssessmentPage({
             centerId={branch.ctx.center.id}
             type="EXAM"
             classGroupId={hit!.found.id}
-            zone={branch.zone}
+            sessionId={linked?.id}
+            zone={zone}
             nowMs={now.getTime()}
-            todayIso={dateKey(todayInTimezone(branch.zone, now))}
-            initial={newPayload("EXAM", null, branch.zone)}
+            todayIso={dateKey(todayInTimezone(zone, now))}
+            initial={newPayload("EXAM", null, zone)}
           />
         )}
       </div>

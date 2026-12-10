@@ -105,6 +105,10 @@ for (const role of ROLES) {
     );
     const names = items.map((item) => item.name).filter(Boolean);
     expect(names, "the sidebar lists exactly the role's items").toEqual(role.nav.map((key) => t(appLocale, `Nav.${key}`)));
+    // Z9 (D-Z09 item 3) old -> new: the teacher's "Profile" reads "Centers profile" / "ملف المراكز" (same route).
+    if (role.nav.includes("profile")) {
+      expect(names, "the teacher's profile item is Centers profile").toContain(appLocale === "ar" ? "ملف المراكز" : "Centers profile");
+    }
     // A badge, when present, is a number (Arabic-Indic digits in Arabic) or the capped "9+".
     const digits = appLocale === "ar" ? "[٠-٩]+" : "[0-9]+";
     const capped = t(appLocale, "Shell.pendingCapped", { max: appLocale === "ar" ? "٩" : "9" });

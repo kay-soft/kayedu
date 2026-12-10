@@ -7,6 +7,7 @@ import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import {
   createAssessment,
   deleteAssessment,
+  findClassSessionForExam,
   findOwnClassForExam,
   findOwnSessionForHomework,
   findTeacherAssessment,
@@ -106,7 +107,11 @@ export async function saveAssessmentAction(
   } else {
     const classGroup = classGroupId ? await findOwnClassForExam(prisma, teacher, classGroupId) : null;
     if (!classGroup) return { error: "notFound" };
-    target = { classGroupId: classGroup.id, sessionId: null };
+    // Z9 (D-Z09 item 2): "Add exam for this session" — the class's own live session, else not found.
+    const linked = sessionId ? await findClassSessionForExam(prisma, teacher, classGroup.id, sessionId) : null;
+    if (sessionId && !linked) return { error: "notFound" };
+    if (linked) zone = sessionZone(linked, branchZone);
+    target = { classGroupId: classGroup.id, sessionId: linked?.id ?? null };
   }
 
   const { draft, badFields } = draftFromPayload(payload.data, zone);
@@ -139,7 +144,7 @@ export async function saveAssessmentAction(
   const result =
     type === "HOMEWORK"
       ? await createAssessment(prisma, actor, teacher, { type, sessionId: target.sessionId!, draft })
-      : await createAssessment(prisma, actor, teacher, { type, classGroupId: target.classGroupId!, draft });
+      : await createAssessment(prisma, actor, teacher, { type, classGroupId: target.classGroupId!, sessionId: target.sessionId, draft });
   if (!result.ok) return refusal(result);
   // A publish that is refused after the create leaves the saved draft; its page says what is left.
   if (publishing) await publishAssessment(prisma, actor, teacher, result.id, new Date());

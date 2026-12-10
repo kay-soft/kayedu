@@ -737,7 +737,7 @@ A filter bar posts **every** control on every submit, and an untouched dropdown 
 Two rules follow, both enforced by `npm run check:filters` (`scripts/filters-check.ts`):
 
 1. **An optional enum filter tolerates `""`** — via `z.preprocess((v) => (v === "" ? undefined : v), …)` — while still rejecting a genuinely bogus value. Tolerating the empty string must not become tolerating anything.
-2. **The date filter is parsed independently of its siblings.** `/sessions` and `/teacher/sessions` parse `dateFilterSchema`/`teacherSessionDateSchema` alongside the full schema, so a rejected sibling filter degrades that one field instead of silently resetting the whole view. A filter the user can see they chose must not disappear because of a field they did not touch.
+2. **The date filter is parsed independently of its siblings.** `/sessions` parses `dateFilterSchema` alongside the full schema (*`/teacher/sessions` did the same with `teacherSessionDateSchema` until Z9; it now has tabs, `teacherSessionTabSchema`, where an unknown `?tab=` reads as Today*), so a rejected sibling filter degrades that one field instead of silently resetting the whole view. A filter the user can see they chose must not disappear because of a field they did not touch.
 
 The gate asserts every filter bar parses its own form's untouched submission — a filter bar that cannot parse its own default state is broken by construction.
 

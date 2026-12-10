@@ -1,27 +1,17 @@
-import { CalendarClock, CalendarSearch } from "lucide-react";
+import { CalendarSearch } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { TeacherSessionFilters } from "@/app/[locale]/(teacher)/teacher/sessions/session-filters";
 import {
   SessionRequestForm,
   type RequestBranchOption,
 } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
-import { searchOwnSessionStudentsTypeAheadAction } from "@/app/[locale]/(teacher)/teacher/sessions/actions";
 import { Pagination } from "@/components/center/pagination";
-import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { PageHeader } from "@/components/shared/page-header";
+import { QueueTabs } from "@/components/shared/queue-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
-import { StatCard } from "@/components/shared/stat-card";
+import { BranchFilter } from "@/components/teacher/branch-filter";
 import { RequestDialog } from "@/components/teacher/request-dialog";
-import { StatGrid } from "@/components/shared/stat-grid";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { scoped } from "@/lib/db/scoped";
@@ -36,20 +26,22 @@ import {
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { teacherPortalHistoryFloor, teacherSessionListWhere } from "@/lib/db/teacher-portal";
-import { clampRangeToVisibility } from "@/lib/db/visibility";
-import { formatDate, formatDay, formatNumber, formatTime, formatTimeRange } from "@/lib/format";
+import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { addDays, centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { addDays, centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { prisma } from "@/lib/db/client";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import {
-  teacherSessionDateSchema,
-  teacherSessionListFilterSchema,
+  TEACHER_SESSION_TABS,
+  TEACHER_UPCOMING_DAYS,
+  teacherSessionTabSchema,
+  type TeacherSessionTab,
 } from "@/lib/validation/teacher";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { cn } from "@/lib/utils";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -59,16 +51,25 @@ const STATUS_BADGE = {
   RESCHEDULED: "warning",
 } as const;
 
-const RANGE_SPAN_DAYS = { day: 0, week: 6, month: 29 } as const;
+/** The earliest date a session can have — Past's start when the history preference is "all" (U6). */
+const BEGINNING = new Date("2000-01-01T00:00:00.000Z");
 
 /**
- * The teacher's own session list (spec §4.2 item 2: "search by student, filter
- * by date/status/grade... future sessions list"). U7: across every branch in
- * view — All branches by default — as a **union of per-branch scoped reads**
- * (`scoped(ctx).sessions.search` per branch, merged and paged in memory),
- * never one query spanning branches. Each branch resolves its own "today"
- * (R7b) and its own history floor (U6); each row names its branch, and the
- * Branch filter (`?branch=`) narrows to one.
+ * The teacher's own session list (spec §4.2 item 2). Z9 (D-Z09 item 1): it
+ * opens on the teacher's sessions with **nothing to set** — three tabs in the
+ * URL (`?tab=`): **Today** (the default, a Live session highlighted), then
+ * **Upcoming** (tomorrow through the next 14 days), then **Past** (newest
+ * first, under the teacher's own U6 history preference — never a centre
+ * window). Each tab shows its count. The Branch filter stays (All branches by
+ * default); the old date, range, status, grade and student-search filters are
+ * gone from this page. Paged when long.
+ *
+ * U7: across every branch in view as a **union of per-branch scoped reads**
+ * (`scoped(ctx).sessions.*` per branch, merged and paged in memory), never one
+ * query spanning branches. Each branch resolves its own "today" (R7b) and its
+ * own history floor (U6); each row names its branch under All branches. Past
+ * reads each branch's newest `page × size` rows (`searchLatest`) and pages the
+ * merge, so a deep page never loads a whole history.
  */
 export default async function TeacherSessionsPage({
   searchParams,
@@ -77,19 +78,12 @@ export default async function TeacherSessionsPage({
 }) {
   const scope = await getTeacherScope();
   const rawParams = await searchParams;
-  const parsed = teacherSessionListFilterSchema.safeParse(rawParams);
-  // Same rule as the centre list: the date the teacher picked survives a
-  // rejected sibling filter rather than being reset alongside it.
-  const parsedDate = teacherSessionDateSchema.safeParse(rawParams);
-  const dates = parsedDate.success
-    ? parsedDate.data
-    : { range: "week" as const, date: null };
-  const filters = parsed.success
-    ? parsed.data
-    : { ...dates, gradeId: null, status: null, q: null };
+  const { tab } = teacherSessionTabSchema.parse(rawParams);
   const branches = branchesInView(scope, rawParams.branch);
   const withBranch = showsBranches(scope);
   const branchFilter = withBranch && branches.length === 1 ? branches[0].center.id : null;
+  const page = parsePageParam(rawParams.page);
+  const pageSize = DEFAULT_PAGE_SIZE;
 
   const t = await getTranslations("TeacherSessions");
   const tCommon = await getTranslations("Settings.common");
@@ -104,39 +98,39 @@ export default async function TeacherSessionsPage({
       // sessions list and reception desk use.
       const timeZone = centreTimeZone(ctx.settings);
       const today = todayInTimezone(timeZone, now);
-      const anchor = filters.date ? new Date(`${filters.date}T00:00:00.000Z`) : today;
-      const requestedTo = addDays(anchor, RANGE_SPAN_DAYS[filters.range]);
+      const yesterday = addDays(today, -1);
       // U6: the teacher's own history preference (0 = all history, the
-      // default) is the only limit here — never a centre window. A range
-      // wholly before the floor reads as empty (start after end).
-      const { start: from, end: to } = clampRangeToVisibility(
-        { start: anchor, end: requestedTo },
-        teacherPortalHistoryFloor(ctx, now),
-      );
-      // R2's lazy end-of-day close for this teacher's sessions in view.
-      // A write, so it covers the whole requested range, not the history view.
-      await closeEndedSessions(prisma, ctx.center.id, now, { from: anchor, to: requestedTo, teacherId: ctx.user.id });
+      // default) is Past's only limit — never a centre window. A floor after
+      // yesterday reads as empty (start after end).
+      const floor = teacherPortalHistoryFloor(ctx, now);
+      const ranges: Record<TeacherSessionTab, { from: Date; to: Date }> = {
+        today: { from: today, to: today },
+        upcoming: { from: addDays(today, 1), to: addDays(today, TEACHER_UPCOMING_DAYS) },
+        past: { from: floor && floor > BEGINNING ? floor : BEGINNING, to: yesterday },
+      };
+      const whereFor = (key: TeacherSessionTab) =>
+        teacherSessionListWhere({ teacherId: ctx.user.id, ...ranges[key] });
+
+      // R2's lazy end-of-day close for the Past rows about to be shown (a
+      // write, bounded to this teacher's ended days in view).
+      if (tab === "past") {
+        await closeEndedSessions(prisma, ctx.center.id, now, { ...ranges.past, teacherId: ctx.user.id });
+      }
 
       const db = scoped(ctx);
-      const [rows, grades] = await Promise.all([
-        db.sessions.search({
-          where: teacherSessionListWhere({
-            teacherId: ctx.user.id,
-            from,
-            to,
-            gradeId: filters.gradeId,
-            studentQuery: filters.q,
-          }),
-        }),
-        db.grades.list({ active: true }),
+      const [counts, rows] = await Promise.all([
+        Promise.all(TEACHER_SESSION_TABS.map((key) => db.sessions.countListed(whereFor(key)))),
+        tab === "past"
+          ? db.sessions.searchLatest({ where: whereFor("past"), take: page * pageSize })
+          : db.sessions.search({ where: whereFor(tab) }),
       ]);
       return {
+        counts: Object.fromEntries(TEACHER_SESSION_TABS.map((key, index) => [key, counts[index]])) as Record<TeacherSessionTab, number>,
         rows: rows.map((row) => ({
           row,
           branch: ctx.center,
           displayStatus: deriveSessionDisplayStatus(row, now, timeZone),
         })),
-        grades,
       };
     }),
   );
@@ -178,45 +172,26 @@ export default async function TeacherSessionsPage({
   ];
   const contact = others.length > 0 ? await requestContactFor(scope.user.id) : undefined;
 
-  const withStatus = perBranch
+  const counts = Object.fromEntries(
+    TEACHER_SESSION_TABS.map((key) => [key, perBranch.reduce((sum, entry) => sum + entry.counts[key], 0)]),
+  ) as Record<TeacherSessionTab, number>;
+  const direction = tab === "past" ? -1 : 1;
+  const merged = perBranch
     .flatMap((entry) => entry.rows)
     .sort(
       (a, b) =>
-        a.row.date.getTime() - b.row.date.getTime() ||
-        a.row.startTime.localeCompare(b.row.startTime) ||
+        direction * (a.row.date.getTime() - b.row.date.getTime()) ||
+        direction * a.row.startTime.localeCompare(b.row.startTime) ||
         a.branch.name.localeCompare(b.branch.name),
     );
-  const filtered = filters.status
-    ? withStatus.filter((entry) => entry.displayStatus === filters.status)
-    : withStatus;
-
-  const page = parsePageParam(rawParams.page);
-  const pageSize = DEFAULT_PAGE_SIZE;
-  const total = filtered.length;
-  const pageEntries = filtered.slice((page - 1) * pageSize, page * pageSize);
-
-  // Each branch's `scoped(ctx).grades.list()` resolves `.name` to that
-  // branch's own display-name override; a catalog grade id means the same
-  // grade everywhere (M13), so the union keeps one option per id.
-  const gradeOptions = [
-    ...new Map(
-      perBranch.flatMap((entry) => entry.grades).map((grade) => [grade.id, { value: grade.id, label: grade.name }]),
-    ).values(),
-  ];
-  // The date picker's "today" marker: the zone every branch in view shares,
-  // else the platform default — cosmetic; each query used its own day.
-  const todayIso = dateKey(todayInTimezone(commonTimeZone(branches.map((ctx) => centreTimeZone(ctx.settings))), now));
-  const upcomingCount = withStatus.filter(
-    (entry) => entry.displayStatus === "SCHEDULED" || entry.displayStatus === "LIVE",
-  ).length;
+  // Today and Upcoming are whole (a day, two weeks); Past is the merge of
+  // each branch's newest page × size rows, so its total is the counted one.
+  const total = tab === "past" ? counts.past : merged.length;
+  const pageEntries = merged.slice((page - 1) * pageSize, page * pageSize);
 
   const buildHref = (targetPage: number) => {
     const params = new URLSearchParams();
-    if (filters.range !== "week") params.set("range", filters.range);
-    if (filters.date) params.set("date", filters.date);
-    if (filters.gradeId) params.set("gradeId", filters.gradeId);
-    if (filters.status) params.set("status", filters.status);
-    if (filters.q) params.set("q", filters.q);
+    if (tab !== "today") params.set("tab", tab);
     if (branchFilter) params.set("branch", branchFilter);
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
@@ -228,7 +203,7 @@ export default async function TeacherSessionsPage({
       {/* Z3 (D-Z03 item 6): a request is occasional — a header button opens the form in a dialog. */}
       <PageHeader
         title={t("title")}
-        description={t("subtitle", { count: total })}
+        description={t(`tabs.description.${tab}`)}
         action={
           requestOptions.length > 0 ? (
             <RequestDialog
@@ -245,112 +220,77 @@ export default async function TeacherSessionsPage({
         }
       />
 
-      <StatGrid count={2}>
-        <StatCard
-          label={t("stats.inRange")}
-          value={formatNumber(total, locale)}
-          icon={<CalendarClock className="size-4" />}
+      <QueueTabs
+        tabs={TEACHER_SESSION_TABS.map((key) => ({ key, label: t(`tabs.${key}`), count: counts[key] }))}
+        active={tab}
+        basePath={ROUTES.teacherSessions}
+        label={t("tabs.label")}
+        selectLabel={t("tabs.selectLabel")}
+        allKey="today"
+        param="tab"
+        keep={{ branch: branchFilter }}
+      />
+
+      {withBranch ? (
+        <BranchFilter
+          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name }))}
+          value={branchFilter ?? ""}
         />
-        <StatCard
-          label={t("stats.upcoming")}
-          value={formatNumber(upcomingCount, locale)}
-          icon={<CalendarClock className="size-4" />}
-        />
-      </StatGrid>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("listTitle")}</CardTitle>
-          <CardDescription>{t("listDescription")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <TypeAheadSearch
-            value={filters.q ?? ""}
-            label={t("searchLabel")}
-            placeholder={t("searchPlaceholder")}
-            submitLabel={t("searchSubmit")}
-            keep={{
-              range: filters.range !== "week" ? filters.range : undefined,
-              date: filters.date ?? undefined,
-              gradeId: filters.gradeId ?? undefined,
-              status: filters.status ?? undefined,
-              branch: branchFilter ?? undefined,
-            }}
-            search={searchOwnSessionStudentsTypeAheadAction.bind(
-              null,
-              new URLSearchParams({
-                ...(filters.range !== "week" ? { range: filters.range } : {}),
-                ...(filters.date ? { date: filters.date } : {}),
-                ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
-                ...(filters.status ? { status: filters.status } : {}),
-                ...(branchFilter ? { branch: branchFilter } : {}),
-              }).toString(),
-            )}
-          />
-
-          <TeacherSessionFilters
-            range={filters.range}
-            date={filters.date ?? todayIso}
-            todayIso={todayIso}
-            gradeId={filters.gradeId ?? ""}
-            status={filters.status ?? ""}
-            q={filters.q ?? ""}
-            grades={gradeOptions}
-            allLabel={t("filters.all")}
-            branches={withBranch ? scope.inView.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })) : []}
-            branch={branchFilter ?? ""}
-          />
-
-          <ResultsRegion className="flex flex-col gap-4">
-            {pageEntries.length === 0 ? (
-              <EmptyState icon={<CalendarSearch />} tone="warning" title={t("empty")} description={t("emptyHint")} />
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {pageEntries.map(({ row, branch, displayStatus }) => (
-                  <li key={row.id}>
-                    <Link
-                      href={ROUTES.teacherSession(row.id)}
-                      className="flex flex-col gap-2 rounded-xl border border-border p-4 transition-ui hover:border-border-strong hover:shadow-card-hover sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
-                          <span className="min-w-0 truncate">{sessionDisplayName(locale, row)}</span>
-                          <SessionKindBadge kind={sessionKind(row)} />
+      <ResultsRegion className="flex flex-col gap-4">
+        {pageEntries.length === 0 ? (
+          <EmptyState icon={<CalendarSearch />} title={t(`tabs.empty.${tab}`)} description={t(`tabs.emptyHint.${tab}`)} />
+        ) : (
+          <ul className="flex flex-col gap-3">
+            {pageEntries.map(({ row, branch, displayStatus }) => {
+              const live = displayStatus === "LIVE";
+              return (
+                <li key={row.id}>
+                  <Link
+                    href={ROUTES.teacherSession(row.id)}
+                    className={cn(
+                      "flex min-h-11 flex-col gap-2 rounded-xl border p-4 transition-ui hover:shadow-card-hover focus-ring sm:flex-row sm:items-center sm:justify-between",
+                      // Z9: a Live session is highlighted (present = green, docs/04 semantic colours).
+                      live ? "border-success bg-success-bg" : "border-border bg-surface hover:border-border-strong",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
+                        <span className="min-w-0 truncate">{sessionDisplayName(locale, row)}</span>
+                        <SessionKindBadge kind={sessionKind(row)} />
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+                        {withBranch ? <span className="font-medium text-text-secondary">{branch.name}</span> : null}
+                        {tab === "today" ? null : <span>{formatDate(row.date, locale)}</span>}
+                        <span className="tabular-nums">{formatTimeRange(row.startTime, row.endTime, locale)}</span>
+                        <span>{row.room?.name ?? tCommon("none")}</span>
+                      </p>
+                      {/* U2 — a replacement says where it came from; the original is not listed. */}
+                      {row.rescheduledFrom ? (
+                        <p className="mt-1 text-xs text-text-secondary">
+                          {tSessions("movedFrom", {
+                            date: formatDay(row.rescheduledFrom.date, locale),
+                            time: formatTime(row.rescheduledFrom.startTime, locale),
+                          })}
                         </p>
-                        <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                          {withBranch ? <span className="font-medium text-text-secondary">{branch.name}</span> : null}
-                          <span>{formatDate(row.date, locale)}</span>
-                          <span>{formatTimeRange(row.startTime, row.endTime, locale)}</span>
-                          <span>{row.room?.name ?? tCommon("none")}</span>
-                        </p>
-                        {/* U2 — a replacement says where it came from; the original is not listed. */}
-                        {row.rescheduledFrom ? (
-                          <p className="mt-1 text-xs text-text-secondary">
-                            {tSessions("movedFrom", {
-                              date: formatDay(row.rescheduledFrom.date, locale),
-                              time: formatTime(row.rescheduledFrom.startTime, locale),
-                            })}
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-3">
-                        <span className="text-xs text-text-muted">
-                          {t("columns.marked", { count: row._count.attendees })}
-                        </span>
-                        <Badge variant={STATUS_BADGE[displayStatus]}>
-                          {tStatus(displayStatus)}
-                        </Badge>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-3">
+                      <span className="text-xs text-text-muted">
+                        {t("columns.marked", { count: row._count.attendees })}
+                      </span>
+                      <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-            <Pagination page={page} pageSize={pageSize} total={total} buildHref={buildHref} />
-          </ResultsRegion>
-        </CardContent>
-      </Card>
+        <Pagination page={page} pageSize={pageSize} total={total} buildHref={buildHref} />
+      </ResultsRegion>
     </div>
   );
 }

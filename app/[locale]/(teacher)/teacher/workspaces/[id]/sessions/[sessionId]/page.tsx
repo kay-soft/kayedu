@@ -218,7 +218,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
               ctx={ctx}
               kind="session"
               sessionId={session.id}
-              hasClass={session.classGroupId !== null}
+              classGroupId={session.classGroupId}
               canCreate={writable && displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED"}
             />
           </>

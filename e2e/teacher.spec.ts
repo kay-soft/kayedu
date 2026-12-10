@@ -54,13 +54,35 @@ test("one centre: every teacher page renders; a session opens with its note card
   // The seed's pending reschedule request (Y10) is listed, with Withdraw.
   await expect(page.getByText(msg("ScheduleRequests.type.RESCHEDULE_SESSION"), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: msg("ScheduleRequests.withdraw.label") }).first()).toBeVisible();
-  await page.goto(`/${appLocale}/teacher/sessions?range=month`);
-  const firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
+  // Z9 (D-Z09 item 1) old -> new: Sessions has no search and no date / range /
+  // status / grade filter; it opens on Today, then Upcoming, then Past (tabs with
+  // counts; below sm a "Show" select).
+  await page.goto(`/${appLocale}/teacher/sessions`);
+  await expectHealthy(page, appLocale);
+  for (const key of ["today", "upcoming", "past"]) {
+    await expect(
+      page
+        .getByRole("link", { name: new RegExp(`^${escapeRegExp(msg(`TeacherSessions.tabs.${key}`))}`) })
+        .or(page.getByRole("combobox").filter({ hasText: msg(`TeacherSessions.tabs.${key}`) }))
+        .first(),
+    ).toBeAttached();
+  }
+  await expect(page.locator("main").getByRole("searchbox")).toHaveCount(0);
+  await expect(page.locator('main input[name="date"], main select[name="status"], main select[name="gradeId"]')).toHaveCount(0);
+  // The first session in Today, else Upcoming, else Past.
+  let firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
+  for (const tab of ["upcoming", "past"]) {
+    if (await firstSession.count()) break;
+    await page.goto(`/${appLocale}/teacher/sessions?tab=${tab}`);
+    firstSession = page.locator('main a[href*="/teacher/sessions/"]').first();
+  }
   if (await firstSession.count()) {
     await firstSession.click();
     await expect(page).toHaveURL(/\/teacher\/sessions\/[0-9a-f-]{36}$/);
     await expectHealthy(page, appLocale);
     await expect(page.getByText(msg("TeacherSessions.description.title"), { exact: true })).toBeVisible();
+    // Z9 (D-Z09 item 2): the session's exams and homework card (TEACHER baseline grants assessment.manage.own).
+    await expect(page.getByText(msg("TeacherAssessments.sessionSection.title"), { exact: true })).toBeVisible();
     // The hint states this branch's real deadline setting (SYS copy fix).
     await expect(
       page.getByText(msg("TeacherSessions.description.hintNoDeadline")).or(page.getByText(/after the start of the session's day|بعد بداية يوم الحصة/)),

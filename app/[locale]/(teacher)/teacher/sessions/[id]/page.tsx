@@ -312,7 +312,7 @@ export default async function TeacherSessionDetailPage({
             ctx={ctx}
             kind="session"
             sessionId={session.id}
-            hasClass={session.classGroupId !== null}
+            classGroupId={session.classGroupId}
             canCreate={displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED"}
           />
         </div>

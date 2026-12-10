@@ -193,7 +193,7 @@
     "watch": "Watch",
     "settings": "Settings",
     "calendar": "Calendar",
-    "profile": "Profile",
+    "profile": "Centers profile",
     "assistants": "Assistants",
     "home": "Home",
     "requests": "Requests",
@@ -2894,32 +2894,11 @@
   },
   "TeacherSessions": {
     "title": "My sessions",
-    "subtitle": "{count} sessions in this view.",
     "detailSubtitle": "{grade} · {date}",
     "printAction": "Print",
     "backToList": "All sessions",
-    "listTitle": "Sessions",
-    "listDescription": "Every session you teach at this branch in the selected range.",
-    "empty": "No sessions match these filters.",
-    "searchLabel": "Search by student",
-    "searchPlaceholder": "Name or student code",
-    "searchSubmit": "Search",
-    "stats": {
-      "inRange": "In range",
-      "upcoming": "Upcoming"
-    },
     "columns": {
       "marked": "{count, plural, one {# marked} other {# marked}}"
-    },
-    "filters": {
-      "date": "Date",
-      "range": "Range",
-      "rangeDay": "Day",
-      "rangeWeek": "Next 7 days",
-      "rangeMonth": "Next 30 days",
-      "status": "Status",
-      "grade": "Grade",
-      "all": "All"
     },
     "request": {
       "button": "Request a session",
@@ -2949,7 +2928,7 @@
       "title": "Session note",
       "hintDeadline": "Visible to this branch's staff. You can edit it until {hours, plural, one {# hour} other {# hours}} after the start of the session's day.",
       "hintNoDeadline": "Visible to this branch's staff. This branch lets you edit it at any time.",
-      "label": "Description",
+      "label": "Note",
       "placeholder": "What was covered, homework assigned, anything worth noting",
       "save": "Save note",
       "saved": "Saved."
@@ -2985,14 +2964,35 @@
       "notTrusted": "This branch has not marked you as a trusted teacher, so you cannot request a new class or session here.",
       "branchPaused": "The branch is paused on that date. Choose another date."
     },
-    "emptyHint": "No session matches these filters. Widen the date range, or clear a filter.",
-    "zeroHint": "No activity in this range"
+    "tabs": {
+      "label": "Sessions",
+      "selectLabel": "Show",
+      "today": "Today",
+      "upcoming": "Upcoming",
+      "past": "Past",
+      "description": {
+        "today": "Your sessions today. A live session is highlighted.",
+        "upcoming": "Your sessions in the next 14 days.",
+        "past": "Your past sessions, newest first, as far back as your history setting allows."
+      },
+      "empty": {
+        "today": "No sessions today",
+        "upcoming": "No sessions in the next 14 days",
+        "past": "No past sessions"
+      },
+      "emptyHint": {
+        "today": "Upcoming shows what's next.",
+        "upcoming": "New sessions appear here once the branch schedules them.",
+        "past": "Your history setting on Centers profile decides how far back this goes."
+      }
+    }
   },
   "TeacherAssessments": {
     "title": "Exams & homework",
     "subtitle": "Build exams and homework, preview them and publish when they're ready. Students can't see a draft.",
     "newExam": "New exam",
     "addHomework": "Add homework",
+    "addSessionExam": "Add exam for this session",
     "empty": "No exams or homework yet",
     "emptyHint": "Start an exam here or from a class page, or add homework from a session.",
     "emptyFiltered": "Nothing matches these filters",
@@ -3024,9 +3024,9 @@
       "empty": "No exams or homework for this class yet."
     },
     "sessionSection": {
-      "title": "Homework",
-      "empty": "No homework for this session yet.",
-      "oneOff": "A one-time session has no enrolled students, so it can't have homework."
+      "title": "Exams and homework",
+      "empty": "No exams or homework for this session yet.",
+      "oneOff": "A one-time session has no enrolled students, so it can't have exams or homework."
     },
     "pickClass": {
       "title": "New exam",
@@ -5871,6 +5871,7 @@
         "sessionsHint": "The teacher's sessions of this class, as far back as the branch allows.",
         "noSessions": "No sessions in this period.",
         "addHomework": "Add homework",
+        "addSessionExam": "Add exam for this session",
         "schedule": "Weekly schedule",
         "period": "Period",
         "rosterTitle": "Students",

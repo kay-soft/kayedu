@@ -593,6 +593,35 @@ async function checkWhoCan(ids: {
   const hwCross = await createAssessment(prisma, { userId: ids.teacherB.userId }, asB, { type: "HOMEWORK", sessionId: own.id, draft: homeworkDraft(deadline) });
   check("A teacher at another branch cannot set homework on this branch's session", !hwCross.ok && hwCross.error === "notFound");
 
+  // Z9 (D-Z09 item 2): "Add exam for this session" — an exam stays the class's
+  // (D-W02), linked to one of that class's live sessions; the ownership rules
+  // are the exam's, unchanged.
+  const examForSession = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: own.id, draft: examDraft() });
+  const examForSessionRow = examForSession.ok ? await prisma.assessment.findUniqueOrThrow({ where: { id: examForSession.id } }) : null;
+  check(
+    "Z9: the class's teacher links an exam to one of the class's sessions (class kept, session stored, still an EXAM draft)",
+    examForSessionRow !== null && examForSessionRow.type === "EXAM" && examForSessionRow.classGroupId === classA.id &&
+      examForSessionRow.sessionId === own.id && examForSessionRow.status === "DRAFT",
+  );
+  const coverExam = await createAssessment(prisma, { userId: ids.teacherA2.userId }, asA2, { type: "EXAM", classGroupId: classA.id, sessionId: covered.id, draft: examDraft() });
+  check("Z9: a teacher covering one session cannot set an exam on it (the class is not theirs)", !coverExam.ok && coverExam.error === "notFound");
+  const otherClass = await makeClass(centerA, ids.teacherA.userId);
+  const otherClassSession = await makeSession(centerA, otherClass.id, ids.teacherA.userId, 9, "15:00");
+  const examWrongClass = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: otherClassSession.id, draft: examDraft() });
+  check("Z9: an exam cannot be linked to another class's session (even the same teacher's)", !examWrongClass.ok && examWrongClass.error === "notFound");
+  const examCancelled = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: cancelled.id, draft: examDraft() });
+  const examMoved = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: movedAway.id, draft: examDraft() });
+  check("Z9: an exam is not linked to a cancelled or moved-away session", !examCancelled.ok && !examMoved.ok);
+  const examCross = await createAssessment(prisma, { userId: ids.teacherB.userId }, asB, { type: "EXAM", classGroupId: classA.id, sessionId: own.id, draft: examDraft() });
+  check("Z9: a teacher at another branch cannot link an exam to this branch's session", !examCross.ok && examCross.error === "notFound");
+  const examAudit = examForSession.ok
+    ? await prisma.auditLog.findFirst({ where: { centerId: centerA, action: "assessment.create", entityId: examForSession.id } })
+    : null;
+  check(
+    "Z9: the linked exam's assessment.create audit row names the session (ids only)",
+    examAudit !== null && (examAudit.after as { sessionId?: string } | null)?.sessionId === own.id,
+  );
+
   // After creation: the owning membership is the authority.
   if (!exam.ok) return null;
   check("The owner reads their draft", (await findTeacherAssessment(prisma, asA, exam.id)) !== null);

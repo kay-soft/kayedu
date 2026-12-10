@@ -776,7 +776,7 @@ Every Critical and High was re-confirmed by the lead with `file:line` evidence.
 ### U9 — Only teachers have photos; a class can have a cover (delivered)
 **Context:** decided with Kamal on 31 Oct. F8's personal profile photo never had a storage destination and nobody needed it; what students actually look for is *who teaches the class*. So personal photos go, and the teacher's photo and a class cover appear on the class cards.
 1. **Personal photos removed.** The Account → Profile photo section, `updateProfilePhotoAction` / `removeProfilePhotoAction`, `MEDIA_AVATARS_DISPLAY`, `profilePhotoForDisplay` and the `photoSrc` plumbing through `ShellUser`/`UserMenu`/`UserAvatar` are gone; everyone keeps the initials avatar. `User.avatarUrl` stays, unused, deprecated (backlog entry 35). Student ID-card photos are unchanged.
-2. **Teacher photo, per branch.** `Membership.photoKey`; `lib/db/media-writes.ts`; the teacher's new **Profile** page (`/teacher/profile`, nav item *Profile*) with *Use this photo at all my branches*; the centre teacher page's *Photo* card (`teacher.manage`). Audited `teacher.photo.update` / `teacher.photo.remove`.
+2. **Teacher photo, per branch.** `Membership.photoKey`; `lib/db/media-writes.ts`; the teacher's new **Profile** page (`/teacher/profile`, nav item *Profile* — *Centers profile* since Z9, D-Z09) with *Use this photo at all my branches*; the centre teacher page's *Photo* card (`teacher.manage`). Audited `teacher.photo.update` / `teacher.photo.remove`.
 3. **Class cover.** `ClassGroup.coverKey`; the centre class page's *Cover image* card (`class.manage`) and the teacher's own classes on their Profile page. Audited `classGroup.cover.update` / `.remove`.
 4. **Display.** `ClassCard` / `ClassDetail` take `imageUrl` (cover → teacher photo → the generated look); the public teacher page shows the teacher's photo. `/api/teacher-photos/[centerId]/[teacherUserId]` and `/api/class-images/[centerId]/[classId]` (the `/api/logos` pattern; guests only for listed branches, listed classes).
 5. **Uploads.** `ImageUploadForm`; `MEDIA_UPLOADS_ENABLED` off → *Coming soon* on every image control **including the Branding logo form**, nothing stored. Buckets reused (`avatars` for teacher photos, `logos` for covers) — no bucket SQL.
@@ -1267,6 +1267,13 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npx prisma validate`. Edited, not run: `check:workspaces` (section 19), `check:workbooks` (section 13), `check:design` (the new print page's exemption and credit), `seed:verify`; e2e `workspaces.spec` (the Z8 journey).
 
 **Done when:** a premium teacher sells a workbook and a code in a private session, keeps 100%, and sees it on Earnings; nothing shows at any branch (`docs/batch-Z-log.md` Z8 lists the manual checks).
+
+#### Z9 — The teacher's Sessions page; a note, an exam or homework from a session (delivered 10 Dec 2026)
+**Built:** no migration. `/teacher/sessions` opens on **Today** (Live highlighted), **Upcoming** (14 days) and **Past** (newest first, U6) — `QueueTabs` on `?tab=` (`teacherSessionTabSchema`, `TEACHER_SESSION_TABS`, `TEACHER_UPCOMING_DAYS` in `lib/validation/teacher.ts`), the Branch filter, paging; the search and the date / range / status / grade filters removed (`session-filters.tsx` and the two filter schemas deleted). `scoped(ctx).sessions.searchLatest` / `countListed` serve Past and the tab counts per branch. The session page's card is **Exams and homework**, with **Add exam for this session** (`?type=EXAM&class=…&session=…`) beside Add homework; `findClassSessionForExam` (`lib/db/assessments.ts`) is the one rule for the linked session — in `createAssessment`, both save actions and both new-assessment pages. Assistants get the exam entry under `assessments.manage` (workspace session page, class page rows). The teacher nav's Profile reads **Centers profile** (D-Z09; OD-19 registered for the assistant's note).
+
+**Gates:** `npx tsc --noEmit`, `npx eslint .`. Edited, not run: `check:teacher-portal` (the Z9 static section), `check:assessments` (the session-linked exam), `check:assistants` (two static assertions), `check:filters` (the tab schema), `check:design` (the deleted filter file); e2e `teacher.spec`, `navigation.spec`.
+
+**Done when:** Sessions shows today's and upcoming sessions with no filter to set; an exam and homework can be added from a session; the nav says "Centers profile".
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

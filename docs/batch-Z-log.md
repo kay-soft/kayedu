@@ -15,6 +15,7 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 | Z7 | Access codes for a teacher's online sessions, sold one code per copy | done (tsc + eslint + prisma validate; `check:workbooks` on staging — the new codes section 38/38; one existing static assertion failed because the code it reads had moved into a shared view, the page restored and the expression verified offline; other gates and specs edited, not run) | `20261209180000_z7_access_codes` |
 | Z8 | Workbooks and codes in a premium teacher's workspace | done (tsc + eslint + prisma validate; gates and specs edited, not run) | `20261209200000_z8_workspace_workbooks` |
 | CP-A | Checkpoint: the gates and e2e specs Z3–Z8 edited | stopped — staging's pooler kept dropping connections (10 Dec, 01:30–10:40 Cairo). 12 of 20 gates green; 5 fixes (design ×3, security ×2, enrollment ×1 — no assertion about money, permissions, isolation, reveal or audit changed); 1 real failure open (`check:reception` N+1, diagnostic added); 6 gates never completed (connectivity); e2e not started | — |
+| Z9 | The teacher's Sessions page; a note, an exam or homework from a session | done (tsc + eslint; gates and specs edited, not run; OD-19 registered — the assistant's note) | — |
 
 ## Log template (append one section per prompt)
 
@@ -388,3 +389,41 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 - For review:
   - The PageHeader check now follows one import into a shared view. That is the same trust it already gives a layout: a view must render `<PageHeader`, but the check does not prove the header comes first.
   - Ending the orphaned staging backend was the only action outside a gate's own writes; it ended one idle transaction belonging to this run's own killed gate.
+
+## Z9 — The teacher's Sessions page; a note, an exam or homework from a session
+- Status: done. No STOP condition: the exam-from-a-session uses the existing exam ownership rule (the teacher's own active class, `findOwnClassForExam`) plus a stricter session rule, both inside the writer's transaction; every read stays per-branch `scoped(ctx)`; nothing is deleted. One part of decision 4 (the assistant's note) is **not built**: no assistant grant covers it, and inventing one is a permission change neither the prompt nor the docs settle — registered as **OD-19**, everything else finished.
+- Testing items: none named.
+- What changed:
+  - **Sessions** opens on **Today** (a Live session highlighted green), then **Upcoming** (the next 14 days), then **Past** (newest first, as far back as the teacher's history setting) — tabs with counts, paged at 25. The Branch filter stays under All branches. The student search, date, range, status and grade filters and the two stat cards are gone.
+  - The **session page**: the note card is **Session note** (field "Note"; same deadline rule, still seen by the branch's staff). The card under it is **Exams and homework**: the session's exams and homework with their state, **Add homework** and the new **Add exam for this session** (the builder with the class and the session preselected; the builder's header names the session's date and time, and Back returns to the session).
+  - The same card on a **workspace** session page.
+  - **Assistants** with *Manage exams & homework* get **Add exam for this session** beside Add homework on a workspace session and on each session row of the class page.
+  - The nav item **Profile** reads **Centers profile** / **ملف المراكز**.
+- Decisions taken (D-Z09): 1–4 as the prompt set them, and (a) Upcoming excludes today; (b) Today's rows show no date; (c) the stat cards are dropped (the tabs carry the counts); (d) an unknown `?tab=` reads as Today; (e) the writer now refuses an exam linked to a cancelled or moved-away session (it already required one of the class's own sessions) — `findClassSessionForExam`, the one rule for the writer, both actions and both new-pages; (f) the exam entry shows only for the teacher's own active class (a per-session cover sets homework only); (g) Past's lazy end-of-day close runs only when Past is shown; (h) no note on the workspace session page (no staff to read it, no deadline); (i) the note's visibility is unchanged — "shown to the students as today": today students do not see it; (j) the assistant's note → OD-19; (k) the unused student type-ahead action stays (see For review).
+- Migration: none
+- Seed: none
+- Checks run: `npx tsc --noEmit` → clean; `npx eslint .` → clean. The new static regexes of check:teacher-portal and check:assistants were evaluated offline with node against the real files → all true. Edited, not run: `check:teacher-portal`, `check:assessments`, `check:assistants`, `check:filters`, `check:design`; e2e `teacher.spec`, `navigation.spec`.
+- Assertions changed:
+  - `scripts/filters-check.ts`: "Teacher sessions: a date with grade/status/search on All" → "Teacher sessions: the Upcoming tab"; "a bogus status is rejected" → "no tab, or an unknown one, reads as Today" (the filters are removed — allowed OLD → NEW).
+  - `scripts/design-check.ts`: `<TeacherSessionFilters` removed from the URL-state controls (the component is deleted); the UrlFilterForm list reads `components/teacher/branch-filter.tsx` instead of the deleted `session-filters.tsx` (a UI this prompt removes).
+  - `e2e/teacher.spec.ts`: `/teacher/sessions?range=month` → the bare page with the three tabs, no search box and no date/status/grade control; the first session is taken from Today, else Upcoming, else Past; + the session page shows the Exams and homework card (allowed OLD → NEW).
+  - `e2e/navigation.spec.ts`: + the teacher's profile item reads Centers profile / ملف المراكز (labels already come from `Nav.*`; `EXPECTED_TEACHER_NAV` holds keys, unchanged).
+  - New only: `check:teacher-portal` (a Z9 static section, 7 assertions), `check:assessments` (6 assertions on the session-linked exam: stored with class and session; cover teacher refused; another class's session refused; cancelled / moved refused; cross-branch refused; the audit row names the session), `check:assistants` (2 static assertions).
+  - No assertion about money, permissions, tenant isolation, reveal rules or audit content was changed.
+- Docs changed: 00 (§4.2 items 2 and 7, D-Z09, OD-19 in §2.2 — the prompt's "item 9" is Settlements; the nav label went to item 7, where the teacher nav's labels are recorded), 02 (§ filters rule 2), 03 (Z9 entry; the U9 Profile nav note), 04 (§11.55; the single-date filter note), 06 (Sessions list and session page), dev-accounts (the nav label).
+- Manual checks (EN + AR, 375px + 1280px):
+  1. As `teacher.downtown@…`: Sessions opens on **Today** with no filter; a session in progress has a green row and a Live badge. At 375px the tabs are a "Show" select; at 1280px pills with counts.
+  2. **Upcoming** lists tomorrow through 14 days ahead, oldest first; **Past** newest first, paged when long. Set Account → Teacher portal history to 30 days: Past stops at 30 days.
+  3. As `teacher.shared@…` (two branches): each row names its branch; the Branch filter narrows to one and keeps the tab; switching tabs keeps the branch.
+  4. Open a class session: **Session note** saves within the branch's deadline (and says when it has passed). The **Exams and homework** card shows **Add homework** and **Add exam for this session**; the exam opens the builder titled New exam with the class, date and time, Back returns to the session; save a draft → it is listed on the session with Draft.
+  5. A one-time session: the card's reason line, no buttons. A session the teacher only covers (another teacher's class): Add homework only.
+  6. A cancelled or moved session: no buttons.
+  7. Premium teacher (`teacher.premium@…`) → Workspaces → Premium Physics → a class session: the same card and both buttons.
+  8. As `assistant.premium@…`: a workspace session shows Add homework and Add exam for this session (both full width at 375px); a branch class page's session rows show both; as an assistant without Manage exams & homework, neither.
+  9. The sidebar reads **Centers profile** (en) / **ملف المراكز** (ar), and opens the same page.
+  10. Arabic: tabs اليوم / القادمة / السابقة, Arabic-Indic counts, rows mirrored.
+- For review:
+  - **OD-19** (the assistant's session note) — decide the grant; until then assistants get the exam / homework entries only.
+  - `searchOwnSessionStudentsTypeAheadAction` (`app/[locale]/(teacher)/teacher/sessions/actions.ts`) is now unused; SEC-52 (`check:security`) names it, and this prompt may not edit that assertion. Delete both together once approved.
+  - The writer's new refusal (an exam linked to a cancelled or moved-away session) is stricter than W2's; no existing assertion relied on the looser rule.
+  - Past reads each branch's newest `page × 25` rows (capped at 1000 per branch), so pages past 40 at one branch with over 1,000 past sessions would come up short; the count is exact.

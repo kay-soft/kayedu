@@ -887,7 +887,7 @@ const URL_STATE_CONTROLS = [
   "<FilterBar",
   "<ClassFilters",
   "<SessionFilters",
-  "<TeacherSessionFilters",
+  // Z9 (D-Z09 item 1): the teacher's TeacherSessionFilters is gone — Today / Upcoming / Past tabs (QueueTabs) and the Branch filter.
   // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
   "<StudentFilters",
   "<TeacherFilters",
@@ -970,7 +970,7 @@ function checkSoftUrlState() {
   );
   for (const file of [
     "app/[locale]/(center)/classes/class-filters.tsx",
-    "app/[locale]/(teacher)/teacher/sessions/session-filters.tsx",
+    "components/teacher/branch-filter.tsx",
     "app/[locale]/(student)/student/discover/discover-filters.tsx",
     "app/[locale]/(student)/student/schedule/schedule-date-filter.tsx",
     "app/[locale]/(parent)/parent/parent-date-filter.tsx",
