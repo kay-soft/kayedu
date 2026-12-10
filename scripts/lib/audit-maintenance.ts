@@ -2,8 +2,10 @@
  * Test cleanup for `AuditLog`, which is append-only since SEC-2b (SEC-60): a
  * trigger refuses every DELETE unless the transaction opts in with
  * `kayedu.audit_maintenance = 'on'` (transaction-local). Only the gate
- * scripts' own throwaway fixtures are ever deleted through here — nothing in
- * the app deletes an audit row, and the shared dev data is never touched.
+ * scripts' own throwaway fixtures are ever deleted through here, and the
+ * shared dev data is never touched. The one app-side user of the same path is
+ * the retention prune (Z10, D-Z10 — `lib/db/audit-prune.ts`), which deletes
+ * only rows past their tier (lib/audit-retention.ts).
  */
 import type { Prisma, PrismaClient } from "@prisma/client";
 

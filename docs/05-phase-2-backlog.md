@@ -342,7 +342,7 @@
 
 **Why deferred.** It deletes minors' records and money history, so what may be erased, after how long, and with what export first is exactly the retention question **OD-2** (legal review for minors' data, D-20's retention half) is open on. Building an eraser before that answer would either erase what the law requires us to keep or keep what it requires us to erase. A soft delete is reversible and harmless meanwhile.
 
-**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows.
+**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
 
 ---
 

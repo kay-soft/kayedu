@@ -86,6 +86,8 @@ import { productionTargetReason } from "../prisma/seed-data/production-refs.ts";
 import { auditRls, rlsProblems } from "./lib/rls-audit.ts";
 import { loadAuditFeed, loadUnpaidCheckIns } from "../lib/db/audit-feed.ts";
 import { AuditPayloadError, FORBIDDEN_AUDIT_KEYS, forbiddenAuditKey, writeAuditRow } from "../lib/db/audit-row.ts";
+import { auditPruneDue, pruneAuditLog } from "../lib/db/audit-prune.ts";
+import { auditRetentionTier } from "../lib/audit-retention.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { changeAttendanceStatus, createAttendance, recheckInAttendee, SessionClosedError } from "../lib/db/attendance.ts";
@@ -2265,11 +2267,57 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const inTx = (body: string) => /writeAuditLog\(\s*\{[\s\S]*?\},\s*tx,\s*\)|writePaymentRecordAudit\(tx,/.test(body);
     return [
       ["UPDATE of an audit row is refused", updateRefused],
-      ["DELETE of an audit row is refused outside a maintenance transaction", deleteRefused],
+      // Z10 OLD -> NEW (label only): "…outside a maintenance transaction" → "…outside test maintenance and the retention prune".
+      ["DELETE of an audit row is refused outside test maintenance and the retention prune (both the opted-in maintenance transaction)", deleteRefused],
       ["an audit failure rolls the payment back with it", rolledBack],
       ["record/void/refund write their audit row on the money transaction", ["recordPaymentAction", "voidPaymentAction", "refundPaymentAction"].every((name) => inTx(exportedBody("app/[locale]/(center)/sessions/actions.ts", name))) && /writePaymentRecordAudit\(tx,/.test(sessions)],
       ["the reception check-in payment too", /writePaymentRecordAudit\(tx,/.test(reception)],
       ["every settlement transition too", ["createSessionSettlementAction", "createPeriodSettlementAction", "approveSettlementAction", "paySettlementAction", "cancelSettlementAction"].every((name) => inTx(exportedBody("app/[locale]/(center)/settlements/actions.ts", name))) && settlements.length > 0],
+    ];
+  });
+
+  // Z10 (D-Z10 items 2–3): the retention prune deletes only 30-day-tier rows
+  // older than 30 days and 5-year-tier rows older than 5 years — through the
+  // same maintenance transaction, scoped to this gate's fixture centre.
+  await assertSec("Z10", "the audit retention prune deletes only rows past their tier", async () => {
+    const at = (ms: number) => new Date(now.getTime() - ms);
+    const DAY = 24 * 60 * 60 * 1000;
+    const row = (action: string, createdAt: Date) =>
+      prisma.auditLog.create({ data: { centerId, actorUserId: managerA.id, action, entityType: "Center", entityId: centerId, createdAt } });
+    const fiveYearsAgo = new Date(now);
+    fiveYearsAgo.setUTCFullYear(fiveYearsAgo.getUTCFullYear() - 5);
+    const routineOld = await row("room.update", at(40 * DAY));
+    const routineRecent = await row("room.update", at(10 * DAY));
+    const keptForty = await row("payment.void", at(40 * DAY));
+    const correctionForty = await row("attendance.correct", at(40 * DAY));
+    const unlistedForty = await row("seccheck.unlisted", at(40 * DAY));
+    const keptAncient = await row("payment.void", new Date(fiveYearsAgo.getTime() - 2 * DAY));
+    const keptAlmost = await row("payment.void", new Date(fiveYearsAgo.getTime() + 2 * DAY));
+    const counts = await pruneAuditLog(prisma, { now, scope: { centerId } });
+    const alive = async (id: string) => (await prisma.auditLog.count({ where: { id } })) === 1;
+    let stillRefused = false;
+    try {
+      await prisma.auditLog.delete({ where: { id: routineRecent.id } });
+    } catch {
+      stillRefused = true;
+    }
+    const hour = 60 * 60 * 1000;
+    return [
+      ["a 30-day-tier row (room.update) of 40 days is deleted", !(await alive(routineOld.id))],
+      ["a 30-day-tier row of 10 days is kept", await alive(routineRecent.id)],
+      ["a 5-year row (payment.void) of 40 days is kept", await alive(keptForty.id)],
+      ["an attendance correction of 40 days is kept", await alive(correctionForty.id)],
+      ["an action on neither list, 40 days old, is kept (5 years by default)", await alive(unlistedForty.id)],
+      ["a 5-year row just past 5 years is deleted", !(await alive(keptAncient.id))],
+      ["a 5-year row just short of 5 years is kept", await alive(keptAlmost.id)],
+      ["the counts are per tier (1 routine, 1 kept 5 years), and the run finished", counts.thirtyDay === 1 && counts.fiveYear === 1 && counts.complete],
+      ["a support-mode row is kept 5 years whatever its action", auditRetentionTier("room.update", "PLATFORM_SUPPORT") === "FIVE_YEARS"],
+      ["a plain DELETE is still refused after a prune (the trigger is unchanged)", stillRefused],
+      ["due: never pruned", auditPruneDue({ lastStartedAt: null, lastFinishedAt: null }, now)],
+      ["not due: finished 23 hours ago", !auditPruneDue({ lastStartedAt: at(23 * hour), lastFinishedAt: at(23 * hour) }, now)],
+      ["due: finished 25 hours ago", auditPruneDue({ lastStartedAt: at(25 * hour), lastFinishedAt: at(25 * hour) }, now)],
+      ["not due: another run started 5 minutes ago (its lease)", !auditPruneDue({ lastStartedAt: at(5 * 60 * 1000), lastFinishedAt: at(25 * hour) }, now)],
+      ["due again: a run started 20 minutes ago never finished", auditPruneDue({ lastStartedAt: at(20 * 60 * 1000), lastFinishedAt: at(25 * hour) }, now)],
     ];
   });
 

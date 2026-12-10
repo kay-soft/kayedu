@@ -57,6 +57,7 @@
     "check:account": "node scripts/account-check.ts",
     "check:gate-fixtures": "node scripts/gate-fixtures-check.ts",
     "check:public": "node scripts/public-check.ts",
+    "check:audit-retention": "node scripts/audit-retention-check.ts",
     "check:security": "node scripts/with-env.ts scripts/security-check.ts",
     "check:cloudinary": "node scripts/with-env.ts scripts/cloudinary-check.ts",
     "media:to-cloudinary": "node scripts/with-env.ts scripts/media-to-cloudinary.ts",

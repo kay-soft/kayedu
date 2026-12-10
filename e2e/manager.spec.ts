@@ -6,7 +6,7 @@ import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
-import { t } from "./support/i18n";
+import { t, tPattern } from "./support/i18n";
 import { choose, dayFromToday, escapeRegExp, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
@@ -52,6 +52,50 @@ test("approvals, settlements, analytics, expenses, refunds and audit render for 
   // Analytics' one date control and the by-teacher breakdown.
   await page.goto(`/${appLocale}/analytics?range=week`);
   await expectHealthy(page, appLocale);
+});
+
+// Z10 (D-Z10 items 1, 4): the Audit trail's Discounts tab, its person and
+// date-and-time filters (in the URL, kept by the tabs), and the last 30 days
+// by default. Read-only — every run sees the same page.
+test("the Audit trail: a Discounts tab, person and date-and-time filters, the last 30 days by default", async ({ as, appLocale }) => {
+  const page = await as("manager");
+  const tr = (key: string) => t(appLocale, key);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+
+  await page.goto(`/${appLocale}/audit`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(tPattern(appLocale, "Audit.defaultWindow")).first()).toBeVisible();
+  const discountsTab = page.getByRole("link", { name: tr("Audit.filters.discounts"), exact: true });
+  await expect(discountsTab).toBeVisible();
+
+  // The filters: inline from md, in a sheet on a phone.
+  if (phone) {
+    await page.getByRole("button", { name: new RegExp(`^${escapeRegExp(tr("Audit.trailFilters.open"))}`) }).click();
+    await expect(page.locator("#sheet-filters-person")).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.fromTime"), { exact: true }).last()).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("#filters-person")).toBeVisible();
+    await expect(page.locator("#filters-from")).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.fromTime"), { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.toTime"), { exact: true }).first()).toBeVisible();
+  }
+
+  // A range from further back than 30 days, with times, on the Discounts tab.
+  const from = isoDayFromToday(-60);
+  const to = isoDayFromToday(0);
+  await page.goto(`/${appLocale}/audit?kind=discounts&from=${from}&fromTime=08:00&to=${to}&toTime=23:00`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("link", { name: tr("Audit.filters.discounts"), exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText(tPattern(appLocale, "Audit.defaultWindow"))).toHaveCount(0);
+  // The other tabs keep the range.
+  const everything = page.getByRole("link", { name: tr("Audit.filters.all"), exact: true });
+  await expect(everything).toHaveAttribute("href", new RegExp(`from=${from}.*fromTime=08%3A00`));
+
+  // The unpaid list is attendance: no trail filters there.
+  await page.goto(`/${appLocale}/audit?kind=unpaid`);
+  await expectHealthy(page, appLocale);
+  await expect(page.locator("#filters-person, #sheet-filters-person")).toHaveCount(0);
 });
 
 /** Creates a one-time session on `day` (06:00–06:45, first room, first teacher, 150 EGP). */

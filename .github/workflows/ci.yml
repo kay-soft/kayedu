@@ -44,6 +44,10 @@ jobs:
       - run: npm run check:public
       # Every gate's fixture stem is registered for seed:verify. No database.
       - run: npm run check:gate-fixtures
+      # Z10: every audit action the code writes is in the retention list
+      # (lib/audit-retention.ts), and the prune deletes only through the
+      # maintenance path, lazily. No database.
+      - run: npm run check:audit-retention
       # SEC-35: no high/critical advisory in what ships to production.
       - run: npm audit --omit=dev --audit-level=high
 

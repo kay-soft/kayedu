@@ -900,6 +900,9 @@ const URL_STATE_CONTROLS = [
   "<TypeAheadSearch",
   "<AddAttendeeSearch",
   "<QueueTabs",
+  // Z10 (D-Z10 item 1) — the Audit trail's filters (ListFilters → FilterBar).
+  "<AuditTrailFilters",
+  "<AuditFilters",
 ];
 
 function checkSoftUrlState() {

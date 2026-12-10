@@ -5,6 +5,7 @@ import { AuditView } from "@/app/[locale]/(admin)/admin/audit/audit-view";
 import { PageHeader } from "@/components/shared/page-header";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { ROUTES } from "@/lib/routes";
+import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminSupport.audit");
@@ -13,8 +14,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * KayEdu's audit (Y20, D-Y20): every `platform.*` row and every row written
- * in support mode, at any branch, newest first — filters admin, branch,
- * action and date. Platform admin only (the layout, this page, and
+ * in support mode, at any branch, newest first — filters person, branch,
+ * category, action and a date-and-time range (Cairo; Z10). Platform admin only (the layout, this page, and
  * `listPlatformAudit` again). Never the visibility window (spec §4.4).
  */
 export default async function AdminAuditPage({
@@ -28,7 +29,7 @@ export default async function AdminAuditPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("platformTitle")} description={t("platformSubtitle")} />
-      <AuditView adminUserId={admin.id} scope="platform" rawParams={raw} basePath={ROUTES.adminAudit} />
+      <AuditView adminUserId={admin.id} scope="platform" rawParams={raw} basePath={ROUTES.adminAudit} timeZone={DEFAULT_TIMEZONE} />
     </div>
   );
 }

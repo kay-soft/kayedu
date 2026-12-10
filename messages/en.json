@@ -4300,18 +4300,33 @@
   },
   "Audit": {
     "title": "Audit trail",
-    "subtitle": "Every void, switch to absent, refund, settlement step and price change at this branch — and who checked in without paying.",
+    "subtitle": "Every void, switch to absent, refund, discount, settlement step and price change at this branch — and who checked in without paying.",
     "filtersLabel": "Show",
+    "trailFilters": {
+      "open": "Filters",
+      "title": "Filter the trail",
+      "done": "Done",
+      "reset": "Reset filters",
+      "person": "Who",
+      "anyone": "Anyone",
+      "from": "From",
+      "fromTime": "From time",
+      "to": "To",
+      "toTime": "To time",
+      "anyTime": "Any time"
+    },
     "filters": {
       "all": "Everything",
       "voids": "Voids",
       "absent": "Switched to absent",
       "refunds": "Refunds",
+      "discounts": "Discounts",
       "settlements": "Settlements",
       "pricing": "Price and cut changes",
       "unpaid": "Present, not paid"
     },
-    "trailDescription": "Newest first. The trail is kept in full — it is not limited by the visibility window.",
+    "trailDescription": "Newest first. Routine activity is kept for {routineDays} days; money, permission and security records for {keptYears} years. Not limited by the visibility window.",
+    "defaultWindow": "Showing the last {days} days. Pick a From date to look further back.",
     "unpaidDescription": "Students marked present or late who hold no payment, within this branch's visibility window.",
     "empty": "Nothing here",
     "emptyHint": "Nothing of this kind has happened at this branch.",
@@ -7272,7 +7287,12 @@
       "action": "Action",
       "actionPlaceholder": "e.g. platform.support",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "category": "Category",
+      "anyCategory": "Any category",
+      "fromTime": "From time",
+      "toTime": "To time",
+      "anyTime": "Any time"
     }
   },
   "AdminBilling": {

@@ -2,6 +2,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:security` reads the feed
 // directly, outside the Next.js runtime.
+import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
 import { actorNames } from "./payments.ts";
 
 /**
@@ -21,38 +22,37 @@ import { actorNames } from "./payments.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-export const AUDIT_FILTERS = ["all", "voids", "absent", "refunds", "settlements", "pricing", "unpaid"] as const;
-export type AuditFilter = (typeof AUDIT_FILTERS)[number];
-
-/** Price and centre-cut configuration — every place money is configured. */
-const PRICING_ACTIONS = [
-  "classGroup.create",
-  "classGroup.update",
-  "session.create",
-  "session.shareOverride.update",
-  // Y11 (D-Y11) — discounts change what a session's payments collect.
-  "session.discount.set",
-  "session.discount.clear",
-  "payment.discount",
-  // Y13 (D-Y13) — a workbook's price and the branch's cut per copy.
-  "workbook.create",
-  "workbook.update",
-  "center.settings.update",
-  "catalog.selection.update",
-];
-
-const FILTER_WHERE: Record<Exclude<AuditFilter, "unpaid">, Prisma.AuditLogWhereInput> = {
-  all: {},
-  // Y13: a workbook sale's void is a void too.
-  voids: { action: { in: ["payment.void", "expense.void", "workbook.sale.void"] } },
-  absent: { action: "attendance.correct", after: { path: ["attendanceStatus"], equals: "ABSENT" } },
-  refunds: { action: "payment.refund" },
-  settlements: { action: { startsWith: "settlement." } },
-  pricing: { action: { in: PRICING_ACTIONS } },
-};
+// Z10: the categories live in lib/audit-categories.ts (KayEdu's audit pages
+// read them too); re-exported here, where the trail's callers import them.
+export { AUDIT_CATEGORIES, AUDIT_FILTERS, auditCategoryWhere, type AuditCategory, type AuditFilter } from "../audit-categories.ts";
 
 /** Rows that belong to a teacher's own assessments, never to the centre's trail. */
 const TEACHER_ONLY_ENTITIES = ["Assessment", "AssessmentAttempt"];
+
+/**
+ * Z10 (D-Z10 item 1): the trail's range and person filters. `from` inclusive,
+ * `to` exclusive (lib/validation/audit.ts works them out in the branch's
+ * timezone). `personId` is who the trail *shows* as having acted: the
+ * teacher on an assistant's row (W7b — the assistant is never named here),
+ * otherwise the actor.
+ */
+export type AuditFeedOptions = {
+  from?: Date | null;
+  to?: Date | null;
+  personId?: string | null;
+};
+
+function feedOptionsWhere(options: AuditFeedOptions): Prisma.AuditLogWhereInput[] {
+  const parts: Prisma.AuditLogWhereInput[] = [];
+  if (options.from) parts.push({ createdAt: { gte: options.from } });
+  if (options.to) parts.push({ createdAt: { lt: options.to } });
+  if (options.personId) {
+    parts.push({
+      OR: [{ onBehalfOfUserId: options.personId }, { onBehalfOfUserId: null, actorUserId: options.personId }],
+    });
+  }
+  return parts;
+}
 
 type Name = { firstName: string; lastName: string };
 
@@ -94,8 +94,9 @@ function str(value: unknown): string | null {
 export async function loadAuditFeed(
   db: Db,
   centerId: string,
-  filter: Exclude<AuditFilter, "unpaid">,
+  filter: AuditCategory,
   page: { take: number; skip: number },
+  options: AuditFeedOptions = {},
 ): Promise<{ entries: AuditEntry[]; total: number }> {
   // D-W11: centre staff read nothing about assessments, the trail included.
   // Y20 (D-Y20, the founder's choice): nor KayEdu's support-mode rows — only
@@ -104,7 +105,7 @@ export async function loadAuditFeed(
     centerId,
     actorKind: "USER",
     entityType: { notIn: TEACHER_ONLY_ENTITIES },
-    ...FILTER_WHERE[filter],
+    AND: [auditCategoryWhere(filter), ...feedOptionsWhere(options)],
   };
   const [rows, total] = await Promise.all([
     db.auditLog.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: page.take, skip: page.skip }),
@@ -256,6 +257,26 @@ export async function loadAuditFeed(
     };
   });
   return { entries, total };
+}
+
+/**
+ * The person filter's choices (Z10): this branch's staff and teachers — every
+ * membership here, active or not (someone who left still acted) — by their
+ * local name. Centre-scoped.
+ */
+export async function auditPeopleOptions(db: Db, centerId: string): Promise<{ id: string; name: Name }[]> {
+  const rows = await db.membership.findMany({
+    where: { centerId },
+    select: { userId: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+  });
+  const byUser = new Map<string, Name>();
+  for (const row of rows) {
+    if (byUser.has(row.userId)) continue;
+    byUser.set(row.userId, { firstName: row.firstName ?? row.user.firstName, lastName: row.lastName ?? row.user.lastName });
+  }
+  return [...byUser.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => `${a.name.firstName} ${a.name.lastName}`.localeCompare(`${b.name.firstName} ${b.name.lastName}`));
 }
 
 export type UnpaidCheckIn = {

@@ -9,15 +9,25 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
+import { AUDIT_TRAIL_DEFAULT_DAYS, KEPT_AUDIT_RETENTION_YEARS, ROUTINE_AUDIT_RETENTION_DAYS } from "@/lib/audit-retention";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { AUDIT_FILTERS, loadAuditFeed, loadUnpaidCheckIns, type AuditFilter } from "@/lib/db/audit-feed";
+import { AuditTrailFilters } from "@/app/[locale]/(center)/audit/audit-trail-filters";
+import {
+  AUDIT_FILTERS,
+  auditPeopleOptions,
+  loadAuditFeed,
+  loadUnpaidCheckIns,
+  type AuditFilter,
+} from "@/lib/db/audit-feed";
+import { schedulePruneAfterResponse } from "@/lib/db/audit-prune-after";
 import { prisma } from "@/lib/db/client";
 import { visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { auditRangeBounds, auditTrailDefaultFloor, firstParam, parseAuditFilterParams } from "@/lib/validation/audit";
 import { cn } from "@/lib/utils";
 import { parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -73,40 +83,71 @@ const MONEY_KEYS = new Set([
  * stays inside it. Rows carry ids and amounts only (D-20): names and reasons
  * come from the records they name. Stacked cards at every width — nothing
  * scrolls sideways (docs/04 §6).
+ *
+ * Z10 (D-Z10): a Discounts tab; a person filter (this branch's staff and
+ * teachers) and a date-and-time range in the branch's timezone, all in the
+ * URL and combined with the tab. With no From the trail shows the last 30
+ * days; a From reaches further back, to what the retention prune kept
+ * (routine rows 30 days, money and security rows 5 years). Reading the page
+ * asks for that prune after the response.
  */
 export default async function AuditPage({
   searchParams,
 }: {
-  searchParams: Promise<{ kind?: string; page?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "audit.view");
+  schedulePruneAfterResponse();
 
   const params = await searchParams;
-  const filter: AuditFilter = (AUDIT_FILTERS as readonly string[]).includes(params.kind ?? "")
-    ? (params.kind as AuditFilter)
-    : "all";
-  const page = parsePageParam(params.page);
+  const kind = firstParam(params.kind) ?? "";
+  const filter: AuditFilter = (AUDIT_FILTERS as readonly string[]).includes(kind) ? (kind as AuditFilter) : "all";
+  const page = parsePageParam(firstParam(params.page));
   const pageRange = { take: PAGE_SIZE, skip: (page - 1) * PAGE_SIZE };
 
   const t = await getTranslations("Audit");
   const locale = await getLocale();
   const timeZone = centreTimeZone(ctx.settings);
 
+  // Z10: the range and person filters (the trail only — the unpaid list is attendance).
+  const filters = parseAuditFilterParams(params);
+  const bounds = auditRangeBounds(filters, timeZone);
+  const now = new Date();
+  const defaultWindow = bounds.from === null;
+  const people = filter === "unpaid" ? [] : await auditPeopleOptions(prisma, ctx.center.id);
+  // Only this branch's own people filter the trail; on the unpaid tab the
+  // param is just carried, so the tabs keep it.
+  const personId =
+    filter === "unpaid" || people.some((person) => person.id === filters.person) ? (filters.person ?? null) : null;
+
   const feed =
     filter === "unpaid"
       ? null
-      : await loadAuditFeed(prisma, ctx.center.id, filter, pageRange);
+      : await loadAuditFeed(prisma, ctx.center.id, filter, pageRange, {
+          from: bounds.from ?? auditTrailDefaultFloor(now),
+          to: bounds.to,
+          personId,
+        });
   const unpaid =
     filter === "unpaid"
       ? await loadUnpaidCheckIns(prisma, ctx.center.id, visibilityWindowFloor(ctx), pageRange)
       : null;
   const total = feed?.total ?? unpaid?.total ?? 0;
 
-  const hrefFor = (kind: AuditFilter, targetPage = 1) => {
+  // The tabs keep the range and person filters (and the filters keep the tab).
+  const filterQuery: [string, string | undefined][] = [
+    ["person", personId ?? undefined],
+    ["from", filters.from],
+    ["fromTime", filters.from ? filters.fromTime : undefined],
+    ["to", filters.to],
+    ["toTime", filters.to ? filters.toTime : undefined],
+  ];
+  const hrefFor = (kind: AuditFilter, targetPage = 1, withFilters = true) => {
     const query = new URLSearchParams();
     if (kind !== "all") query.set("kind", kind);
+    if (withFilters) for (const [key, value] of filterQuery) if (value) query.set(key, value);
     if (targetPage > 1) query.set("page", String(targetPage));
     const qs = query.toString();
     return qs ? `${ROUTES.centerAudit}?${qs}` : ROUTES.centerAudit;
@@ -149,11 +190,36 @@ export default async function AuditPage({
         ))}
       </nav>
 
+      {filter === "unpaid" ? null : (
+        <AuditTrailFilters
+          person={personId ?? ""}
+          from={filters.from ?? ""}
+          fromTime={filters.from ? (filters.fromTime ?? "") : ""}
+          to={filters.to ?? ""}
+          toTime={filters.to ? (filters.toTime ?? "") : ""}
+          people={people.map((person) => ({ id: person.id, label: fullName(person.name) }))}
+          todayIso={dateKey(todayInTimezone(timeZone, now))}
+          resetHref={hrefFor(filter, 1, false)}
+        />
+      )}
+
       <ResultsRegion className="flex flex-col gap-6">
         <Card>
           <CardHeader>
             <CardTitle>{t(`filters.${filter}`)}</CardTitle>
-            <CardDescription>{filter === "unpaid" ? t("unpaidDescription") : t("trailDescription")}</CardDescription>
+            <CardDescription>
+              {filter === "unpaid"
+                ? t("unpaidDescription")
+                : t("trailDescription", {
+                    routineDays: formatNumber(ROUTINE_AUDIT_RETENTION_DAYS, locale),
+                    keptYears: formatNumber(KEPT_AUDIT_RETENTION_YEARS, locale),
+                  })}
+            </CardDescription>
+            {filter !== "unpaid" && defaultWindow ? (
+              <p className="text-sm text-text-secondary">
+                {t("defaultWindow", { days: formatNumber(AUDIT_TRAIL_DEFAULT_DAYS, locale) })}
+              </p>
+            ) : null}
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {total === 0 ? (

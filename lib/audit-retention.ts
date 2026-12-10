@@ -1,0 +1,211 @@
+/**
+ * How long each audit row is kept (Z10, D-Z10 item 2) — the one list.
+ *
+ * Two tiers, chosen by the row's `action`:
+ * - **Kept 5 years** — money, permissions and roles, security, billing,
+ *   attendance corrections, and everything else CLAUDE.md rule 7 names
+ *   (support-mode writes included: a row KayEdu wrote in support mode is kept
+ *   5 years whatever its action, D-Z10 (b)). Long enough to settle a dispute;
+ *   OD-2's legal review may change the 5 years.
+ * - **Kept 30 days** — routine operations: classes, sessions, rooms,
+ *   settings, catalogs, notices, requests and the like.
+ *
+ * **An action in neither list is kept 5 years** (the safe default): the prune
+ * deletes 30-day rows only when their action is listed below, never by
+ * elimination. `npm run check:audit-retention` (static) fails on any action
+ * the code writes that is not classified here, and on a pattern that could
+ * match in both lists.
+ *
+ * A pattern is an exact action ("attendance.correct") or a prefix ending in a
+ * dot ("payment." — every action that starts with it). No `%` or `_`: the
+ * prune turns prefixes into SQL `LIKE 'prefix%'` patterns.
+ *
+ * Pure on purpose (no `@/` imports, no Prisma): the gates and
+ * `lib/db/audit-prune.ts` read it outside the Next.js runtime.
+ */
+
+/** Routine rows: deleted once older than this many days. */
+export const ROUTINE_AUDIT_RETENTION_DAYS = 30;
+/** Money and security rows: deleted once older than this many years (OD-2 may change it). */
+export const KEPT_AUDIT_RETENTION_YEARS = 5;
+/** The Audit trail screens open on this many days (D-Z10 item 4). */
+export const AUDIT_TRAIL_DEFAULT_DAYS = 30;
+/** The prune runs at most once a day, on a read (D-Z10 item 3 — no cron, rule 12). */
+export const AUDIT_PRUNE_INTERVAL_HOURS = 24;
+/** Rows deleted per statement. */
+export const AUDIT_PRUNE_BATCH_SIZE = 5_000;
+/** The prune's own row (kept 5 years — the record that deleting happened). */
+export const AUDIT_PRUNE_ACTION = "audit.prune";
+
+export type AuditRetentionTier = "FIVE_YEARS" | "THIRTY_DAYS";
+
+/** Kept 5 years. */
+export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
+  // Money — payments, refunds, discounts, settlements, expenses (rule 2, rule 7).
+  "payment.",
+  "refund.",
+  "settlement.",
+  "session.discount.",
+  "expense.",
+  // Workbooks and codes: sales, the teacher's payment, deletes, and the stock
+  // ledger (restock at a price, returns, write-offs — D-Z10 (a)).
+  "workbook.sale",
+  "workbook.sale.void",
+  "workbook.teacher.pay",
+  "workbook.delete",
+  "workbook.stock.",
+  // Permissions, roles and branch grants (rule 6, rule 7).
+  "permission.",
+  "membership.",
+  "invitation.",
+  "assistant.",
+  // Attendance corrections (rule 7).
+  "attendance.correct",
+  // Security: sign-ins, credentials, identity links and access to a person's data.
+  "user.sessions.cutoff",
+  "account.",
+  "family.",
+  "student.block",
+  "student.unblock",
+  "workspace.invitation.",
+  "workspace.code.",
+  "workspace.student.invite",
+  // KayEdu: users (ban, sign-out, passwords), support mode, billing, premium,
+  // a branch's lifecycle, deletes and limits.
+  "platform.user.",
+  "platform.support.",
+  "platform.billing.",
+  "platform.payment.",
+  "platform.premium.",
+  "platform.branch.delete",
+  "platform.branch.restore",
+  "platform.branch.pause",
+  "platform.branch.pause.end",
+  "platform.center.",
+  "platform.organization.",
+  // The audit log's own maintenance.
+  "audit.",
+];
+
+/** Kept 30 days. */
+export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
+  // Classes and sessions (not their money — session.discount.* is above).
+  "classGroup.",
+  "session.create",
+  "session.delete",
+  "session.cancel",
+  "session.close",
+  "session.reschedule",
+  "session.rooms.update",
+  "session.shareOverride.update",
+  "session.workbook.attach",
+  "session.workbook.detach",
+  "schedule.conflict.confirm",
+  "holiday.",
+  "term.",
+  // Rooms, branch settings and catalogs.
+  "room.",
+  "center.settings.update",
+  "center.logo.update",
+  "center.logo.remove",
+  "catalog.selection.update",
+  "paymentMethod.",
+  "expenseCategory.",
+  "workbook.create",
+  "workbook.update",
+  // Students and teachers: records, grades, photos.
+  "student.create",
+  "student.delete",
+  "student.promote",
+  "student.grade.account",
+  "student.grade.promote",
+  "student.grade.promote.undo",
+  "student.photo.",
+  "teacher.photo.",
+  "enrollment.",
+  // Requests, bookings and reservations.
+  "changeRequest.",
+  "teacherRequestBlock.",
+  "sessionBooking.",
+  "reservation.",
+  // Exams and homework.
+  "assessment.",
+  "attempt.",
+  // Workspaces (their links and codes are above).
+  "workspace.create",
+  "workspace.rename",
+  "workspace.archive",
+  "workspace.unarchive",
+  "workspace.student.add",
+  // KayEdu's routine: the catalog, notices, notes, a branch's details.
+  "platform.catalog.",
+  "platform.announcement.",
+  "platform.note.create",
+  "platform.branch.update",
+];
+
+function isPrefix(pattern: string): boolean {
+  return pattern.endsWith(".");
+}
+
+/** Does `action` match one pattern (exact, or a prefix ending in "."). */
+export function auditActionMatches(action: string, pattern: string): boolean {
+  return isPrefix(pattern) ? action.startsWith(pattern) : action === pattern;
+}
+
+function inList(action: string, list: readonly string[]): boolean {
+  return list.some((pattern) => auditActionMatches(action, pattern));
+}
+
+/** Whether `action` is classified in either list (the gate's question). */
+export function isClassifiedAuditAction(action: string): boolean {
+  return inList(action, FIVE_YEAR_AUDIT_ACTIONS) || inList(action, THIRTY_DAY_AUDIT_ACTIONS);
+}
+
+/**
+ * The tier of one row. A support-mode row (`PLATFORM_SUPPORT`) is kept 5
+ * years whatever its action; otherwise 30 days only when the action is on the
+ * 30-day list and not on the 5-year one; anything else 5 years.
+ */
+export function auditRetentionTier(action: string, actorKind: "USER" | "PLATFORM_SUPPORT" = "USER"): AuditRetentionTier {
+  if (actorKind !== "USER") return "FIVE_YEARS";
+  if (inList(action, FIVE_YEAR_AUDIT_ACTIONS)) return "FIVE_YEARS";
+  return inList(action, THIRTY_DAY_AUDIT_ACTIONS) ? "THIRTY_DAYS" : "FIVE_YEARS";
+}
+
+/** The 30-day list split for SQL: exact actions, and `LIKE` patterns for the prefixes. */
+export function thirtyDaySqlPatterns(): { exact: string[]; like: string[] } {
+  return {
+    exact: THIRTY_DAY_AUDIT_ACTIONS.filter((pattern) => !isPrefix(pattern)),
+    like: THIRTY_DAY_AUDIT_ACTIONS.filter(isPrefix).map((pattern) => `${pattern}%`),
+  };
+}
+
+/**
+ * Pairs of patterns (5-year, 30-day) that some action could match at once —
+ * must be empty. Also flags a pattern carrying a SQL wildcard.
+ */
+export function auditRetentionConflicts(): string[] {
+  const problems: string[] = [];
+  for (const pattern of [...FIVE_YEAR_AUDIT_ACTIONS, ...THIRTY_DAY_AUDIT_ACTIONS]) {
+    if (!/^[A-Za-z0-9.]+$/.test(pattern)) problems.push(`"${pattern}" has a character other than letters, digits and dots`);
+  }
+  for (const five of FIVE_YEAR_AUDIT_ACTIONS) {
+    for (const thirty of THIRTY_DAY_AUDIT_ACTIONS) {
+      const overlap =
+        five === thirty ||
+        (isPrefix(five) && thirty.startsWith(five)) ||
+        (isPrefix(thirty) && five.startsWith(thirty));
+      if (overlap) problems.push(`"${five}" (5 years) and "${thirty}" (30 days) overlap`);
+    }
+  }
+  return problems;
+}
+
+/** The cut-off dates for `now`: 30 days back, and 5 calendar years back. */
+export function auditRetentionCutoffs(now: Date): { routine: Date; kept: Date } {
+  const routine = new Date(now.getTime() - ROUTINE_AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const kept = new Date(now);
+  kept.setUTCFullYear(kept.getUTCFullYear() - KEPT_AUDIT_RETENTION_YEARS);
+  return { routine, kept };
+}

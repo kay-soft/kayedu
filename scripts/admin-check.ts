@@ -179,13 +179,16 @@ import {
   isSupportReadOnlyMoneyError,
   isSupportSessionLive,
   listPlatformAudit,
+  platformAuditFilterOptions,
   liveSupportSession,
   startSupportSession,
   type PlatformAuditFilters,
 } from "../lib/db/support-sessions.ts";
 import { writeAuditRow } from "../lib/db/audit-row.ts";
 import { loadAuditFeed } from "../lib/db/audit-feed.ts";
-import { supportStartSchema } from "../lib/validation/admin.ts";
+import { platformAuditParamsSchema, supportStartSchema } from "../lib/validation/admin.ts";
+import { auditRangeBounds, parseAuditFilterParams } from "../lib/validation/audit.ts";
+import { AUDIT_CATEGORIES } from "../lib/audit-categories.ts";
 import { DASHBOARD_MONTHS, DASHBOARD_WEEKS, organizationState, platformDashboard } from "../lib/db/platform-dashboard.ts";
 import { HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
 import { ADMIN_NOTE_AUDIT_ACTION, addAdminNote, listAdminNotes } from "../lib/db/admin-notes.ts";
@@ -1575,6 +1578,65 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
     const refused = await listPlatformAudit(prisma, { actorUserId: actor, scope: "platform", filters: noFilters, page: 1 });
     check(`KayEdu's audit is refused to ${actor ? "a centre OWNER" : "no actor"}`, !refused.ok);
   }
+
+  // ── 11f-bis. Z10 (D-Z10 item 1): Discounts, a date-and-time range, a person ─
+  const discountRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.discount", entityType: "Payment", entityId: randomUUID() });
+  const sessionDiscountRow = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "session.discount.set", entityType: "Session", entityId: randomUUID() });
+  check("Discounts is a category of the branch trail (a tab) and of KayEdu's filter", AUDIT_CATEGORIES.includes("discounts"));
+  const byCategory = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, category: "discounts" }, page: 1 });
+  const categoryIds = new Set(byCategory.ok ? byCategory.rows.map((row) => row.id) : []);
+  check("KayEdu's Discounts filter shows payment.discount and session.discount.* only",
+    byCategory.ok && categoryIds.has(discountRow.id) && categoryIds.has(sessionDiscountRow.id) &&
+      byCategory.rows.every((row) => row.action === "payment.discount" || row.action.startsWith("session.discount.")));
+  const branchDiscounts = await loadAuditFeed(prisma, centerId, "discounts", { take: 200, skip: 0 });
+  check("The branch trail's Discounts tab shows the same two rows and nothing else",
+    branchDiscounts.entries.some((entry) => entry.id === discountRow.id) && branchDiscounts.entries.some((entry) => entry.id === sessionDiscountRow.id) &&
+      branchDiscounts.entries.every((entry) => entry.action === "payment.discount" || entry.action.startsWith("session.discount.")));
+  const byPerson = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, actorUserId: owner.id }, page: 1 });
+  check("KayEdu's person filter takes any user (a branch Owner here), and shows only their rows",
+    byPerson.ok && byPerson.rows.some((row) => row.id === ownerRow.id) && !byPerson.rows.some((row) => row.id === adminRow.id) &&
+      byPerson.rows.every((row) => row.actor?.id === owner.id));
+  const branchOptions = await platformAuditFilterOptions(prisma, { actorUserId: adminId, withBranches: false, scope: { centerId } });
+  check("The person choices on a branch's admin page are everyone who acted there, not only admins",
+    branchOptions.admins.some((person) => person.id === owner.id) && branchOptions.admins.some((person) => person.id === adminId));
+  const ownerFeed = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 }, { personId: owner.id });
+  check("The branch trail's person filter shows that person's rows only", ownerFeed.entries.some((entry) => entry.id === ownerRow.id) &&
+    ownerFeed.entries.every((entry) => entry.actorName !== null));
+  const after = new Date(ownerRow.createdAt.getTime() + 60 * 60 * 1000);
+  const before = new Date(ownerRow.createdAt.getTime() - 60 * 60 * 1000);
+  const inRange = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, from: before, to: after }, page: 1 });
+  const pastRange = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, to: before }, page: 1 });
+  check("The range filter keeps rows inside it and drops rows after its end",
+    inRange.ok && inRange.rows.some((row) => row.id === ownerRow.id) && pastRange.ok && !pastRange.rows.some((row) => row.id === ownerRow.id));
+  const feedPast = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 }, { from: after });
+  check("The branch trail's range filter drops rows before its start", !feedPast.entries.some((entry) => entry.id === ownerRow.id));
+  const bounds = auditRangeBounds(parseAuditFilterParams({ from: "2026-12-01", fromTime: "08:30", to: "2026-12-01", toTime: "09:00" }), "Africa/Cairo");
+  const dayOnly = auditRangeBounds(parseAuditFilterParams({ from: "2026-12-01", to: "2026-12-01" }), "Africa/Cairo");
+  check("Times are read in the branch's timezone: 08:30–09:00 Cairo on 1 Dec = 06:30Z to 07:01Z (the end minute included)",
+    bounds.from?.toISOString() === "2026-12-01T06:30:00.000Z" && bounds.to?.toISOString() === "2026-12-01T07:01:00.000Z");
+  check("A day without a time covers the whole Cairo day", dayOnly.from?.toISOString() === "2026-11-30T22:00:00.000Z" && dayOnly.to?.toISOString() === "2026-12-01T22:00:00.000Z");
+  check("A bad value drops that filter only (a time with no day is ignored, a bogus category reads as none)",
+    auditRangeBounds(parseAuditFilterParams({ fromTime: "08:30", to: "nope" }), "Africa/Cairo").from === null &&
+      platformAuditParamsSchema.parse({ category: "everything" }).category === undefined &&
+      platformAuditParamsSchema.parse({ category: "discounts" }).category === "discounts");
+
+  // ── 11f-ter. Z10 (D-Z10 item 3): the prune marker; audit.prune on /admin/audit ─
+  const marker = await prisma.auditPruneMarker.findUnique({ where: { id: 1 } });
+  check("The prune marker exists: one row, id 1 (seeded by the migration)", marker !== null && (await prisma.auditPruneMarker.count()) === 1);
+  let secondMarker = false;
+  try {
+    await prisma.auditPruneMarker.create({ data: { id: 2 } });
+    secondMarker = true;
+  } catch {
+    secondMarker = false;
+  }
+  check("A second marker row is refused (AuditPruneMarker_single_row_check)", !secondMarker);
+  const [markerRls] = await prisma.$queryRaw<{ on: boolean }[]>`SELECT relrowsecurity AS "on" FROM pg_class WHERE relname = 'AuditPruneMarker'`;
+  check("The prune marker has RLS on", markerRls?.on === true);
+  const pruneRow = await writeAuditRow(prisma, { centerId: null, actorUserId: null, action: "audit.prune", entityType: "AuditPruneMarker", entityId: "1", after: { thirtyDay: 0, fiveYear: 0, complete: true } });
+  const platformAll = await listPlatformAudit(prisma, { actorUserId: adminId, scope: "platform", filters: { ...noFilters, action: "audit.prune" }, page: 1 });
+  check("/admin/audit lists the prune's audit.prune rows", platformAll.ok && platformAll.rows.some((row) => row.id === pruneRow.id));
+  await deleteAuditRows(prisma, { id: pruneRow.id });
 
   // ── 11g. Exit ends it ──────────────────────────────────────────────────────
   const exited = await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });

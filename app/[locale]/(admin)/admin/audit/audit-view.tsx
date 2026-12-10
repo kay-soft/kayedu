@@ -20,8 +20,9 @@ import { formatDateTime, formatNumber } from "@/lib/format";
 import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { DEFAULT_TIMEZONE, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { platformAuditParamsSchema } from "@/lib/validation/admin";
+import { auditRangeBounds, firstParam, parseAuditFilterParams } from "@/lib/validation/audit";
 import { parsePageParam } from "@/lib/validation/people";
 
 type RawParams = Record<string, string | string[] | undefined>;
@@ -30,7 +31,10 @@ type RawParams = Record<string, string | string[] | undefined>;
  * KayEdu's audit list (Y20, D-Y20) — the body of `/admin/audit` (every
  * `platform.*` row and every support-mode row) and
  * `/admin/centers/[id]/audit` (everything at that branch, support rows
- * marked). Newest first, 50 a page, filters admin · branch · action · date.
+ * marked). Newest first, 50 a page, filters person · branch · category ·
+ * action · date-and-time range (Z10, D-Z10 item 1 — the person is any user
+ * who acted here; the range is in `timeZone`: Cairo on /admin/audit, the
+ * branch's own on its page).
  * A support row names its session and the reason typed when it was opened
  * (the reason lives on the session, never in the row — D-20). The page has
  * already run `requirePlatformAdmin()`; `listPlatformAudit` checks again.
@@ -40,36 +44,42 @@ export async function AuditView({
   scope,
   rawParams,
   basePath,
+  timeZone,
 }: {
   adminUserId: string;
   scope: "platform" | { centerId: string };
   rawParams: RawParams;
   basePath: string;
+  /** The range filter's and the times' zone (Z10). */
+  timeZone: string;
 }) {
-  const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const params = platformAuditParamsSchema.parse({
-    admin: single(rawParams.admin) || undefined,
-    branch: single(rawParams.branch) || undefined,
-    action: single(rawParams.action) || undefined,
-    from: single(rawParams.from) || undefined,
-    to: single(rawParams.to) || undefined,
+    branch: firstParam(rawParams.branch),
+    action: firstParam(rawParams.action),
+    category: firstParam(rawParams.category),
   });
-  const page = parsePageParam(single(rawParams.page));
+  // Z10: `person` (any user); `?admin=` — the Y20 name of the same filter — still reads.
+  const shared = parseAuditFilterParams({ ...rawParams, person: firstParam(rawParams.person) ?? firstParam(rawParams.admin) });
+  const bounds = auditRangeBounds(shared, timeZone);
+  const page = parsePageParam(firstParam(rawParams.page));
   const platformScope = scope === "platform";
   const filters: PlatformAuditFilters = {
-    actorUserId: params.admin ?? null,
+    actorUserId: shared.person ?? null,
     centerId: platformScope ? (params.branch ?? null) : null,
     action: params.action ?? null,
-    from: params.from ?? null,
-    to: params.to ?? null,
+    category: params.category ?? null,
+    from: bounds.from,
+    to: bounds.to,
   };
+  const fromTime = shared.from ? (shared.fromTime ?? null) : null;
+  const toTime = shared.to ? (shared.toTime ?? null) : null;
 
   const locale = await getLocale();
   const t = await getTranslations("AdminSupport.audit");
   const now = new Date();
   const [result, options] = await Promise.all([
     listPlatformAudit(prisma, { actorUserId: adminUserId, scope, filters, page }),
-    platformAuditFilterOptions(prisma, { actorUserId: adminUserId, withBranches: platformScope }),
+    platformAuditFilterOptions(prisma, { actorUserId: adminUserId, withBranches: platformScope, scope }),
   ]);
   const rows = result.ok ? result.rows : [];
   const total = result.ok ? result.total : 0;
@@ -77,30 +87,38 @@ export async function AuditView({
   const listHref = (state: { filters: boolean; page?: number }) => {
     const query = new URLSearchParams();
     if (state.filters) {
-      if (filters.actorUserId) query.set("admin", filters.actorUserId);
+      if (filters.actorUserId) query.set("person", filters.actorUserId);
       if (filters.centerId) query.set("branch", filters.centerId);
+      if (filters.category) query.set("category", filters.category);
       if (filters.action) query.set("action", filters.action);
-      if (filters.from) query.set("from", filters.from);
-      if (filters.to) query.set("to", filters.to);
+      if (shared.from) query.set("from", shared.from);
+      if (fromTime) query.set("fromTime", fromTime);
+      if (shared.to) query.set("to", shared.to);
+      if (toTime) query.set("toTime", toTime);
     }
     if (state.page && state.page > 1) query.set("page", String(state.page));
     const qs = query.toString();
     return qs ? `${basePath}?${qs}` : basePath;
   };
-  const filtered = Boolean(filters.actorUserId || filters.centerId || filters.action || filters.from || filters.to);
+  const filtered = Boolean(
+    filters.actorUserId || filters.centerId || filters.category || filters.action || filters.from || filters.to,
+  );
 
   return (
     <Card>
       <CardContent className="flex flex-col gap-4">
         <AuditFilters
-          admin={filters.actorUserId ?? ""}
+          person={filters.actorUserId ?? ""}
           branch={filters.centerId ?? ""}
+          category={filters.category ?? ""}
           action={filters.action ?? ""}
-          from={filters.from ?? ""}
-          to={filters.to ?? ""}
-          admins={options.admins.map((admin) => ({ id: admin.id, label: fullName(admin) }))}
+          from={shared.from ?? ""}
+          fromTime={fromTime ?? ""}
+          to={shared.to ?? ""}
+          toTime={toTime ?? ""}
+          people={options.admins.map((person) => ({ id: person.id, label: fullName(person) }))}
           branches={platformScope ? options.branches.map((branch) => ({ id: branch.id, label: branch.name })) : undefined}
-          todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
+          todayIso={dateKey(todayInTimezone(timeZone, now))}
           resetHref={listHref({ filters: false })}
         />
 
@@ -137,7 +155,7 @@ export async function AuditView({
                   className="flex flex-col gap-2 rounded-xl border border-border p-3 md:flex-row md:flex-wrap md:items-start md:gap-4 md:rounded-none md:border-0 md:border-b md:px-2 md:py-3"
                 >
                   <span className="text-xs text-text-muted tabular-nums md:w-40 md:shrink-0 md:text-sm">
-                    {formatDateTime(row.createdAt, locale, DEFAULT_TIMEZONE)}
+                    {formatDateTime(row.createdAt, locale, timeZone)}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-2 md:flex-[1.4]">
                     <span className="min-w-0 break-all text-sm font-medium text-text-primary" dir="ltr">
@@ -171,7 +189,7 @@ export async function AuditView({
                   {row.support ? (
                     <p className="w-full rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm text-danger-fg md:ms-44">
                       {t("supportSession", {
-                        start: formatDateTime(row.support.startedAt, locale, DEFAULT_TIMEZONE),
+                        start: formatDateTime(row.support.startedAt, locale, timeZone),
                         reason: row.support.reason,
                       })}
                     </p>

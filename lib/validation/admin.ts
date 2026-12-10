@@ -9,6 +9,7 @@ import { BAN_FILTERS, BAN_REASON_MAX, PREMIUM_FILTERS, USER_KINDS } from "../adm
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
+import { AUDIT_CATEGORIES, type AuditCategory } from "../audit-categories.ts";
 import { premiumEndDayError } from "../auth/premium.ts";
 import { SUPPORT_REASON_MAX } from "../support-mode.ts";
 import { visibilityWindowField } from "./settings.ts";
@@ -395,9 +396,13 @@ export const supportStartSchema = z.object({
     .max(SUPPORT_REASON_MAX, "reasonTooLong"),
 });
 
-/** The audit pages' filters (/admin/audit, /admin/centers/[id]/audit) — a bad value reads as unset. */
+/**
+ * The audit pages' own filters (/admin/audit, /admin/centers/[id]/audit) — a
+ * bad value reads as unset. Z10 (D-Z10 item 1) added `category`; the person
+ * and the date-and-time range are the trail's shared params
+ * (lib/validation/audit.ts — `?admin=`, Y20's name for the person, still reads).
+ */
 export const platformAuditParamsSchema = z.object({
-  admin: z.string().trim().min(1).max(64).optional().catch(undefined),
   branch: z.string().trim().min(1).max(64).optional().catch(undefined),
   action: z
     .string()
@@ -407,6 +412,8 @@ export const platformAuditParamsSchema = z.object({
     .optional()
     .catch(undefined)
     .transform((value) => (value && value.length > 0 ? value : undefined)),
-  from: dateKeyField.optional().catch(undefined),
-  to: dateKeyField.optional().catch(undefined),
+  category: z
+    .enum(AUDIT_CATEGORIES.filter((category) => category !== "all") as [AuditCategory, ...AuditCategory[]])
+    .optional()
+    .catch(undefined),
 });

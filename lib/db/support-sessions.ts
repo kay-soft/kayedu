@@ -3,7 +3,7 @@ import type { AuditActorKind, Center, Prisma, PrismaClient, SupportSession, Supp
 // Relative imports only: `npm run check:admin`, `check:permissions` and
 // `check:isolation` run these readers and writers outside Next, against the
 // real database.
-import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, zonedDateTimeToUtc } from "../scheduling.ts";
+import { auditCategoryWhere, type AuditCategory } from "../audit-categories.ts";
 import { SUPPORT_REASON_MAX, SUPPORT_SESSION_MINUTES } from "../support-mode.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isPlatformAdminUser } from "./catalog-admin.ts";
@@ -215,15 +215,23 @@ export async function endSupportSession(
 export const PLATFORM_AUDIT_PAGE_SIZE = 50;
 
 export type PlatformAuditFilters = {
-  /** The acting account (an admin, on /admin/audit). */
+  /**
+   * Who acted — any user (Z10, D-Z10 item 1): the row's actor, or the teacher
+   * an assistant acted for (KayEdu sees both ids).
+   */
   actorUserId: string | null;
   /** /admin/audit only — the branch page is its own branch. */
   centerId: string | null;
   /** An action, or its start ("payment", "platform.support"). */
   action: string | null;
-  /** Cairo days, inclusive. */
-  from: string | null;
-  to: string | null;
+  /** Z10: one of the trail's categories (Discounts …), as on the branch's own trail. */
+  category?: AuditCategory | null;
+  /**
+   * Z10: instants — `from` inclusive, `to` exclusive. The page works them out
+   * from the URL's days and times in its timezone (lib/validation/audit.ts).
+   */
+  from: Date | null;
+  to: Date | null;
 };
 
 export type PlatformAuditRow = {
@@ -241,14 +249,17 @@ export type PlatformAuditRow = {
   after: Prisma.JsonValue | null;
 };
 
-function cairoDayStart(day: string): Date {
-  return zonedDateTimeToUtc(day, 0, DEFAULT_TIMEZONE);
+/** Which rows a scope covers (Z10: `audit.prune`, KayEdu's own maintenance row, is a platform row). */
+function platformAuditScopeWhere(scope: "platform" | { centerId: string }): Prisma.AuditLogWhereInput {
+  return scope === "platform"
+    ? { OR: [{ action: { startsWith: "platform." } }, { action: { startsWith: "audit." } }, { actorKind: "PLATFORM_SUPPORT" }] }
+    : { centerId: scope.centerId };
 }
 
 /**
  * One page of audit rows, newest first. `scope: "platform"` = every
- * `platform.*` row and every support-mode row, at any branch or none
- * (/admin/audit); `{ centerId }` = everything at that branch, support rows
+ * `platform.*` row, the retention prune's `audit.prune` rows (Z10) and every
+ * support-mode row, at any branch or none (/admin/audit); `{ centerId }` = everything at that branch, support rows
  * included and marked (/admin/centers/[id]/audit). Never the visibility window
  * — a platform admin bypasses it (spec §4.4) — and not `centerId`-scoped on
  * /admin/audit by design (a platform read, like the KPIs).
@@ -264,17 +275,15 @@ export async function listPlatformAudit(
 ): Promise<{ ok: true; rows: PlatformAuditRow[]; total: number } | { ok: false; error: "forbidden" }> {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
   const { filters } = input;
-  const parts: Prisma.AuditLogWhereInput[] = [];
-  if (input.scope === "platform") {
-    parts.push({ OR: [{ action: { startsWith: "platform." } }, { actorKind: "PLATFORM_SUPPORT" }] });
-    if (filters.centerId) parts.push({ centerId: filters.centerId });
-  } else {
-    parts.push({ centerId: input.scope.centerId });
+  const parts: Prisma.AuditLogWhereInput[] = [platformAuditScopeWhere(input.scope)];
+  if (input.scope === "platform" && filters.centerId) parts.push({ centerId: filters.centerId });
+  if (filters.actorUserId) {
+    parts.push({ OR: [{ actorUserId: filters.actorUserId }, { onBehalfOfUserId: filters.actorUserId }] });
   }
-  if (filters.actorUserId) parts.push({ actorUserId: filters.actorUserId });
   if (filters.action) parts.push({ action: { startsWith: filters.action } });
-  if (filters.from) parts.push({ createdAt: { gte: cairoDayStart(filters.from) } });
-  if (filters.to) parts.push({ createdAt: { lt: cairoDayStart(dateKey(addDays(dayMarker(filters.to), 1))) } });
+  if (filters.category) parts.push(auditCategoryWhere(filters.category));
+  if (filters.from) parts.push({ createdAt: { gte: filters.from } });
+  if (filters.to) parts.push({ createdAt: { lt: filters.to } });
   const where: Prisma.AuditLogWhereInput = { AND: parts };
 
   const page = Math.max(1, input.page);
@@ -318,15 +327,39 @@ export async function listPlatformAudit(
   };
 }
 
-/** The filters' choices: every platform admin, and (on /admin/audit) every branch. */
-export async function platformAuditFilterOptions(db: Db, input: { actorUserId: string; withBranches: boolean }) {
+/** At most this many people in the person filter (the most recent actors first are not needed — by name). */
+const PLATFORM_AUDIT_PEOPLE_MAX = 500;
+
+/**
+ * The filters' choices: **every user who acted** in the page's scope (Z10,
+ * D-Z10 item 1 — any user on KayEdu's pages, not only admins), by their
+ * account name, and (on /admin/audit) every branch.
+ */
+export async function platformAuditFilterOptions(
+  db: Db,
+  input: { actorUserId: string; withBranches: boolean; scope?: "platform" | { centerId: string } },
+) {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { admins: [], branches: [] };
+  const scopeWhere = platformAuditScopeWhere(input.scope ?? "platform");
+  const [actors, behalf] = await Promise.all([
+    db.auditLog.groupBy({ by: ["actorUserId"], where: { ...scopeWhere, actorUserId: { not: null } } }),
+    db.auditLog.groupBy({ by: ["onBehalfOfUserId"], where: { ...scopeWhere, onBehalfOfUserId: { not: null } } }),
+  ]);
+  const ids = [
+    ...new Set([
+      ...actors.map((row) => row.actorUserId),
+      ...behalf.map((row) => row.onBehalfOfUserId),
+    ].filter((id): id is string => Boolean(id))),
+  ];
   const [admins, branches] = await Promise.all([
-    db.user.findMany({
-      where: { isPlatformAdmin: true },
-      select: { id: true, firstName: true, lastName: true },
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-    }),
+    ids.length
+      ? db.user.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, firstName: true, lastName: true },
+          orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+          take: PLATFORM_AUDIT_PEOPLE_MAX,
+        })
+      : Promise.resolve([]),
     input.withBranches
       ? db.center.findMany({ where: PLATFORM_CENTER, select: { id: true, name: true }, orderBy: { name: "asc" } })
       : Promise.resolve([]),

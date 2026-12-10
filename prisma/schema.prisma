@@ -2640,6 +2640,22 @@ model AuditLog {
   // Y20: /admin/audit reads support rows and platform rows, newest first.
   @@index([actorKind, createdAt])
   @@index([supportSessionId])
+  // Z10 (D-Z10): the retention prune finds old rows by age, and routine rows
+  // by action and age.
+  @@index([createdAt])
+  @@index([action, createdAt])
+}
+
+// Z10 (D-Z10 item 3): the audit log's retention prune runs lazily (no cron,
+// rule 12) — on a read of the admin console or an Audit trail page, at most
+// once a day. One row (id = 1, CHECK), claimed under an advisory lock:
+// `lastStartedAt` is the claim (a lease, so a crashed run is retried),
+// `lastFinishedAt` the last run that deleted everything due. RLS on, no
+// policy — the app's own connection only.
+model AuditPruneMarker {
+  id             Int       @id @default(1)
+  lastStartedAt  DateTime?
+  lastFinishedAt DateTime?
 }
 
 // Y20 (D-Y20): who wrote an audit row.
