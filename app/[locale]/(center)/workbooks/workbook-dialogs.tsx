@@ -33,6 +33,7 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
+import { notify } from "@/components/ui/toast";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -1120,12 +1121,17 @@ function VoidSaleDialog({
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
       const next = await scope.voidSale(previous, formData);
-      if (next.status) onOpenChange(false);
+      // CP-B: the toast is raised here, not from an effect on `state` — closing
+      // the dialog (and the voided row dropping its Void button) unmounts this
+      // component in the same render that brings the result.
+      if (next.status) {
+        notify("success", used ? tToast("voidedUsed") : tToast("voided"));
+        onOpenChange(false);
+      }
       return next;
     },
     IDLE_WORKBOOK_STATE,
   );
-  useActionFeedback(state, { success: used ? tToast("voidedUsed") : tToast("voided") });
 
   return (
     <DialogShell

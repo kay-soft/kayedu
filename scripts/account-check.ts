@@ -273,7 +273,7 @@ check(
 // ── Z13 (D-Z13): sign-up requires the account's phone ─────────────────────
 {
   const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
-  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "a@b.c", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en" };
+  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "mona@example.com", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en" };
   const noPhone = signUpSchema.safeParse(base);
   const withPhone = signUpSchema.safeParse({ ...base, phone: "٠١٠١٢٣٤٥٦٧٨" });
   check(

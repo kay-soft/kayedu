@@ -9,6 +9,7 @@ export const ERROR_BOUNDARIES = [
   "(assistant)",
   "(auth)",
   "(center)",
+  "(landing)",
   "(parent)",
   "(print)",
   "(public)",

@@ -43,8 +43,8 @@ function revalidateUser(locale: string, userId: string) {
 
 /** The type-ahead under the Users search box: up to 8 accounts, each linking its page. */
 export async function searchUsersTypeAheadAction(query: string): Promise<TypeAheadResult[]> {
-  const locale = await getLocale();
   const admin = await requirePlatformAdmin();
+  const locale = await getLocale();
   const args = parseActionArgs(searchArgs, [query]);
   if (!args) return [];
   const [trimmed] = args;

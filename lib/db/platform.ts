@@ -287,11 +287,11 @@ export async function createPersonalWorkspace(
   input: PersonalWorkspaceRowInput,
 ): Promise<PersonalWorkspaceRows> {
   const existing = await tx.organization.findUnique({ where: { ownerUserId: input.owner.id }, select: { id: true } });
+  // Z12 (D-Z12): the organization's (Arabic) name and its English name from
+  // the teacher's two names — `displayName` falls back between them.
   const organization =
     existing ??
     (await tx.organization.create({
-      // Z12 (D-Z12): the organization's (Arabic) name and its English name
-      // from the teacher's two names — `displayName` falls back between them.
       data: {
         name: displayName(input.owner, "ar"),
         nameEn: englishName(input.owner) || null,

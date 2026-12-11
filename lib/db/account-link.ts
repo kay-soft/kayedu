@@ -5,6 +5,7 @@ import type { Prisma, PrismaClient, User } from "@prisma/client";
 // runtime (the lib/money.ts reasoning).
 import { normalizeEmail } from "../identity.ts";
 import { normalizePhone } from "../phone.ts";
+import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
@@ -479,7 +480,7 @@ export async function linkAccountByHand(
     // audit log, or KayEdu's notes, would; it then stays as an empty record).
     const [auditRows, notes] = await Promise.all([
       tx.auditLog.count({ where: { actorUserId: account.id } }),
-      tx.adminNote.count({ where: { userId: account.id } }),
+      countAdminNotesOnUser(tx, account.id),
     ]);
     if (auditRows === 0 && notes === 0) await tx.user.delete({ where: { id: account.id } });
 

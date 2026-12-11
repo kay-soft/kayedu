@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 
 import { PublicShell } from "@/components/explore/public-shell";
@@ -15,7 +13,6 @@ import {
   HowItWorks,
   Pillars,
 } from "@/components/landing/landing-sections";
-import { routing } from "@/lib/i18n/routing";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -40,7 +37,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: { absolute: t("title") },
     description: t("description"),
-    alternates: { languages: Object.fromEntries(routing.locales.map((target) => [target, path(target)])) },
+    // The two locales written out: only the language toggle reads the locale
+    // list (check:design); the root layout has already validated `locale`.
+    alternates: { languages: { en: path("en"), ar: path("ar") } },
     // The share image is the root's (app/opengraph-image.png); named here because
     // a page's own `openGraph` replaces its parent's.
     openGraph: {
@@ -56,7 +55,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function KayEduPage({ params }: Props) {
   const { locale } = await params;
-  if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
 
   return (

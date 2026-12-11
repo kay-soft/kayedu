@@ -1460,6 +1460,10 @@ async function workspaceMoney(fx: {
   const invitation = await prisma.workspaceInvitation.findFirst({ where: { centerId: ws, targetUserId: loginStudent.id, status: "PENDING" } });
   const accepted = invitation ? await acceptWorkspaceInvitation(prisma, loginStudent.id, invitation.id) : null;
   for (const profile of [s1, s2, s4]) await enrolWorkspaceStudent(prisma, owner.id, ws, classId, profile);
+  // Z4 (CP-B): expected only while enrolled — the enrolments are made now, for a
+  // session that started at 08:00 today, so they are backdated to 07:00 —
+  // before it, and after yesterday's session (which must not expect them).
+  await prisma.enrollment.updateMany({ where: { centerId: ws, classGroupId: classId }, data: { activeSince: cairoAt(today, 7) } });
   const extra = await createWorkspaceSession(prisma, owner.id, ws, { kind: "extra", classGroupId: classId, date: today, startTime: "08:00", endTime: "09:00" }, options);
   const sessionId = extra.ok ? extra.sessionId : "";
   const oneOff = await createWorkspaceSession(prisma, owner.id, ws, { kind: "oneOff", title: "Revision", price: 5_000, date: today, startTime: "10:00", endTime: "11:00" }, options);
@@ -2331,6 +2335,9 @@ async function workspaceAssistants(fx: W8dFixture & { earnings: NonNullable<Awai
       enrolled.push(added.studentProfileId);
     }
   }
+  // Z4 (CP-B): the seat claim stamps activeSince with the clock, not `options.now`;
+  // backdated to 07:00 so they are expected at today's 08:00 session at any hour.
+  await prisma.enrollment.updateMany({ where: { centerId: ws, classGroupId: wcId, studentProfileId: { in: enrolled } }, data: { activeSince: cairoAt(today, 7) } });
   const live = await createWorkspaceSession(prisma, teacher.id, ws, { kind: "extra", classGroupId: wcId, date: today, startTime: "08:00", endTime: "09:00" }, options);
   const sessionId = live.ok ? live.sessionId : "";
   check("Fixtures: four enrolled workspace students and today's 08:00 session", enrolled.length === 4 && Boolean(sessionId));

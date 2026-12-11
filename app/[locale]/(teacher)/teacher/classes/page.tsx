@@ -1,10 +1,9 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { BookOpen, ChevronRight, ClipboardList } from "lucide-react";
 
-import { ClassRequestForm, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
+import { ClassRequestDialog, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { PageHeader } from "@/components/shared/page-header";
-import { RequestDialog } from "@/components/teacher/request-dialog";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
@@ -305,16 +304,14 @@ export default async function TeacherClassesPage({
         description={withBranch ? t("subtitleAll") : t("subtitle", { center: scope.inView[0].center.name })}
         action={
           requestBranches.length > 0 ? (
-            <RequestDialog
+            <ClassRequestDialog
               label={t("request.button")}
               title={t("request.title")}
               description={t("request.description")}
               cancelLabel={tCommon("cancel")}
-            >
-              {({ close, sent }) => (
-                <ClassRequestForm branches={requestBranches} contact={contact} onCancel={close} onSent={sent} />
-              )}
-            </RequestDialog>
+              branches={requestBranches}
+              contact={contact}
+            />
           ) : undefined
         }
       />

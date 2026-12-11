@@ -45,7 +45,9 @@ for (const matchedOn of ["phone", "email"] as const) {
     await signUp(page, appLocale, {
       firstName: "Linky",
       lastName,
-      email: matchedOn === "phone" ? email : e2eEmail(tag, "link-email-login"),
+      // By phone the branch holds no email, so this one matches nothing; by
+      // email it is the branch's own (CP-B: the two were swapped).
+      email,
       phone: matchedOn === "phone" ? phone : e2ePhone(),
     });
     // Straight into the student portal — no "waiting for a branch".

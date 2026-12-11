@@ -670,6 +670,9 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     const accepted = await acceptWorkspaceInvitation(db, pupilRow.id, invitation.id);
     if (!accepted.ok) throw new Error(`e2e workspace money: ${accepted.error}`);
     await enrolWorkspaceStudent(db, teacherRow.id, workspaceId, klass.classGroupId, added.studentProfileId);
+    // Z4 (CP-B): expected only while enrolled — the enrolment is made now, for a
+    // session that started 20 minutes ago, so it is backdated an hour.
+    await db.enrollment.updateMany({ where: { centerId: workspaceId, studentProfileId: added.studentProfileId }, data: { activeSince: new Date(Date.now() - 60 * 60_000) } });
     const start = Math.floor((clock.minutes - 20) / 5) * 5;
     const session = await createWorkspaceSession(
       db,
@@ -831,6 +834,9 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
     const added = await addWorkspaceStudent(db, teacherRow.id, workspaceId, { ...typed, phone, gradeId: null });
     if (!added.ok) throw new Error(`e2e workspace workbooks: ${added.error}`);
     await enrolWorkspaceStudent(db, teacherRow.id, workspaceId, klass.classGroupId, added.studentProfileId);
+    // Z4 (CP-B): expected only while enrolled — the enrolment is made now, for a
+    // session that started 20 minutes ago, so it is backdated an hour.
+    await db.enrollment.updateMany({ where: { centerId: workspaceId, studentProfileId: added.studentProfileId }, data: { activeSince: new Date(Date.now() - 60 * 60_000) } });
     const start = Math.floor((clock.minutes - 20) / 5) * 5;
     const session = await createWorkspaceSession(
       db,
@@ -866,7 +872,8 @@ test("@write workspace workbooks: the teacher creates a workbook, attaches it to
     const row = page.getByRole("listitem").filter({ hasText: typed.lastName });
     await row.getByRole("button", { name: msg("Sessions.roster.checkIn"), exact: true }).click();
     await expect(row.getByText(msg("Sessions.attendance.LATE"), { exact: true }).first()).toBeVisible();
-    await row.getByLabel(msg("Workbooks.checkIn.bought", { title, price: formatMoney(bookPrice, locale) })).check();
+    // CP-B: by role — the label also names Base UI's hidden (aria-hidden) input.
+    await row.getByRole("checkbox", { name: msg("Workbooks.checkIn.bought", { title, price: formatMoney(bookPrice, locale) }) }).check();
     await row.getByRole("button", { name: msg("Sessions.roster.recordPayment"), exact: true }).click();
     await expect(row.getByText(msg("Sessions.roster.paid", { amount: formatMoney(price, locale), method: "Cash" }))).toBeVisible();
 

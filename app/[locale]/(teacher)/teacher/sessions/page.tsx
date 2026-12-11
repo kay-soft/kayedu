@@ -2,7 +2,7 @@ import { CalendarSearch } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import {
-  SessionRequestForm,
+  SessionRequestDialog,
   type RequestBranchOption,
 } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import { Pagination } from "@/components/center/pagination";
@@ -10,7 +10,6 @@ import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { BranchFilter } from "@/components/teacher/branch-filter";
-import { RequestDialog } from "@/components/teacher/request-dialog";
 import { Badge } from "@/components/ui/badge";
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
@@ -206,16 +205,14 @@ export default async function TeacherSessionsPage({
         description={t(`tabs.description.${tab}`)}
         action={
           requestOptions.length > 0 ? (
-            <RequestDialog
+            <SessionRequestDialog
               label={t("request.button")}
               title={t("request.title")}
               description={t("request.description")}
               cancelLabel={tCommon("cancel")}
-            >
-              {({ close, sent }) => (
-                <SessionRequestForm branches={requestOptions} contact={contact} onCancel={close} onSent={sent} />
-              )}
-            </RequestDialog>
+              branches={requestOptions}
+              contact={contact}
+            />
           ) : undefined
         }
       />

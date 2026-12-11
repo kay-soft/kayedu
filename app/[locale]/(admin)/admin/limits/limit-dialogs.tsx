@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, type FormEvent } from "react";
+import { startTransition, useCallback, useEffect, type FormEvent } from "react";
 import { Pencil, RotateCcw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -11,6 +11,7 @@ import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { notify } from "@/components/ui/toast";
 import { formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -142,8 +143,19 @@ function ResetLimitDialog({ open, onOpenChange, limitKey, label, value, defaultV
   const errorText = useErrorText();
   const locale = useLocale();
   const n = (count: number) => formatNumber(count, locale);
-  const [state, formAction, pending] = useGuardedActionState(resetLimitAction, IDLE_LIMIT_STATE);
-  useActionFeedback(state, { success: () => t("done") });
+  // CP-B: the Reset button — and this dialog with it — leaves the page in the
+  // same render that brings the result (the limit is back at its default), so
+  // an effect on `state` never runs; the toast is raised as the action returns.
+  const done = t("done");
+  const resetAndSay = useCallback(
+    async (previous: LimitActionState, formData: FormData) => {
+      const next = await resetLimitAction(previous, formData);
+      if (next.status) notify("success", done);
+      return next;
+    },
+    [done],
+  );
+  const [state, formAction, pending] = useGuardedActionState(resetAndSay, IDLE_LIMIT_STATE);
   useCloseOnSuccess(state, onOpenChange);
   return (
     <DialogShell

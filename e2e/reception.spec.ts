@@ -294,7 +294,8 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await sell.getByLabel(field(msg("Workbooks.sell.quantity"))).fill("3");
   await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
   await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
-  await expect(manager.getByText(msg("Workbooks.sell.doneTitle"), { exact: true })).toBeVisible();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
   await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
   await expect(manager.getByText(msg("Workbooks.outOfStock"), { exact: true }).first()).toBeVisible();
 
@@ -351,8 +352,9 @@ test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), s
   const sell = manager.getByRole("dialog");
   await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
   await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
-  await expect(manager.getByText(msg("Workbooks.sell.doneTitle"), { exact: true })).toBeVisible();
-  await expect(manager.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
+  await expect(sell.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible(); // CP-B: the page behind lists it too
   await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
 
   // Void it as already used: written off, not back in stock (2 left).
@@ -368,5 +370,5 @@ test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), s
   await manager.getByText(msg("Codes.inStock.selectAll"), { exact: true }).click();
   await manager.getByRole("button", { name: tPattern(appLocale, "Codes.remove.button.RETURNED") }).click();
   await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
-  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true })).toBeVisible();
+  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true }).first()).toBeVisible(); // CP-B: the disabled Sell says the same
 });

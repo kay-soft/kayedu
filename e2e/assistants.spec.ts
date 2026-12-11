@@ -589,6 +589,9 @@ test("@write assistants in a workspace: Co-teacher checks in and records a payme
     const added = await addWorkspaceStudent(db, teacherRow.id, workspaceId, { ...typed, phone, gradeId: null });
     if (!added.ok) throw new Error(`e2e assistants in a workspace: ${added.error}`);
     await enrolWorkspaceStudent(db, teacherRow.id, workspaceId, klass.classGroupId, added.studentProfileId);
+    // Z4 (CP-B): expected only while enrolled — the enrolment is made now, for a
+    // session that started 20 minutes ago, so it is backdated an hour.
+    await db.enrollment.updateMany({ where: { centerId: workspaceId, studentProfileId: added.studentProfileId }, data: { activeSince: new Date(Date.now() - 60 * 60_000) } });
     const start = Math.floor((clock.minutes - 20) / 5) * 5;
     const session = await createWorkspaceSession(
       db,

@@ -87,7 +87,9 @@ app/
                                 #   components/explore/ (with ClassCard / ClassDetail, shared with Discover)
     (landing)/kayedu/           # Z14: What is KayEdu? — public and STATIC (prerendered per locale, dynamic = "error");
                                 #   no data, no session (its own group: (public)'s layout reads the session);
-                                #   sections and HTML/CSS mock-ups in components/landing/ (`check:public`)
+                                #   sections and HTML/CSS mock-ups in components/landing/ (`check:public`);
+                                #   CP-B: its own error.tsx (PublicHeader, boundary "(landing)") and not-found.tsx
+                                #   (the guest PublicShell) — the group has no layout
     (auth)/family/join/         # a parent accepts a one-time code — read from the URL fragment, guests too (F3)
     (auth)/workspace-join/      # W10: any signed-in account redeems a workspace share code — the URL fragment, guests
                                 #   sign in / up and come back; workspace-join-actions.ts (preview, confirm) (D-W43)

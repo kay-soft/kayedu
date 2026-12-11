@@ -691,10 +691,13 @@ async function checkGradePromotion(
 
   const form = (n: number) => ({
     locale: "en",
-    firstName: `F4Student${n}`,
+    firstName: `FourStudent${"ABCDE"[n - 1]}`, // Z12: a Latin name is letters only
     lastName: "Check",
     email: `people-check-f4-s${n}@kayedu.test`,
     parentFirstName: "Parent",
+    parentLastName: "Check",
+    parentFirstNameAr: "ولي",
+    parentLastNameAr: "أمر",
     parentPhone: "01166677788",
   });
   const s1 = await registerStudent(centerA.id, form(1));
@@ -871,7 +874,8 @@ async function registerStudent(
   centerId: string,
   form: Record<string, string>,
 ): Promise<{ userId: string; profileId: string; studentCode: string; linked: boolean }> {
-  const input = parse(studentCreateSchema, form, "studentCreate");
+  // Z12: both names are required; a fixture that brings no Arabic pair gets one.
+  const input = parse(studentCreateSchema, { firstNameAr: "طالب", lastNameAr: "اختبار", ...form }, "studentCreate");
   const contact = { email: input.email, phone: input.phone };
   const resolution = await resolveContact(lookupAt(centerId), contact);
   if (resolution.kind === "conflict" || resolution.kind === "rateLimited") {
@@ -983,6 +987,9 @@ async function main() {
     email: SHARED_EMAIL,
     phone: "01012345678",
     parentFirstName: "Hassan",
+    parentLastName: "Ali",
+    parentFirstNameAr: "حسن",
+    parentLastNameAr: "علي",
     parentPhone: "01112345678",
   };
 
@@ -1108,7 +1115,7 @@ async function main() {
       registerStudent(centerA.id, {
         locale: "en",
         firstName: "Race",
-        lastName: String(i),
+        lastName: `Racer${"ABCDEFGHIJKL"[i]}`, // Z12: letters only
         email: `${RACE_EMAIL_PREFIX}-${i}@kayedu.test`,
       }),
     ),
@@ -1249,12 +1256,12 @@ async function main() {
   // ── 4b. U1: "Trusted teacher" at creation (Add teacher path) ───────────
   const trustedDefault = parse(
     teacherCreateSchema,
-    { locale: "en", firstName: "Tru", lastName: "Sted", phone: "01011112222" },
+    { locale: "en", firstName: "Tru", lastName: "Sted", firstNameAr: "مدرس", lastNameAr: "موثوق", phone: "01011112222" },
     "teacherCreate",
   );
   const trustedOff = parse(
     teacherCreateSchema,
-    { locale: "en", firstName: "Un", lastName: "Trusted", phone: "01011112223", isTrustedTeacher: "false" },
+    { locale: "en", firstName: "Un", lastName: "Trusted", firstNameAr: "مدرس", lastNameAr: "آخر", phone: "01011112223", isTrustedTeacher: "false" },
     "teacherCreate",
   );
   check(

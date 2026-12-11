@@ -1,6 +1,8 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, useState, type ComponentProps, type FormEvent } from "react";
+
+import { RequestDialog } from "@/components/teacher/request-dialog";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantCreateClassRequestAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/requests/actions";
@@ -230,5 +232,27 @@ export function ClassRequestForm({
         ) : null}
       </div>
     </form>
+  );
+}
+
+/**
+ * The Classes page's request dialog (CP-B). The page is a Server Component
+ * and cannot hand `RequestDialog` its function child, so this client wrapper
+ * does: the page passes data only.
+ */
+export function ClassRequestDialog({
+  label,
+  title,
+  description,
+  cancelLabel,
+  ...form
+}: { label: string; title: string; description: string; cancelLabel: string } & Omit<
+  ComponentProps<typeof ClassRequestForm>,
+  "onCancel" | "onSent"
+>) {
+  return (
+    <RequestDialog label={label} title={title} description={description} cancelLabel={cancelLabel}>
+      {({ close, sent }) => <ClassRequestForm {...form} onCancel={close} onSent={sent} />}
+    </RequestDialog>
   );
 }

@@ -1601,6 +1601,7 @@ async function main() {
         firstNameAr: "أ",
         lastNameAr: "ب",
         email: "u1@kayedu.test",
+        phone: "01012345678", // Z13: the account's phone is required at sign-up
         password,
         confirmPassword: password,
         locale: "en",
