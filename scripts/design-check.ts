@@ -178,12 +178,71 @@ function checkDensity() {
   );
   const general = stripComments(read("app/[locale]/(center)/settings/general-form.tsx"));
   check(
-    "General settings: cards two across by the form's own width (@3xl), fields paired by the card's (@md) — no viewport sm: pairs",
+    "General settings: cards two across by the form's own width (@3xl, CSS columns since Z15), fields paired by the card's (@md) — no viewport sm: pairs",
     /@container flex flex-col gap-6/.test(general) &&
-      /@3xl:grid-cols-2/.test(general) &&
+      /@3xl:columns-2/.test(general) &&
       /@md:grid-cols-2/.test(general) &&
       !/\bsm:grid-cols-2/.test(general),
   );
+}
+
+// ── Z15. Layout fixes (D-Z15, docs/04 §15 "The roster card") ────────────────
+
+function checkLayoutZ15() {
+  console.log("\nLayout fixes (Z15)");
+  const layout = stripComments(read("components/shared/detail-layout.tsx"));
+  check(
+    "DetailLayout has no sticky side column (it clipped the cards: Card is overflow-hidden and shrinks in a capped flex column) and offers a full-width top row",
+    !/stickySide|max-h-\[calc\(100dvh/.test(layout) && /\btop\?: ReactNode/.test(layout),
+  );
+  check(
+    "No page asks for a sticky side column",
+    FILES.every((file) => !/\bstickySide\b/.test(stripComments(read(file)))),
+  );
+
+  const roster = stripComments(read("app/[locale]/(center)/sessions/[id]/session-roster.tsx"));
+  check(
+    "The session roster is a card grid: 1 column, 2 from md, 3 from xl",
+    /grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3/.test(roster) && /data-roster-row/.test(roster),
+  );
+  check(
+    "A roster card: the name on one line (truncate) with the full name in its tooltip, and a Find on this roster box",
+    /title=\{row\.name\}/.test(roster) && /\btruncate\b/.test(roster) && /t\("findLabel"\)/.test(roster),
+  );
+  check(
+    "A roster card's actions are Check in (unmarked) or a menu (Popover) — no inline attendance control, no inline payment form",
+    /<Popover\b/.test(roster) &&
+      !/<AttendanceControl\b/.test(roster) &&
+      /<DialogShell[\s\S]*paymentFormAction/.test(roster) &&
+      /<DialogShell[\s\S]*voidFormAction/.test(roster) &&
+      /<DialogShell[\s\S]*refundFormAction/.test(roster),
+  );
+  const sessionPage = stripComments(read("app/[locale]/(center)/sessions/[id]/page.tsx"));
+  check("The session page puts the roster in the layout's full-width top row", /<DetailLayout[\s\S]*top=\{\s*<SessionCheckInProvider/.test(sessionPage));
+
+  const classRoster = stripComments(read("app/[locale]/(center)/classes/[id]/class-roster.tsx"));
+  check(
+    "The class roster lists are card grids that follow the card's width (container query)",
+    /@container flex flex-col gap-6/.test(classRoster) && /@xl:grid-cols-2 @4xl:grid-cols-3/.test(classRoster),
+  );
+  const classPage = stripComments(read("app/[locale]/(center)/classes/[id]/page.tsx"));
+  check("The class page's roster is a full-width row under the columns (below=)", /below=\{\s*<DetailCard title=\{t\("roster\.title"\)\}/.test(classPage));
+
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read(`messages/${locale}.json`)) as { Sessions: { roster: Record<string, string> } };
+    check(
+      `Sessions.roster has the Z15 keys in ${locale}`,
+      ["actionsFor", "unpaid", "findLabel", "findPlaceholder", "findCount", "noMatches"].every((key) => typeof messages.Sessions.roster[key] === "string"),
+    );
+  }
+
+  // Settings and profile pages: cards flow in columns (no grid rows of unequal cards leaving blank blocks).
+  const account = stripComments(read("app/[locale]/account/page.tsx"));
+  check("Account: the small sections flow in columns (2 from lg, 3 from xl)", /lg:columns-2/.test(account) && /xl:columns-3/.test(account));
+  const adminBranch = stripComments(read("app/[locale]/(admin)/admin/centers/[id]/page.tsx"));
+  check("The admin branch page's six forms flow in two columns from xl", /xl:columns-2/.test(adminBranch));
+  const teacherProfile = stripComments(read("app/[locale]/(teacher)/teacher/profile/page.tsx"));
+  check("The teacher Profile: the photo and the public profile sit side by side from xl", /xl:grid-cols-2/.test(teacherProfile));
 }
 
 // ── Brand assets (Y23, D-Y23, docs/04 "Brand assets") ───────────────────────
@@ -1361,6 +1420,7 @@ checkDetailPages();
 checkAddDialogs();
 console.log("\nDensity (Y4)");
 checkDensity();
+checkLayoutZ15();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");

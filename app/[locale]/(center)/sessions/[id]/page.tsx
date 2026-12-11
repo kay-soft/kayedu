@@ -574,13 +574,12 @@ export default async function SessionDetailPage({
         </div>
       ) : null}
 
-      {/* U2 — not `stickySide`: a sticky side column is capped at the viewport
-          height and scrolls inside itself, which left the receipt's lower
-          sections (voided, refunds, change log) reachable only by an inner
-          scroll and cut off when printed. Every section now flows with the
-          page, and the column stacks under the roster below `lg`. */}
+      {/* Z15 (D-Z15) — the roster is a full-width card grid (1 / 2 / 3 columns), so it
+          sits in `top`, above the columns; the receipt (the record, with its own
+          tiles and tables) takes the wide column and the facts the narrow one.
+          Every section flows with the page (no sticky column — U2, Z15). */}
       <DetailLayout
-        main={
+        top={
           <SessionCheckInProvider
             sessionId={session.id}
             priceLabel={session.priceSnapshot > 0 ? formatMoney(session.priceSnapshot, locale) : null}
@@ -657,10 +656,9 @@ export default async function SessionDetailPage({
           </DetailCard>
           </SessionCheckInProvider>
         }
+        main={receiptCard}
         side={
           <>
-            {/* Once closed, the receipt is the record — it leads the column. */}
-            {closed ? receiptCard : null}
             {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
             {workbookCardShown && (offered.length > 0 || (canManageWorkbooks && !rosterReadOnly)) ? (
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
@@ -722,7 +720,6 @@ export default async function SessionDetailPage({
               ) : null}
               <DetailRow stacked label={t("fields.price")} value={formatMoney(session.priceSnapshot, locale)} />
             </DetailCard>
-            {closed ? null : receiptCard}
           </>
         }
       />

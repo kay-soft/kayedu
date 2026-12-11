@@ -160,7 +160,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid items-start gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">
           <PageSection title={t("sections.account")}>
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
@@ -174,7 +174,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
           </PageSection>
 
           <PageSection title={t("sections.belongs")}>
-            <div className="flex flex-col gap-5">
+            <div className="grid gap-x-8 gap-y-5 xl:grid-cols-2">
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-semibold text-text-primary">{t("staffBranches")}</h3>
                 {relationList(
@@ -268,26 +268,6 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
               </div>
             </div>
           </PageSection>
-
-          <PageSection title={t("sections.audit")} description={t("auditHint")}>
-            {account.audit.length === 0 ? (
-              <p className="text-sm text-text-muted">{t("auditEmpty")}</p>
-            ) : (
-              <ul className="flex flex-col divide-y divide-border">
-                {account.audit.map((row) => (
-                  <li key={row.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                    <span className="text-sm text-text-primary">{tAudit.has(auditKey(row.action)) ? tAudit(auditKey(row.action)) : row.action}</span>
-                    <span className="text-xs text-text-secondary">
-                      {t("auditBy", { name: row.actor ? displayName(row.actor, locale) : t("unknown"), date: when(row.createdAt) })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </PageSection>
-
-          {/* Y22 (D-Y22): KayEdu's internal notes — never shown to the person. */}
-          <AdminNotesSection subject="user" subjectId={account.id} rows={notes.ok ? notes.rows : []} />
         </div>
 
         <div className="flex flex-col gap-6">
@@ -322,6 +302,29 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
             </PageSection>
           ) : null}
         </div>
+      </div>
+
+      {/* Z15 — the activity and the notes sit side by side under both columns (the side column is short; stacking them in the main one left it blank to the end of the page). */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
+        <PageSection title={t("sections.audit")} description={t("auditHint")}>
+          {account.audit.length === 0 ? (
+            <p className="text-sm text-text-muted">{t("auditEmpty")}</p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {account.audit.map((row) => (
+                <li key={row.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <span className="text-sm text-text-primary">{tAudit.has(auditKey(row.action)) ? tAudit(auditKey(row.action)) : row.action}</span>
+                  <span className="text-xs text-text-secondary">
+                    {t("auditBy", { name: row.actor ? displayName(row.actor, locale) : t("unknown"), date: when(row.createdAt) })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PageSection>
+
+        {/* Y22 (D-Y22): KayEdu's internal notes — never shown to the person. */}
+        <AdminNotesSection subject="user" subjectId={account.id} rows={notes.ok ? notes.rows : []} />
       </div>
     </div>
   );

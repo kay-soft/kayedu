@@ -95,6 +95,19 @@ export function rowWith(scope: Page | Locator, text: string): Locator {
   return scope.getByRole("listitem").filter({ hasText: text }).first();
 }
 
+/**
+ * Z15 — a session roster row is a compact card whose actions (Present / Late /
+ * Absent, Record payment, Void, Refund) sit in its ⋯ menu: this opens it and
+ * returns the menu item named `label` (an exact name). "Check in" is not in the
+ * menu — it is a button on the card itself.
+ */
+export async function rosterMenuItem(page: Page, row: Locator, locale: AppLocale, label: string): Promise<Locator> {
+  // "Actions for {name}" / "إجراءات {name}": the words before the name, whichever locale.
+  const lead = t(locale, "Sessions.roster.actionsFor", { name: "\u0000" }).split("\u0000")[0].trim();
+  await row.getByRole("button", { name: lead }).click();
+  return page.getByRole("button", { name: label, exact: true });
+}
+
 /** A dialog that is open now. */
 export function openDialog(page: Page): Locator {
   return page.getByRole("dialog").filter({ visible: true }).last();

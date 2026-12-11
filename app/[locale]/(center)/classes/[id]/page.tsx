@@ -330,7 +330,6 @@ export default async function ClassDetailPage({
       ) : null}
 
       <DetailLayout
-        stickySide
         split="xl"
         main={
           <>
@@ -350,23 +349,36 @@ export default async function ClassDetailPage({
               />
             </DetailCard>
 
-            <DetailCard title={t("roster.title")} description={t("roster.description")}>
-              <TypeAheadSearch
-                value={query}
-                label={t("roster.searchLabel")}
-                placeholder={t("roster.searchPlaceholder")}
-                submitLabel={t("roster.searchSubmit")}
-                search={searchEnrollCandidatesAction.bind(null, classGroup.id)}
+            <DetailCard title={t("cover.title")} description={t("cover.description")}>
+              <div className="@container">
+              <div className="grid gap-4 @lg:grid-cols-2 @lg:items-start">
+              <div className="flex min-w-0 flex-col gap-4">
+              <ImagePreview
+                src={classImageSrc(ctx.center.id, classGroup.id, {
+                  coverKey: classGroup.coverKey,
+                  teacherPhotoKey: teacher?.photoKey,
+                })}
+                emptyLabel={t("cover.none")}
               />
-              <ResultsRegion>
-                <ClassRoster
-                  classGroupId={classGroup.id}
-                  roster={roster}
-                  blocked={blocked}
-                  candidates={candidates}
-                  query={query}
-                />
-              </ResultsRegion>
+              <p className="text-xs text-text-muted">
+                {classGroup.coverKey ? t("cover.showingCover") : teacher?.photoKey ? t("cover.showingTeacher") : t("cover.showingGenerated")}
+              </p>
+              </div>
+              <div className="flex min-w-0 flex-col gap-3">
+              <ImageUploadForm
+                kind="classCover"
+                enabled={mediaUploadsEnabled()}
+                hasImage={Boolean(classGroup.coverKey)}
+                uploadAction={updateClassCoverAction}
+                removeAction={removeClassCoverAction}
+                fields={{ classGroupId: classGroup.id }}
+                fieldName="cover"
+                maxBytes={MAX_COVER_BYTES}
+                maxEdge={1280}
+              />
+              </div>
+              </div>
+              </div>
             </DetailCard>
           </>
         }
@@ -429,30 +441,6 @@ export default async function ClassDetailPage({
               ) : null}
             </DetailCard>
 
-            <DetailCard title={t("cover.title")} description={t("cover.description")}>
-              <ImagePreview
-                src={classImageSrc(ctx.center.id, classGroup.id, {
-                  coverKey: classGroup.coverKey,
-                  teacherPhotoKey: teacher?.photoKey,
-                })}
-                emptyLabel={t("cover.none")}
-              />
-              <p className="text-xs text-text-muted">
-                {classGroup.coverKey ? t("cover.showingCover") : teacher?.photoKey ? t("cover.showingTeacher") : t("cover.showingGenerated")}
-              </p>
-              <ImageUploadForm
-                kind="classCover"
-                enabled={mediaUploadsEnabled()}
-                hasImage={Boolean(classGroup.coverKey)}
-                uploadAction={updateClassCoverAction}
-                removeAction={removeClassCoverAction}
-                fields={{ classGroupId: classGroup.id }}
-                fieldName="cover"
-                maxBytes={MAX_COVER_BYTES}
-                maxEdge={1280}
-              />
-            </DetailCard>
-
             <DetailCard
               title={t("sessions.title")}
               description={t("sessions.description")}
@@ -467,7 +455,29 @@ export default async function ClassDetailPage({
                 <p className="pt-3 text-xs text-text-muted">{t("sessions.inactiveHint")}</p>
               ) : null}
             </DetailCard>
+
+
           </>
+        }
+        below={
+          <DetailCard title={t("roster.title")} description={t("roster.description")}>
+            <TypeAheadSearch
+              value={query}
+              label={t("roster.searchLabel")}
+              placeholder={t("roster.searchPlaceholder")}
+              submitLabel={t("roster.searchSubmit")}
+              search={searchEnrollCandidatesAction.bind(null, classGroup.id)}
+            />
+            <ResultsRegion>
+              <ClassRoster
+                classGroupId={classGroup.id}
+                roster={roster}
+                blocked={blocked}
+                candidates={candidates}
+                query={query}
+              />
+            </ResultsRegion>
+          </DetailCard>
         }
       />
     </div>

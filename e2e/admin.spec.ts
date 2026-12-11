@@ -17,7 +17,7 @@ import { expect, expectHealthy, test } from "./support/fixtures";
 import { tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rowWith, shownSurname } from "./support/ui";
+import { choose, dayFromToday, escapeRegExp, field, openDialog, pickDate, rosterMenuItem, rowWith, shownSurname } from "./support/ui";
 
 /**
  * Journey 1 — the platform admin (SYS Part A): provision a branch (and the
@@ -480,7 +480,8 @@ test("@write support mode: open Downtown with a reason, edit a room, a void is r
     await admin.goto(sessionPath);
     await expectHealthy(admin, appLocale);
     const row = admin.getByRole("listitem").filter({ hasText: shownSurname(student) }).first();
-    await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
+    // Z15: the roster row is a card; Absent is an item of its menu.
+    await (await rosterMenuItem(admin, row, appLocale, msg("Sessions.attendance.ABSENT"))).click();
     const voidDialog = openDialog(admin);
     await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: support must not void");
     await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();

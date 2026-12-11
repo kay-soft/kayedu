@@ -628,3 +628,20 @@ Every page was read against the Y4 density rules (docs/04 §15) and the brand pl
 - **`(admin)/admin/announcements`** — two across from `xl`.
 - **`(teacher)/teacher/workspaces/[id]/settings`** — a `dense` page, the two cards side by side from `xl`.
 - **`(print)/settlements/[sessionId]/slip`, `(print)/workbooks/[id]/sales/[saleId]/receipt`, `(print)/sessions/[id]/print`, `(print)/teacher/sessions/[id]/print`** — "Powered by KayEdu" in the footer. **`(print)/students/[id]/card`** carries none (the ID card is the branch's).
+
+## Z15 — pages that still did not fit or wasted space (D-Z15)
+
+Checked with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % zoom (a 1024 px viewport) / 1366 / 1440 / 1920, English and Arabic), unlike Y4 and Y23, which were read statically. The method and the page-by-page before / after are in `docs/batch-Z-log.md` (Z15); the rules are in `docs/04` §15 "The Z15 pass".
+
+- **`(center)/classes/[id]`** — before: the side column was `sticky` with a viewport-height cap, so its cards were compressed and **clipped** (Key facts lost its Seats / Price rows, Sessions its period) and the roster, in the wide column, left the right third blank. After: no sticky column; Weekly schedule and the cover (picture beside its upload form) in the wide column, Key facts and Sessions in the narrow one, the roster **full width** under both as 1 / 2 / 3 cards by the card's own width. Every card whole at 1280, 1366, 1440, 1920, 125 % zoom and 375.
+- **`(center)/sessions/[id]`** — before: one tall row per student in a two-thirds column, the receipt squeezed into the narrow one ("Clos/ed"), a 1,000 px blank column beside a long roster. After: the roster is a card grid in the layout's full-width `top` row (1 / 2 / 3 columns), with **Find on this roster**; the receipt takes the wide column, the Session facts and workbooks the narrow one.
+- **Receipt and its printed sheet** — summary tiles auto-fit (no orphan tile on a row of its own), labels never break mid-word; the totals are on page one of the A4 sheet.
+- **`(center)/settings` (General)** — before: a grid of rows, so each short card left a blank block under it (up to ~230 px). After: two CSS columns from 48 rem of form width.
+- **`(center)/settings/permissions`** — before: the page scrolled ~1,300 px past the end of the matrix. Cause: the matrix's scroll box was not a containing block, so the screen-reader-only (`sr-only`, absolutely positioned) cells escaped its clip and stretched the document. After: the scroll box is `relative`; the page ends where the matrix does.
+- **`(center)/settings/branding`** — the logo beside its upload form from 42 rem of card width.
+- **`account`** — before: assistant roles, family and premium were half- or one-third-width cards stacked down the left. After: the small sections flow in 2 (`lg`) / 3 (`xl`) columns; the profile and security rows are unchanged.
+- **`(teacher)/teacher/profile`** — the photo and public-profile cards side by side from `xl`; the public-profile card's extra top padding gone; the photo choice tiles fill by width.
+- **`(teacher)/teacher/centers`** — a branch card's name wraps instead of being cut at 1024 px.
+- **`(admin)/admin/users/[id]`** — before: the side column (support, ban) ended at 650 px beside a 1,550 px main column. After: Recent platform activity and Internal notes sit side by side under both columns, "What they belong to" is two columns from `xl`, the empty notes state is compact.
+- **`(admin)/admin/centers/[id]`** — the six forms flow in two columns from `xl` (the short Lifecycle and Settings forms no longer leave blank blocks beside the taller Pause and Visibility ones).
+- **Swept, no change needed:** `(center)/settings/{rooms, payment-methods, terms, catalog, card, staff}`, `(teacher)/teacher/dashboard`, `(admin)/admin/{platform, centers, users}` lists — no overflow and no blank block at any width.

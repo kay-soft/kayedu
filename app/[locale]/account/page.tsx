@@ -135,17 +135,22 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
           </div>
         </PageSection>
 
-        {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
-        <AssistantSection user={user} />
-        {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
-        {joinsPrivateClass ? <PrivateClassSection /> : null}
+        {/* Z15 (D-Z15): the small sections (assistant roles, private class, study, family, teacher history, premium) flow in
+            columns — 2 from lg, 3 from xl — instead of a stack of half-width cards with the right of the page blank. Each
+            renders nothing for an account it does not apply to, so the columns only hold what is there. */}
+        <div className="lg:columns-2 lg:gap-6 xl:columns-3 [&>*]:mb-6 [&>*]:break-inside-avoid">
+          {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
+          <AssistantSection user={user} />
+          {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
+          {joinsPrivateClass ? <PrivateClassSection /> : null}
 
-        {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
-        <StudyDetailsSection user={user} />
-        <FamilySection user={user} />
-        <TeacherHistorySection user={user} />
-        {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
-        <PremiumSection user={user} />
+          {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
+          <StudyDetailsSection user={user} />
+          <FamilySection user={user} />
+          <TeacherHistorySection user={user} />
+          {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
+          <PremiumSection user={user} />
+        </div>
 
         <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
           <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">

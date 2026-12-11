@@ -19,6 +19,14 @@ import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { EmptyState } from "@/components/shared/empty-state";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 
+/**
+ * Z15 — the lists are card grids that follow the roster card's own width (a
+ * container query): one column below 36rem, two to 56rem, three after, so a
+ * class of a hundred is a third as tall and nothing is stretched across a
+ * 1900px page with two buttons at its far end.
+ */
+const ROSTER_GRID = "grid grid-cols-1 gap-2 @xl:grid-cols-2 @4xl:grid-cols-3";
+
 export type RosterRow = {
   enrollmentId: string;
   studentProfileId: string;
@@ -85,7 +93,7 @@ export function ClassRoster({
   const error = removeState.error ?? blockState.error ?? unblockState.error;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="@container flex flex-col gap-6">
       {error ? <FormMessage>{tErrors(error)}</FormMessage> : null}
 
       <div>
@@ -95,16 +103,17 @@ export function ClassRoster({
         {roster.length === 0 ? (
           <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className={ROSTER_GRID}>
             {roster.map((row) => (
               <li
                 key={row.enrollmentId}
-                className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
               >
                 <div className="min-w-0">
                   <Link
                     href={ROUTES.centerStudent(row.studentProfileId)}
-                    className="truncate text-sm font-medium text-brand hover:underline"
+                    title={row.name}
+                    className="block truncate text-[13px] leading-5 font-medium text-brand hover:underline"
                   >
                     {row.name}
                   </Link>
@@ -115,12 +124,12 @@ export function ClassRoster({
 
                 {/* Remove ends an enrolment and Block is a sanction: both ask
                     first, and say what follows (docs/04 §14.6). */}
-                <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
+                <div className="grid grid-cols-2 gap-2">
                   <ConfirmAction
                     label={t("remove")}
                     icon={<UserMinus className="size-4" aria-hidden />}
                     variant="outline"
-                    triggerClassName="w-full sm:w-auto"
+                    triggerClassName="w-full"
                     title={t("removeConfirm.title", { name: row.name })}
                     description={t("removeConfirm.body")}
                     action={removeAction}
@@ -130,7 +139,7 @@ export function ClassRoster({
                     label={t("block")}
                     icon={<Ban className="size-4" aria-hidden />}
                     variant="destructive"
-                    triggerClassName="w-full sm:w-auto"
+                    triggerClassName="w-full"
                     title={t("blockConfirm.title", { name: row.name })}
                     description={t("blockConfirm.body")}
                     action={blockAction}
@@ -150,14 +159,14 @@ export function ClassRoster({
         {blocked.length === 0 ? (
           <EmptyState compact icon={<ShieldOff />} title={t("blockedEmpty")} description={t("blockedEmptyHint")} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className={ROSTER_GRID}>
             {blocked.map((row) => (
               <li
                 key={row.blockId}
-                className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-text-primary">
+                  <p className="truncate text-[13px] leading-5 font-medium text-text-primary" title={row.name}>
                     {row.studentProfileId ? (
                       <Link
                         href={ROUTES.centerStudent(row.studentProfileId)}
@@ -174,10 +183,10 @@ export function ClassRoster({
                     {row.reason ? <span>{row.reason}</span> : null}
                   </p>
                 </div>
-                <form action={unblockAction} className="shrink-0">
+                <form action={unblockAction}>
                   <input type="hidden" name="locale" value={locale} />
                   <input type="hidden" name="blockId" value={row.blockId} />
-                  <SubmitButton variant="outline" className="w-full sm:w-auto">
+                  <SubmitButton variant="outline" className="w-full">
                     <UserX className="size-4" />
                     {t("unblock")}
                   </SubmitButton>
@@ -197,14 +206,14 @@ export function ClassRoster({
           {candidates.length === 0 ? (
             <p className="text-sm text-text-muted">{t("noCandidates")}</p>
           ) : (
-            <ul className="flex flex-col gap-2">
+            <ul className={ROSTER_GRID}>
               {candidates.map((candidate) => (
                 <li
                   key={candidate.studentProfileId}
-                  className="flex flex-col gap-3 rounded-xl border border-border p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+                  className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3 has-[[role=alertdialog]]:col-span-full"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-text-primary">
+                    <p className="truncate text-[13px] leading-5 font-medium text-text-primary" title={candidate.name}>
                       {candidate.name}
                     </p>
                     <p className="text-xs text-text-muted" dir="ltr">

@@ -140,7 +140,7 @@ export function PermissionMatrixForm({
           product, and a matrix you scroll blind is a matrix that gets
           misconfigured. Sticky needs an explicit scroll box, hence the
           max-height rather than letting the page scroll it. */}
-      <div className="hidden max-h-[70vh] overflow-auto rounded-xl border border-border bg-surface md:block">
+      <div className="relative hidden max-h-[70vh] overflow-auto rounded-xl border border-border bg-surface md:block">
         <table className="w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20">
             <tr className="bg-surface-subtle text-xs font-medium text-text-secondary [&>th]:border-b [&>th]:border-border">

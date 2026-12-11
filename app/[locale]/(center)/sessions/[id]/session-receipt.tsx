@@ -128,7 +128,7 @@ export async function SessionReceipt({
             {money(totals.collected)}
           </span>
         </div>
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2">
           {showProfit ? (
             <>
               <SummaryTile label={t("teacherShare")} value={money(totals.teacherShare)} />
@@ -508,7 +508,7 @@ function Row({
         total && "mt-1 border-t border-border pt-2 text-base",
       )}
     >
-      <dt className={cn("min-w-0 break-words", total ? "font-semibold text-text-primary" : "text-text-secondary")}>
+      <dt className={cn("min-w-min", total ? "font-semibold text-text-primary" : "text-text-secondary")}>
         {label}
       </dt>
       <dd

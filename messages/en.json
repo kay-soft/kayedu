@@ -1313,7 +1313,13 @@
       "voidHelp": "Cancels a payment that shouldn't exist (wrong student, wrong amount, entered twice). No money is given back.",
       "refundHelp": "Records that the student was paid back. Shows on the Refunds page.",
       "reversalResets": "The student goes back to Not arrived and can check in again.",
-      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too."
+      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too.",
+      "actionsFor": "Actions for {name}",
+      "unpaid": "Unpaid",
+      "findLabel": "Find on this roster",
+      "findPlaceholder": "Name or code",
+      "findCount": "{shown} of {total}",
+      "noMatches": "No one on this roster matches that search."
     },
     "addAttendee": {
       "title": "Add a student",

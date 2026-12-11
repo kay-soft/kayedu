@@ -78,8 +78,8 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
 
   return (
     <PageSection id="study-details" title={t("title")} description={t("description")}>
-      {/* Y4 (docs/04 §15): one card is one cell of the page's grid, not a full-width row. */}
-      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      {/* Y4 (docs/04 §15), Z15: the section is one column of the page; its cards stack inside it. */}
+      <div className="grid items-start gap-4">
         <Card>
           <CardHeader>
             <CardTitle as="h3">{t("cardTitle")}</CardTitle>
@@ -132,7 +132,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={t("title")} description={t("description")}>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4">
         {family.showStudentView ? (
           <Card>
             <CardHeader>
@@ -268,7 +268,7 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={tHistory("title")} description={tHistory("description")}>
-      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-4">
         <Card>
           <CardContent>
             <TeacherHistoryForm teacherHistoryDays={user.teacherHistoryDays} />
@@ -295,7 +295,7 @@ export async function PremiumSection({ user }: AccountSectionProps) {
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
   return (
     <PageSection id="premium" title={t("title")} description={t("description")}>
-      <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-4">
       <Card>
         <CardHeader>
           <CardTitle as="h3" className="flex flex-wrap items-center gap-2">
@@ -341,7 +341,7 @@ export async function PrivateClassSection() {
   const tPrivate = await getTranslations("Account.privateClass");
   return (
     <PageSection title={tPrivate("title")} description={tPrivate("description")}>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4">
         <Card size="sm">
           <CardHeader>
             <CardTitle as="h3">{tPrivate("joinTitle")}</CardTitle>
@@ -374,7 +374,7 @@ export async function AssistantSection({ user }: AccountSectionProps) {
 
   return (
     <PageSection title={t("title")} description={t("description")}>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4">
         {links.map((link) => (
           <Card key={link.linkId} size="sm">
             <CardHeader>

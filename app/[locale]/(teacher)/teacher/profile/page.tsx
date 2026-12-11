@@ -84,6 +84,8 @@ export default async function TeacherProfilePage() {
     <div className="dense flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("description")} />
 
+      {/* Z15 — the photo and the public profile are two cards side by side from xl (one stack of full-width rows left half the page blank). */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
       <PageSection title={t("photoTitle")} description={t("photoDescription")}>
         {/* Y4 (docs/04 §15): as many branch cards per row as fit at 22rem each — a
             teacher at one branch gets one card across the page, at three branches
@@ -134,7 +136,7 @@ export default async function TeacherProfilePage() {
 
       <PageSection title={t("public.title")} description={t("public.description")}>
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <PublicProfileForm
               name={accountName ?? ""}
               visible={profileSettings.visible}
@@ -150,6 +152,7 @@ export default async function TeacherProfilePage() {
           </CardContent>
         </Card>
       </PageSection>
+      </div>
 
       <PageSection title={t("classesTitle")} description={t("classesDescription")}>
         {classCount === 0 ? (

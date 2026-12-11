@@ -33,7 +33,7 @@ export async function AdminNotesSection({
         <CardContent className="flex flex-col gap-4">
           <AdminNoteForm subject={subject} subjectId={subjectId} />
           {rows.length === 0 ? (
-            <EmptyState icon={<StickyNote />} tone="info" title={t("empty")} />
+            <EmptyState compact icon={<StickyNote />} tone="info" title={t("empty")} />
           ) : (
             <ul className="flex flex-col divide-y divide-border border-t border-border">
               {rows.map((note) => (

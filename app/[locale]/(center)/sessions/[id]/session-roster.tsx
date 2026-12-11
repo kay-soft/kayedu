@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, Ban, BookOpen, LogIn, Undo2, Users } from "lucide-react";
+import { AlertTriangle, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -11,7 +11,8 @@ import {
   voidPaymentAction,
 } from "@/app/[locale]/(center)/sessions/actions";
 import {
-  AttendanceControl,
+  ATTENDANCE_STATUS_ORDER,
+  ATTENDANCE_STATUS_TINT,
   type AttendanceStatusValue,
 } from "@/components/center/attendance-control";
 import {
@@ -30,6 +31,7 @@ import {
 import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
+import { DialogShell } from "@/components/shared/dialog-shell";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger, popoverItemClass } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { useRequestCheckIn } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { Link, useRouter } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
@@ -127,6 +131,11 @@ export type RosterRowData = {
  * and each of their sales is listed on the row with its own **Void**
  * (`workbook.sell`, Y13's void — a separate record: voiding the payment never
  * voids it, and the void help says so).
+ *
+ * Z15 (D-Z15): each student is a compact card in a 1 / 2 / 3-column grid (see
+ * `AttendeeRow`); Record payment, Void and Refund are dialogs opened from the
+ * card's menu, and a "Find on this roster" box filters the cards. Same actions,
+ * same Server Actions, same permission props.
  */
 export function SessionRoster({
   sessionId,
@@ -161,34 +170,89 @@ export function SessionRoster({
   canVoidWorkbook?: boolean;
 }) {
   const t = useTranslations("Sessions.roster");
+  const locale = useLocale();
+  const [query, setQuery] = useState("");
 
   if (rows.length === 0) {
     return <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />;
   }
 
+  // Z15 — "Find on this roster": a name or a code, on the rows already here (no request).
+  const needle = query.trim().toLowerCase();
+  const shown = needle
+    ? rows.filter((row) => row.name.toLowerCase().includes(needle) || row.studentCode.toLowerCase().includes(needle))
+    : rows;
+  const searchable = rows.length > FIND_FROM;
+
   return (
-    <ul className="flex flex-col gap-3">
-      {rows.map((row) => (
-        <AttendeeRow
-          key={row.studentProfileId}
-          sessionId={sessionId}
-          row={row}
-          canRecord={canRecord}
-          canCorrect={canCorrect}
-          canRecordPayment={canRecordPayment}
-          canVoid={canVoid}
-          canRefund={canRefund}
-          paymentMethods={paymentMethods}
-          readOnly={readOnly}
-          discount={discount}
-          workbookOffers={workbookOffers}
-          canVoidWorkbook={canVoidWorkbook && !readOnly}
-        />
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      {searchable ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="relative w-full sm:max-w-xs">
+            <Search
+              className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-text-muted"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              aria-label={t("findLabel")}
+              placeholder={t("findLabel")}
+              autoComplete="off"
+              className="ps-9"
+            />
+          </div>
+          {needle ? (
+            <p role="status" className="text-xs text-text-muted">
+              {t("findCount", { shown: formatNumber(shown.length, locale), total: formatNumber(rows.length, locale) })}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {shown.length === 0 ? (
+        <p role="status" className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-sm text-text-muted">
+          {t("noMatches")}
+        </p>
+      ) : (
+        // 1 column on a phone, 2 from `md`, 3 from `xl` (docs/04 §15 "The roster card").
+        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+          {shown.map((row) => (
+            <AttendeeRow
+              key={row.studentProfileId}
+              sessionId={sessionId}
+              row={row}
+              canRecord={canRecord}
+              canCorrect={canCorrect}
+              canRecordPayment={canRecordPayment}
+              canVoid={canVoid}
+              canRefund={canRefund}
+              paymentMethods={paymentMethods}
+              readOnly={readOnly}
+              discount={discount}
+              workbookOffers={workbookOffers}
+              canVoidWorkbook={canVoidWorkbook && !readOnly}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
+/** The roster gets a "Find on this roster" box once it is longer than this. */
+const FIND_FROM = 5;
+
+/**
+ * One student on the roster, as a compact card (Z15, D-Z15, docs/04 §15): the
+ * name on one line (truncated, the full name in its tooltip), the code, the
+ * attendance badge and the payment state, and the row's actions at the end —
+ * **Check in** while they have not arrived, otherwise a `⋯` menu (Present /
+ * Late / Absent, Record payment, Void, Refund). Record payment, Void and
+ * Refund each open a dialog with the same fields and the same Server Action as
+ * the inline forms they replace.
+ */
 function AttendeeRow({
   sessionId,
   row,
@@ -225,19 +289,26 @@ function AttendeeRow({
   const tCommon = useTranslations("Settings.common");
   const locale = useLocale();
 
+  const [menuOpen, setMenuOpen] = useState(false);
   const [absentConfirmOpen, setAbsentConfirmOpen] = useState(false);
   const [attendanceState, attendanceFormAction, attendancePending] = useGuardedActionState(
     async (previous: SessionActionState, formData: FormData) => {
       const next = await setAttendanceAction(previous, formData);
-      // The void-on-absent dialog closes once the change has landed.
+      // The menu and the void-on-absent dialog close once the change has landed.
+      setMenuOpen(false);
       if (next.status) setAbsentConfirmOpen(false);
       return next;
     },
     IDLE_SESSION_STATE,
   );
   const requestCheckIn = useRequestCheckIn();
-  const [paymentState, paymentFormAction] = useGuardedActionState(
-    recordPaymentAction,
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [paymentState, paymentFormAction, paymentPending] = useGuardedActionState(
+    async (previous: SessionActionState, formData: FormData) => {
+      const next = await recordPaymentAction(previous, formData);
+      if (!next.error) setRecordOpen(false);
+      return next;
+    },
     IDLE_SESSION_STATE,
   );
   // Y11 — the session's discount changed since the page loaded: fetch the current one.
@@ -248,13 +319,21 @@ function AttendeeRow({
   }, [paymentState, router]);
   const paymentWorkbooks = workbookText(paymentState);
   const [voidOpen, setVoidOpen] = useState(false);
-  const [voidState, voidFormAction] = useGuardedActionState(
-    voidPaymentAction,
+  const [voidState, voidFormAction, voidPending] = useGuardedActionState(
+    async (previous: SessionActionState, formData: FormData) => {
+      const next = await voidPaymentAction(previous, formData);
+      if (!next.error) setVoidOpen(false);
+      return next;
+    },
     IDLE_SESSION_STATE,
   );
   const [refundOpen, setRefundOpen] = useState(false);
-  const [refundState, refundFormAction] = useGuardedActionState(
-    refundPaymentAction,
+  const [refundState, refundFormAction, refundPending] = useGuardedActionState(
+    async (previous: SessionActionState, formData: FormData) => {
+      const next = await refundPaymentAction(previous, formData);
+      if (!next.error) setRefundOpen(false);
+      return next;
+    },
     IDLE_SESSION_STATE,
   );
 
@@ -264,12 +343,16 @@ function AttendeeRow({
   // already went back in cash and is left alone.
   const voidableOnAbsent = Boolean(row.payment && !row.payment.refunded);
 
+  // What the row's end edge holds: Check in while they have not arrived (T5: a
+  // voided or refunded row is "Not arrived" again), the menu once they have, nothing on a closed roster.
+  const showCheckIn = !readOnly && canRecord && (!alreadyMarked || row.notArrived);
+  const showMenu = !readOnly && alreadyMarked && !row.notArrived;
+
   // Y11 — a discounted payment's green badge; the amount is in its accessible name.
   const discountBadge =
     row.payment && row.payment.discount > 0 ? (
       <Badge
         variant="success"
-        className="ms-2"
         aria-label={tDiscounts("badgeLabel", { amount: formatMoney(row.payment.discount, locale) })}
       >
         {tDiscounts("badge")}
@@ -284,17 +367,28 @@ function AttendeeRow({
     </>
   );
 
+  // Present = green, late = amber, absent = red; "Not arrived" and "Not marked" are neutral (docs/04 §2).
+  const statusBadge = (
+    <Badge variant={row.status && !row.notArrived ? STATUS_VARIANT[row.status] : "neutral"}>
+      {row.notArrived ? tAttendance("NOT_ARRIVED") : row.status ? tAttendance(row.status) : t("unmarked")}
+    </Badge>
+  );
+
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-border p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+    <li
+      data-roster-row
+      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
+    >
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
           <Link
             href={ROUTES.centerStudent(row.studentProfileId)}
-            className="truncate rounded-sm text-sm font-medium text-brand focus-ring hover:underline"
+            title={row.name}
+            className="block truncate rounded-sm text-[13px] leading-5 font-medium text-brand focus-ring hover:underline"
           >
             {row.name}
           </Link>
-          <p className="flex items-center gap-2 text-xs text-text-secondary">
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary">
             <Ltr>{row.studentCode}</Ltr>
             {row.isDropIn ? (
               <Badge variant="info">{row.booked ? t("booked") : t("dropIn")}</Badge>
@@ -313,292 +407,167 @@ function AttendeeRow({
             ) : null}
           </p>
         </div>
+
+        {showCheckIn ? (
+          // Opens the confirm panel; nothing is written until its confirm button.
+          // (U2 — a Not-arrived row offers only Check in, which records the payment.)
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0 max-md:h-11 max-md:px-4"
+            onClick={() =>
+              requestCheckIn({
+                id: row.studentProfileId,
+                name: row.name,
+                code: row.studentCode,
+                photoUrl: row.photoUrl,
+                enrolled: row.enrolled,
+              })
+            }
+          >
+            <LogIn className="size-4" aria-hidden />
+            {t("checkIn")}
+          </Button>
+        ) : null}
+
+        {showMenu ? (
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger
+              aria-label={t("actionsFor", { name: row.name })}
+              className="relative -my-1 inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary aria-expanded:bg-surface-hover md:size-9 md:after:absolute md:after:-inset-0.5"
+            >
+              <MoreVertical className="size-4" aria-hidden />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="min-w-56">
+              {/* Present / Late / Absent — the same one form with named submit buttons. */}
+              <form action={attendanceFormAction} role="group" aria-label={tAttendance("groupLabel")} className="flex flex-col">
+                {hiddenRowFields}
+                {ATTENDANCE_STATUS_ORDER.map((status) => {
+                  const selected = row.status === status;
+                  const intercepted = status === "ABSENT" && voidableOnAbsent && canVoid && !selected;
+                  return (
+                    <button
+                      key={status}
+                      type={intercepted ? "button" : "submit"}
+                      name={intercepted ? undefined : "status"}
+                      value={intercepted ? undefined : status}
+                      onClick={
+                        intercepted
+                          ? () => {
+                              setMenuOpen(false);
+                              setAbsentConfirmOpen(true);
+                            }
+                          : undefined
+                      }
+                      disabled={attendancePending || !canCorrect}
+                      aria-pressed={selected}
+                      className={cn(popoverItemClass, "disabled:pointer-events-none disabled:opacity-60", selected && "font-medium")}
+                    >
+                      {selected ? (
+                        <Check className="size-4 shrink-0" aria-hidden />
+                      ) : (
+                        <span className="size-4 shrink-0" aria-hidden />
+                      )}
+                      <span className={cn("rounded-md px-1.5", ATTENDANCE_STATUS_TINT[status])}>{tAttendance(status)}</span>
+                    </button>
+                  );
+                })}
+              </form>
+              {payable && (row.payment ? !row.payment.refunded && (canVoid || canRefund) : canRecordPayment) ? (
+                <div role="separator" className="my-1 border-t border-border-subtle" />
+              ) : null}
+              {payable && !row.payment && canRecordPayment ? (
+                <button
+                  type="button"
+                  className={popoverItemClass}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRecordOpen(true);
+                  }}
+                >
+                  <Wallet className="size-4 shrink-0 text-text-muted" aria-hidden />
+                  {t("recordPayment")}
+                </button>
+              ) : null}
+              {payable && row.payment && !row.payment.refunded && canVoid ? (
+                <button
+                  type="button"
+                  className={cn(popoverItemClass, "text-danger-fg")}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setVoidOpen(true);
+                  }}
+                >
+                  <Ban className="size-4 shrink-0" aria-hidden />
+                  {t("void")}
+                </button>
+              ) : null}
+              {payable && row.payment && !row.payment.refunded && canRefund ? (
+                <button
+                  type="button"
+                  className={popoverItemClass}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRefundOpen(true);
+                  }}
+                >
+                  <Undo2 className="size-4 shrink-0 text-text-muted" aria-hidden />
+                  {t("refund")}
+                </button>
+              ) : null}
+            </PopoverContent>
+          </Popover>
+        ) : null}
       </div>
 
-      {row.consecutiveAbsences >= 2 ? (
-        <p className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {t("consecutiveAbsentAlert", { count: row.consecutiveAbsences })}
-        </p>
-      ) : null}
-
-      {readOnly || (!alreadyMarked && !canRecord) || (row.notArrived && !canRecord) ? (
-        // Present / late / absent keep their colours on a closed roster too
-        // (they had all been grey) — docs/04 §2. "Not arrived" is neutral.
-        <Badge variant={row.status && !row.notArrived ? STATUS_VARIANT[row.status] : "neutral"}>
-          {row.notArrived ? tAttendance("NOT_ARRIVED") : row.status ? tAttendance(row.status) : t("unmarked")}
-        </Badge>
-      ) : !alreadyMarked || row.notArrived ? (
-        <div className="flex flex-col gap-2">
-          {row.notArrived ? (
-            <Badge variant="neutral" className="self-start">
-              {tAttendance("NOT_ARRIVED")}
-            </Badge>
-          ) : null}
-          {canRecord ? (
-            // Opens the confirm panel; nothing is written until its confirm button.
-            <Button
-              type="button"
-              className="h-11 w-full px-4 sm:w-auto sm:self-start"
-              onClick={() =>
-                requestCheckIn({
-                  id: row.studentProfileId,
-                  name: row.name,
-                  code: row.studentCode,
-                  photoUrl: row.photoUrl,
-                  enrolled: row.enrolled,
-                })
-              }
-            >
-              <LogIn className="size-4" aria-hidden />
-              {t("checkIn")}
-            </Button>
-          ) : null}
-          {/* U2 — a Not-arrived row offers only Check in, which records the
-              payment. The old "correct the mark — they were here all along"
-              shortcut marked them present without one; corrections stay on
-              checked-in rows (Present ↔ Late), below. */}
-        </div>
-      ) : (
-        <>
-          <AttendanceControl
-            formAction={attendanceFormAction}
-            value={row.status}
-            pending={attendancePending || !canCorrect}
-            hiddenFields={hiddenRowFields}
-            interceptStatus={voidableOnAbsent && canVoid ? "ABSENT" : undefined}
-            onIntercept={() => setAbsentConfirmOpen(true)}
-          />
-          {voidableOnAbsent && canCorrect ? (
-            <p className="text-xs text-text-muted">{t("paidAbsentNote")}</p>
-          ) : null}
-          {attendanceState.error && !absentConfirmOpen ? (
-            <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
-          ) : null}
-          {row.payment && voidableOnAbsent ? (
-            <Dialog open={absentConfirmOpen} onOpenChange={setAbsentConfirmOpen}>
-              <DialogContent>
-                <form action={attendanceFormAction} className="flex flex-1 flex-col">
-                  {hiddenRowFields}
-                  <input type="hidden" name="status" value="ABSENT" />
-                  <input type="hidden" name="confirmVoid" value="true" />
-                  <DialogHeader>
-                    <DialogTitle>{t("voidDialog.title", { name: row.name })}</DialogTitle>
-                    <DialogDescription>
-                      {t("voidDialog.body", {
-                        name: row.name,
-                        amount: formatMoney(row.payment.amount, locale),
-                      })}
-                    </DialogDescription>
-                  </DialogHeader>
-                  <DialogBody className="flex flex-col gap-2">
-                    {row.workbooks.length > 0 ? (
-                      <p className="text-xs text-text-secondary">{t("voidKeepsWorkbooks")}</p>
-                    ) : null}
-                    <Label htmlFor={`absent-reason-${row.studentProfileId}`}>
-                      {t("voidDialog.reasonLabel")}
-                    </Label>
-                    <Input
-                      id={`absent-reason-${row.studentProfileId}`}
-                      name="reason"
-                      required
-                      maxLength={200}
-                      placeholder={t("voidDialog.reasonPlaceholder")}
-                      aria-invalid={attendanceState.fieldErrors?.reason ? true : undefined}
-                    />
-                    {attendanceState.fieldErrors?.reason ? (
-                      <FormMessage>{tErrors(attendanceState.fieldErrors.reason)}</FormMessage>
-                    ) : null}
-                    {attendanceState.error ? (
-                      <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
-                    ) : null}
-                  </DialogBody>
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="h-11 px-4"
-                      onClick={() => setAbsentConfirmOpen(false)}
-                    >
-                      {t("voidDialog.cancel")}
-                    </Button>
-                    <SubmitButton variant="destructive">{t("voidDialog.confirm")}</SubmitButton>
-                  </DialogFooter>
-                </form>
-              </DialogContent>
-            </Dialog>
-          ) : null}
-        </>
-      )}
-
-      {readOnly ? (
-        row.payment ? (
-          <p className="text-sm font-medium text-success-fg">
-            {t("paid", {
-              amount: formatMoney(row.payment.amount, locale),
-              method: row.payment.methodLabel,
-            })}
-            {discountBadge}
-            {row.payment.refunded ? (
-              <Badge variant="neutral" className="ms-2">
-                {t("refunded")}
-              </Badge>
-            ) : null}
-          </p>
-        ) : null
-      ) : payable ? (
-        row.payment ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-success-bg px-3 py-2">
-            <p className="text-sm font-medium text-success-fg">
+      {/* The attendance badge and the payment state, one wrapping line. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {statusBadge}
+        {row.payment ? (
+          <>
+            <span className="min-w-0 text-xs font-medium break-words text-success-fg">
               {t("paid", {
                 amount: formatMoney(row.payment.amount, locale),
                 method: row.payment.methodLabel,
               })}
-              {discountBadge}
-              {/* A refund is not "upcoming": no status blue (docs/04 §11.9). */}
-              {row.payment.refunded ? (
-                <Badge variant="neutral" className="ms-2">
-                  {t("refunded")}
-                </Badge>
-              ) : null}
-            </p>
-            {row.payment.refunded ? null : (
-              <div className="flex flex-wrap items-center gap-2">
-                {canVoid ? (
-                  voidOpen ? (
-                    <form
-                      action={voidFormAction}
-                      className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
-                    >
-                      {/* U2 — what this does, before the reason is typed. */}
-                      <div id={`${row.studentProfileId}-void-help`} className="flex basis-full flex-col gap-1 text-xs text-text-secondary">
-                        <p>{t("voidHelp")}</p>
-                        <p>{t("reversalResets")}</p>
-                        {/* Y14 — separate records: the workbook sale stays. */}
-                        {row.workbooks.length > 0 ? <p>{t("voidKeepsWorkbooks")}</p> : null}
-                      </div>
-                      <input type="hidden" name="locale" value={locale} />
-                      <input type="hidden" name="paymentId" value={row.payment.id} />
-                      <Input
-                        type="text"
-                        name="reason"
-                        required
-                        maxLength={200}
-                        autoFocus
-                        autoComplete="off"
-                        // A labelled field (it had been a bare input with a placeholder).
-                        aria-label={t("voidReasonPlaceholder")}
-                        aria-describedby={`${row.studentProfileId}-void-help`}
-                        placeholder={t("voidReasonPlaceholder")}
-                        className="min-w-0 flex-1"
-                      />
-                      <SubmitButton variant="destructive">
-                        {t("confirmVoid")}
-                      </SubmitButton>
-                      <Button type="button" variant="outline" className="h-11 px-4" onClick={() => setVoidOpen(false)}>
-                        {tCommon("cancel")}
-                      </Button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setVoidOpen(true)}
-                      // 44px — the hardest-to-undo money verbs on the screen.
-                      className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-danger-fg transition-ui focus-ring hover:bg-danger-bg"
-                    >
-                      <Ban className="size-4" aria-hidden />
-                      {t("void")}
-                    </button>
-                  )
-                ) : null}
-                {canRefund ? (
-                  refundOpen ? (
-                    <form
-                      action={refundFormAction}
-                      className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap"
-                    >
-                      {/* U2 — what this does, before the reason is typed. */}
-                      <div id={`${row.studentProfileId}-refund-help`} className="flex basis-full flex-col gap-1 text-xs text-text-secondary">
-                        <p>{t("refundHelp")}</p>
-                        <p>{t("reversalResets")}</p>
-                      </div>
-                      <input type="hidden" name="locale" value={locale} />
-                      <input type="hidden" name="paymentId" value={row.payment.id} />
-                      <Input
-                        type="text"
-                        name="reason"
-                        required
-                        maxLength={200}
-                        autoFocus
-                        autoComplete="off"
-                        // A labelled field (it had been a bare input with a placeholder).
-                        aria-label={t("refundReasonPlaceholder")}
-                        aria-describedby={`${row.studentProfileId}-refund-help`}
-                        placeholder={t("refundReasonPlaceholder")}
-                        className="min-w-0 flex-1"
-                      />
-                      <SubmitButton variant="destructive">
-                        {t("confirmRefund")}
-                      </SubmitButton>
-                      <Button type="button" variant="outline" className="h-11 px-4" onClick={() => setRefundOpen(false)}>
-                        {tCommon("cancel")}
-                      </Button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setRefundOpen(true)}
-                      className="inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-text-secondary transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary"
-                    >
-                      <Undo2 className="size-4" aria-hidden />
-                      {t("refund")}
-                    </button>
-                  )
-                ) : null}
-              </div>
-            )}
-          </div>
-        ) : canRecordPayment ? (
-          <form
-            action={paymentFormAction}
-            className="flex flex-col gap-2 border-t border-border-subtle pt-3"
-          >
-            <input type="hidden" name="locale" value={locale} />
-            <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
-            <PaymentMethodSelector methods={paymentMethods} />
-            {discount ? <PaymentDiscountControl setup={discount} /> : null}
-            {workbookOffers.length > 0 ? (
-              <WorkbookPurchaseRows
-                offers={workbookOffers}
-                idPrefix={`roster-${row.studentProfileId}`}
-                buyerId={row.studentProfileId}
-              />
-            ) : null}
-            {/* Recording the payment is the row's next step: the primary. */}
-            <SubmitButton className="w-full sm:w-auto sm:self-start">
-              {t("recordPayment")}
-            </SubmitButton>
-          </form>
-        ) : null
+            </span>
+            {discountBadge}
+            {/* A refund is not "upcoming": no status blue (docs/04 §11.9). */}
+            {row.payment.refunded ? <Badge variant="neutral">{t("refunded")}</Badge> : null}
+          </>
+        ) : !readOnly && payable ? (
+          <Badge variant="warning">{t("unpaid")}</Badge>
+        ) : null}
+      </div>
+
+      {row.consecutiveAbsences >= 2 ? (
+        <p className="flex items-start gap-1.5 text-xs text-warning-fg">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+          {t("consecutiveAbsentAlert", { count: row.consecutiveAbsences })}
+        </p>
       ) : null}
-      {paymentState.error ? (
-        <FormMessage>{tErrors(paymentState.error)}</FormMessage>
+      {showMenu && voidableOnAbsent && canCorrect ? (
+        <p className="text-xs text-text-muted">{t("paidAbsentNote")}</p>
       ) : null}
+      {attendanceState.error && !absentConfirmOpen ? (
+        <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
+      ) : null}
+
+      {/* Z7 (D-Z07 item 5) — each code sold with this payment. */}
       {paymentWorkbooks.outOfStock.map((line) => (
         <FormMessage key={line} tone="warning">
           {line}
         </FormMessage>
       ))}
-      {/* Z7 (D-Z07 item 5) — each code sold with this payment. */}
       <SoldCodesList groups={paymentWorkbooks.codes} />
 
       {/* Y14 — the workbooks this student bought here, each voided on its own. */}
       {row.workbooks.length > 0 ? (
         <ul className="flex flex-col gap-1 border-t border-border-subtle pt-2">
           {row.workbooks.map((sale) => (
-            <li key={sale.saleId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+            <li key={sale.saleId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
               <span className="flex min-w-0 items-center gap-1.5 text-text-primary">
-                <BookOpen className="size-4 shrink-0 text-text-muted" aria-hidden />
+                <BookOpen className="size-3.5 shrink-0 text-text-muted" aria-hidden />
                 <span className="min-w-0 break-words">
                   {tWorkbooks("rosterLine", {
                     title: sale.title,
@@ -612,8 +581,156 @@ function AttendeeRow({
           ))}
         </ul>
       ) : null}
-      {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
-      {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
+
+      {/* R2 — Absent on a paid student voids the payment: confirmed first, reason required (SEC-2b, D-13). */}
+      {showMenu && row.payment && voidableOnAbsent ? (
+        <Dialog open={absentConfirmOpen} onOpenChange={setAbsentConfirmOpen}>
+          <DialogContent>
+            <form action={attendanceFormAction} className="flex flex-1 flex-col">
+              {hiddenRowFields}
+              <input type="hidden" name="status" value="ABSENT" />
+              <input type="hidden" name="confirmVoid" value="true" />
+              <DialogHeader>
+                <DialogTitle>{t("voidDialog.title", { name: row.name })}</DialogTitle>
+                <DialogDescription>
+                  {t("voidDialog.body", {
+                    name: row.name,
+                    amount: formatMoney(row.payment.amount, locale),
+                  })}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogBody className="flex flex-col gap-2">
+                {row.workbooks.length > 0 ? (
+                  <p className="text-xs text-text-secondary">{t("voidKeepsWorkbooks")}</p>
+                ) : null}
+                <Label htmlFor={`absent-reason-${row.studentProfileId}`}>
+                  {t("voidDialog.reasonLabel")}
+                </Label>
+                <Input
+                  id={`absent-reason-${row.studentProfileId}`}
+                  name="reason"
+                  required
+                  maxLength={200}
+                  placeholder={t("voidDialog.reasonPlaceholder")}
+                  aria-invalid={attendanceState.fieldErrors?.reason ? true : undefined}
+                />
+                {attendanceState.fieldErrors?.reason ? (
+                  <FormMessage>{tErrors(attendanceState.fieldErrors.reason)}</FormMessage>
+                ) : null}
+                {attendanceState.error ? (
+                  <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
+                ) : null}
+              </DialogBody>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 px-4"
+                  onClick={() => setAbsentConfirmOpen(false)}
+                >
+                  {t("voidDialog.cancel")}
+                </Button>
+                <SubmitButton variant="destructive">{t("voidDialog.confirm")}</SubmitButton>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+
+      {/* Record payment — the form the row used to carry inline, in a dialog. */}
+      {showMenu && payable && !row.payment && canRecordPayment ? (
+        <DialogShell
+          open={recordOpen}
+          onOpenChange={setRecordOpen}
+          title={t("recordPayment")}
+          description={row.name}
+          formProps={{ action: paymentFormAction }}
+          cancelLabel={tCommon("cancel")}
+          submitLabel={t("recordPayment")}
+          submitPending={paymentPending}
+        >
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="sessionAttendeeId" value={row.attendeeId ?? ""} />
+          <div className="flex flex-col gap-3">
+            <PaymentMethodSelector methods={paymentMethods} />
+            {discount ? <PaymentDiscountControl setup={discount} /> : null}
+            {workbookOffers.length > 0 ? (
+              <WorkbookPurchaseRows
+                offers={workbookOffers}
+                idPrefix={`roster-${row.studentProfileId}`}
+                buyerId={row.studentProfileId}
+              />
+            ) : null}
+            {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}
+          </div>
+        </DialogShell>
+      ) : null}
+
+      {/* Void — a payment that should never have been recorded; no money goes back. */}
+      {showMenu && payable && row.payment && !row.payment.refunded && canVoid ? (
+        <DialogShell
+          open={voidOpen}
+          onOpenChange={setVoidOpen}
+          size="narrow"
+          title={t("void")}
+          description={t("voidHelp")}
+          formProps={{ action: voidFormAction }}
+          cancelLabel={tCommon("cancel")}
+          submitLabel={t("confirmVoid")}
+          submitVariant="destructive"
+          submitPending={voidPending}
+        >
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="paymentId" value={row.payment.id} />
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-text-secondary">{t("reversalResets")}</p>
+            {/* Y14 — separate records: the workbook sale stays. */}
+            {row.workbooks.length > 0 ? <p className="text-xs text-text-secondary">{t("voidKeepsWorkbooks")}</p> : null}
+            <Input
+              type="text"
+              name="reason"
+              required
+              maxLength={200}
+              autoComplete="off"
+              aria-label={t("voidReasonPlaceholder")}
+              placeholder={t("voidReasonPlaceholder")}
+            />
+            {voidState.error ? <FormMessage>{tErrors(voidState.error)}</FormMessage> : null}
+          </div>
+        </DialogShell>
+      ) : null}
+
+      {/* Refund — the money went back in cash; the original row is kept. */}
+      {showMenu && payable && row.payment && !row.payment.refunded && canRefund ? (
+        <DialogShell
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          size="narrow"
+          title={t("refund")}
+          description={t("refundHelp")}
+          formProps={{ action: refundFormAction }}
+          cancelLabel={tCommon("cancel")}
+          submitLabel={t("confirmRefund")}
+          submitVariant="destructive"
+          submitPending={refundPending}
+        >
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="paymentId" value={row.payment.id} />
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-text-secondary">{t("reversalResets")}</p>
+            <Input
+              type="text"
+              name="reason"
+              required
+              maxLength={200}
+              autoComplete="off"
+              aria-label={t("refundReasonPlaceholder")}
+              placeholder={t("refundReasonPlaceholder")}
+            />
+            {refundState.error ? <FormMessage>{tErrors(refundState.error)}</FormMessage> : null}
+          </div>
+        </DialogShell>
+      ) : null}
     </li>
   );
 }

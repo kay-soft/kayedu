@@ -3,7 +3,7 @@ import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, field, fillNamePair, openDialog, shownSurname } from "./support/ui";
+import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -82,12 +82,14 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // `payment.void` in the baseline, spec §3) — the roster's buttons are off.
   await desk.goto(sessionPath);
   const deskRow = desk.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
-  await expect(deskRow.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true })).toBeDisabled();
+  // Z15: the roster row is a card; Present / Late / Absent are in its menu, and Absent stays disabled here.
+  await expect(await rosterMenuItem(desk, deskRow, appLocale, msg("Sessions.attendance.ABSENT"))).toBeDisabled();
+  await desk.keyboard.press("Escape");
 
   // The manager switches the paid student to Absent: the payment is voided, with a reason.
   await manager.goto(sessionPath);
   const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
-  await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
+  await (await rosterMenuItem(manager, row, appLocale, msg("Sessions.attendance.ABSENT"))).click();
   const voidDialog = openDialog(manager);
   await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: checked in by mistake");
   await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();

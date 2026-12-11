@@ -113,9 +113,11 @@ export function GeneralSettingsForm({
 
       {/* Y23 (D-Y23): cards side by side where the form is wide enough (48rem —
           a 1366px+ screen with the settings nav beside it), one column below;
-          the last card, a single switch, takes the row. */}
-      <div className="grid items-start gap-4 @3xl:grid-cols-2">
-      <Card>
+          the last card, a single switch, takes the row. Z15: the two columns are
+          CSS columns, not grid rows — rows of unequal cards left a blank block
+          under every short one. */}
+      <div className="@3xl:columns-2 @3xl:gap-4">
+      <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("cutTitle")}</CardTitle>
           <CardDescription>{t("cutDescription")}</CardDescription>
@@ -190,7 +192,7 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("operationsTitle")}</CardTitle>
           <CardDescription>{t("operationsDescription")}</CardDescription>
@@ -311,7 +313,7 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("visibilityTitle")}</CardTitle>
           <CardDescription>{t("visibilityDescription")}</CardDescription>
@@ -351,7 +353,7 @@ export function GeneralSettingsForm({
 
       {/* Y15 (D-Y15): where the branch is — shown on its Discover page, and on
           Explore while it is listed. */}
-      <Card>
+      <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("locationTitle")}</CardTitle>
           <CardDescription>{t("locationDescription")}</CardDescription>
@@ -397,7 +399,7 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="mb-4 break-inside-avoid">
         <CardHeader>
           <CardTitle>{t("publicListingTitle")}</CardTitle>
           <CardDescription>{t("publicListingDescription")}</CardDescription>
@@ -412,7 +414,7 @@ export function GeneralSettingsForm({
         </CardContent>
       </Card>
 
-      <Card className="@3xl:col-span-2">
+      <Card className="mb-4 break-inside-avoid @3xl:[column-span:all]">
         <CardHeader>
           <CardTitle>{t("teacherRequestsTitle")}</CardTitle>
           <CardDescription>{t("teacherRequestsDescription")}</CardDescription>
