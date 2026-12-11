@@ -160,7 +160,9 @@ import {
   DEV_Y_NOTE,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
+  DEV_Y_OVER_CAPACITY,
   DEV_Z_LATE_JOINER,
+  DEV_Z_LINK_TARGETS,
   DEV_Y_YEAR_END,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
@@ -2978,6 +2980,97 @@ async function seedParents(centres: Centre[]) {
  * fresh 7-day expiry (its `expiresAt` only); an accepted, revoked or expired
  * one is left as it is.
  */
+/**
+ * Z13 (D-Z13): the two people a sign-up can be linked to by phone — a
+ * Downtown student (enrolled in a class there, so the portal has something to
+ * show) and a Nasr City teacher, both with no email and no login. Through the
+ * real writers (`createPerson` + the student code + the profile, as
+ * `ensureStudents`; `createTeacherMembership` for the teacher) and the
+ * seat-claiming enrolment; idempotent — found by their phone, so a re-run (or
+ * a tester who already signed up and was linked) changes nothing.
+ */
+async function seedLinkTargets(centres: Centre[]) {
+  const { student, teacher } = DEV_Z_LINK_TARGETS;
+  const studentCtx = centres.find((item) => item.branch.key === student.branch);
+  const teacherCtx = centres.find((item) => item.branch.key === teacher.branch);
+  if (!studentCtx || !teacherCtx) throw new Error("Downtown and Nasr City must exist before the Z13 link targets");
+  line("\n■ Sign-up link targets (Z13)");
+  const studentPhone = normalizePhone(student.phone)!;
+  const teacherPhone = normalizePhone(teacher.phone)!;
+
+  const existingStudent = await prisma.studentProfile.findFirst({ where: { centerId: studentCtx.center.id, phone: studentPhone } });
+  if (existingStudent) {
+    line(`  student ${student.first} ${student.last} (${student.phone}) at ${studentCtx.branch.name}: already there`);
+  } else {
+    const template = studentCtx.students[0];
+    if (!template) throw new Error("Downtown needs a seeded student before the Z13 student");
+    const created = await prisma.$transaction(async (tx) => {
+      const user = await createPerson(
+        { ...bilingualName(student.first, student.last), email: null, phone: student.phone, altPhone: null, locale: "ar" },
+        tx,
+      );
+      const code = await claimStudentCode(tx, studentCtx.center.id);
+      const profile = await tx.studentProfile.create({
+        data: {
+          userId: user.id,
+          centerId: studentCtx.center.id,
+          studentCode: code,
+          gradeId: template.gradeId,
+          ...bilingualName(student.first, student.last),
+          email: null,
+          phone: studentPhone,
+          profileCompletedAt: new Date(),
+        },
+      });
+      return { user, profile };
+    }, WRITE_TRANSACTION_OPTIONS);
+    await audit(studentCtx.center.id, studentCtx.actorId, "student.create", "StudentProfile", created.profile.id, {
+      userId: created.user.id,
+      studentCode: created.profile.studentCode,
+      via: "seed",
+    });
+    // One class of their grade, enrolled from today (as ensureClasses enrols,
+    // but not backdated: no closed session's roster changes, so every seeded
+    // attendance and money figure stays as seed:verify expects it). Never a
+    // bookable class or a Y/Z fixture class, and only one with a free seat in
+    // its room, so the capacity and booking expectations stay as they were.
+    const fixtureClasses = new Set<string>([DEV_Y_GRADE_WARNING.classKey, DEV_Y_GRADE_WARNING.holdingClassKey, DEV_Y_OVER_CAPACITY.classKey, DEV_Z_LATE_JOINER.classKey]);
+    let classRow: ClassRow | undefined;
+    for (const row of studentCtx.classes) {
+      if (row.group.gradeId !== template.gradeId || row.def.deactivate || fixtureClasses.has(row.def.key)) continue;
+      const group = await prisma.classGroup.findUniqueOrThrow({
+        where: { id: row.group.id },
+        select: { sessionBookingMode: true, room: { select: { capacity: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+      });
+      if (group.sessionBookingMode !== "OFF" || !group.room || group._count.enrollments + 1 > group.room.capacity) continue;
+      classRow = row;
+      break;
+    }
+    if (classRow) {
+      const now = new Date();
+      await prisma.enrollment.createMany({
+        data: [{ centerId: studentCtx.center.id, studentProfileId: created.profile.id, classGroupId: classRow.group.id, status: "ACTIVE" as const, enrolledAt: now, activeSince: now }],
+        skipDuplicates: true,
+      });
+    }
+    line(`  + student ${student.first} ${student.last} (${student.phone}) at ${studentCtx.branch.name}, no login${classRow ? `, enrolled in ${classRow.def.key}` : ""}`);
+  }
+
+  const existingTeacher = await prisma.membership.findFirst({ where: { centerId: teacherCtx.center.id, role: "TEACHER", phone: teacherPhone } });
+  if (existingTeacher) {
+    line(`  teacher ${teacher.first} ${teacher.last} (${teacher.phone}) at ${teacherCtx.branch.name}: already there`);
+    return;
+  }
+  const result = await createTeacherMembership(
+    prisma,
+    teacherCtx.center.id,
+    { ...bilingualName(teacher.first, teacher.last), email: null, phone: teacher.phone, altPhone: null, locale: "ar" },
+    { actorUserId: teacherCtx.actorId, linkUserId: null, via: "teacher.add", refusePrivileged: false },
+  );
+  if (!result.ok) throw new Error(`Z13 teacher ${teacher.first} ${teacher.last}: ${result.error}`);
+  line(`  + teacher ${teacher.first} ${teacher.last} (${teacher.phone}) at ${teacherCtx.branch.name}, no login`);
+}
+
 async function seedOwnerInvite(centres: Centre[], adminId: string) {
   const ctx = centres.find((item) => item.branch.key === DEV_Y_OWNER_INVITE.branch);
   if (!ctx) throw new Error(`The ${DEV_Y_OWNER_INVITE.branch} branch must exist before its Owner invitation`);
@@ -3096,6 +3189,9 @@ async function main() {
 
   // Y3: the waiting Owner invitation at the onboarding branch.
   await seedOwnerInvite(centres, admin.id);
+
+  // Z13: a student and a teacher a branch registered, with no login — sign up with their phone.
+  await seedLinkTargets(centres);
 
   // Y21 — KayEdu billing: the premium price and three organizations' plans and
   // payments, before the W world grants teacher.premium by a premium payment.

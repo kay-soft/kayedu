@@ -46,7 +46,6 @@ import { confirmReservation, rejectReservation, reserveOrEnroll } from "../lib/d
 import { can } from "../lib/auth/permissions.ts";
 import { cancelBookingByStaff, confirmBooking, rejectBooking, requestBooking } from "../lib/db/session-bookings.ts";
 import { scopedWith } from "../lib/db/scoped.ts";
-import { pendingClaimsForCenter } from "../lib/db/account-claims.ts";
 import { pendingApprovalCounts, pendingTeacherApprovalCounts } from "../lib/db/approval-counts.ts";
 import { navForExperience, withPendingCount } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
@@ -902,15 +901,14 @@ async function checkPendingCounts(
       status: "PENDING",
     }),
   });
+  // Z13 (D-Z13): account claims are gone from Approvals. A legacy PENDING row
+  // (the table stays, deprecated) is counted nowhere — not a tab, not the badge.
   await prisma.accountClaim.create({
     data: { authId: "approvals-check-auth-a", email: "approvals-check-claim-a@kayedu.test", targetUserId: teacherId },
   });
-  // Centre B has its own, different numbers — and a claim on a person only B knows.
+  // Centre B has its own, different numbers.
   await reserve(otherCenterId, elsewhere.id, "f7-rb1");
   await makeChangeRequest(otherCenterId, otherBranchTeacherId);
-  await prisma.accountClaim.create({
-    data: { authId: "approvals-check-auth-b", email: "approvals-check-claim-b@kayedu.test", targetUserId: otherBranchTeacherId },
-  });
 
   const counts = await pendingApprovalCounts(managerCtx, prisma);
   const rows = {
@@ -925,32 +923,30 @@ async function checkPendingCounts(
     ).length,
     enrolments: (await dbA.reservations.listPending()).length,
     bookings: (await dbA.sessionBookings.listPending()).length,
-    accountClaims: (await pendingClaimsForCenter(prisma, centerId, "en")).length,
   };
   check(
-    "Each tab count equals the rows in that tab's queue (class, session, schedule changes, enrolments, bookings, claims)",
+    "Each tab count equals the rows in that tab's queue (class, session, schedule changes, enrolments, bookings)",
     counts.classRequests === rows.classRequests &&
       counts.sessionRequests === rows.sessionRequests &&
       counts.scheduleChanges === rows.scheduleChanges &&
       counts.enrolments === rows.enrolments &&
       counts.bookings === rows.bookings &&
-      counts.accountClaims === rows.accountClaims,
+      !("accountClaims" in counts),
     `counts ${JSON.stringify(counts)} vs rows ${JSON.stringify(rows)}`,
   );
   check(
-    "The fixture moved each tab by its own rows: +2 class, +1 session, +3 enrolments (the deactivated class's is not counted), +3 bookings, +1 claim",
+    "The fixture moved each tab by its own rows: +2 class, +1 session, +3 enrolments (the deactivated class's is not counted), +3 bookings — and the legacy claim moved nothing (Z13)",
     counts.classRequests - baseline.classRequests === 2 &&
       counts.sessionRequests - baseline.sessionRequests === 1 &&
       counts.enrolments - baseline.enrolments === 3 &&
-      counts.bookings - baseline.bookings === 3 &&
-      counts.accountClaims - baseline.accountClaims === 1,
+      counts.bookings - baseline.bookings === 3,
     `baseline ${JSON.stringify(baseline)} → ${JSON.stringify(counts)}`,
   );
   check(
     "The badge total is the sum of the tab counts",
     counts.total ===
-      counts.classRequests + counts.sessionRequests + counts.scheduleChanges + counts.enrolments + counts.bookings + counts.accountClaims &&
-      counts.total - baseline.total === 10,
+      counts.classRequests + counts.sessionRequests + counts.scheduleChanges + counts.enrolments + counts.bookings &&
+      counts.total - baseline.total === 9,
     JSON.stringify(counts),
   );
 
@@ -980,13 +976,12 @@ async function checkPendingCounts(
   // Isolation: another branch is counted from its own rows only.
   const countsB = await pendingApprovalCounts(ctx(otherCenterId, "MANAGER"), prisma);
   check(
-    "Another branch's counts moved by its own rows only (+1 class request, +1 enrolment, +1 claim) — never summed with this branch",
+    "Another branch's counts moved by its own rows only (+1 class request, +1 enrolment) — never summed with this branch",
     countsB.classRequests - baselineB.classRequests === 1 &&
       countsB.sessionRequests === baselineB.sessionRequests &&
       countsB.enrolments - baselineB.enrolments === 1 &&
       countsB.bookings === baselineB.bookings &&
-      countsB.accountClaims - baselineB.accountClaims === 1 &&
-      countsB.total - baselineB.total === 3,
+      countsB.total - baselineB.total === 2,
     JSON.stringify(countsB),
   );
 

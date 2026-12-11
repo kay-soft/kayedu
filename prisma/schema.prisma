@@ -280,9 +280,10 @@ enum SignupIntent {
   TEACHER
 }
 
-// A self-registered account's claim on a staff-created person (SEC-2a, D-01).
-// A sign-up whose email equals an unlinked, staff-created `User` never links
-// on its own: it opens a PENDING claim that centre staff approve in person.
+// DEPRECATED (Z13, D-Z13): a self-registered account's claim on a
+// staff-created person (SEC-2a, D-01). No claim is written since Z13 — a
+// sign-up links itself by phone, then email (lib/db/account-link.ts). Kept,
+// unused, so Z13 stays additive; dropped after the pilot (docs/05).
 enum AccountClaimStatus {
   PENDING
   APPROVED
@@ -331,6 +332,13 @@ enum NotificationKind {
   // read (rule 12; no fan-out at publish), one per announcement. Payload
   // {announcementId}; the text is rendered from the announcement row.
   PLATFORM_ANNOUNCEMENT
+  // Z13 (D-Z13): a sign-up was linked to a branch's record of this person
+  // (by phone, then email). To the person: payload {} with the branch as the
+  // row's centerId — "Your account is linked to <branch>'s record". To that
+  // branch's OWNERs and MANAGERs: payload {userId} — "<name> signed up and was
+  // linked to their record", the name read at render from the branch's record.
+  ACCOUNT_LINKED
+  ACCOUNT_LINKED_BRANCH
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -375,19 +383,25 @@ model User {
   // every sync. Null for a staff-created person who has never signed in. When
   // REQUIRE_EMAIL_CONFIRMATION=true, an email-based link needs it set.
   emailVerifiedAt DateTime?
-  // A staff-typed (never self-typed) contact, seeded once at creation. Phone
-  // is never an identity key (SEC-2a, D-02): nothing links on it, and sign-up
-  // never writes it.
+  // The account's phone (Z13, D-Z13 — reverses D-02 (a) for linking). For a
+  // person a branch created it is seeded once from the staff-typed contact;
+  // for an account it is the phone typed at sign-up (required) or changed on
+  // Account settings — unique, so a phone another account holds is refused.
+  // A sign-up links itself to an unlinked staff-created person whose phone
+  // (here, or on their TEACHER membership or student profile at a branch)
+  // equals its own (lib/db/account-link.ts). A phone never relinks a person
+  // who already has a login, and never matches a parent (parentPhone).
   // U4: every phone column in this schema stores E.164 `+20XXXXXXXXXX`, only
   // ever written through lib/phone.ts's `normalizePhone` (docs/01 "Phone numbers").
   phone           String?   @unique
   altPhone        String?
-  // F2: the person's own self-declared phone, set on Account settings and
-  // normalized through lib/phone.ts. NOT unique and never an identity key
-  // (D-02 (a)): nothing matches, links, originates or refuses on it — only
-  // the account page reads it. Distinct from `phone` above, which is
-  // staff-typed and unique; a self-typed value there would let anyone squat
-  // a number (`check:account` asserts the identity modules never read this).
+  // F2: the person's own self-declared phone. Since Z13 (D-Z13) Account
+  // settings writes `phone` above instead (the account's phone; the Z13
+  // migration copied this value there where it was free) — this column is
+  // written only by KayEdu's account edit and read as a fallback where a
+  // contact is shown. NOT unique and never an identity key: nothing matches,
+  // links, originates or refuses on it (`check:account` asserts the identity
+  // modules never read it).
   contactPhone    String?
   // DEPRECATED (U9): unused and never written. Only teachers have photos now,
   // and theirs live per branch on `Membership.photoKey`. Kept (not dropped) so
@@ -516,7 +530,13 @@ model User {
 }
 
 /**
- * A pending "this staff-created person is me" claim (SEC-2a, D-01,
+ * DEPRECATED (Z13, D-Z13): no row is written since Z13 and nothing reads the
+ * table — a sign-up links itself to an unlinked staff-created person by phone,
+ * then email (lib/db/account-link.ts). The Z13 migration resolved every
+ * PENDING claim (linked where the target still had no login, else REJECTED).
+ * Kept so the batch stays additive; dropped after the pilot (docs/05).
+ *
+ * Was: a pending "this staff-created person is me" claim (SEC-2a, D-01,
  * docs/01-data-model.md "People layer"). Written by `syncUserFromAuth`
  * (`lib/auth/identity-link.ts`) when a new login's email equals a `User` a
  * centre created (`authId` null); that login has **no app `User` at all**
@@ -845,6 +865,8 @@ model Membership {
   @@index([centerId])
   @@index([centerId, role])
   @@index([userId])
+  // Z13 (D-Z13): the sign-up link looks a teacher up by this record's phone.
+  @@index([phone])
 }
 
 model Invitation {
@@ -1339,6 +1361,8 @@ model StudentProfile {
   @@unique([centerId, studentCode])
   @@index([centerId])
   @@index([centerId, active])
+  // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
+  @@index([phone])
 }
 
 /**

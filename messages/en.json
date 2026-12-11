@@ -235,7 +235,8 @@
       "lastName": "Last name",
       "optional": "optional",
       "firstNamePlaceholder": "e.g. Mona",
-      "lastNamePlaceholder": "e.g. Kamel"
+      "lastNamePlaceholder": "e.g. Kamel",
+      "phone": "Mobile number"
     },
     "guest": {
       "link": "Continue as guest"
@@ -270,7 +271,8 @@
       },
       "joining": "You're joining {branch} as {role}",
       "inviteSubtitle": "Create your account to accept the invitation.",
-      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here."
+      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
+      "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -342,7 +344,8 @@
       "invalidInvitation": "Unknown invitation.",
       "rateLimited": "Too many attempts — wait a few minutes and try again.",
       "emailNotConfirmed": "Confirm your email address first, then accept the invitation.",
-      "intentRequired": "Choose how you are joining."
+      "intentRequired": "Choose how you are joining.",
+      "phoneHasAccount": "This phone number already has an account — sign in instead."
     },
     "shell": {
       "headline": "Run the whole centre from one screen.",
@@ -357,11 +360,6 @@
     },
     "accountPending": {
       "signOut": "Sign out",
-      "claimPending": {
-        "title": "Your account is waiting for a branch",
-        "body": "A branch already has a record with this email address.",
-        "next": "Visit the branch in person. Once a staff member confirms it is you, sign in again and your account will be connected."
-      },
       "unconfirmed": {
         "title": "Confirm your email first",
         "body": "This account cannot be used until its email address is confirmed.",
@@ -603,11 +601,7 @@
     "classesDescription": "The classes this teacher carries at this branch.",
     "classesEmpty": "No classes assigned to this teacher yet.",
     "deleteConfirm": "This removes them from this branch. It cannot be undone.",
-    "fields": {
-      "accountClaimed": "Signed in before",
-      "accountClaimedYes": "Yes",
-      "accountClaimedNo": "Not yet"
-    },
+    "fields": {},
     "rating": {
       "title": "Rating",
       "none": "No ratings yet"
@@ -860,6 +854,10 @@
       "placeholder": "Choose a class",
       "submit": "Enrol",
       "none": "Every active class here already has this student, or there are none."
+    },
+    "account": {
+      "title": "Account",
+      "description": "The login this record belongs to."
     }
   },
   "Classes": {
@@ -2014,7 +2012,6 @@
       "sessionRequests": "Session requests",
       "enrolments": "Enrolments",
       "bookings": "Session bookings",
-      "accountClaims": "Account claims",
       "scheduleChanges": "Schedule changes"
     },
     "pageCapped": "Showing {shown} of {total}. Resolve some to see the rest.",
@@ -2073,8 +2070,6 @@
       "conflict": "That time double-books a room or the teacher, and this branch does not allow double-booking.",
       "duplicateSlot": "This class already has a session at that exact date and time.",
       "conflictsNeedConfirmation": "This double-books a room or the teacher. Tick “I understand, create anyway” and approve again.",
-      "alreadyResolved": "That claim has already been decided.",
-      "alreadyLinked": "That record or that account is already connected to a login.",
       "pastDate": "That date has passed — a session can't be added in the past. Decline the request instead.",
       "invalidDate": "The requested date isn't a valid date.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
@@ -2098,7 +2093,6 @@
       "session": "New session",
       "reservation": "Joining a class",
       "onboarding": "New teacher",
-      "accountClaim": "Account claim",
       "booking": "One session",
       "oneOff": "One-time session",
       "RESCHEDULE_SESSION": "Reschedule",
@@ -2108,21 +2102,6 @@
     "onboarding": {
       "headline": "Wants to teach at this branch",
       "hint": "Not a teacher here yet. Approving creates the class or session and adds them as this branch's teacher (trusted), in one step."
-    },
-    "accountClaims": {
-      "title": "Account claims",
-      "description": "Someone signed up with the email of a person this branch already has. Approve only when that person is in front of you.",
-      "empty": "No pending account claims.",
-      "emptyHint": "When someone signs up with the email of a person this branch already has, the claim waits here for you to approve in person.",
-      "headline": {
-        "student": "Wants to use their student record",
-        "teacher": "Wants to use their teacher record",
-        "staff": "Wants to use their staff record"
-      },
-      "emailLabel": "Signed up with",
-      "inPerson": "Check their identity in person before approving. Declining keeps the record as it is and gives them a new, separate account.",
-      "approved": "Connected",
-      "declined": "Declined"
     },
     "declineConfirm": {
       "title": "Decline this request?",
@@ -4439,7 +4418,9 @@
         "claim": {
           "approve": "Account claim approved",
           "reject": "Account claim declined"
-        }
+        },
+        "link": "Account linked",
+        "unlink": "Account unlinked"
       },
       "changeRequest": {
         "approve": "Teacher request approved",
@@ -4617,15 +4598,15 @@
       "title": "Your details",
       "firstName": "First name",
       "lastName": "Last name",
-      "contactPhone": "Contact phone",
-      "contactPhoneHint": "Your own number, kept on your account. It does not change any branch's record.",
       "preferredLocale": "Preferred language",
       "preferredLocaleHint": "Where you land after signing in. The language switch at the top still changes this page.",
       "localeAr": "العربية",
       "localeEn": "English",
       "save": "Save details",
       "saving": "Saving…",
-      "saved": "Your details are saved."
+      "saved": "Your details are saved.",
+      "phone": "Mobile number",
+      "phoneHint": "Your account's number — the one you signed up with. No other account can use it. It does not change any branch's record."
     },
     "onFile": {
       "title": "How {branch} has you on file",
@@ -4681,7 +4662,8 @@
       "invalidNumber": "Enter a whole number in the allowed range.",
       "forbidden": "This setting is only for teachers.",
       "classesRunning": "Finish or leave the classes of your current grade first.",
-      "notRequired": "Your password doesn't need to be changed."
+      "notRequired": "Your password doesn't need to be changed.",
+      "phoneInUse": "This phone number is already in use. Use another number, or ask your branch."
     },
     "study": {
       "title": "Study details",
@@ -5297,7 +5279,9 @@
       "SUBSCRIPTION_OVERDUE": "Your KayEdu subscription for {organization} is overdue — it was due on {date}. Contact KayEdu to pay.",
       "PREMIUM_ENDING_SOON": "Premium ends on {date}. Contact KayEdu to renew.",
       "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew.",
-      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}"
+      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}",
+      "ACCOUNT_LINKED": "Your account is linked to {branch}'s record.",
+      "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}."
     }
   },
   "StudentAssessments": {
@@ -7654,6 +7638,40 @@
       "nameArabicOnly": "Use Arabic letters only (spaces are fine).",
       "parentNameBoth": "Type the parent's name in English and in Arabic, or leave all four empty.",
       "invalid": "Check this field."
+    }
+  },
+  "AccountLink": {
+    "label": "Linked account",
+    "notLinked": "Not linked yet",
+    "noContact": "Linked (no email or phone on the account)",
+    "unlink": "Unlink",
+    "unlinkTitle": "Unlink this account?",
+    "unlinkBody": "The login keeps working as a new, empty account. This record and all its history stay here, not linked to anyone.",
+    "unlinked": "Account unlinked.",
+    "link": "Link to an account",
+    "linkTitle": "Link to an account",
+    "linkBody": "Type the exact mobile number or email of the account this person signed up with. Only an account that isn't anyone's yet can be linked.",
+    "accountField": "Mobile number or email",
+    "accountHint": "The account's own number or email, exactly.",
+    "find": "Find account",
+    "found": "An account with <contact></contact> was found.",
+    "foundNext": "Linking it gives that login this record, with its classes, attendance and payments. The account's own empty record is removed.",
+    "linkConfirm": "Link",
+    "linked": "Account linked.",
+    "errors": {
+      "required": "Enter a mobile number or an email.",
+      "tooLong": "This is too long.",
+      "invalidAccount": "Enter an Egyptian mobile number or an email address.",
+      "accountNotFound": "No account has this mobile number or email.",
+      "accountInUse": "This account already belongs to someone, so it can't be linked here.",
+      "sameAccount": "This is already this person's account.",
+      "alreadyLinked": "This person is already linked to an account.",
+      "notLinked": "This person isn't linked to an account.",
+      "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
+      "notFound": "This record no longer exists.",
+      "forbidden": "You are not allowed to do this.",
+      "pickBranch": "Pick a branch first.",
+      "rateLimited": "Too many lookups — wait a minute, then try again."
     }
   }
 }

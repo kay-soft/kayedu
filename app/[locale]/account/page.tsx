@@ -89,7 +89,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               lastName={user.lastName}
               firstNameAr={user.firstNameAr ?? ""}
               lastNameAr={user.lastNameAr ?? ""}
-              contactPhone={user.contactPhone ?? ""}
+              phone={user.phone ?? ""}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 

@@ -96,6 +96,22 @@ export function RegisterForm({
         translateOther={(key) => tErrors(key)}
       />
 
+      {/* Z13 (D-Z13): the account's phone — required. A branch that already
+          registered this number is linked at once (lib/db/account-link.ts). */}
+      <Field id="phone" label={t("fields.phone")} hint={t("register.phoneHint")} error={fieldError("phone")}>
+        <Input
+          id="phone"
+          name="phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          dir="ltr"
+          placeholder="01012345678"
+          required
+          aria-invalid={form.error("phone") ? true : undefined}
+        />
+      </Field>
+
       <Field
         id="email"
         label={t("fields.email")}

@@ -6,7 +6,7 @@ import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
-import { E2E_PASSWORD, signUp, signUpProjectOnly } from "./support/signup";
+import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
 import { dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
@@ -186,6 +186,8 @@ test("@write invite journey: a guest registers from the link with no intent card
 
     // Z12: both names (the English one letters only).
     await fillNamePair(guest, { first: "Invited", last: `Receptionist ${nameTag(e2eTag)}` });
+    // Z13 (D-Z13): the account's phone is required on every sign-up.
+    await guest.getByLabel(msg("Auth.fields.phone"), { exact: true }).fill(e2ePhone());
     await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
     await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
     const toast = guest

@@ -49,8 +49,9 @@ export type ContactMatch = {
  * another centre's local record (a self-registered student can write their
  * own local contact once, SEC-17). With `REQUIRE_EMAIL_CONFIRMATION=true`, an
  * email that belongs to a login must also be confirmed. Linking to a person
- * with no login exposes nothing to anyone: their own later sign-up still
- * needs a staff-approved claim (`lib/db/account-claims.ts`).
+ * with no login exposes nothing to anyone. (Z13, D-Z13: a *sign-up* links
+ * itself to such a person by phone, then email — `lib/db/account-link.ts`;
+ * this rule is staff attaching a new branch record, and is unchanged.)
  */
 export function isLinkableMatch(
   match: ContactMatch,

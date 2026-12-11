@@ -215,8 +215,9 @@ export async function signOutOtherDevices(
  * stranger, an address someone else holds:
  * - another login's `User`, or another Supabase login (Supabase refuses it);
  * - a person a branch created who has never signed in. Settings **never**
- *   opens an `AccountClaim` (D-01) — that is sign-up's path, approved in
- *   person; here the answer is "ask that branch".
+ *   links an account to a person (Z13, D-Z13: only a new sign-up links itself,
+ *   by phone then email, and staff link by hand) — here the answer is "ask
+ *   that branch".
  *
  * `User.email` itself changes only in `syncUserFromAuth` (`resolveAppIdentity`
  * → `syncLinkedUser`), which audits `account.email.change` with the write.

@@ -35,13 +35,13 @@ function useErrorText() {
   return (key: string | undefined) => (key ? (t.has(key) ? t(key) : t("failed")) : undefined);
 }
 
-/** Name, contact phone and preferred language — the `User` row only (F2). */
+/** Name, the account's phone (Z13) and preferred language — the `User` row only (F2). */
 export function AccountProfileForm({
   firstName,
   lastName,
   firstNameAr,
   lastNameAr,
-  contactPhone,
+  phone,
   preferredLocale,
   className,
 }: {
@@ -50,7 +50,8 @@ export function AccountProfileForm({
   /** Z12 (D-Z12): the Arabic name ("" for an account that has none yet — required before save). */
   firstNameAr: string;
   lastNameAr: string;
-  contactPhone: string;
+  /** Z13 (D-Z13): the account's phone (`User.phone`) — the one a sign-up typed. */
+  phone: string;
   preferredLocale: "ar" | "en";
   className?: string;
 }) {
@@ -85,21 +86,22 @@ export function AccountProfileForm({
 
           <FieldGrid>
           <Field
-            id="account-contactPhone"
-            label={t("contactPhone")}
+            id="account-phone"
+            label={t("phone")}
             optional
-            hint={t("contactPhoneHint")}
-            error={errorText(form.error("contactPhone"))}
+            hint={t("phoneHint")}
+            error={errorText(form.error("phone"))}
           >
             <Input
-              id="account-contactPhone"
-              name="contactPhone"
+              id="account-phone"
+              name="phone"
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               dir="ltr"
               placeholder="01012345678"
-              defaultValue={formatPhone(contactPhone)}
+              defaultValue={formatPhone(phone)}
+              aria-invalid={form.error("phone") ? true : undefined}
             />
           </Field>
 

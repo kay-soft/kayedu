@@ -102,8 +102,9 @@ function revalidateAccount(locale: "ar" | "en") {
 }
 
 /**
- * Name, contact phone and preferred language — the `User` row only. Never a
- * branch's local record (rule 4), never `User.phone` (D-02).
+ * Name, the account's phone and preferred language — the `User` row only.
+ * Never a branch's local record (rule 4). Z13 (D-Z13): the phone is
+ * `User.phone`, unique — a number another person holds is refused.
  */
 export async function updateAccountProfileAction(
   _prev: AccountFormState,
@@ -114,14 +115,15 @@ export async function updateAccountProfileAction(
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { user } = await caller(locale);
 
-  await updateAccountProfile(prisma, user.id, {
+  const result = await updateAccountProfile(prisma, user.id, {
     firstName: parsed.data.firstName,
     lastName: parsed.data.lastName,
     firstNameAr: parsed.data.firstNameAr,
     lastNameAr: parsed.data.lastNameAr,
-    contactPhone: parsed.data.contactPhone,
+    phone: parsed.data.phone,
     locale: parsed.data.preferredLocale,
   });
+  if (!result.ok) return { fieldErrors: result.fieldErrors };
   revalidateAccount(locale);
   return { status: "saved" };
 }

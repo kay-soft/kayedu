@@ -185,6 +185,18 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
         break;
       }
+      // Z13 (D-Z13): "Your account is linked to <branch>'s record" (the
+      // person), and "<name> signed up and was linked to their record at
+      // <branch>" (the branch's OWNERs and MANAGERs — its own record's name).
+      case "ACCOUNT_LINKED": {
+        text = t("kinds.ACCOUNT_LINKED", { branch });
+        break;
+      }
+      case "ACCOUNT_LINKED_BRANCH": {
+        const name = row.centerId && payload.userId ? subjects.linkedPeople.get(`${row.centerId}:${payload.userId}`) : undefined;
+        text = t("kinds.ACCOUNT_LINKED_BRANCH", { name: name ? isolate(name) : fallback, branch });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {

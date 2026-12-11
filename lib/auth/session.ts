@@ -61,9 +61,9 @@ export const getSessionClaims = cache(async (): Promise<SessionClaims> => (await
 
 /**
  * Mirrors a Supabase login into our `User` table (docs/02 §3). The linking
- * rules live in `lib/auth/identity-link.ts` (SEC-2a, D-01): a login is never
- * attached to a person a centre created just because the email matches — that
- * opens a claim staff approve in person.
+ * rules live in `lib/auth/identity-link.ts` and `lib/db/account-link.ts`
+ * (Z13, D-Z13): a new login is linked at once to a person a branch created
+ * whose phone — then email — equals its own, never to one who has a login.
  */
 export function syncUserFromAuth(authUser: AuthUser): Promise<AppIdentity> {
   return resolveAppIdentity(prisma, authUser);
@@ -124,8 +124,8 @@ export const getRestrictedAccountUser = cache(async (): Promise<User | null> => 
 /**
  * The app-side User for this request. Null when signed out — and also while a
  * login has no app user yet (an unconfirmed email under
- * REQUIRE_EMAIL_CONFIRMATION, or a pending claim on a staff-created person):
- * such a login reaches nothing that needs a `User`.
+ * REQUIRE_EMAIL_CONFIRMATION, or an email another account holds): such a
+ * login reaches nothing that needs a `User`.
  */
 export const getCurrentUser = cache(async (): Promise<User | null> => {
   const identity = await getAppIdentity();

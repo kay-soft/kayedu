@@ -210,6 +210,22 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.notifications,
   },
+  // Z13 (D-Z13): a sign-up (or a staff member, by hand) linked this account
+  // to a branch's record of the reader — the branch is the row's centerId, the
+  // payload empty. `self`: about the reader's own account. Opens the hub.
+  ACCOUNT_LINKED: {
+    ids: [],
+    audience: "self",
+    href: () => ROUTES.selectCenter,
+  },
+  // Z13: to a branch's OWNERs and MANAGERs — the linked person's User id; the
+  // name is read at render from this branch's own record of them. `relation`:
+  // seen while the reader still reaches the branch. Opens the dashboard.
+  ACCOUNT_LINKED_BRANCH: {
+    ids: ["userId"],
+    audience: "relation",
+    href: () => ROUTES.centerDashboard,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -355,6 +371,10 @@ export const dedupeKeys = {
   premiumEnded: (day: string) => `premium-ended:${day}`,
   // Y22: one notice per announcement per reader.
   platformAnnouncement: (announcementId: string) => `platform-announcement:${announcementId}`,
+  // Z13: one notice per link — the branch (or the person) and the moment, so a
+  // relink after an unlink is a new notice.
+  accountLinked: (centerId: string, at: Date) => `account-linked:${centerId}:${at.getTime()}`,
+  accountLinkedBranch: (userId: string, at: Date) => `account-linked-branch:${userId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

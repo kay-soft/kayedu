@@ -20,7 +20,8 @@
  */
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
+import { resolveAppIdentity } from "../lib/auth/identity-link.ts";
 import { readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type BlockScope, type Prisma, type Role } from "@prisma/client";
@@ -107,6 +108,9 @@ const LOCAL_ONLY_EMAIL = "people-check-local-only@kayedu.test";
 const LOCAL_EMAIL = "people-check-local@kayedu.test";
 const RACE_EMAIL_PREFIX = "people-check-race";
 const CONTACT_PHONE_EMAIL = "people-check-contact-phone@kayedu.test";
+/** Z13: the logins that sign up against this gate's students. */
+const Z13_EMAIL_PREFIX = "people-check-z13-";
+const z13AuthIds = new Set<string>();
 const CONTACT_PHONE = "+201544443322";
 
 let failures = 0;
@@ -312,9 +316,16 @@ async function cleanup() {
         { email: { in: [SHARED_EMAIL, TEACHER_EMAIL, LOCAL_ONLY_EMAIL, LOCAL_EMAIL, CONTACT_PHONE_EMAIL] } },
         { phone: SHARED_PHONE },
         { email: { startsWith: RACE_EMAIL_PREFIX } },
+        // Z13: the sign-up linked to a branch's student keeps this email.
+        { email: { startsWith: Z13_EMAIL_PREFIX } },
       ],
     },
   });
+  if (z13AuthIds.size > 0) {
+    await prisma.rateLimitBucket.deleteMany({
+      where: { key: { in: [...z13AuthIds].map((id) => `identityLookupPerUser:signup-link:${id}`) } },
+    });
+  }
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: "People-Check" } } });
   // Y7: the promotion fixtures' education systems, and the list-filter subjects.
@@ -1915,6 +1926,49 @@ async function main() {
         !/Name/.test(JSON.stringify(contactMatchWhere({ email: "z12@kayedu.test", phone: "01012345678" }))),
       );
     }
+  }
+
+  // ── Z13 (D-Z13): a sign-up with a branch student's phone is that student ──
+  {
+    const phone = `012${String(randomInt(0, 99_999_999)).padStart(8, "0")}`;
+    const staffMade = await registerStudent(centerA.id, {
+      locale: "en",
+      firstName: "Linked",
+      lastName: "Student",
+      firstNameAr: "مرتبط",
+      lastNameAr: "طالب",
+      phone,
+    });
+    const before = await prisma.studentProfile.findUniqueOrThrow({ where: { id: staffMade.profileId } });
+    const authId = randomUUID();
+    z13AuthIds.add(authId);
+    const signedUp = await resolveAppIdentity(
+      prisma,
+      {
+        id: authId,
+        email: `${Z13_EMAIL_PREFIX}${authId.slice(0, 8)}@kayedu.test`,
+        email_confirmed_at: new Date().toISOString(),
+        user_metadata: { first_name: "Self", last_name: "Typed", phone },
+      },
+      { REQUIRE_EMAIL_CONFIRMATION: "false" },
+    );
+    const after = await prisma.studentProfile.findUniqueOrThrow({ where: { id: staffMade.profileId } });
+    check(
+      "Z13: a sign-up with a branch student's phone becomes that student — the same record, code and local name (rule 4)",
+      signedUp.kind === "user" &&
+        signedUp.user.id === staffMade.userId &&
+        after.userId === staffMade.userId &&
+        after.studentCode === before.studentCode &&
+        after.firstName === before.firstName &&
+        after.phone === before.phone,
+      JSON.stringify({ kind: signedUp.kind }),
+    );
+    check(
+      "Z13: the person keeps the names the branch typed; the sign-up's own names do not overwrite them",
+      signedUp.kind === "user" && signedUp.user.firstName === "Linked",
+    );
+    // The link's audit rows are append-only: removed through the gate's maintenance path before the centre goes.
+    await deleteAuditRows(prisma, { action: "account.link", entityId: staffMade.userId });
   }
 
   // Deleting the center takes its memberships with it; the person does not.

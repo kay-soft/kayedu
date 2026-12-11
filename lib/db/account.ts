@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient, Role } from "@prisma/client";
 // Relative imports on purpose — `npm run check:security` exercises this
 // module outside the Next.js runtime (same reasoning as lib/db/payments.ts).
 import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { writeAuditRow } from "./audit-row.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -24,29 +25,70 @@ export type AccountProfileInput = {
   /** Z12 (D-Z12): the Arabic name — required by the form, written beside the English one. */
   firstNameAr: string;
   lastNameAr: string;
-  /** Already normalized by lib/phone.ts (the zod schema), or null. */
-  contactPhone: string | null;
+  /** Z13: the account's phone (`User.phone`) — already normalized by lib/phone.ts (the zod schema), or null. */
+  phone: string | null;
   locale: "ar" | "en";
 };
 
+export type AccountProfileResult = { ok: true } | { ok: false; fieldErrors: { phone: "phoneInUse" } };
+
 /**
- * The platform-wide default name, the self-declared contact phone and the
- * preferred language. Never `User.phone` (staff-typed and unique — a
- * self-typed value there would let anyone squat a number, D-02), never
- * `email` (that is a sign-in credential: `lib/auth/account.ts`).
+ * The platform-wide default name, the account's phone and the preferred
+ * language. Never `email` (that is a sign-in credential: `lib/auth/account.ts`).
+ *
+ * Z13 (D-Z13): the phone is `User.phone` — the account's phone, the one a
+ * sign-up typed. Unique: a number any other person holds there (an account,
+ * or a person a branch created) is refused, and nothing is written. A change
+ * is audited `account.phone.change` on the same transaction — whether a
+ * phone is set, never the number (D-20). It never links anyone: a phone links
+ * only a new sign-up (`lib/db/account-link.ts`).
  */
-export function updateAccountProfile(db: Db, userId: string, input: AccountProfileInput) {
-  return db.user.update({
-    where: { id: userId },
-    data: {
-      firstName: input.firstName,
-      lastName: input.lastName,
-      firstNameAr: input.firstNameAr,
-      lastNameAr: input.lastNameAr,
-      contactPhone: input.contactPhone,
-      locale: input.locale,
-    },
+export async function updateAccountProfile(
+  db: PrismaClient,
+  userId: string,
+  input: AccountProfileInput,
+): Promise<AccountProfileResult> {
+  return db.$transaction(async (tx) => {
+    const current = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true } });
+    const phoneChanged = current.phone !== input.phone;
+    if (phoneChanged && input.phone) {
+      const holder = await tx.user.findUnique({ where: { phone: input.phone }, select: { id: true } });
+      if (holder && holder.id !== userId) return { ok: false, fieldErrors: { phone: "phoneInUse" } } as const;
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        firstName: input.firstName,
+        lastName: input.lastName,
+        firstNameAr: input.firstNameAr,
+        lastNameAr: input.lastNameAr,
+        phone: input.phone,
+        locale: input.locale,
+      },
+    });
+    if (phoneChanged) {
+      await writeAuditRow(tx, {
+        centerId: null,
+        actorUserId: userId,
+        action: "account.phone.change",
+        entityType: "User",
+        entityId: userId,
+        before: { set: current.phone !== null },
+        after: { set: input.phone !== null },
+      });
+    }
+    return { ok: true } as const;
   });
+}
+
+/**
+ * Z13 (D-Z13): whether an account (a person with a login) holds this phone as
+ * `User.phone` — sign-up refuses it ("sign in instead"). A phone only a
+ * branch's unlinked record holds is not "an account": that is the link.
+ */
+export async function phoneHeldByAccount(db: Db, phone: string): Promise<boolean> {
+  const holder = await db.user.findUnique({ where: { phone }, select: { authId: true } });
+  return Boolean(holder?.authId);
 }
 
 /**

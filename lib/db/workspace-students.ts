@@ -42,9 +42,10 @@ import {
  *
  * **Accepting** moves the profile from its placeholder to the account and
  * removes the placeholder when it holds nothing else, in one transaction
- * (D-W39 item 7). This replaces "the claim merge path": `approveAccountClaim`
- * gives a login to a staff-created person who has no account; here the
- * account already exists, so the profile moves to it instead.
+ * (D-W39 item 7). This replaces "the claim merge path" (since Z13 a sign-up
+ * links itself to a branch's person by phone or email, `lib/db/account-link.ts`
+ * — never a workspace's): here the account already exists, so the profile
+ * moves to it instead.
  *
  * Authority is the workspace's own: `authorizeWrite` (owner, the
  * `workspace.students.manage` capability, premium now, not archived) on every

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { PASSWORD_MAX_LENGTH, passwordChecks } from "../password-policy.ts";
 // Z12 (D-Z12): a person's name is typed in English and in Arabic — one helper.
 import { personNameFields } from "./person-name.ts";
+// Z13 (D-Z13): the account's phone — required at sign-up, one normalizer.
+import { requiredPhone } from "./phone-schema.ts";
 
 export const localeSchema = z.enum(["ar", "en"]);
 
@@ -53,6 +55,7 @@ export const signupIntentSchema = z.enum(["STUDENT", "PARENT", "TEACHER"], {
 
 const signUpFields = {
   ...personNameFields,
+  phone: requiredPhone,
   email,
   password,
   confirmPassword: z.string().max(72, "tooLong"),

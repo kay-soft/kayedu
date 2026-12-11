@@ -138,7 +138,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -757,6 +757,16 @@
 **Why deferred.** Out of scope for Y11 by decision (D-Y11 item 11). A workspace's cut is a forced 0 (D-W24), so the teacher already bears every piastre: "who bears it" has one answer, and the branch-side surfaces (Analytics' by-staff view, the matrix actions) do not exist in a workspace. Workspace payments pass `discount: none` explicitly.
 
 **Depends on.** A workspace authorisation for it (`workspaceCan`, and an assistant catalogue entry if assistants may give one — W-C3 / D-W17), the workspace roster and receipt, and the teacher's Earnings showing discounts given in a workspace.
+
+---
+
+## 78. Drop the deprecated `AccountClaim` table after the pilot
+
+**What it is.** A migration that drops `AccountClaim` and its enum `AccountClaimStatus` (SEC-2a's claim queue), with the `User.accountClaims` back-relation.
+
+**Why deferred.** Z13 (D-Z13) removed account claims — a sign-up links itself to an unlinked branch person by phone, then email — and its migration resolved every PENDING row; nothing writes or reads the table since. The batch is additive by rule, so the table stays until no build that still knows it can be running. Two gate fixtures still touch it on purpose (`check:approvals` writes one legacy PENDING row to prove it is counted nowhere; `scripts/lib/gate-db.ts` filters on it) and go with it.
+
+**Depends on.** The pilot (M20 → first centre live) on the Z13 build; a backup taken before the drop (M20's tested restore). Remove, in the same change: the model, the enum and the relation in `prisma/schema.prisma`, the two gate references above, the `AccountClaim` line in `check:security`'s RLS table list, and the deprecated entry in `docs/01-data-model.md`.
 
 ---
 

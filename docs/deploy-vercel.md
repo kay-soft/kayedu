@@ -82,7 +82,7 @@ What the guard does (`instrumentation.ts` → `lib/auth/production-guard.ts`, `l
 - On a production **server start** (Node runtime) it requires `REQUIRE_EMAIL_CONFIRMATION="true"` **and** a reachable Supabase `/auth/v1/settings` reporting `mailer_autoconfirm: false`. Otherwise it throws `AuthMisconfiguredError` and the instance does not serve. Separately, sign-in resolution (`resolveAppIdentity`) throws in production when `REQUIRE_EMAIL_CONFIRMATION` is not `true`.
 - So: **a production deploy with Confirm email OFF refuses to serve** unless the override is set.
 
-The override: `ALLOW_AUTO_CONFIRM_DEMO=yes` (exact value) on a production deployment lifts both checks, and logs a loud `!!! KayEdu: ALLOW_AUTO_CONFIRM_DEMO=yes … !!!` warning at start. It is off by default, ignored when `REQUIRE_EMAIL_CONFIRMATION=true`, and `check:security` asserts the guard still refuses without it. The account-claim flow still prevents a sign-up from taking over a staff-created person, but emails are unverified. **Remove it before a real centre** (M20).
+The override: `ALLOW_AUTO_CONFIRM_DEMO=yes` (exact value) on a production deployment lifts both checks, and logs a loud `!!! KayEdu: ALLOW_AUTO_CONFIRM_DEMO=yes … !!!` warning at start. It is off by default, ignored when `REQUIRE_EMAIL_CONFIRMATION=true`, and `check:security` asserts the guard still refuses without it. Since Z13 (D-Z13) a sign-up links itself to an unlinked staff-created person by phone, then email — with emails unverified (and phones not yet verified by the WhatsApp code, §2.1 A), a typed phone or email is enough to take such a record; staff can Unlink it from the person's page. **Remove it before a real centre** (M20).
 
 ### The email-change override (F2)
 

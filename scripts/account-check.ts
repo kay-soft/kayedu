@@ -5,9 +5,10 @@
  *
  * Proves the shape the account page must keep: `User.contactPhone` is never
  * an identity key (D-02 (a)) — no matching, linking, origination or refusal
- * function reads it; the account writes only the `User` row (rule 4) and
- * never `User.phone`; email changes never open a claim (D-01) and are audited
- * ids-only (D-20); the ALLOW_UNVERIFIED_EMAIL_CHANGE override is off by
+ * function reads it; the account writes only the `User` row (rule 4) — since
+ * Z13 (D-Z13) including `User.phone`, the account's phone, unique and audited;
+ * sign-up requires that phone and refuses one an account holds; email changes
+ * never open a claim (D-01) and are audited ids-only (D-20); the ALLOW_UNVERIFIED_EMAIL_CHANGE override is off by
  * default and refused in production beside REQUIRE_EMAIL_CONFIRMATION; and
  * every experience reaches the page from its user menu.
  *
@@ -30,6 +31,7 @@ import {
 import type { CenterRelation } from "../lib/auth/relations.ts";
 import { profileFromMetadata } from "../lib/auth/identity-link.ts";
 import { accountProfileSchema } from "../lib/validation/account.ts";
+import { inviteSignUpSchema, signUpSchema } from "../lib/validation/auth.ts";
 import { onboardingPath } from "../lib/auth/onboarding.ts";
 import { PROMOTION_UNDO_DAYS, isWithinUndoWindow, undoDeadline } from "../lib/promotion.ts";
 import { gradePickerData } from "../lib/student-grade-options.ts";
@@ -92,22 +94,33 @@ const IDENTITY_MODULES = [
   "lib/auth/identity-link.ts",
   "lib/db/parents.ts",
   "lib/identity.ts",
-  "lib/db/account-claims.ts",
+  // Z13: the sign-up link (the claim module is gone).
+  "lib/db/account-link.ts",
 ];
 for (const path of IDENTITY_MODULES) {
   check(`${path} never reads contactPhone`, !/contactPhone/.test(code(path)));
 }
-const readers = ["lib/db/account.ts", "app/[locale]/account/page.tsx"];
+// Z13 (D-Z13): Account settings writes the account's phone (User.phone) now —
+// contactPhone is no longer the account page's (KayEdu's account edit keeps it).
+const formerReaders = ["lib/db/account.ts", "app/[locale]/account/page.tsx", "app/[locale]/account/account-forms.tsx", "lib/validation/account.ts"];
 check(
-  "contactPhone is read only by the account module and page (plus its form and schema)",
-  readers.every((path) => /contactPhone/.test(code(path))),
+  "Z13: Account settings no longer reads or writes contactPhone",
+  formerReaders.every((path) => !/contactPhone/.test(code(path))),
 );
 
-// ── 2. The account writes the User row only, never User.phone (rule 4, D-02) ─
+// ── 2. The account writes the User row only (rule 4); Z13: its phone, unique ─
 console.log("\nThe account writes only its own User");
 const profileWrite = exportedBody("lib/db/account.ts", "updateAccountProfile");
-check("updateAccountProfile writes db.user only", /db\.user\.update\(/.test(profileWrite) && !/membership|studentProfile/i.test(profileWrite));
-check("updateAccountProfile never writes User.phone or email", !/\b(phone|altPhone|email)\s*:/.test(profileWrite));
+check("updateAccountProfile writes the user row only", /tx\.user\.update\(/.test(profileWrite) && !/membership|studentProfile/i.test(profileWrite));
+check("updateAccountProfile never writes email or altPhone", !/\b(altPhone|email)\s*:/.test(profileWrite));
+check(
+  "Z13: updateAccountProfile writes User.phone, refusing one another person holds (phoneInUse)",
+  /phone:\s*input\.phone/.test(profileWrite) && /holder\.id !== userId/.test(profileWrite) && /"phoneInUse"/.test(profileWrite),
+);
+check(
+  "Z13: a phone change is audited account.phone.change on the same transaction, without the number (D-20)",
+  /"account\.phone\.change"/.test(profileWrite) && /writeAuditRow\(tx,/.test(profileWrite) && !/after:\s*\{[^}]*\bphone\s*:/.test(profileWrite),
+);
 check("updateAccountProfile is keyed on the caller's own id", /where:\s*\{\s*id:\s*userId\s*\}/.test(profileWrite));
 const actions = code("app/[locale]/account/actions.ts");
 check("Account actions never touch a branch record", !/\.(membership|studentProfile)\./.test(actions));
@@ -241,13 +254,13 @@ check(
   check("Z12: signUpAction sends first_name_ar / last_name_ar in the auth metadata", /first_name_ar:\s*firstNameAr/.test(signUp) && /last_name_ar:\s*lastNameAr/.test(signUp));
   check(
     "Z12: the account profile schema requires both names",
-    !accountProfileSchema.safeParse({ firstName: "Mona", lastName: "Hassan", contactPhone: "", preferredLocale: "en", locale: "en" }).success &&
+    !accountProfileSchema.safeParse({ firstName: "Mona", lastName: "Hassan", phone: "", preferredLocale: "en", locale: "en" }).success &&
       accountProfileSchema.safeParse({
         firstName: "Mona",
         lastName: "Hassan",
         firstNameAr: "منى",
         lastNameAr: "حسن",
-        contactPhone: "",
+        phone: "",
         preferredLocale: "en",
         locale: "en",
       }).success,
@@ -256,6 +269,41 @@ check(
   for (const file of ["app/[locale]/(auth)/register/register-form.tsx", "app/[locale]/account/account-forms.tsx"]) {
     check(`Z12: ${file} types the name through NamePairFields`, /<NamePairFields\b/.test(code(file)));
   }
+}
+// ── Z13 (D-Z13): sign-up requires the account's phone ─────────────────────
+{
+  const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
+  const base = { signupIntent: "STUDENT", firstName: "Mona", lastName: "Hassan", firstNameAr: "منى", lastNameAr: "حسن", email: "a@b.c", password: "abcdefg1", confirmPassword: "abcdefg1", locale: "en" };
+  const noPhone = signUpSchema.safeParse(base);
+  const withPhone = signUpSchema.safeParse({ ...base, phone: "٠١٠١٢٣٤٥٦٧٨" });
+  check(
+    "Z13: the sign-up schema requires a phone (Egyptian mobile), normalized by lib/phone.ts",
+    !noPhone.success &&
+      !signUpSchema.safeParse({ ...base, phone: "12345" }).success &&
+      withPhone.success && withPhone.data.phone === "+201012345678" &&
+      inviteSignUpSchema.safeParse({ ...base, signupIntent: undefined, invite: "x".repeat(32), phone: "01012345678" }).success,
+  );
+  check(
+    "Z13: signUpAction refuses a phone an account holds (phoneHasAccount) before Supabase is asked",
+    /phoneHeldByAccount\(prisma, phone\)/.test(signUp) && /"phoneHasAccount"/.test(signUp) &&
+      signUp.indexOf("phoneHeldByAccount") < signUp.indexOf("auth.signUp("),
+  );
+  check("Z13: signUpAction sends the phone in the auth metadata", /\bphone,\n/.test(signUp));
+  check(
+    "Z13: sign-up metadata's phone is normalized (anything else is dropped)",
+    profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: { phone: "0101 234 5678" } }).phone === "+201012345678" &&
+      profileFromMetadata({ id: "x", email: "a@b.c", user_metadata: { phone: "not a phone" } }).phone === null,
+  );
+  const resolveBody = exportedBody("lib/auth/identity-link.ts", "resolveAppIdentity");
+  check("Z13: a new account takes the sign-up's phone onto User.phone when no one holds it", /phone:\s*phoneTaken \? null : profile\.phone/.test(resolveBody));
+  check(
+    "Z13: phoneHeldByAccount counts only a person with a login (a branch's unlinked record is the link, not a refusal)",
+    /authId/.test(exportedBody("lib/db/account.ts", "phoneHeldByAccount")),
+  );
+  check(
+    "Z13: the register form has a required tel input named phone",
+    /name="phone"[\s\S]{0,200}type="tel"[\s\S]{0,200}required/.test(code("app/[locale]/(auth)/register/register-form.tsx")),
+  );
 }
 const intentReaders = sources.filter((file) => /\bsignupIntent\b/.test(code(file))).sort();
 const NEVER_READ_INTENT = [

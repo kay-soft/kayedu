@@ -16,6 +16,15 @@ export function signUpProjectOnly(testInfo: TestInfo) {
 /** A password that satisfies the sign-up rule (≥ 8 characters). */
 export const E2E_PASSWORD = "e2e-Passw0rd!";
 
+/**
+ * Z13 (D-Z13): a fresh Egyptian mobile for one sign-up — the account's phone is
+ * required and unique, so every journey types its own (local form, `015…`).
+ */
+export function e2ePhone(): string {
+  const digits = `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-8);
+  return `015${digits}`;
+}
+
 /** "I'm joining as" (F4) — required on the register form; routes onboarding, grants nothing. */
 export type SignupIntent = "STUDENT" | "PARENT" | "TEACHER";
 
@@ -23,7 +32,8 @@ export async function signUp(
   page: Page,
   locale: AppLocale,
   /** Z12: the English name must be letters only (`nameTag` for a run tag); the Arabic one defaults. */
-  person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string },
+  /** Z13: `phone` defaults to a fresh one (`e2ePhone`); pass a branch's to be linked to that record. */
+  person: { firstName: string; lastName: string; firstNameAr?: string; lastNameAr?: string; email: string; phone?: string },
   intent: SignupIntent = "STUDENT",
 ) {
   await page.goto(`/${locale}/register`);
@@ -31,6 +41,7 @@ export async function signUp(
   await page.locator("label").filter({ has: page.locator(`input[name="signupIntent"][value="${intent}"]`) }).click();
   // Z12 (D-Z12): the name in English and in Arabic (the shared name block).
   await fillNamePair(page, { first: person.firstName, last: person.lastName, firstAr: person.firstNameAr, lastAr: person.lastNameAr });
+  await page.getByLabel(t(locale, "Auth.fields.phone"), { exact: true }).fill(person.phone ?? e2ePhone());
   await page.getByLabel(t(locale, "Auth.fields.email"), { exact: true }).fill(person.email);
   await page.getByLabel(t(locale, "Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
   await page.getByLabel(t(locale, "Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);

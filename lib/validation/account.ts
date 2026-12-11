@@ -14,8 +14,9 @@ import type { GradeBlockerView } from "./school-year.ts";
  */
 export const accountProfileSchema = z.object({
   ...personNameFields,
-  // Normalized through lib/phone.ts — the one normalizer (rule 10).
-  contactPhone: optionalPhone,
+  // Z13 (D-Z13): the account's phone (`User.phone`, unique) — normalized
+  // through lib/phone.ts, the one normalizer (rule 10). Empty clears it.
+  phone: optionalPhone,
   preferredLocale: localeSchema,
   locale: localeSchema,
 });

@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { AccountClaimActions } from "@/app/[locale]/(center)/approvals/account-claim-actions";
 import { ApprovalFilters } from "@/app/[locale]/(center)/approvals/approval-filters";
 import { ReservationActions } from "@/app/[locale]/(center)/approvals/reservation-actions";
 import {
@@ -30,7 +29,6 @@ import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
-import { pendingClaimsForCenter } from "@/lib/db/account-claims";
 import { APPROVALS_PAGE_SIZE } from "@/lib/db/approvals";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -60,14 +58,14 @@ const APPROVALS_TABS = [
   "scheduleChanges",
   "enrolments",
   "bookings",
-  "accountClaims",
 ] as const;
 type ApprovalsTab = (typeof APPROVALS_TABS)[number];
 
 /**
  * The Approvals queue (spec §4.1 item 9): every PENDING `ChangeRequest`
- * (types NEW_CLASS and NEW_SESSION), `Reservation`, single-session booking and
- * account claim at the active branch. OWNER/MANAGER only — `approvals.manage`
+ * (types NEW_CLASS and NEW_SESSION), `Reservation` and single-session booking
+ * at the active branch. Z13 (D-Z13): account claims are gone — a sign-up is
+ * linked to a branch's record by phone, then email, with no staff step. OWNER/MANAGER only — `approvals.manage`
  * is not in RECEPTIONIST's baseline or grantable set (`lib/auth/permissions.ts`).
  *
  * Y9 (D-Y09) — **approve with edits.** A teacher's class or session request
@@ -132,7 +130,6 @@ export default async function ApprovalsPage({
     rooms,
     roomLinks,
     terms,
-    accountClaims,
     allBookings,
   ] = await Promise.all([
     shows("classRequests")
@@ -153,7 +150,6 @@ export default async function ApprovalsPage({
     shows("classRequests", "sessionRequests", "scheduleChanges") ? db.rooms.list() : [],
     shows("classRequests", "sessionRequests", "scheduleChanges") ? db.roomLinks.list() : [],
     shows("classRequests") ? db.terms.listActive() : [],
-    shows("accountClaims") ? pendingClaimsForCenter(prisma, ctx.center.id, locale) : [],
     // F6 — pending single-session bookings; an expired one is left out.
     shows("bookings") ? db.sessionBookings.listPending() : [],
   ]);
@@ -220,7 +216,6 @@ export default async function ApprovalsPage({
     scheduleChanges: counts.scheduleChanges,
     enrolments: counts.enrolments,
     bookings: counts.bookings,
-    accountClaims: counts.accountClaims,
   };
 
   const timeRange = (start: string, end: string) => formatTimeRange(start, end, locale);
@@ -331,41 +326,6 @@ export default async function ApprovalsPage({
         />
       ) : (
         <div className="flex flex-col gap-8">
-          {(tab === "all" && accountClaims.length > 0) || tab === "accountClaims" ? (
-            <section className="flex flex-col gap-3">
-              <SectionHeader
-                title={t("accountClaims.title")}
-                description={t("accountClaims.description")}
-              />
-              {accountClaims.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={<ClipboardCheck />}
-                  title={t("accountClaims.empty")}
-                  description={t("accountClaims.emptyHint")}
-                />
-              ) : null}
-              {accountClaims.map((claim) => (
-                <RequestCard
-                  key={claim.id}
-                  kind="onboarding"
-                  kindLabel={t("kinds.accountClaim")}
-                  requesterName={claim.name}
-                  headline={t(`accountClaims.headline.${claim.relation}`)}
-                  requestedOn={t("changeRequests.requestedOn", {
-                    date: formatDate(claim.createdAt, locale),
-                  })}
-                  details={[
-                    { label: t("accountClaims.emailLabel"), value: claim.email, ltr: true },
-                  ]}
-                  note={t("accountClaims.inPerson")}
-                  actions={<AccountClaimActions id={claim.id} />}
-                />
-              ))}
-              {moreNote(accountClaims.length, counts.accountClaims)}
-            </section>
-          ) : null}
-
           {shows("classRequests") ? (
           <section className="flex flex-col gap-3">
             <SectionHeader

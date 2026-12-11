@@ -52,11 +52,7 @@ import {
   type Permission,
 } from "../lib/auth/permissions.ts";
 import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations.ts";
-import {
-  approveAccountClaim,
-  pendingClaimsForCenter,
-  rejectAccountClaim,
-} from "../lib/db/account-claims.ts";
+import { linkAccountByHand, parseAccountLookup, unlinkAccount } from "../lib/db/account-link.ts";
 import {
   countOtherCenterRelations,
   createPerson,
@@ -307,66 +303,112 @@ async function main() {
 
   // ── AuthN & accounts ────────────────────────────────────────────────────
 
-  await assertSec("SEC-01", "a sign-up never takes over a staff-created person (auto-confirm simulated ON)", async () => {
-    const victimEmail = EMAIL("victim");
-    const victim = await createPerson(
-      { firstName: "Victim", lastName: "Child", email: victimEmail, phone: null, altPhone: null, locale: "ar" },
-      prisma,
-    );
-    await makeStudent(orgCenter.id, victim, { email: victimEmail });
-    const attackerAuthId = randomUUID();
-    // Auto-confirm ON: Supabase stamps email_confirmed_at on every sign-up.
-    const autoConfirmed = {
-      id: attackerAuthId,
-      email: victimEmail.toUpperCase(),
-      email_confirmed_at: new Date().toISOString(),
-      user_metadata: { first_name: "Attacker", last_name: "X" },
-    };
+  // Z13 (D-Z13, the founder's decision — OLD -> NEW): SEC-01 used to assert
+  // "a sign-up never claims a staff-created person by itself" (a PENDING claim
+  // staff approved). It now asserts the automatic link and its limits: phone
+  // first, then email; ambiguous → nobody; never a relink of a person with a
+  // login; never by parentPhone or a staff membership. The confirmation and
+  // production-guard steps are unchanged.
+  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by phone, then email — never a relink (auto-confirm simulated ON)", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
-    const first = await resolveAppIdentity(prisma, autoConfirmed, devEnv);
+    const confirmedNow = () => new Date().toISOString();
+    /** A first sign-in of a fresh login; its link-lookup budget key is cleaned up. */
+    const signUp = (identity: { id: string; email: string; user_metadata?: Record<string, unknown> }) => {
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${identity.id}`);
+      return resolveAppIdentity(prisma, { ...identity, email_confirmed_at: confirmedNow() }, devEnv);
+    };
+    const person = async (tag: string, contact: { email?: string | null; phone?: string | null }) => {
+      const user = await createPerson(
+        { firstName: "Staff", lastName: tag, email: contact.email ?? null, phone: contact.phone ?? null, altPhone: null, locale: "ar" },
+        prisma,
+      );
+      createdUserIds.add(user.id);
+      return user;
+    };
+
+    // 1. Email: a person a branch created with this email (no phone) is linked at once.
+    const victimEmail = EMAIL("victim");
+    const victim = await person("Email", { email: victimEmail });
+    await makeStudent(orgCenter.id, victim, { email: victimEmail });
+    const authByEmail = { id: randomUUID(), email: victimEmail.toUpperCase(), user_metadata: { first_name: "Self", last_name: "X" } };
+    const byEmail = await signUp(authByEmail);
     const victimAfter = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
-    const attackerUser = await prisma.user.findUnique({ where: { authId: attackerAuthId } });
+    const emailAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: victim.id, centerId: orgCenter.id } });
+    const personNotice = await prisma.notification.count({ where: { userId: victim.id, kind: "ACCOUNT_LINKED", centerId: orgCenter.id } });
+    const branchNotice = await prisma.notification.findFirst({ where: { userId: manager.id, kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
+
+    // 2. Never a relink: another login with the same email, or the same phone.
+    const again = await signUp({ id: randomUUID(), email: victimEmail });
+
+    // 3. Phone first: P holds the phone (a teacher here); Q holds the sign-up's email.
+    const phoneP = await freePhone();
+    const p = await person("PhoneP", { phone: phoneP });
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
+    const q = await person("EmailQ", { email: EMAIL("emailq") });
+    await makeStudent(orgCenter.id, q, { email: EMAIL("emailq") });
+    const byPhone = await signUp({ id: randomUUID(), email: EMAIL("emailq"), user_metadata: { phone: phoneP } });
+    const pAfter = await prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+    const qAfter = await prisma.user.findUniqueOrThrow({ where: { id: q.id } });
+    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: p.id } });
+    const reusedPhone = await signUp({ id: randomUUID(), email: EMAIL("phone-again"), user_metadata: { phone: phoneP } });
+
+    // 4. Several people, none holding it as their own phone → nobody, and no fall-through to email.
+    const phoneY = await freePhone();
+    const r1 = await person("R1", {});
+    const r2 = await person("R2", {});
+    await makeStudent(orgCenter.id, r1, { phone: phoneY });
+    await makeStudent(otherCenter.id, r2, { phone: phoneY });
+    const r3 = await person("R3", { email: EMAIL("r3") });
+    await makeStudent(orgCenter.id, r3, { email: EMAIL("r3") });
+    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r3"), user_metadata: { phone: phoneY } });
+    const rAfter = await prisma.user.findMany({ where: { id: { in: [r1.id, r2.id, r3.id] } }, select: { authId: true } });
+
+    // 5. Several people, one holding it as `User.phone` → that one.
+    const phoneT = await freePhone();
+    const t1 = await person("T1", { phone: phoneT });
+    await makeStudent(siblingCenter.id, t1);
+    const t2 = await person("T2", {});
+    await makeStudent(orgCenter.id, t2, { phone: phoneT });
+    const tieBreak = await signUp({ id: randomUUID(), email: EMAIL("tie"), user_metadata: { phone: phoneT } });
+
+    // 6. Never by parentPhone, never by a staff membership, never with no branch record.
+    const phoneZ = await freePhone();
+    const child = await person("Child", {});
+    await makeStudent(orgCenter.id, child, { parentPhone: phoneZ });
+    const byParentPhone = await signUp({ id: randomUUID(), email: EMAIL("parent-z"), user_metadata: { phone: phoneZ } });
+    const phoneS = await freePhone();
+    const staffOnly = await person("StaffOnly", {});
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: staffOnly.id, role: "RECEPTIONIST" as const, phone: phoneS }) });
+    const byStaffPhone = await signUp({ id: randomUUID(), email: EMAIL("staff-s"), user_metadata: { phone: phoneS } });
+    const unlinkedAfter = await prisma.user.findMany({ where: { id: { in: [child.id, staffOnly.id] } }, select: { authId: true } });
+
+    // 7. Staff fix it by hand: Unlink (the login keeps working as a blank
+    //    account, the record stays), refused from a centre that doesn't hold
+    //    the record; then Link to an account by its exact email.
+    const foreignUnlink = await unlinkAccount(prisma, { centerId: otherCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student" });
+    const unlinked = await unlinkAccount(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student" });
+    const blank = await prisma.user.findUnique({ where: { authId: authByEmail.id } });
+    if (blank) createdUserIds.add(blank.id);
+    const victimUnlinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
+    const lookup = parseAccountLookup(victimEmail);
+    const inUse = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: r1.id, relation: "student", lookup: { kind: "email", value: EMAIL("emailq") } }) : null;
+    const relinked = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student", lookup }) : null;
+    const victimRelinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
 
     const unconfirmed = await resolveAppIdentity(
       prisma,
-      { id: randomUUID(), email: victimEmail, email_confirmed_at: null },
+      { id: randomUUID(), email: EMAIL("unconfirmed"), email_confirmed_at: null },
       { REQUIRE_EMAIL_CONFIRMATION: "true" },
     );
     let productionRefused = false;
     try {
-      await resolveAppIdentity(prisma, autoConfirmed, { VERCEL_ENV: "production" });
+      await resolveAppIdentity(prisma, { id: randomUUID(), email: EMAIL("prod"), email_confirmed_at: confirmedNow() }, { VERCEL_ENV: "production" });
     } catch (error) {
       productionRefused = error instanceof AuthMisconfiguredError;
     }
     const prodEnv = { VERCEL_ENV: "production", REQUIRE_EMAIL_CONFIRMATION: "true" };
-
-    const claimId = first.kind === "claimPending" ? first.claimId : "";
-    const unrelatedSees = (await pendingClaimsForCenter(prisma, otherCenter.id, "en")).some((c) => c.id === claimId);
-    const unrelatedApprove = await approveAccountClaim(prisma, {
-      claimId,
-      centerId: otherCenter.id,
-      actorUserId: manager.id,
-    });
-    const ownSees = (await pendingClaimsForCenter(prisma, orgCenter.id, "en")).some((c) => c.id === claimId);
-    const approved = await approveAccountClaim(prisma, { claimId, centerId: orgCenter.id, actorUserId: manager.id });
-    const afterApproval = await resolveAppIdentity(prisma, autoConfirmed, devEnv);
-
-    // Reject path: the claimant becomes a new person of their own.
-    const other = await createPerson(
-      { firstName: "Other", lastName: "Kid", email: EMAIL("victim2"), phone: null, altPhone: null, locale: "ar" },
-      prisma,
-    );
-    // Rejection detaches its email, so cleanup must know it by id.
-    createdUserIds.add(other.id);
-    await makeStudent(orgCenter.id, other);
-    const parentAuth = { id: randomUUID(), email: EMAIL("victim2"), email_confirmed_at: new Date().toISOString() };
-    const parentClaim = await resolveAppIdentity(prisma, parentAuth, devEnv);
-    const rejected =
-      parentClaim.kind === "claimPending"
-        ? await rejectAccountClaim(prisma, { claimId: parentClaim.claimId, centerId: orgCenter.id, actorUserId: manager.id })
-        : null;
-    const parentAfter = await resolveAppIdentity(prisma, parentAuth, devEnv);
-    if (parentAfter.kind === "user") createdUserIds.add(parentAfter.user.id);
+    const linkSource = read("lib/db/account-link.ts");
+    const identitySource = read("lib/auth/identity-link.ts");
 
     // Y3: accepting is one writer (`acceptInvitationFor`) — the invite page's
     // accept and a sign-up from the link both call it; creating is one writer
@@ -378,9 +420,24 @@ async function main() {
       exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction"),
     ];
     return [
-      ["sign-up with a staff-created person's email opens a PENDING claim", first.kind === "claimPending"],
-      ["the person's record stays unlinked (authId null)", victimAfter.authId === null],
-      ["the login gets no app user at all while the claim waits", attackerUser === null],
+      ["email: the sign-up becomes the staff-created person at once", byEmail.kind === "user" && byEmail.user.id === victim.id && victimAfter.authId === authByEmail.id],
+      ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
+      ["the person is told, and the branch's MANAGER is told with the person's id only", personNotice === 1 && (branchNotice?.payload as { userId?: string } | null)?.userId === victim.id],
+      ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
+      ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
+      ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],
+      ["phone: audited with matchedOn phone", (phoneAudit?.after as { matchedOn?: string } | null)?.matchedOn === "phone"],
+      ["never a relink: the same phone again makes a new account, without the phone", reusedPhone.kind === "user" && reusedPhone.user.id !== p.id && reusedPhone.user.phone === null],
+      ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
+      ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
+      ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
+      ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
+      ["a spent lookup budget makes a normal account, never an error", /mayLook \? await findLinkTarget/.test(identitySource) && /identityLookupPerUser/.test(identitySource)],
+      ["no AccountClaim is ever written", !/accountClaim\.(create|upsert|update)/.test(identitySource + linkSource)],
+      ["unlink: refused from a centre that doesn't hold the record", !foreignUnlink.ok && foreignUnlink.error === "notFound"],
+      ["unlink: the login is a blank account, the record has no login, audited", unlinked.ok && blank !== null && blank.id !== victim.id && victimUnlinked.authId === null && (await prisma.auditLog.count({ where: { action: "account.unlink", entityId: victim.id } })) === 1],
+      ["link by hand: refused for an account that already is someone", inUse !== null && !inUse.ok && inUse.error === "accountInUse"],
+      ["link by hand: the blank account's login moves onto the person", Boolean(relinked?.ok) && victimRelinked.authId === authByEmail.id],
       ["REQUIRE_EMAIL_CONFIRMATION=true + unconfirmed email → no user, no link", unconfirmed.kind === "unconfirmed"],
       ["production without REQUIRE_EMAIL_CONFIRMATION refuses to resolve anyone", productionRefused],
       ["production guard flags an auto-confirming project", productionAuthProblems(prodEnv, { mailer_autoconfirm: true }).length > 0],
@@ -391,18 +448,17 @@ async function main() {
       ["demo override: ALLOW_AUTO_CONFIRM_DEMO=yes lifts the guard only when REQUIRE_EMAIL_CONFIRMATION is not true", productionAuthProblems({ VERCEL_ENV: "production", ALLOW_AUTO_CONFIRM_DEMO: "yes" }, { mailer_autoconfirm: true }).length === 0],
       ["demo override: never applies when REQUIRE_EMAIL_CONFIRMATION=true (auto-confirm still refused)", productionAuthProblems({ ...prodEnv, ALLOW_AUTO_CONFIRM_DEMO: "yes" }, { mailer_autoconfirm: true }).length > 0],
       ["demo override: the start-up guard still throws without it", await enforceProductionAuthSettings({ VERCEL_ENV: "production" }).then(() => false, (error) => error instanceof AuthMisconfiguredError)],
-      ["a centre that does not know the person never sees or approves the claim", !unrelatedSees && !unrelatedApprove.ok],
-      ["the centre that knows the person sees the claim", ownSees],
-      ["approval in person links exactly that login", approved.ok && afterApproval.kind === "user" && afterApproval.user.id === victim.id],
-      ["approval is audited", (await prisma.auditLog.count({ where: { action: "account.claim.approve", entityId: claimId } })) === 1],
-      ["rejection detaches the email; the claimant becomes a new person", Boolean(rejected?.ok) && parentAfter.kind === "user" && parentAfter.user.id !== other.id],
       ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: now \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
       ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /options\.requireEmailConfirmation && !user\.emailVerifiedAt/.test(invite) &&
         inviteCallers.every((body) => /acceptInvitationFor\([\s\S]*requireEmailConfirmation: requireEmailConfirmation\(\)/.test(body))],
     ];
   });
 
-  await assertSec("SEC-02", "an unverified phone is never an identity key (student and teacher paths)", async () => {
+  // Z13 (D-Z13 — OLD -> NEW): "a phone is never an identity key" now holds for
+  // staff matching only (unchanged below); a sign-up's phone links an unlinked
+  // branch person (SEC-01) and is the account's own phone, refused when an
+  // account holds it — never taken off a login, never linking to one.
+  await assertSec("SEC-02", "staff matching never links by phone; a sign-up never takes or links a phone an account holds", async () => {
     const phone = await freePhone();
     // Exactly what the pre-SEC-2a sign-up stored: a login holding a typed phone.
     const attacker = await makeUser("attacker2", { authId: randomUUID(), phone });
@@ -428,9 +484,11 @@ async function main() {
     );
     if (created.ok) createdUserIds.add(created.userId);
     const newPerson = created.ok ? await prisma.user.findUnique({ where: { id: created.userId } }) : null;
+    const metaAuthId = randomUUID();
+    rateLimitKeys.add(`identityLookupPerUser:signup-link:${metaAuthId}`);
     const viaSignUp = await resolveAppIdentity(
       prisma,
-      { id: randomUUID(), email: EMAIL("phone-meta"), email_confirmed_at: new Date().toISOString(), user_metadata: { phone } },
+      { id: metaAuthId, email: EMAIL("phone-meta"), email_confirmed_at: new Date().toISOString(), user_metadata: { phone } },
       { REQUIRE_EMAIL_CONFIRMATION: "false" },
     );
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
@@ -439,8 +497,8 @@ async function main() {
       ["'Use this person' by phone is refused (matchGone)", !linkAttempt.ok && linkAttempt.error === "matchGone"],
       ["the teacher is created as a new person, not the phone's holder", created.ok && created.userId !== attacker.id],
       ["the new person does not take the held phone globally (no squatting either way)", newPerson?.phone === null],
-      ["sign-up metadata never puts a phone on the global User", viaSignUp.kind === "user" && viaSignUp.user.phone === null],
-      ["sign-up writes no phone and answers no 'phone in use'", !/prisma\.user\.update/.test(signUp) && !/phoneInUse/.test(signUp)],
+      ["a sign-up with a login's phone is a new person, never that login, and does not take the phone", viaSignUp.kind === "user" && viaSignUp.user.id !== attacker.id && viaSignUp.user.phone === null],
+      ["sign-up refuses a phone an account holds ('sign in instead')", /phoneHeldByAccount\(prisma, phone\)/.test(signUp) && /phoneHasAccount/.test(signUp)],
     ];
   });
 
@@ -540,17 +598,21 @@ async function main() {
     const secondAfter = await prisma.user.findUniqueOrThrow({ where: { id: second.id } });
 
     // Renaming the account never touches a branch record (rule 4).
+    // Z13 (D-Z13): the phone field is the account's phone (User.phone), unique.
+    const ownPhone = await freePhone();
     const parsed = accountProfileSchema.parse({
       firstName: "Renamed",
       lastName: "Person",
       firstNameAr: "معدل",
       lastNameAr: "شخص",
-      contactPhone: "+20 101 234 5678",
+      phone: `0${ownPhone.slice(3)}`,
       preferredLocale: "en",
       locale: "en",
     });
     await updateAccountProfile(prisma, self.id, { ...parsed, locale: parsed.preferredLocale });
     const renamed = await prisma.user.findUniqueOrThrow({ where: { id: self.id } });
+    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.phone.change", entityId: self.id } });
+    const clash = await updateAccountProfile(prisma, second.id, { ...parsed, locale: parsed.preferredLocale });
     const membershipAfter = await prisma.membership.findUniqueOrThrow({ where: { id: membership.id } });
     const profileAfter = await prisma.studentProfile.findUniqueOrThrow({ where: { id: profile.id } });
 
@@ -596,7 +658,8 @@ async function main() {
           profileAfter.firstName === profile.firstName &&
           profileAfter.lastName === profile.lastName,
       ],
-      ["contactPhone is normalized by lib/phone.ts and User.phone is untouched", renamed.contactPhone === "+201012345678" && renamed.phone === self.phone],
+      ["Z13: the account's phone is normalized by lib/phone.ts and written to User.phone, audited without the number", renamed.phone === ownPhone && phoneAudit !== null && !JSON.stringify(phoneAudit.after).includes(ownPhone.slice(3))],
+      ["Z13: a phone another person holds is refused on Account settings", !clash.ok && clash.fieldErrors.phone === "phoneInUse"],
     ];
   });
 
@@ -1302,7 +1365,11 @@ async function main() {
     ];
   });
 
-  await assertSec("SEC-40", "registration never says whether a phone or email is taken", () => {
+  // Z13 (D-Z13 item 1, the founder's decision): sign-up now refuses a phone an
+  // ACCOUNT already holds ("sign in instead" — SEC-02 asserts it); the email
+  // half of SEC-40 is unchanged. The steps below are unchanged too: the refusal
+  // key is phoneHasAccount, and no email answer exists.
+  await assertSec("SEC-40", "registration never says whether an email is taken (a phone an account holds is refused — D-Z13)", () => {
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
     return [
       ["no phoneInUse / emailInUse answer", !/phoneInUse|emailInUse/.test(signUp)],
@@ -2707,18 +2774,19 @@ async function z11Limits() {
     });
 
     // Z12 (D-Z12): a person's two names are display data — never an identity key.
-    await assertSec("Z12", "names never match, link or refuse anyone: claims and duplicate matching are unchanged", () => {
+    await assertSec("Z12", "names never match, link or refuse anyone: the sign-up link and duplicate matching are unchanged", () => {
       const identity = read("lib/identity.ts");
       const matchBody = identity.slice(identity.indexOf("export function contactMatchWhere("), identity.indexOf("// Z12 (D-Z12)"));
       const dbIdentity = read("lib/db/identity.ts");
       const resolveBody = dbIdentity.slice(dbIdentity.indexOf("export async function resolveContact("), dbIdentity.indexOf("export function seedLocalName("));
       const linkBody = read("lib/auth/identity-link.ts");
-      const claimsBody = read("lib/db/account-claims.ts");
+      // Z13: the claim module is gone; the sign-up link's matching lives in account-link.ts.
+      const accountLinkBody = read("lib/db/account-link.ts");
       const auditKeys = read("lib/db/audit-row.ts");
       return [
         ["the contact matcher builds its where from email and phone only", !/Name/.test(matchBody) && /email/.test(matchBody) && /phone/.test(matchBody)],
         ["resolveContact (duplicate matching) never reads a name", !/firstName|lastName|NameAr/.test(resolveBody)],
-        ["the sign-up link and the claim key on the confirmed email, never a name", !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(linkBody) && !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(claimsBody)],
+        ["the sign-up link keys on phone and email, never a name", !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(linkBody) && !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(accountLinkBody)],
         ["an audit row may never carry the Arabic name or a parent's name", ["firstNameAr", "lastNameAr", "parentFirstName", "parentFirstNameAr"].every((key) => auditKeys.includes(`"${key}"`))],
       ];
     });

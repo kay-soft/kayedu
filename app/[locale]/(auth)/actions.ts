@@ -48,6 +48,7 @@ import {
 import type { Role, User } from "@prisma/client";
 import { logBestEffort } from "@/lib/log";
 import { endSupportSession } from "@/lib/db/support-sessions";
+import { phoneHeldByAccount } from "@/lib/db/account";
 import { acceptInvitationFor, invitationProblem, type AcceptInvitationResult } from "@/lib/db/staff-membership";
 import { clearStaleDefaultExperience, resolveDefaultExperience } from "@/lib/auth/default-experience";
 
@@ -143,10 +144,6 @@ export async function signInAction(
   }
 
   const identity = await syncUserFromAuth(data.user);
-  if (identity.kind === "claimPending") {
-    redirect({ href: ROUTES.accountPending, locale });
-    return {};
-  }
   if (identity.kind !== "user") {
     // No app user for this login (an unconfirmed email under
     // REQUIRE_EMAIL_CONFIRMATION, or an email held elsewhere): no session.
@@ -184,7 +181,7 @@ export async function signUpAction(
   if (!parsed.success) {
     return { fieldErrors: fieldErrorsFrom(parsed.error) };
   }
-  const { firstName, lastName, firstNameAr, lastNameAr, email, password, locale, next } = parsed.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, phone, email, password, locale, next } = parsed.data;
   const invite = "invite" in parsed.data ? parsed.data.invite : null;
   const signupIntent = "signupIntent" in parsed.data ? parsed.data.signupIntent : undefined;
 
@@ -204,9 +201,12 @@ export async function signUpAction(
   ]);
   if (!allowed) return { error: "rateLimited" };
 
-  // No phone is collected here (SEC-40, D-02): a phone is never an identity
-  // key, so there is nothing to clash and nothing that tells a stranger who
-  // holds a number. A contact phone lives only in Account settings.
+  // Z13 (D-Z13, the founder's decision — reverses D-02 (a)): the phone is the
+  // account's, and unique. One another account already holds is refused here
+  // ("sign in instead"); one only a branch's record holds is how the sign-up
+  // is linked to that record (lib/db/account-link.ts).
+  if (await phoneHeldByAccount(prisma, phone)) return { fieldErrors: { phone: "phoneHasAccount" } };
+
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -224,6 +224,8 @@ export async function signUpAction(
         last_name: lastName,
         first_name_ar: firstNameAr,
         last_name_ar: lastNameAr,
+        // Z13: the account's phone — written to User.phone on first sight.
+        phone,
         locale,
         signup_intent: signupIntent,
       },
@@ -241,11 +243,9 @@ export async function signUpAction(
     return { status: "emailConfirmationRequired", email };
   }
 
+  // Z13 (D-Z13): a person a branch registered with this phone (then email)
+  // is this account from now on — linked here, in one transaction.
   const identity = await syncUserFromAuth(data.user);
-  if (identity.kind === "claimPending") {
-    redirect({ href: ROUTES.accountPending, locale });
-    return {};
-  }
   if (identity.kind !== "user") {
     await supabase.auth.signOut();
     return identity.kind === "unconfirmed"

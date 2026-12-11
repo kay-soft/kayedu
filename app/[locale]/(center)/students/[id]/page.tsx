@@ -17,6 +17,7 @@ import { EnrolForm } from "@/components/center/enrol-form";
 import { IdCardPreview } from "@/components/center/id-card-preview";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
+import { LinkedAccountPanel } from "@/components/center/linked-account";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
 import type { SlipTexts } from "@/components/family/parent-code-slip";
@@ -447,6 +448,21 @@ export default async function StudentDetailPage({
               <DetailRow label={t("fields.parentPhone")} value={student.parentPhone} phone />
               <DetailRow label={t("fields.parentAltPhone")} value={student.parentAltPhone} phone />
               <DetailRow label={t("fields.otherCenters")} value={formatNumber(otherRelations, locale)} />
+            </DetailCard>
+
+            {/* Z13 (D-Z13 decision 4): the login this record belongs to, with
+                Unlink / Link to an account (student.manage, the page's own). */}
+            <DetailCard title={t("account.title")} description={t("account.description")}>
+              <LinkedAccountPanel
+                relation="student"
+                recordId={student.id}
+                account={
+                  student.user.authId
+                    ? { linked: true, email: student.user.email, phone: student.user.phone }
+                    : { linked: false }
+                }
+                canManage
+              />
             </DetailCard>
 
             <DetailCard title={tFamily("title")} description={tFamily("description")}>

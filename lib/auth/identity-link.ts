@@ -5,7 +5,11 @@ import { z } from "zod";
 // "which app `User` is this login?" — kept loadable outside Next so
 // `npm run check:security` runs the REAL linking rule, not a copy of it.
 import { normalizeEmail } from "../identity.ts";
+import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
+import { findLinkTarget, linkLoginToPerson } from "../db/account-link.ts";
+import { checkRateLimits } from "../rate-limit.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import {
   AuthMisconfiguredError,
   allowAutoConfirmDemo,
@@ -25,27 +29,27 @@ export type AuthIdentity = {
 };
 
 /**
- * What a login resolves to (SEC-2a, D-01):
- * - `user` — the app `User` this login is linked to (created on first sight
- *   when nobody holds its email);
+ * What a login resolves to (SEC-2a; Z13, D-Z13):
+ * - `user` — the app `User` this login is linked to: on first sight, a
+ *   person a branch created whose phone (then email) equals the login's
+ *   (`lib/db/account-link.ts`), else a new `User`;
  * - `unconfirmed` — `REQUIRE_EMAIL_CONFIRMATION=true` and Supabase has not
  *   confirmed the email: no app `User` at all, nothing created or linked;
- * - `claimPending` — the email belongs to a person a centre created who has
- *   never signed in. **Never auto-linked**: a PENDING `AccountClaim` waits for
- *   staff to approve it in person, and until then this login has no app user;
  * - `blocked` — the email is already held by a different login's user.
+ *
+ * Z13 removed `claimPending`: no claim is ever opened.
  */
 export type AppIdentity =
   | { kind: "user"; user: User }
   | { kind: "unconfirmed" }
-  | { kind: "claimPending"; claimId: string }
   | { kind: "blocked" };
 
 /**
  * Sign-up metadata is client-controlled (a direct GoTrue sign-up skips the
  * app's form), so it is parsed, trimmed and capped like any other input
- * (SEC-41). A phone in the metadata is ignored outright: a self-typed phone
- * is never stored on the global identity (D-02).
+ * (SEC-41). Z13 (D-Z13): the phone typed at sign-up rides here too — the
+ * account's phone, normalized through lib/phone.ts (anything else is dropped).
+ * It is not verified yet (WhatsApp code at M20 — docs/00 §2.1).
  */
 const capped = (max: number) =>
   z
@@ -63,6 +67,7 @@ const metadataSchema = z.object({
   // F4: client-controlled like the rest — anything but one of the three
   // values is dropped. It routes onboarding and authorises nothing.
   signup_intent: z.enum(["STUDENT", "PARENT", "TEACHER"]).optional().catch(undefined),
+  phone: capped(20).optional(),
 });
 
 export function profileFromMetadata(identity: AuthIdentity): {
@@ -72,13 +77,20 @@ export function profileFromMetadata(identity: AuthIdentity): {
   lastNameAr: string | null;
   locale: "ar" | "en";
   signupIntent: SignupIntent | null;
+  /** Z13: E.164 (lib/phone.ts), or null when absent or not an Egyptian mobile. */
+  phone: string | null;
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
   const locale = meta.locale ?? "en";
   const signupIntent = meta.signup_intent ?? null;
   // Z12: the Arabic pair rides alongside, only when the form sent it.
-  const ar = { firstNameAr: meta.first_name_ar || null, lastNameAr: meta.last_name_ar || null };
+  // Z13: so does the account's phone.
+  const ar = {
+    firstNameAr: meta.first_name_ar || null,
+    lastNameAr: meta.last_name_ar || null,
+    phone: normalizePhone(meta.phone),
+  };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
   if (first || last) return { firstName: first || "-", lastName: last || "-", ...ar, locale, signupIntent };
@@ -106,17 +118,22 @@ function isUniqueViolation(error: unknown): boolean {
 /**
  * Resolves a Supabase login to its app identity (docs/02 §3, SEC-2a).
  *
- * Linking rules — the only place they live:
+ * Linking rules — the order lives here, the matching in
+ * `lib/db/account-link.ts`:
  * 1. A login already linked (`User.authId`) is that user. Its email is synced
  *    only when (under REQUIRE_EMAIL_CONFIRMATION) the new email is confirmed
  *    and no other person holds it; `emailVerifiedAt` mirrors Supabase. The
  *    change is audited `account.email.change` (F2) in the same transaction.
- * 2. A login whose email equals a person a centre created (`authId` null) is
- *    **never** linked here — not by email, not by phone, confirmed or not
- *    (D-01). It opens a PENDING claim; staff approve it in person
- *    (`lib/db/account-claims.ts`). This holds even when the project
- *    auto-confirms every sign-up, which is exactly the dev configuration.
- * 3. Otherwise a new `User` is created for the login.
+ *    A phone or email never moves a login that is already someone.
+ * 2. Z13 (D-Z13, reversing D-01): a new login whose phone — then email —
+ *    equals a person a branch created who has no login is **linked to that
+ *    person at once**, in one transaction (audited `account.link`, the person
+ *    and the branch told). Ambiguous matches link nobody. Rate-limited with
+ *    the identity-lookup limit (D-08): a limit hit makes a normal account.
+ * 3. Otherwise a new `User` is created for the login — with the sign-up's
+ *    phone when no one holds it. An email that only an unlinked person holds
+ *    globally moves to the new account (it is its sign-in); one an account
+ *    holds is `blocked`.
  */
 export async function resolveAppIdentity(
   db: Db,
@@ -135,38 +152,57 @@ export async function resolveAppIdentity(
   const linked = await db.user.findUnique({ where: { authId: identity.id } });
   if (linked) return { kind: "user", user: await syncLinkedUser(db, linked, email, confirmed) };
 
-  if (email) {
-    const holder = await db.user.findUnique({ where: { email } });
-    if (holder) {
-      if (holder.authId) return { kind: "blocked" };
-      const claim = await db.accountClaim.upsert({
-        where: { authId_targetUserId: { authId: identity.id, targetUserId: holder.id } },
-        create: { authId: identity.id, email, targetUserId: holder.id },
-        update: {},
-      });
-      if (claim.status === "PENDING") return { kind: "claimPending", claimId: claim.id };
-      // Approved: the target is linked by now (rule 1 answers next time).
-      // Rejected but the email is still on the target: nothing to create.
-      return { kind: "blocked" };
-    }
-  }
+  const holder = email ? await db.user.findUnique({ where: { email }, select: { id: true, authId: true } }) : null;
+  if (holder?.authId) return { kind: "blocked" };
 
   const profile = profileFromMetadata(identity);
+  // Rule 2's lookup budget is the staff lookup's (D-08), per login — checked
+  // before the transaction; a spent budget makes a normal account, never an error.
+  const mayLook = await checkRateLimits([{ name: "identityLookupPerUser", key: `signup-link:${identity.id}` }]);
   try {
-    const user = await db.user.create({
-      data: {
-        authId: identity.id,
-        email,
-        emailVerifiedAt: confirmed,
-        phone: null,
-        firstName: profile.firstName,
-        lastName: profile.lastName,
-        firstNameAr: profile.firstNameAr,
-        lastNameAr: profile.lastNameAr,
-        locale: profile.locale,
-        signupIntent: profile.signupIntent,
-      },
-    });
+    const run = async (tx: Prisma.TransactionClient): Promise<User> => {
+      // Rule 2: the automatic link.
+      const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }) : null;
+      if (target) {
+        const linked = await linkLoginToPerson(tx, {
+          authId: identity.id,
+          email,
+          emailConfirmedAt: confirmed,
+          phone: profile.phone,
+          firstNameAr: profile.firstNameAr,
+          lastNameAr: profile.lastNameAr,
+          locale: profile.locale,
+        }, target);
+        if (linked) return linked;
+      }
+
+      // Rule 3: a new account. An email only an unlinked person held globally
+      // is detached from them (their branch records keep it).
+      const emailHolder = email ? await tx.user.findUnique({ where: { email }, select: { id: true, authId: true } }) : null;
+      if (emailHolder && !emailHolder.authId) {
+        await tx.user.update({ where: { id: emailHolder.id }, data: { email: null, emailVerifiedAt: null } });
+      }
+      const phoneTaken = profile.phone
+        ? await tx.user.findUnique({ where: { phone: profile.phone }, select: { id: true } })
+        : null;
+      return tx.user.create({
+        data: {
+          authId: identity.id,
+          email: emailHolder?.authId ? null : email,
+          emailVerifiedAt: confirmed,
+          phone: phoneTaken ? null : profile.phone,
+          firstName: profile.firstName,
+          lastName: profile.lastName,
+          firstNameAr: profile.firstNameAr,
+          lastNameAr: profile.lastNameAr,
+          locale: profile.locale,
+          signupIntent: profile.signupIntent,
+        },
+      });
+    };
+    // The link reads and writes a dozen rows (audit and notices per branch):
+    // the shared write budget, not the 5-second default.
+    const user = "$transaction" in db ? await db.$transaction(run, WRITE_TRANSACTION_OPTIONS) : await run(db);
     return { kind: "user", user };
   } catch (error) {
     // Two first requests of the same login racing: the other one created it.

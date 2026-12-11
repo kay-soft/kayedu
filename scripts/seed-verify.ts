@@ -87,6 +87,7 @@ import { mediaUploadsEnabled } from "../lib/media.ts";
 import { storage, storageConfigured, storageDescription } from "../lib/storage/index.ts";
 import { AVATARS_BUCKET, LOGOS_BUCKET, isPathInCenter, type StorageBucket } from "../lib/storage-paths.ts";
 import { parseMapUrl } from "../lib/map-url.ts";
+import { normalizePhone } from "../lib/phone.ts";
 import { findStudentClashes } from "../lib/student-clashes.ts";
 import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
@@ -99,6 +100,7 @@ import {
   DEV_FAMILY_CODES,
   DEV_W_CODES,
   DEV_Z_LATE_JOINER,
+  DEV_Z_LINK_TARGETS,
   EXPIRED_WORKSPACE,
   PREMIUM_WORKSPACE,
   Z8_WORKSPACE_PRODUCTS,
@@ -825,6 +827,48 @@ async function main() {
       },
     });
     check("Every workspace student the seed typed has both names", workspaceMissing === 0, `${workspaceMissing} lack the Arabic name`);
+  }
+
+  // ── Z13 (D-Z13) ───────────────────────────────────────────────────────────
+  console.log("  Z13 — a student and a teacher a branch registered, for a sign-up to be linked to by phone");
+  {
+    const branchCenter = (key: string) => centers.find((row) => row.name === BRANCHES.find((branch) => branch.key === key)?.name);
+    const { student, teacher } = DEV_Z_LINK_TARGETS;
+    const studentCenter = branchCenter(student.branch);
+    const teacherCenter = branchCenter(teacher.branch);
+    const profile = studentCenter
+      ? await prisma.studentProfile.findFirst({
+          where: { centerId: studentCenter.id, phone: normalizePhone(student.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+        })
+      : null;
+    check(
+      `${student.branch}: ${student.first} ${student.last} is a branch student with phone ${student.phone} and a class`,
+      profile !== null && profile.firstName === student.first && profile._count.enrollments >= 1,
+    );
+    // Before anyone signs up: no login and no email (a tester's sign-up links it — then both are set).
+    check(
+      `${student.first} ${student.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      profile !== null && (profile.user.authId === null ? profile.user.email === null : profile.user.phone === normalizePhone(student.phone)),
+    );
+    const membership = teacherCenter
+      ? await prisma.membership.findFirst({
+          where: { centerId: teacherCenter.id, role: "TEACHER", phone: normalizePhone(teacher.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } } },
+        })
+      : null;
+    check(
+      `${teacher.branch}: ${teacher.first} ${teacher.last} is a branch teacher with phone ${teacher.phone}`,
+      membership !== null && membership.firstName === teacher.first,
+    );
+    check(
+      `${teacher.first} ${teacher.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      membership !== null && (membership.user.authId === null ? membership.user.email === null : membership.user.phone === normalizePhone(teacher.phone)),
+    );
+    check(
+      "No account claim waits anywhere (Z13: claims are gone)",
+      (await prisma.accountClaim.count({ where: { status: "PENDING" } })) === 0,
+    );
   }
 
   // ── Y1 ────────────────────────────────────────────────────────────────────

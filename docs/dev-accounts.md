@@ -306,6 +306,21 @@ Like the codes above: a fixed, **dev-only** token. Every other invitation token 
 
 - Built by `seedZ8WorkspaceProducts` (prisma/seed-data/w-world.ts, after the share code) through the real writers — `workspaceCreateWorkbook` (20 copies), the check-in on a closed extra session (`createAttendance`, then `recordPayment` + `sellSessionWorkbooksOrThrow` on one transaction, backdated, then `closeSession`), `workspaceSellWorkbook` from the page, and the codes product with `workspaceAddCodes` (`PP-PHY-0001…0005`) and one sale. Resumable by title; every sale at the forced 0 cut.
 
+## Sign up and be linked by phone (Z13)
+
+Two people a branch registered who have **never signed in** — no email, no login. Signing up with either phone makes the new account **that person**, at once (D-Z13): no claim, no staff step.
+
+| Phone | Who | What to try |
+|---|---|---|
+| **`01000001301`** | **Salma Fathy** (سلمى فتحي) — a Downtown student, enrolled (from the seed day) in one class of her grade | `/en/register` (or `/ar/register`): any names, **Mobile number `01000001301`**, a new email (on dev any address works — sign-ups are auto-confirmed) → you land in the **student portal** as Salma: her Downtown class on the schedule; the bell says "Your account is linked to Center 60 — Downtown's record". As `manager.downtown@…` or `owner@…`: the bell has "Salma Fathy signed up and was linked to their record at …"; Students → Salma → **Account**: **Linked account** = your email, **Unlink** |
+| **`01000001302`** | **Sherif Hamdy** (شريف حمدي) — a Nasr City teacher (no classes) | Sign up with **`01000001302`** → the **teacher portal** as Sherif, Nasr City listed. As the Nasr City manager or `owner@…`: the link notice; Teachers → Sherif → **Linked account** |
+
+- **Unlink** (on the person's page, `student.manage` / `teacher.manage`): the login keeps working as a new, empty account; Salma's record and history stay, unlinked again. **Link to an account**: type that account's exact email or phone → **Find account** → **Link** — refused for an account that already is someone.
+- **Try a refusal:** register again with **`01000001301`** after it is linked → "This phone number already has an account — sign in instead".
+- **By email** (no phone match): add a student with an email at a branch, then sign up with that email and a new phone — linked the same way.
+- A re-seed leaves a linked Salma or Sherif as they are (found by phone). To try again from scratch, Unlink first (the record is then unlinked; the old login keeps a blank account holding the phone — use a different phone, or Link it back).
+- Built by `seedLinkTargets` (prisma/seed.ts, after the Owner invitation): `createPerson` + the student code + the profile (as `ensureStudents`) and one enrolment from the seed day (a non-bookable class with a free seat), and `createTeacherMembership`. `seed:verify`: "Z13 — a student and a teacher a branch registered…".
+
 ## Branch locations, Discover branches and the Branch filter (Y15)
 
 | Where | What | Use it to test |

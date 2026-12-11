@@ -14,6 +14,7 @@ import {
 } from "@/app/[locale]/(center)/teachers/actions";
 import { removeTeacherPhotoAction, updateTeacherPhotoAction } from "@/app/[locale]/(center)/teachers/photo-actions";
 import { DeleteRecordCard } from "@/components/center/delete-record-card";
+import { LinkedAccountPanel } from "@/components/center/linked-account";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -248,11 +249,17 @@ export default async function TeacherDetailPage({
               description={t("identityDescription")}
               contentClassName="gap-0"
             >
-              <DetailRow
-                label={t("fields.accountClaimed")}
-                // A yes/no fact, not an active/inactive state — "Inactive" (in
-                // Arabic, "suspended") read as if the teacher were barred.
-                value={teacher.user.authId ? t("fields.accountClaimedYes") : t("fields.accountClaimedNo")}
+              {/* Z13 (D-Z13 decision 4): the login this record belongs to, with
+                  Unlink / Link to an account (teacher.manage, the page's own). */}
+              <LinkedAccountPanel
+                relation="teacher"
+                recordId={teacher.id}
+                account={
+                  teacher.user.authId
+                    ? { linked: true, email: teacher.user.email, phone: teacher.user.phone }
+                    : { linked: false }
+                }
+                canManage
               />
               <DetailRow
                 label={t("rating.title")}
