@@ -53,6 +53,11 @@ export const ROUTES = {
    */
   workspaceJoin: "/workspace-join",
   invite: (token: string) => `/invite/${token}`,
+  /**
+   * Z14 (D-Z14): "What is KayEdu?" — the one public page about the product, for
+   * an ad or a shared link. Static, no data read (`(landing)` route group).
+   */
+  kayedu: "/kayedu",
   // F5: the public Explore pages — guests, no sign-in (`(public)` route group).
   explore: "/explore",
   exploreBranch: (slug: string) => `/explore/${encodeURIComponent(slug)}`,

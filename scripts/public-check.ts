@@ -15,7 +15,11 @@
  *      goes to sign-in with the page as `next`;
  *   5. only ACTIVE/GRACE + `publicListing` branches are listed, the logo route
  *      serves a guest only a listed branch's logo, and `noindex` is set while
- *      ALLOW_AUTO_CONFIRM_DEMO is.
+ *      ALLOW_AUTO_CONFIRM_DEMO is;
+ *   6. (Z14, D-Z14) `/kayedu` — What is KayEdu? — is static: no data module,
+ *      no session, no request read (`dynamic = "error"`), its own metadata with
+ *      the share image, and it is linked from the public header and footer, the
+ *      sign-in and the sign-up pages.
  *
  * The behaviour against a database (unlisted / ONBOARDING / SUSPENDED /
  * ARCHIVED branches and inactive or ended classes hidden; the teacher page
@@ -27,7 +31,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { FEW_SEATS_LEFT, seatStatus } from "../lib/capacity.ts";
 import { noIndexDemo } from "../lib/auth/auth-config.ts";
 import { appOrigin, appOriginProblem } from "../lib/app-origin.ts";
-import { safeNextPath } from "../lib/routes.ts";
+import { ROUTES, safeNextPath } from "../lib/routes.ts";
 import { EXPLORE_BRANCH_PAGE_SIZE, EXPLORE_CLASS_PAGE_SIZE, PUBLIC_LIFECYCLE_STATES } from "../lib/db/public-catalog.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -90,8 +94,12 @@ console.log("check:public — public Explore (F5)\n");
 // ── 1. Public pages read only through the public catalog ────────────────────
 console.log("Public pages read only lib/db/public-catalog.ts");
 
-const PUBLIC_FILES = [...walk("app/[locale]/(public)"), ...walk("components/explore")];
-check("the (public) route group exists with its four pages", [
+// Z14 (D-Z14): the static What is KayEdu? page and its sections are public files too.
+const LANDING_PAGE = "app/[locale]/(landing)/kayedu/page.tsx";
+const LANDING_FILES = [...walk("app/[locale]/(landing)"), ...walk("components/landing")];
+const PUBLIC_FILES = [...walk("app/[locale]/(public)"), ...walk("components/explore"), ...LANDING_FILES];
+check("the public pages exist: the four Explore pages and /kayedu (Z14)", [
+  LANDING_PAGE,
   "app/[locale]/(public)/explore/page.tsx",
   "app/[locale]/(public)/explore/[slug]/page.tsx",
   "app/[locale]/(public)/explore/[slug]/classes/[classId]/page.tsx",
@@ -327,6 +335,7 @@ check("every public page sets its own metadata title", untitled.length === 0, un
 
 const shell = code("components/explore/public-shell.tsx");
 check("the public shell has the KayEdu logo, Explore, the language toggle and the auth links", ["<KayEduLogo", "<LocaleToggle", "ROUTES.explore", "ROUTES.login", "ROUTES.register"].every((token) => shell.includes(token)));
+check("the public header and footer link What is KayEdu? (Z14)", shell.includes("ROUTES.kayedu") && code("components/explore/public-footer.tsx").includes("ROUTES.kayedu") && /<PublicFooter\b/.test(shell));
 check("a signed-out visitor to / lands on Explore", /if \(!identity\) redirect\(\{ href: ROUTES\.explore, locale \}\)/.test(code("app/[locale]/page.tsx")));
 
 const discover = code("app/[locale]/(student)/student/discover/page.tsx");
@@ -338,6 +347,30 @@ check(
   (/<ClassCard\b/.test(discover) || (/<DiscoverCardGrid\b/.test(discover) && /<ClassCard\b/.test(discoverGrid))) &&
     /from "@\/components\/explore\/class-card"/.test(discoverGrid) &&
     /<ClassDetail\b/.test(discoverClass),
+);
+
+// ── 5b. What is KayEdu? (Z14, D-Z14) ──────────────────────────────────────
+console.log("\nWhat is KayEdu? (/kayedu) is static and linked");
+
+const landing = code(LANDING_PAGE);
+check("ROUTES.kayedu is /kayedu", ROUTES.kayedu === "/kayedu");
+check("the page is prerendered: dynamic = \"error\" and setRequestLocale", /export const dynamic = "error"/.test(landing) && /setRequestLocale\(locale\)/.test(landing));
+check("the root layout sets the request locale from the URL (what lets a page be static)", /setRequestLocale\(locale\)/.test(rootLayout));
+const landingReads = LANDING_FILES.filter((file) =>
+  /from "(@\/lib\/(db|auth|supabase|notifications)\/[^"]*|next\/headers|@prisma\/client)"/.test(code(file)) ||
+  /\b(getCurrentUser|getAppIdentity|getAuthUser|getTenantContext|cookies|headers)\(/.test(code(file)),
+);
+check("no /kayedu file reads data, a session, cookies or headers", landingReads.length === 0, landingReads.join(", "));
+check("the page renders the public shell without a session (signedIn={null})", /<PublicShell signedIn=\{null\}/.test(landing));
+check(
+  "its metadata has a title, a description and the share image",
+  /title:\s*\{\s*absolute:/.test(landing) && /description:\s*t\("description"\)/.test(landing) && /images:\s*\[\{\s*url:\s*"\/opengraph-image\.png"/.test(landing),
+);
+check("robots is left to the root layout (noindex while the demo flag is set)", !/robots\s*:/.test(landing));
+check(
+  "sign-in and sign-up link What is KayEdu?",
+  ["app/[locale]/(auth)/login/page.tsx", "app/[locale]/(auth)/register/page.tsx"].every((page) => /<AboutKayEduLink\b/.test(code(page))) &&
+    code("components/shared/about-kayedu-link.tsx").includes("ROUTES.kayedu"),
 );
 
 // ── 6. Images (U9) ───────────────────────────────────────────────────────────

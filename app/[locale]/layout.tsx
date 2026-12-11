@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cairo, Geist_Mono } from "next/font/google";
 import { notFound } from "next/navigation";
 import { NextIntlClientProvider, hasLocale } from "next-intl";
-import { getMessages } from "next-intl/server";
+import { getMessages, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
@@ -60,6 +60,10 @@ export default async function RootLayout({
   if (!hasLocale(routing.locales, locale)) {
     notFound();
   }
+  // Z14 (D-Z14): the locale comes from the URL, not a request header, so a
+  // page that also sets it (the static `/kayedu`) can be prerendered. Every
+  // other page still reads its session and renders per request.
+  setRequestLocale(locale);
 
   const messages = await getMessages();
   const dir = locale === "ar" ? "rtl" : "ltr";

@@ -81,3 +81,6 @@ design-review/
 e2e/.auth/
 e2e/.results/
 e2e/.report/
+
+# Z14: local screenshots and one-off scripts (never committed)
+/tmp/

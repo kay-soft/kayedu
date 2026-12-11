@@ -26,6 +26,8 @@ const SIZES = {
   touch: "h-11 px-4 md:dense:h-10",
   sm: "relative h-9 px-3 text-[0.8rem] after:absolute after:inset-x-0 after:-inset-y-0.5",
   icon: "size-11 p-0 md:dense:size-10",
+  /** Z14: a page's main call to action (the `/kayedu` hero) — Button's `lg`. */
+  lg: "h-12 px-5 text-base",
 } as const;
 
 type LinkButtonProps = ComponentProps<typeof Link> & {

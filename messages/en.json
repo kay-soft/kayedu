@@ -391,6 +391,9 @@
       "submit": "Save and continue",
       "submitting": "Saving…",
       "signOut": "Sign out"
+    },
+    "about": {
+      "link": "What is KayEdu?"
     }
   },
   "Staff": {
@@ -4998,7 +5001,8 @@
       "explore": "Explore",
       "signIn": "Sign in",
       "register": "Create account",
-      "dashboard": "Go to my dashboard"
+      "dashboard": "Go to my dashboard",
+      "about": "What is KayEdu?"
     },
     "sessions": {
       "title": "Attend one session",
@@ -5006,6 +5010,13 @@
       "approvalNote": "This class lets you request a single session online; the branch confirms it. You pay at the desk.",
       "see": "See upcoming sessions",
       "signIn": "Sign in to book a session"
+    },
+    "footer": {
+      "nav": "About KayEdu",
+      "tagline": "KayEdu — the platform for education centres, in Arabic and English.",
+      "about": "What is KayEdu?",
+      "explore": "Explore classes",
+      "register": "Create an account"
     }
   },
   "CatalogPicker": {
@@ -7672,6 +7683,293 @@
       "forbidden": "You are not allowed to do this.",
       "pickBranch": "Pick a branch first.",
       "rateLimited": "Too many lookups — wait a minute, then try again."
+    }
+  },
+  "Landing": {
+    "meta": {
+      "title": "KayEdu — run your education centre from one screen",
+      "description": "KayEdu runs an education centre's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
+      "imageAlt": "KayEdu"
+    },
+    "hero": {
+      "eyebrow": "For education centres in Egypt — and their teachers, students and parents",
+      "title": "Your whole centre, on one screen.",
+      "lead": "KayEdu runs the desk, the money, the teachers and the timetable of every branch — and gives each teacher, student and parent a portal of their own. In Arabic or English, on any phone.",
+      "register": "Create an account",
+      "explore": "Explore classes",
+      "audiencesLabel": "Who it is for",
+      "audiences": {
+        "centres": "Centres",
+        "teachers": "Teachers",
+        "students": "Students",
+        "parents": "Parents"
+      }
+    },
+    "subjects": {
+      "physics": "Physics",
+      "chemistry": "Chemistry",
+      "math": "Mathematics",
+      "biology": "Biology"
+    },
+    "grade": "Grade 3 secondary",
+    "status": {
+      "live": "Live",
+      "upcoming": "Upcoming",
+      "present": "Present",
+      "late": "Late",
+      "absent": "Absent",
+      "paid": "Paid"
+    },
+    "desk": {
+      "label": "Illustration: the reception desk on a session day",
+      "title": "Reception · Today",
+      "scan": "Scan a card or type a student code",
+      "checkedIn": "Checked in",
+      "paidAmount": "Paid {amount}"
+    },
+    "centres": {
+      "kicker": "For centres",
+      "title": "Run every branch the same careful way",
+      "lead": "From the first scan at the desk to the teacher's payout, every step is recorded — and the money is frozen the moment it is taken.",
+      "features": {
+        "desk": {
+          "title": "The desk and check-in",
+          "body": "Scan a student's card, see their session, take the payment and mark them present — in seconds."
+        },
+        "money": {
+          "title": "Money frozen at payment",
+          "body": "Each payment keeps the price and both shares it was taken at. A mistake is voided or refunded, never edited."
+        },
+        "settlements": {
+          "title": "Teacher settlements",
+          "body": "Pay a teacher for a session in one step, from the shares already recorded, and print the slip."
+        },
+        "discounts": {
+          "title": "Discounts",
+          "body": "Take an amount off one payment and choose who bears it — the branch, the teacher or both."
+        },
+        "workbooks": {
+          "title": "Workbooks and codes",
+          "body": "Sell a teacher's workbooks and online-session codes at the desk, with stock and each side's cut."
+        },
+        "analytics": {
+          "title": "Analytics",
+          "body": "Revenue, attendance and each teacher's numbers — per branch, or all branches together."
+        },
+        "branches": {
+          "title": "Branches",
+          "body": "Each branch has its own classes, rooms and staff; the owner sees every one of them."
+        },
+        "roles": {
+          "title": "Staff roles and permissions",
+          "body": "Owner, manager, receptionist, accountant — each sees and does only what the owner allows."
+        },
+        "scheduling": {
+          "title": "Holidays and scheduling",
+          "body": "Weekly class times, extra sessions and holidays, with a warning before two sessions clash."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a payment with its frozen shares",
+        "title": "Payment recorded",
+        "price": "Session price",
+        "discount": "Discount · the branch bears it",
+        "paid": "Paid",
+        "branchShare": "Branch share",
+        "teacherShare": "Teacher share",
+        "frozen": "Frozen at payment",
+        "settle": "Teacher paid for this session"
+      }
+    },
+    "teachers": {
+      "kicker": "For teachers",
+      "title": "Every branch you teach at, in one portal",
+      "lead": "One account for all your centres — your sessions, your students and what you have earned, wherever you teach.",
+      "features": {
+        "portal": {
+          "title": "All your branches",
+          "body": "Your timetable, classes and rosters at every centre you teach at, in one place."
+        },
+        "requests": {
+          "title": "Requests",
+          "body": "Ask a branch to open a class or add a session, and follow its answer."
+        },
+        "assessments": {
+          "title": "Exams and homework",
+          "body": "Multiple-choice exams and homework, marked for you, with results shown when you choose."
+        },
+        "earnings": {
+          "title": "Earnings",
+          "body": "What each session paid you, per branch — from the same frozen shares the branch records."
+        }
+      },
+      "premium": {
+        "badge": "Premium",
+        "title": "Teach on your own, too",
+        "privateClasses": {
+          "title": "Private classes",
+          "body": "Your own workspace for classes outside any centre — students, sessions and payments, all yours."
+        },
+        "assistants": {
+          "title": "Assistants",
+          "body": "Invite assistants to take attendance or prepare exams for you, with only the rights you switch on."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a teacher's day across two branches",
+        "title": "My sessions · Today",
+        "branchA": "Maadi branch",
+        "branchB": "Heliopolis branch",
+        "earned": "Earned this month",
+        "sessions": "{count} sessions"
+      }
+    },
+    "students": {
+      "kicker": "For students",
+      "title": "Find a class, keep your seat, keep up",
+      "lead": "Browse every listed branch, join a class or a single session, and have your timetable, exams and results in one place.",
+      "features": {
+        "discover": {
+          "title": "Discover",
+          "body": "Search classes by subject, grade, day and branch — with the price and whether seats are left."
+        },
+        "booking": {
+          "title": "One session, or the whole class",
+          "body": "Book a single session, or enrol in a class and keep your seat every week."
+        },
+        "revisions": {
+          "title": "Revisions",
+          "body": "Book a seat at a teacher's revision before the exam."
+        },
+        "myClasses": {
+          "title": "My classes",
+          "body": "Your classes, upcoming sessions, attendance and payments, in one list."
+        },
+        "exams": {
+          "title": "Exams and homework",
+          "body": "Take them online before the deadline, and see your score."
+        },
+        "calendar": {
+          "title": "Calendar",
+          "body": "Every session and deadline on one month view."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a class card on Discover",
+        "days": "Sun & Wed",
+        "perSession": "per session",
+        "seats": "Few seats left",
+        "enrol": "Enrol",
+        "book": "Book one session"
+      }
+    },
+    "parents": {
+      "kicker": "For parents",
+      "title": "Know where your child should be, and whether they were",
+      "lead": "Your child gives you a one-time code. Enter it once, and their timetable and attendance are in your own account.",
+      "features": {
+        "code": {
+          "title": "One code links a child",
+          "body": "A code from your child or their branch, used once. A phone number alone links no one."
+        },
+        "schedule": {
+          "title": "Their timetable",
+          "body": "Every class and session, as a list and on a calendar."
+        },
+        "attendance": {
+          "title": "Their attendance",
+          "body": "Present, late or absent — session by session."
+        },
+        "children": {
+          "title": "Several children, one account",
+          "body": "Switch between your children, even at different centres."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a child's week in the parent portal",
+        "title": "This week",
+        "linked": "Linked with a code",
+        "sat": "Sat",
+        "sun": "Sun",
+        "mon": "Mon",
+        "wed": "Wed"
+      }
+    },
+    "pillars": {
+      "title": "Built for how centres in Egypt work",
+      "bilingual": {
+        "title": "Arabic and English",
+        "body": "Every screen in both languages, right to left or left to right. Each person picks their own."
+      },
+      "phone": {
+        "title": "Phone-first",
+        "body": "Every screen works on the phone in your pocket as well as on the desk computer."
+      },
+      "private": {
+        "title": "Private by design",
+        "body": "Nothing about a student is public. Explore shows branches, classes, prices and seat status — never a name, a phone or an email."
+      }
+    },
+    "how": {
+      "title": "How a centre starts",
+      "step": "Step {number}",
+      "steps": {
+        "talk": {
+          "title": "Talk to KayEdu",
+          "body": "We set up your centre and its branches, and send you an Owner invitation."
+        },
+        "setup": {
+          "title": "Add your people and classes",
+          "body": "Rooms, teachers, staff with their own roles, and each class's weekly times."
+        },
+        "open": {
+          "title": "Open the desk",
+          "body": "Students check in and pay, teachers are paid per session, and your classes appear on Explore."
+        }
+      },
+      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, your account joins that record by your mobile number."
+    },
+    "faq": {
+      "title": "Questions centres ask",
+      "items": {
+        "cost": {
+          "q": "How much does KayEdu cost?",
+          "a": "A centre pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
+        },
+        "online": {
+          "q": "Do students pay online?",
+          "a": "No. Students pay at the branch's desk, per session, and the desk records it. There are no balances and no debts — each payment is for one session."
+        },
+        "privacy": {
+          "q": "Who can see our students' details?",
+          "a": "Your staff and the student's teachers, each within the rights your owner sets; the student; and the parents they link with a code. Nothing about a student is public."
+        },
+        "branches": {
+          "q": "We have more than one branch. Does it work for us?",
+          "a": "Yes. Each branch keeps its own classes, rooms, staff and settings, and the owner sees each one — or all of them together in Analytics."
+        },
+        "language": {
+          "q": "Does it work in Arabic?",
+          "a": "Fully. Every screen and printout is in Arabic and English, and each person chooses their own language."
+        },
+        "teachers": {
+          "q": "Our teachers also teach at other centres. Is that a problem?",
+          "a": "No. A teacher has one KayEdu account and sees each centre they teach at in one portal; each centre sees only its own classes, students and money."
+        },
+        "parents": {
+          "q": "How does a parent follow their child?",
+          "a": "The student, or the branch, makes a one-time code; the parent enters it in their own account and sees that child's timetable and attendance."
+        },
+        "install": {
+          "q": "Do we need to install anything?",
+          "a": "No. KayEdu runs in the browser — on the desk computer, a tablet or a phone. A card scanner at the desk helps, but a student's code can also be typed."
+        }
+      }
+    },
+    "closing": {
+      "title": "Ready when your centre is",
+      "lead": "Create an account to look around, or explore the classes already on KayEdu.",
+      "contact": "Questions, or ready to set up your centre? Contact the KayEdu team — contact details coming soon."
     }
   }
 }

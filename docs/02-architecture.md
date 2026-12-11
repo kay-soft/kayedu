@@ -85,6 +85,9 @@ app/
                                 #   Y16: /explore/teachers/[teacherUserId] (a profile), .../revisions/[sessionId];
                                 #   reads ONLY lib/db/public-catalog.ts (`check:public`); PublicShell from
                                 #   components/explore/ (with ClassCard / ClassDetail, shared with Discover)
+    (landing)/kayedu/           # Z14: What is KayEdu? — public and STATIC (prerendered per locale, dynamic = "error");
+                                #   no data, no session (its own group: (public)'s layout reads the session);
+                                #   sections and HTML/CSS mock-ups in components/landing/ (`check:public`)
     (auth)/family/join/         # a parent accepts a one-time code — read from the URL fragment, guests too (F3)
     (auth)/workspace-join/      # W10: any signed-in account redeems a workspace share code — the URL fragment, guests
                                 #   sign in / up and come back; workspace-join-actions.ts (preview, confirm) (D-W43)
@@ -689,6 +692,7 @@ Every centre-creating path calls it and **only** it: `lib/db/platform.ts`'s **`p
 - **Tailwind logical properties only:** `ps-*/pe-*`, `ms-*/me-*`, `text-start/text-end`, `start-0/end-0`. No `left/right`.
 - Arabic-Indic vs Latin numerals: Arabic-Indic in `ar` (`ar-EG-u-nu-arab`), Latin in `en`. Always format through `lib/format.ts` (`formatNumber`, `formatDate`, `formatTime`, `formatTimeRange`) — never `toLocaleString()` inline.
 - **Counts inside translated messages (DES).** `Intl` with the bare locale `ar` prints *Latin* digits, so an ICU `#` or `{n, number}` in `messages/ar.json` came out "3 حصة" beside `lib/format.ts`'s "٣". `lib/i18n/formats.ts` defines one global next-intl number format, `arab` (`numberingSystem: "arab"`), passed to both the request config (`lib/i18n/request.ts`) and `NextIntlClientProvider` (`app/[locale]/layout.tsx`); every count in `ar.json` is written `{count, number, arab}`. `en.json` keeps `#`. Call sites are unchanged — they still pass the raw number, which the plural rules need.
+- **Static rendering (Z14, D-Z14).** The root layout calls `setRequestLocale(locale)` (next-intl) so the locale comes from the URL segment rather than a request header; a page that also calls it and reads no session, cookie or header is prerendered at build. Only `/kayedu` does — it declares `dynamic = "error"`, so a request read added later fails the build instead of quietly making it dynamic. Every other page still renders per request (its layout or page reads the session).
 - **Unknown paths.** `app/[locale]/[...rest]/page.tsx` calls `notFound()` so every unmatched path renders the locale's own 404; each route group has a `not-found.tsx` that renders inside its shell (docs/04 §12).
 - **Clock times are 12-hour, everywhere.** `ClassSchedule`/`Session` store a bare `"HH:MM"` wall-clock string (`01-data-model.md` §2); nothing renders that string raw. `formatTime` / `formatTimeRange` turn it into `4:00 PM` in `en` and `٤:٠٠ م` in `ar`, parsing and formatting in UTC so no server or browser timezone can shift 16:00 off 4 PM. There is no native `<input type="time">` any more (R6): every time field is the shared `TimePicker`, which parses typed input through `lib/time-input.ts` and posts `"HH:MM"`.
 - Fonts: Cairo (Arabic + Latin) via `next/font`, bound to `--font-sans`.

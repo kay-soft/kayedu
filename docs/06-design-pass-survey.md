@@ -50,10 +50,10 @@ Twelve nav items with no grouping; drawer opened on an empty row with a detached
 ## Auth (route group `(auth)`)
 
 ### `app/[locale]/(auth)/login/page.tsx`
-Own `Card` with `p-2 sm:p-4` plus `CardHeader` — heading was 20px, spacing different from register. No password toggle (in the form). **R10a:** `AuthCard`, `PasswordField`, divider above the register link.
+Own `Card` with `p-2 sm:p-4` plus `CardHeader` — heading was 20px, spacing different from register. No password toggle (in the form). **R10a:** `AuthCard`, `PasswordField`, divider above the register link. **Z14:** a quiet **What is KayEdu?** link (info icon, 44px) under the card (`AboutKayEduLink`).
 
 ### `app/[locale]/(auth)/register/page.tsx`
-Same as login; two password fields with no visibility toggle. **R10a:** `AuthCard`, `PasswordField` ×2.
+Same as login; two password fields with no visibility toggle. **R10a:** `AuthCard`, `PasswordField` ×2. **Z14:** **What is KayEdu?** under the card, as on sign-in — not when opened from a staff invitation.
 **F4:** the form opens with **I'm joining as** — three radio cards (Student / Parent / Teacher, required; Parent pre-ticked from a join link) — above the name fields; one column on a phone, three from `sm` (docs/04 §11.23).
 **T7:** the optional **Phone** field is gone (it was stored nowhere and matched nowhere since F3); the form is intent, name, email, password, confirm password. A contact phone lives only in Account settings.
 
@@ -552,7 +552,7 @@ Entry redirect. No UI. **DES:** signed out it is now the public landing — the 
 
 ## Public (route group `(public)`, F5)
 
-Every page renders inside `PublicShell` (`components/explore/public-shell.tsx`: mark, Explore, language toggle, Sign in / Create account or Go to my dashboard; two rows below `sm`) and opens with `PageHeader`. Reads come only from `lib/db/public-catalog.ts` (`check:public`).
+Every page renders inside `PublicShell` (`components/explore/public-shell.tsx`: mark, Explore, language toggle, Sign in / Create account or Go to my dashboard; two rows below `sm`) and opens with `PageHeader`. Reads come only from `lib/db/public-catalog.ts` (`check:public`). **Z14:** the shell gains **What is KayEdu?** (header, every width) and a footer (the mark, one line, What is KayEdu? · Explore classes · Create an account); its header is two rows below `md` (was `sm`).
 
 ### `app/[locale]/(public)/explore/page.tsx` — **F5 (new)**
 Branches / Classes as two `SoftLink` pills (the Audit tab pattern; `ViewTabs` since Y15). Branches: a card grid of `BrandAvatar` + name (and, Y15, the address — `BranchCard`), 12 per page. Y15: the class search has a Branch filter. Classes: the shared Discover filters (subject / grade / day) and `ClassCard`s, 20 per page. Both through `Pagination` + `ResultsRegion` (T4).
@@ -571,6 +571,9 @@ The public teacher profile: `PageHeader` with the chosen photo as `leading` and 
 
 ### `app/[locale]/(public)/explore/[slug]/revisions/[sessionId]/page.tsx` — **Y16 (new)**
 `RevisionDetail`: `PageHeader` (name, branch, a `brand` Revision badge, back to Revisions); the facts card two-up from `sm` and the **Book a seat** card beside it from `lg`, stacked at 375px; a guest sees **Sign in to book**. §11.47.
+
+### `app/[locale]/(landing)/kayedu/page.tsx` — **Z14 (new)**
+What is KayEdu? — public, signed in or not, **static** (prerendered per locale; no data, no session — `check:public`). In `PublicShell` with `signedIn={null}` (the guest links) and `bleed`: a navy hero (eyebrow, the one `h1`, lead, **Create an account** + **Explore classes**, four anchor pills to the audience bands, the Reception mock-up with a check-in toast); one band per audience — centres (a payment mock-up with frozen shares, nine features 1 / 2 / 3 columns), teachers (a two-branch day and earnings; a Premium card), students (a class card), parents (a week in the four status colours) — each two columns from `lg`, the mock-up alternating sides; three pillars; How a centre starts (three numbered cards and a sign-up callout); an FAQ of eight native `<details>`; a navy closing band with the contact line. Mock-ups are HTML/CSS from the tokens, one `role="img"` each, names as muted bars. Entrance motion: `reveal-rise` / `reveal-on-scroll`, none under reduced motion. Exempt from `PageHeader` (the hero carries the `h1`). docs/04 §11.59.
 
 ### `app/[locale]/[...rest]/page.tsx` — **DES (new)**
 The unknown-path catch-all: it calls `notFound()`, so an unknown URL renders the bilingual `app/[locale]/not-found.tsx` instead of Next's bare English default page. Renders nothing itself.

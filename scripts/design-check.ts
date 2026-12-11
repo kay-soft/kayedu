@@ -426,6 +426,8 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/page.tsx":
     "entry point — redirect-only: a signed-in visitor goes home, a signed-out one to Explore (F5), which renders its own heading",
   "app/[locale]/[...rest]/page.tsx": "unknown-path catch-all — calls notFound(), renders nothing (DES)",
+  "app/[locale]/(landing)/kayedu/page.tsx":
+    "What is KayEdu? (Z14) — a public product page: its hero carries the one h1, in the public shell",
   "app/[locale]/(student)/student/profile/page.tsx": "redirect-only (the layout renders the profile form)",
   "app/[locale]/(auth)/login/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/register/page.tsx": "signed-out screen — AuthCard carries the heading",
