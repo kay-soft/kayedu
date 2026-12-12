@@ -129,6 +129,47 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await expect(page.getByText(tr("Sessions.kind.oneOff")).first()).toBeVisible();
 }
 
+// Z17 (D-Z17): on a phone a list's filters are one Filters button (a bottom sheet) and its one
+// main action sits in the bottom bar; from md both are inline. UI only — nothing is written.
+test("Classes and Sessions: one Filters button and the main action at the thumb on a phone, inline on a desk", async ({ as, appLocale }) => {
+  const page = await as("manager");
+  const tr = (key: string) => t(appLocale, key);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  const filtersButton = page.getByRole("button", { name: new RegExp(`^${escapeRegExp(tr("Shared.filters.open"))}`) });
+
+  await page.goto(`/${appLocale}/classes`);
+  await expectHealthy(page, appLocale);
+  const addClass = page.getByRole("button", { name: tr("Classes.add"), exact: true });
+  await expect(addClass).toHaveCount(1);
+  if (phone) {
+    await expect(page.locator("[data-bottom-action-bar]").getByRole("button", { name: tr("Classes.add"), exact: true })).toBeVisible();
+    await expect(page.locator("#filters-teacherId")).toBeHidden();
+    await filtersButton.click();
+    await expect(page.locator("#sheet-filters-teacherId")).toBeVisible();
+    await expect(page.locator("#sheet-filters-gradeId")).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("[data-bottom-action-bar]")).toBeHidden();
+    await expect(addClass).toBeVisible();
+    await expect(page.locator("#filters-teacherId")).toBeVisible();
+    await expect(filtersButton).toBeHidden();
+  }
+
+  await page.goto(`/${appLocale}/sessions`);
+  await expectHealthy(page, appLocale);
+  // The date stays in view at every width; the selects and "Show moved" go behind the button on a phone.
+  if (phone) {
+    await expect(page.locator("#filters-status")).toBeHidden();
+    await filtersButton.click();
+    await expect(page.locator("#sheet-filters-status")).toBeVisible();
+    await expect(page.getByText(tr("Sessions.filters.showMoved")).last()).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("#filters-status")).toBeVisible();
+    await expect(page.locator("#filters-classGroupId")).toBeVisible();
+  }
+});
+
 test("@write one-time session: create, reschedule, cancel (confirmed) — and a pristine one deletes", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
   const title = `${uniqueTag()} One-time`;

@@ -1,12 +1,13 @@
 "use client";
 
 import { startTransition, useState } from "react";
-import { Loader2, Star } from "lucide-react";
+import { Star } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { submitSessionRatingsAction } from "@/app/[locale]/(student)/actions";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Dialog,
   DialogBody,
@@ -95,7 +96,7 @@ export function RatingPopup({ sessions }: { sessions: PendingRatingSessionView[]
             {t("progress", { done, total: sessions.length })}
           </p>
           <Button type="button" className="h-11 w-full px-4 sm:w-auto sm:min-w-28" disabled={!complete || pending} onClick={submit}>
-            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            {pending ? <Spinner /> : null}
             {pending ? t("submitting") : t("submit")}
           </Button>
         </DialogFooter>

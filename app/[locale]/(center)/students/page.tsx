@@ -12,6 +12,7 @@ import {
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { SoftLink } from "@/components/shared/soft-link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -176,7 +177,10 @@ export default async function StudentsPage({
                 {t("promote.open")}
               </LinkButton>
             ) : null}
-            <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+            {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
+            <BottomActionBar>
+              <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+            </BottomActionBar>
           </div>
         }
       />

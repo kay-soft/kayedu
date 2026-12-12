@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
+import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
 import { Badge } from "@/components/ui/badge";
 import { Link } from "@/lib/i18n/navigation";
 import { formatDate, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
@@ -37,22 +38,6 @@ const STATUS_BADGE = {
   COMPLETED: "neutral",
   CANCELLED: "danger",
   RESCHEDULED: "warning",
-} as const;
-
-/**
- * Column widths shared by the list header and every row (docs/04 §14.6). The
- * fixed columns are narrow enough that the name and teacher keep their room
- * at 768, where the old widths had squeezed them to nothing; the room joins
- * as its own column from `lg` and sits under the teacher before that.
- */
-export const SESSION_COLUMNS = {
-  when: "md:w-36 md:shrink-0 lg:w-44",
-  name: "md:min-w-0 md:flex-[2]",
-  teacher: "md:min-w-0 md:flex-1",
-  room: "lg:min-w-0 lg:flex-1",
-  marked: "md:w-20 md:shrink-0 md:text-end",
-  price: "md:w-24 md:shrink-0 md:text-end",
-  status: "md:w-28 md:shrink-0",
 } as const;
 
 /** The per-cell label: visible on a phone's card, read out (not shown) from `md`. */

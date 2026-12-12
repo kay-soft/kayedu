@@ -163,12 +163,12 @@ export default async function TeacherClassesPage({
         {classes.length === 0 ? (
           <EmptyState icon={<BookOpen />} title={t("classesEmpty")} description={t("classesEmptyHint")} />
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="stagger-in flex flex-col gap-3">
             {classes.map(({ row, ctx, status }) => (
               <li key={row.id}>
                 <Link
                   href={ROUTES.teacherClass(row.id)}
-                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:bg-surface-muted focus-ring md:flex-row md:items-center md:gap-6"
+                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-ui hover:bg-surface-muted focus-ring md:flex-row md:items-center md:gap-6"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2">

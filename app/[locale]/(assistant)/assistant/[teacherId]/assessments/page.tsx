@@ -7,6 +7,7 @@ import { assistantAssessmentBranches } from "@/app/[locale]/(assistant)/assistan
 import { AssessmentFilters } from "@/app/[locale]/(teacher)/teacher/assessments/assessment-filters";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { AssessmentList } from "@/components/teacher/assessment-list";
@@ -105,10 +106,13 @@ export default async function AssistantAssessmentsPage({
         description={tWork("assessmentsSubtitle", { teacher: scope.link.teacherName })}
         action={
           managing.size > 0 ? (
-            <LinkButton variant="default" href={`${assessmentRoutes(surface).newBase}?type=EXAM`}>
-              <Plus className="size-4" aria-hidden />
-              {t("newExam")}
-            </LinkButton>
+            // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+            <BottomActionBar>
+              <LinkButton variant="default" href={`${assessmentRoutes(surface).newBase}?type=EXAM`}>
+                <Plus className="size-4" aria-hidden />
+                {t("newExam")}
+              </LinkButton>
+            </BottomActionBar>
           ) : undefined
         }
       />

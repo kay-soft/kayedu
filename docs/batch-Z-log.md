@@ -24,6 +24,7 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 | CP-B | Checkpoint: the gates and e2e specs Z9–Z14 edited, and CP-A's leftovers | done, with open items — all 22 gates and 15 specs ran on staging. Fixed: two real crashes/defects (teacher Sessions/Classes "This screen didn't load"; Reset and Void toasts lost), Z12/Z13/Z14 gate failures in code (5, assertions untouched), fixtures and locators. Open: 5 permissions/privacy assertions (`check:assistants` ×4, `check:admin` ×1 — need OLD → NEW), the assessments 5 s transaction timeout (W-era), reception Z6 sold-out done screen, 2 latency-bound reception tests, 1 seed-dependent admin test | — |
 | Z15 | Pages that still did not fit or wasted space (class page clipped cards, compact roster cards, receipt, white gaps) | done (tsc + eslint; screenshots on staging; `check:design` and two specs edited, not run) | — |
 | Z16 | The building blocks: motion tokens and principles, the UX laws, a compact density for phones (Explore / Discover filters as one button) | done (tsc + eslint; `check:design` run statically while editing; screenshots on staging before / after; e2e `student.spec` edited, not run) | — |
+| Z17 | The page sweep: every page on the Z16 building blocks | done (tsc + eslint; `check:design` run statically once — all pass; screenshots on staging before / after; `check:design` and e2e `manager.spec` edited) | — |
 
 ## Log template (append one section per prompt)
 
@@ -787,3 +788,204 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
   - **The toast arc was not captured** (raising one needs a write); covered by manual check 6.
   - **`Input` on blur** now shows a parsed Egyptian mobile in the display form (`+20 101 234 5678`) in an uncontrolled `type="tel"` field, and Latin digits in a numeric field. The server already accepts that form (U4); worth a look on the register form and the student phone fields at CP-C.
   - The spinner's delay means a press that the server answers in under 300ms shows no spinner at all — intended (Doherty), but the e2e specs that look for a spinner (none found) would need to wait for the answer instead.
+
+---
+
+## Z17 — The page sweep: every page on the Z16 building blocks
+- Status: done (tsc + eslint pass; screenshots before / after on staging; gates and specs edited)
+- Testing items: none named (a design prompt).
+- What changed:
+  - **On a phone, a list's one main action sits in a bar at the thumb** — Register student, Add teacher, Add class, New session, New workbook / New codes, Request a session (teacher), New exam (teacher and assistant). From a tablet up it stays in the header as before. The page's last row and the toasts stay clear of the bar.
+  - **On a phone, filters are one "Filters · n" button** on Classes, Sessions, Settlements, Workbooks / Codes, Exams & homework and an exam's Results. The date stays in view on Sessions and Settlements; Results keeps its search at the top.
+  - **Sessions**: the four KPI tiles are two by two on a phone (the list starts a screen earlier); **the list's column headings line up with their columns again** (they had sat bunched at the start on every desktop width).
+  - **Discover → class → Enroll**: the class's facts sit two across on a phone, so **Enroll** is on the first screen; on a wide screen the facts are three across and the upcoming sessions two or three across. Explore's class page gets the same facts layout.
+  - **Big screens**: the session roster is four across from 1536px; My schedule and the parent's page put Upcoming beside Past.
+  - **The teacher's and assistant's class page**: a session's buttons wrap inside the row (the assistant's four buttons had crushed the date and cut **Add exam** off at the card's edge).
+  - **Motion**: the teacher's Classes and Sessions lists and a class's upcoming sessions rise in; at the desk, **the newest "Recent check-in" pulses once** when a check-in lands; no page draws its own spinner any more (four now wait 300ms before showing).
+- Decisions taken (D-Z17): (1)–(4) as given, in `docs/00` §5.1 "Z-batch", with the choices left open (a)–(l). In short: `BottomActionBar` on the eight one-main-action pages, not on Expenses (an inline form), the desk or detail pages; the bar's spacer replaced by `body:has([data-bottom-action-bar])` padding (it had padded the header, not the page's end) and toasts lifted above it; the date filter outside the sheet, a one-control filter row inline, Promote's From / To left (a step, not a filter); a search inline; Sessions' KPIs `dense`; large-screen columns (roster 4 from `2xl`, upcoming sessions 2 / 3, schedule and parent lists side by side from `2xl`, class facts 3 from `xl`); stagger on the teacher's lists and a class's upcoming sessions only; the desk pulse keyed on the newest check-in id (reverses D-Z16 (f) for the desk); two defects the screenshots found (the client-module constant; the class-row overflow); reception otherwise unchanged; unchanged pages looked at in English.
+- Migration: none.
+- Seed: none.
+- Checks run: `npx tsc --noEmit` -> pass; `npx eslint .` -> pass. `check:design` is static (no database): run once at the end, as in Z15 / Z16, to prove the new block — **all pass** (including "Page sweep (Z17)"). Edited, not run: `check:design`, e2e `manager.spec`. `check:rtl` and `check:public` read nothing this prompt changed (logical properties only; Explore's class page keeps its markup contract) — not edited.
+- Assertions changed:
+  - `scripts/design-check.ts` — "app/[locale]/(center)/classes/class-filters.tsx filters through UrlFilterForm" -> "… filters through UrlFilterForm (via ListFilters → FilterBar)" (the file now renders `ListFilters`, which renders `FilterBar` → `UrlFilterForm`; the soft-URL rule it guards is unchanged — the same move Z16 made for Discover). "The session roster is a card grid: 1 column, 2 from md, 3 from xl" -> "… 4 from 2xl (Z17)" (a layout this prompt deliberately changes). `Z17_MOTION_BYPASSES` emptied (its own check requires a clean file to leave). New block "The page sweep (Z17)" (30 assertions: the bottom bar and its page padding, the eight pages, the six `ListFilters`, the date and search outside the sheet, the dense KPIs, the desk pulse, class facts, upcoming sessions, the two side-by-side pages, the two staggered lists, no server file reading an UPPER_CASE value from a `"use client"` module, the Sessions column module, the class-row wrap).
+  - `e2e/manager.spec.ts` — a new test only ("Classes and Sessions: one Filters button and the main action at the thumb on a phone, inline on a desk"; UI only, every project). No existing assertion moved: no spec drove the moved filter rows, and the moved header buttons keep their accessible names (one visible copy at each width).
+  - No assertion about money, permissions, tenant isolation, reveal rules or audit content was touched.
+- Docs changed: `docs/04` (§17.5 the bar's room; new §17.7 "The page sweep (Z17)"; the §17.6 Z17 list closed); `docs/06` (Z17 section — touched and swept pages); `docs/03` (Z17 entry); `docs/00` §5.1 (D-Z17); this log. CLAUDE.md: no rule changed.
+- Screenshots (headless, staging dev server on port 3005 — `node scripts/with-env.ts --staging --exec npx next dev` — signed in through the e2e setup's storage states, refreshed once with `playwright test --project=setup --grep "sign in as"`; `tmp/screenshots/z17/{before,after,look}/`, git-ignored; one load per page and locale, the viewport resized for each width; first screenful):
+  - **Before and after, 375 / 1280 / 1920, EN and AR:** reception (receptionist); Sessions (today and last 7 days), a closed session's page (21 students), Students, Classes, Teachers, Settlements, Workbooks, Codes (manager); Discover's class page, My schedule (student); the teacher's Sessions, Classes, Exams & homework; the parent's page; admin Catalog. **After only, same widths and languages:** Explore's class page; the assistant's Exams & homework and an exam's Results; the assistant's and the teacher's class page (their "before" is the 375 / 1440 look that found the overflow); Settings → ID card (its "before" landed on the branch picker — the change is transitions only). **The phone sheets (375, EN and AR):** Classes, Sessions, Settlements, Workbooks, Exams & homework, Results.
+  - **Before only (no change found), 375 / 1280 / 1920, EN and AR:** the dashboard, a class's page, Expenses, Analytics, Discover, My classes, a class in My classes, Explore, the teacher's dashboard, Settlements and Earnings, the parent's classes.
+  - **The quick look, 375 and 1440, English:** every other reachable page (the table below).
+  - Nothing was written to staging except the e2e sign-ins (session cookies) and the owner's branch pick (`select-center`, the e2e helper's own step); one read-only query took the premium teacher's id for the assistant's URLs. Server stopped afterwards.
+- Before / after (measured by the capture script):
+  - **Sessions, 375:** 1,926px -> 1,426px of page (the KPIs two by two, the selects behind one button); **Sessions, 1280:** headings now over their columns.
+  - **Classes, 375:** Teacher / Grade / Subject (three full-width selects) -> one Filters button; Add class at the thumb.
+  - **Discover class, 375:** Enroll at ~800px (below the first screen) -> ~640px (in it).
+  - **Session roster, 1920:** three cards across (~490px each) -> four (~365px); 1,996px -> 1,898px.
+  - **Assistant class page, 1440:** the date wrapped one word a line and **Add exam** overflowed the card -> the buttons wrap inside the row.
+- Every page, and what happened to it:
+
+| Page | Z17 |
+|---|---|
+| `(admin)/admin/announcements` | checked (375 + 1440) — no change |
+| `(admin)/admin/audit` | checked (375 + 1440) — no change |
+| `(admin)/admin/billing` | checked (375 + 1440) — no change |
+| `(admin)/admin/billing/organizations/[id]` | checked (375 + 1440) — no change |
+| `(admin)/admin/billing/teachers/[id]` | checked (375 + 1440) — no change |
+| `(admin)/admin/catalog` | touched — tabs' transition tokened |
+| `(admin)/admin/centers` | checked (375 + 1440) — no change |
+| `(admin)/admin/centers/[id]` | checked (375 + 1440) — no change |
+| `(admin)/admin/centers/[id]/audit` | checked statically — no change (the capture landed on the branch page; same shell and list as `/admin/audit`) |
+| `(admin)/admin/limits` | checked (375 + 1440) — no change |
+| `(admin)/admin/organizations` | checked (375 + 1440) — no change |
+| `(admin)/admin/organizations/[id]` | checked (375 + 1440) — no change |
+| `(admin)/admin/owners` | checked (375 + 1440) — no change |
+| `(admin)/admin/platform` | checked (375 + 1440) — no change |
+| `(admin)/admin/teachers` | checked (375 + 1440) — no change |
+| `(admin)/admin/users` | checked (375 + 1440) — no change |
+| `(admin)/admin/users/[id]` | checked (375 + 1440) — no change |
+| `(admin)/admin/watch` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/assessments` | touched — ListFilters, BottomActionBar (New exam) |
+| `(assistant)/assistant/[teacherId]/assessments/[id]` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/assessments/[id]/preview` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(assistant)/assistant/[teacherId]/assessments/[id]/results` | touched — as the teacher's results |
+| `(assistant)/assistant/[teacherId]/assessments/[id]/results/[attemptId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(assistant)/assistant/[teacherId]/assessments/new` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(assistant)/assistant/[teacherId]/classes` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/classes/[id]` | touched — session-row actions wrap |
+| `(assistant)/assistant/[teacherId]/earnings` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/overview` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/requests` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/workspaces` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/workspaces/[id]` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/workspaces/[id]/classes/[classId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(assistant)/assistant/[teacherId]/workspaces/[id]/sessions` | checked (375 + 1440) — no change |
+| `(assistant)/assistant/[teacherId]/workspaces/[id]/sessions/[sessionId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(auth)/account-pending` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(auth)/assistant-join` | checked (375 + 1440) — no change |
+| `(auth)/family/join` | checked (375 + 1440) — no change |
+| `(auth)/invite/[token]` | touched — `Spinner` (static: needs an invitation token) |
+| `(auth)/login` | checked (375 + 1440) — no change |
+| `(auth)/register` | checked (375 + 1440) — no change |
+| `(auth)/select-center` | checked (375 + 1440) — no change |
+| `(auth)/workspace-join` | checked (375 + 1440) — no change |
+| `(center)/analytics` | checked (375 + 1440) — no change |
+| `(center)/analytics/discounts` | checked (375 + 1440) — no change |
+| `(center)/approvals` | checked (375 + 1440) — no change |
+| `(center)/audit` | checked (375 + 1440) — no change |
+| `(center)/classes` | touched — ListFilters, BottomActionBar (Add class); holidays dialog `Spinner` |
+| `(center)/classes/[id]` | checked (375 + 1440) — no change |
+| `(center)/codes` | touched — ListFilters, BottomActionBar (WorkbookListView) |
+| `(center)/codes/[id]` | checked (375 + 1440) — no change |
+| `(center)/dashboard` | checked (375 + 1440) — no change |
+| `(center)/expenses` | checked (375 + 1440) — no change |
+| `(center)/reception` | touched — newest Recent check-in pulses; session check-in `Spinner` |
+| `(center)/refunds` | checked (375 + 1440) — no change |
+| `(center)/sessions` | touched — ListFilters (date in view), BottomActionBar, dense KPIs, column headings fixed |
+| `(center)/sessions/[id]` | touched — roster 4 across from 2xl |
+| `(center)/settings` | checked (375 + 1440) — no change |
+| `(center)/settings/branding` | checked (375 + 1440) — no change |
+| `(center)/settings/card` | touched — transitions tokened (no visible change) |
+| `(center)/settings/catalog` | checked (375 + 1440) — no change |
+| `(center)/settings/payment-methods` | checked (375 + 1440) — no change |
+| `(center)/settings/permissions` | checked (375 + 1440) — no change |
+| `(center)/settings/rooms` | checked (375 + 1440) — no change |
+| `(center)/settings/staff` | checked (375 + 1440) — no change |
+| `(center)/settings/terms` | checked (375 + 1440) — no change |
+| `(center)/settlements` | touched — ListFilters (date in view) |
+| `(center)/students` | touched — BottomActionBar (Register student) |
+| `(center)/students/[id]` | checked (375 + 1440) — no change |
+| `(center)/students/promote` | checked (375 + 1440) — no change |
+| `(center)/teachers` | touched — BottomActionBar (Add teacher) |
+| `(center)/teachers/[id]` | checked (375 + 1440) — no change |
+| `(center)/workbooks` | touched — ListFilters, BottomActionBar (WorkbookListView) |
+| `(center)/workbooks/[id]` | checked (375 + 1440) — no change |
+| `(landing)/kayedu` | checked (375 + 1440) — no change |
+| `(parent)/parent` | touched — Upcoming beside Past from 2xl |
+| `(parent)/parent/calendar` | checked (375 + 1440) — no change |
+| `(parent)/parent/classes` | checked (375 + 1440) — no change |
+| `(parent)/parent/classes/[classId]` | checked (375 + 1440) — no change |
+| `(print)/sessions/[id]/print` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/settlements/[sessionId]/slip` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/students/[id]/card` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/students/[id]/paper` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/teacher/sessions/[id]/print` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(print)/workbooks/[id]/sales/[saleId]/receipt` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(public)/explore` | checked (375 + 1440) — no change |
+| `(public)/explore/[slug]` | checked (375 + 1440) — no change |
+| `(public)/explore/[slug]/classes/[classId]` | touched — facts (ClassDetail) |
+| `(public)/explore/[slug]/revisions/[sessionId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(public)/explore/[slug]/teachers/[teacherUserId]` | checked (375 + 1440) — no change |
+| `(public)/explore/teachers/[teacherUserId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(restricted)/account-suspended` | checked statically — no change (the seeded owner is not suspended; the capture redirected) |
+| `(restricted)/change-password` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(root)` | checked (375 + 1440) — no change |
+| `(student)/student/assessments` | checked (375 + 1440) — no change |
+| `(student)/student/assessments/[id]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(student)/student/calendar` | checked (375 + 1440) — no change |
+| `(student)/student/classes` | checked (375 + 1440) — no change |
+| `(student)/student/classes/[centerId]/[classId]` | checked (375 + 1440) — no change |
+| `(student)/student/discover` | checked (375 + 1440) — no change |
+| `(student)/student/discover/[centerId]` | checked (375 + 1440) — no change |
+| `(student)/student/discover/[centerId]/[classId]` | touched — facts two-up on a phone / three from xl; upcoming sessions 2–3 across |
+| `(student)/student/discover/[centerId]/revisions/[sessionId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(student)/student/discover/teachers/[teacherUserId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(student)/student/onboarding` | checked (375 + 1440) — no change |
+| `(student)/student/profile` | checked (375 + 1440) — no change |
+| `(student)/student/reservations` | checked (375 + 1440) — no change |
+| `(student)/student/schedule` | touched — Upcoming beside Past from 2xl |
+| `(teacher)/teacher/approvals` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/assessments` | touched — ListFilters, BottomActionBar (New exam) |
+| `(teacher)/teacher/assessments/[id]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/assessments/[id]/preview` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/assessments/[id]/results` | touched — search inline, status / sort in the sheet (static: no exam for teacher.downtown; seen as the assistant's) |
+| `(teacher)/teacher/assessments/[id]/results/[attemptId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/assessments/new` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/assistants` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/calendar` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/centers` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/classes` | touched — transition tokened, stagger |
+| `(teacher)/teacher/classes/[id]` | touched — session-row actions wrap |
+| `(teacher)/teacher/codes` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/dashboard` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/earnings` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/profile` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/sessions` | touched — BottomActionBar (Request a session), stagger |
+| `(teacher)/teacher/sessions/[id]` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/settlements` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/students` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/students/[id]` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/workbooks` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/workspaces` | checked (375 + 1440) — no change |
+| `(teacher)/teacher/workspaces/[id]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/classes/[classId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/codes` | touched — WorkbookListView (static: needs teacher.premium) |
+| `(teacher)/teacher/workspaces/[id]/codes/[bookId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/sessions` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/sessions/[sessionId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/settings` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/students` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `(teacher)/teacher/workspaces/[id]/workbooks` | touched — WorkbookListView (static: needs teacher.premium) |
+| `(teacher)/teacher/workspaces/[id]/workbooks/[bookId]` | checked statically — no change (print layout, or needs a token / a signed-in premium teacher / an attempt or exam the seeded accounts do not have) |
+| `[...rest]` | checked (375 + 1440) — no change |
+| `account` | checked (375 + 1440) — no change |
+| `notifications` | checked (375 + 1440) — no change |
+- Manual checks (EN and AR; 375px and 1280px):
+  1. Students, Teachers, Classes, Sessions, Workbooks, Codes (manager), the teacher's Sessions and Exams & homework, the assistant's Exams & homework at 375: the main action is a full-width bar at the bottom; scroll to the end — the last row is above the bar; open the action — the same dialog as before. At 1280 the action is in the header and there is no bar.
+  2. At 375 on those pages, save something that toasts (e.g. register a student): the toast appears above the bar, not over it.
+  3. Classes, Sessions, Settlements, Workbooks, Exams & homework, an exam's Results at 375: one **Filters** button (Sessions and Settlements keep the date control beside it; Results keeps the search); a choice applies behind the sheet and the button reads "Filters · 1"; Reset clears the selects (on Sessions it keeps the chosen dates); Done closes. At 1280 every control is inline.
+  4. Sessions at 1280 and 1440: the headings Date & time / Class / Teacher / Room / Marked / Price / Status sit over their columns.
+  5. Discover → a class at 375: the facts two across, **Enroll** on the first screen; at 1920 three facts across and the upcoming sessions in three columns. The same facts on Explore's class page (signed out).
+  6. A session's roster at 1920: four cards across.
+  7. My schedule (student) and the parent's page at 1920: Upcoming beside Past; at 1440 one under the other.
+  8. The assistant's class page (assistant.premium) at 1280 and 1440: each session row's buttons wrap inside the row, the date on one line.
+  9. The reception desk in a live session: check a student in — the newest row of Recent check-ins pulses green once; reloading the page pulses nothing.
+  10. The teacher's Classes and Sessions lists: the rows rise in on first load; with "reduce motion" on, nothing moves.
+- For review:
+  - **`body:has(...)`** pads the page under the bar; every browser KayEdu supports has `:has` (Safari 15.4+, Chrome 105+). A browser without it would show the last row under the bar — say if a fallback is wanted.
+  - **The desk pulse was not seen live** (it needs a check-in, a write); the code path is the roster card's, and manual check 9 covers it.
+  - **Record payment / Void / Refund dialogs** (Z15's open item) were not exercised here either — they were not changed.
+  - Found and **not** fixed (outside the sweep's markup): the student Calendar logs a hydration attribute mismatch in the console (the dev "1 Issue" badge; nothing visible); two "signed up and was linked" notifications show "—" for the person's name (`/notifications`, manager); Arabic time ranges render digits around the dash oddly ("٤:٠٠ – ٥:٣٠ م") on the class facts — pre-existing `formatTimeRange` output.
+  - Not reachable with the seeded e2e accounts, so checked statically: the premium teacher's own workspace pages (no storage state for teacher.premium), the print pages, token pages (invite, change-password, account-pending, account-suspended), an attempt's or a student's exam page, the assessment builder and preview, revision pages, and the teacher profile pages under Discover / Explore teachers.
+

@@ -6,6 +6,7 @@ import {
   type RequestBranchOption,
 } from "@/app/[locale]/(teacher)/teacher/sessions/session-request-form";
 import { Pagination } from "@/components/center/pagination";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
@@ -205,6 +206,8 @@ export default async function TeacherSessionsPage({
         description={t(`tabs.description.${tab}`)}
         action={
           requestOptions.length > 0 ? (
+            // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+            <BottomActionBar>
             <SessionRequestDialog
               label={t("request.button")}
               title={t("request.title")}
@@ -213,6 +216,7 @@ export default async function TeacherSessionsPage({
               branches={requestOptions}
               contact={contact}
             />
+            </BottomActionBar>
           ) : undefined
         }
       />
@@ -239,7 +243,7 @@ export default async function TeacherSessionsPage({
         {pageEntries.length === 0 ? (
           <EmptyState icon={<CalendarSearch />} title={t(`tabs.empty.${tab}`)} description={t(`tabs.emptyHint.${tab}`)} />
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="stagger-in flex flex-col gap-3">
             {pageEntries.map(({ row, branch, displayStatus }) => {
               const live = displayStatus === "LIVE";
               return (

@@ -4,18 +4,24 @@ import { useTranslations } from "next-intl";
 
 import { DateFilter, type DateFilterValue } from "@/components/shared/date-filter";
 import { FilterBar, FilterField } from "@/components/shared/filter-bar";
-import { FilterSwitch } from "@/components/shared/list-filters";
+import { FilterSwitch, ListFilters } from "@/components/shared/list-filters";
 import { Select } from "@/components/ui/select";
 
 export type SelectOption = { value: string; label: string };
 
 /**
  * Today's Sessions dashboard filters (spec §4.1 item 7 "filterable...by
- * date/week/month, teacher, subject, class, status"). A plain GET form —
- * filter state lives in the URL, and changing any control re-submits
- * immediately, matching `ClassFilters`. The date portion is the one shared
- * `DateFilter` component (M18, docs/04 §11.7) every other date-filtered
- * screen in the app also renders.
+ * date/week/month, teacher, subject, class, status"). Filter state lives in
+ * the URL, and changing any control re-submits immediately, matching
+ * `ClassFilters`. The date portion is the one shared `DateFilter` component
+ * (M18, docs/04 §11.7) every other date-filtered screen in the app also
+ * renders.
+ *
+ * Z17 (D-Z17): the date stays in view at every width — it is what the desk
+ * changes most — and the four selects and **Show moved** are a `ListFilters`:
+ * inline from `md`, one **Filters · n** button opening a bottom sheet on a
+ * phone (docs/04 §17.6). Two soft forms; each keeps the other's params
+ * (`mergeFilterParams`), and the sheet's Reset keeps the chosen dates.
  */
 export function SessionFilters({
   dateFilter,
@@ -47,77 +53,54 @@ export function SessionFilters({
 }) {
   const t = useTranslations("Sessions.filters");
   const tStatus = useTranslations("Sessions.status");
+  const activeCount = [status, teacherId, subjectId, classGroupId].filter(Boolean).length + (moved ? 1 : 0);
+
+  // Reset clears the selects and the switch, not the dates the desk is looking at.
+  const keepDates = new URLSearchParams();
+  for (const [key, value] of Object.entries(dateFilter)) if (value) keepDates.set(key, value);
+  const selectsResetHref = keepDates.toString() ? `${resetHref}?${keepDates.toString()}` : resetHref;
+
+  const select = (prefix: string, name: string, label: string, value: string, options: SelectOption[]) => (
+    <FilterField label={label} htmlFor={`${prefix}-${name}`}>
+      <Select id={`${prefix}-${name}`} name={name} defaultValue={value} submitOnChange>
+        <option value="">{allLabel}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </FilterField>
+  );
 
   return (
-    <FilterBar className="sm:flex-col sm:items-stretch">
-      <DateFilter value={dateFilter} todayIso={todayIso} resetHref={resetHref} />
+    <div className="flex flex-col gap-3 md:gap-4">
+      <FilterBar>
+        <DateFilter value={dateFilter} todayIso={todayIso} resetHref={resetHref} />
+      </FilterBar>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <FilterField label={t("status")} htmlFor="filter-status">
-          <Select
-            id="filter-status"
-            name="status"
-            defaultValue={status}
-            submitOnChange
-          >
-            <option value="">{allLabel}</option>
-            <option value="SCHEDULED">{tStatus("SCHEDULED")}</option>
-            <option value="LIVE">{tStatus("LIVE")}</option>
-            <option value="COMPLETED">{tStatus("COMPLETED")}</option>
-            <option value="CANCELLED">{tStatus("CANCELLED")}</option>
-          </Select>
-        </FilterField>
-
-        <FilterField label={t("teacher")} htmlFor="filter-teacherId">
-          <Select
-            id="filter-teacherId"
-            name="teacherId"
-            defaultValue={teacherId}
-            submitOnChange
-          >
-            <option value="">{allLabel}</option>
-            {teachers.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-
-        <FilterField label={t("subject")} htmlFor="filter-subjectId">
-          <Select
-            id="filter-subjectId"
-            name="subjectId"
-            defaultValue={subjectId}
-            submitOnChange
-          >
-            <option value="">{allLabel}</option>
-            {subjects.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-
-        <FilterField label={t("class")} htmlFor="filter-classGroupId">
-          <Select
-            id="filter-classGroupId"
-            name="classGroupId"
-            defaultValue={classGroupId}
-            submitOnChange
-          >
-            <option value="">{allLabel}</option>
-            {classes.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-      </div>
-
-      <FilterSwitch name="moved" defaultChecked={moved} label={t("showMoved")} />
-    </FilterBar>
+      <ListFilters
+        activeCount={activeCount}
+        resetHref={selectsResetHref}
+        inlineClassName="grid gap-3 md:grid-cols-2 md:items-end lg:grid-cols-4"
+        fields={(prefix) => (
+          <>
+            {select(
+              prefix,
+              "status",
+              t("status"),
+              status,
+              (["SCHEDULED", "LIVE", "COMPLETED", "CANCELLED"] as const).map((value) => ({ value, label: tStatus(value) })),
+            )}
+            {select(prefix, "teacherId", t("teacher"), teacherId, teachers)}
+            {select(prefix, "subjectId", t("subject"), subjectId, subjects)}
+            {select(prefix, "classGroupId", t("class"), classGroupId, classes)}
+            <div className="md:col-span-full">
+              <FilterSwitch name="moved" defaultChecked={moved} label={t("showMoved")} />
+            </div>
+          </>
+        )}
+      />
+    </div>
   );
 }

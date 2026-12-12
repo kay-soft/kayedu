@@ -656,3 +656,28 @@ Shared components and tokens only (docs/04 §17); every page inherits them. Capt
 - **`(center)/sessions/[id]`** — a roster card pulses once when its student is checked in.
 - **`(landing)/kayedu`** — the entrance reveal is 300ms (was 480ms) and its delays are tokens.
 - **Listed for Z17 (pages that bypass a shared component):** see `check:design`'s `Z17_MOTION_BYPASSES` and the log — own spinners, untokened transitions, and filter rows not yet on `ListFilters` (classes, sessions, settlements, expenses, analytics, workbooks, earnings, the teacher's settlements, assessments) and pages whose one main action should take `BottomActionBar`.
+
+## Z17 — the page sweep: every page on the Z16 building blocks (D-Z17)
+
+Every `page.tsx` read against docs/04 §17 and checked with headless screenshots on staging — the pages changed before and after at 375 / 1280 / 1920 in English and Arabic, the rest at 375 and 1440 (the method, the full page list and the before / after are in `docs/batch-Z-log.md`, Z17; the rules in docs/04 §17.7). Pages **touched**:
+
+- **`(center)/reception`** — the newest Recent check-in pulses once when a check-in lands (`NewestPulseList`); the session check-in's "Looking…" line waits with `Spinner`. Nothing else on the desk moved.
+- **`(center)/sessions`** — the four selects and Show moved behind **Filters · n** on a phone, the date in view at every width; **New session** in the phone's bottom bar; the KPI row two up on a phone; the list's column headings line up with their columns again (they read a constant from a client module and lost their widths).
+- **`(center)/sessions/[id]`** — the roster four across from `2xl`.
+- **`(center)/students`**, **`(center)/teachers`** — Register student / Add teacher in the phone's bottom bar.
+- **`(center)/classes`** — the three filters behind **Filters · n** on a phone; Add class in the bottom bar (Holidays stays in the header); the holidays dialog's own spinner is `Spinner`.
+- **`(center)/settlements`** — the teacher filter and Not settled only behind **Filters · n**; the date in view.
+- **`(center)/workbooks`**, **`(center)/codes`**, **`(teacher)/teacher/workspaces/[id]/workbooks`**, **`…/codes`** (one view) — teacher / class / status behind **Filters · n**; New in the bottom bar.
+- **`(center)/settings/card`** — the editor's transitions tokened (no visible change).
+- **`(student)/student/discover/[centerId]/[classId]`** and **`(public)/explore/[slug]/classes/[classId]`** (one component) — the class's facts two-up on a phone, so **Join this class** and **Enroll** are in the first screen; three across from `xl`. Discover's upcoming sessions two across from `lg`, three from `2xl`, staggering in.
+- **`(student)/student/schedule`** and **`(parent)/parent`** — Upcoming beside Past from `2xl`.
+- **Every `(student)` page** — the rating pop-up's own spinner is `Spinner`.
+- **`(teacher)/teacher/classes/[id]`**, **`(assistant)/assistant/[teacherId]/classes/[id]`** — a session row's actions take the rest of the row and wrap beside a fixed date column (the assistant's four verbs at 1440 had crushed the date into a column and pushed **Add exam** past the card's edge).
+- **`(teacher)/teacher/sessions`** — Request a session in the bottom bar; the list staggers in.
+- **`(teacher)/teacher/classes`** — the class rows' transition tokened; the list staggers in.
+- **`(teacher)/teacher/assessments`**, **`(assistant)/assistant/[teacherId]/assessments`** — type / class / source behind **Filters · n**; New exam in the bottom bar.
+- **`(teacher)/teacher/assessments/[id]/results`**, **`(assistant)/assistant/[teacherId]/assessments/[id]/results`** — the search stays at the top; status and sort behind **Filters · n**.
+- **`(admin)/admin/catalog`** — the system tabs' transition tokened.
+- **`(auth)/invite/[token]`** — the "Accepting…" line waits with `Spinner`.
+
+**Swept, no change needed** (no bypassing markup, nothing wider than the screen, no blank block, the width used): every other page in this file — the dashboard, expenses, analytics and discounts, approvals, refunds, audit, the student / teacher / class / workbook / code detail pages, Promote, every Settings page, Account, Notifications; Discover, Explore and its branch, teacher and revision pages, My classes, the student's class page, calendar, exams, profile, requests, onboarding; the teacher's dashboard, calendar, students, branches, profile, workbooks, codes, approvals, assistants, settlements, earnings, workspaces; the rest of the assistant portal; the parent's classes and calendar; every admin page; the auth and restricted pages, the landing page and not-found. The print pages are print layouts (docs/04 §14.10) and were read, not captured.

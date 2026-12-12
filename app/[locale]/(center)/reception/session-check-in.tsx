@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -24,6 +23,7 @@ import {
 } from "@/components/center/type-ahead-search";
 import { GradeChangedNote } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
+import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { Ltr } from "@/components/shared/ltr";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
@@ -252,7 +252,7 @@ export function SessionCheckIn({
       <div aria-live="polite" className="flex flex-col gap-3">
         {panel.kind === "busy" ? (
           <p className="flex items-center gap-2 text-sm text-text-muted">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <Spinner />
             {t("sessionMode.looking")}
           </p>
         ) : null}

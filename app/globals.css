@@ -241,6 +241,23 @@
       scroll-behavior: auto !important;
     }
   }
+
+  /* Z17 (D-Z17; docs/04 §17.5): a page whose one main action sits in the
+     phone's bottom bar (`BottomActionBar`, below md) keeps its last row clear
+     of the bar, and its toasts rise above it. The bar lives in the page
+     header, so the room is made here, at the end of the page. */
+  @media (width < 48rem) {
+    body:has([data-bottom-action-bar]) {
+      padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
+    }
+  }
+}
+
+/* Unlayered, so it wins over the viewport's own `bottom-4` utility (Z17). */
+@media (width < 48rem) {
+  body:has([data-bottom-action-bar]) [data-toast-viewport] {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom));
+  }
 }
 
 /* The one transition every interactive element uses, so hover, press and

@@ -415,7 +415,7 @@ export function CardLayoutForm({
                       }}
                       className={cn(
                         "absolute hidden min-h-3 min-w-3 cursor-grab touch-none rounded-sm border border-dashed md:block",
-                        "transition-colors outline-none active:cursor-grabbing",
+                        "transition-ui-fast outline-none active:cursor-grabbing",
                         "focus-visible:ring-2 focus-visible:ring-white",
                         isSelected
                           ? "z-10 border-white bg-white/10 ring-2 ring-brand"
@@ -483,7 +483,7 @@ export function CardLayoutForm({
               >
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium text-text-primary [&::-webkit-details-marker]:hidden">
                   {t(`elements.${key}`)}
-                  <ChevronDown className="size-4 text-text-muted transition-transform group-open:rotate-180" />
+                  <ChevronDown className="size-4 text-text-muted transition-ui group-open:rotate-180" aria-hidden />
                 </summary>
                 <div className="flex flex-col gap-4 border-t border-border p-3">
                   <ElementControls

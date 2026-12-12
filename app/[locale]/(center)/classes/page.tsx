@@ -10,6 +10,7 @@ import { ClassFilters } from "@/app/[locale]/(center)/classes/class-filters";
 import { HolidaysDialog } from "@/app/[locale]/(center)/classes/holidays-dialog";
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -173,6 +174,8 @@ export default async function ClassesPage({
             }))}
             todayIso={dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date()))}
           />
+          {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
+          <BottomActionBar>
           <AddClassDialog
             teachers={teacherOptions}
             catalog={pickerCatalog}
@@ -192,6 +195,7 @@ export default async function ClassesPage({
               lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
             }}
           />
+          </BottomActionBar>
           </div>
         }
       />
@@ -210,6 +214,7 @@ export default async function ClassesPage({
             subjects={filterCatalog.subjects}
             grades={filterCatalog.grades}
             allLabel={t("filters.all")}
+            resetHref={ROUTES.centerClasses}
           />
 
           <ResultsRegion className="flex flex-col gap-4">

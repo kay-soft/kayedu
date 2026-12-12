@@ -218,7 +218,7 @@ export function SessionRoster({
         </p>
       ) : (
         // 1 column on a phone, 2 from `md`, 3 from `xl` (docs/04 §15 "The roster card").
-        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {shown.map((row) => (
             <AttendeeRow
               key={row.studentProfileId}

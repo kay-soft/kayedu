@@ -1,7 +1,6 @@
 "use client";
 
 import { startTransition, useEffect, useRef } from "react";
-import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -11,6 +10,7 @@ import {
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
+import { Spinner } from "@/components/ui/spinner";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 const initialState: AuthFormState = {};
@@ -47,7 +47,7 @@ export function AcceptInvitationForm({ token }: { token: string }) {
   if (!state.error) {
     return (
       <p role="status" className="flex min-h-11 items-center justify-center gap-2 text-sm text-text-secondary">
-        <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+        <Spinner />
         {pending || !state.accepted ? t("accepting") : t("accepted")}
       </p>
     );

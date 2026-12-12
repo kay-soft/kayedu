@@ -4,8 +4,9 @@ import { getLocale } from "next-intl/server";
 import { getProductText } from "@/app/[locale]/(center)/workbooks/product-text-server";
 import { WorkbookFormButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
 import { EmptyState } from "@/components/shared/empty-state";
-import { FilterBar, FilterField } from "@/components/shared/filter-bar";
 import { ListHeader } from "@/components/shared/list-header";
+import { WorkbookFilters } from "@/app/[locale]/(center)/workbooks/workbook-filters";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { SoftLink } from "@/components/shared/soft-link";
@@ -14,7 +15,6 @@ import { StatGrid } from "@/components/shared/stat-grid";
 import { WorkbookCutLabel, WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select } from "@/components/ui/select";
 import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
@@ -120,6 +120,15 @@ export async function WorkbookListView({
     ).entries(),
   ].map(([value, label]) => ({ value, label }));
 
+  // The list without its filters — the phone sheet's Reset.
+  const listHref = workspace
+    ? kind === "CODE"
+      ? ROUTES.teacherWorkspaceCodes(workspace.id)
+      : ROUTES.teacherWorkspaceWorkbooks(workspace.id)
+    : kind === "CODE"
+      ? ROUTES.centerCodes
+      : ROUTES.centerWorkbooks;
+
   const teacherOptions = teacherRows.map((row) => ({ value: row.userId, label: localDisplayName(row, row.user, locale) }));
   const classOptions = classRows.map((row) => ({
     value: row.id,
@@ -133,46 +142,37 @@ export async function WorkbookListView({
         headingLevel={workspace ? 2 : 1}
         title={t("title")}
         description={workspace ? t("subtitleWorkspace") : t("subtitle")}
-        action={canManage ? <WorkbookFormButton teachers={teacherOptions} classes={classOptions} kind={kind} /> : undefined}
+        // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+        action={
+          canManage ? (
+            <BottomActionBar>
+              <WorkbookFormButton teachers={teacherOptions} classes={classOptions} kind={kind} />
+            </BottomActionBar>
+          ) : undefined
+        }
       />
 
       <Card>
         <CardContent>
-          <FilterBar>
-            {showTeacher ? (
-              <FilterField label={t("filters.teacher")} htmlFor="filter-teacher" className="sm:w-56">
-                <Select
-                  id="filter-teacher"
-                  name="teacher"
-                  defaultValue={filters.teacher ?? ""}
-                  submitOnChange
-                  options={[{ value: "", label: t("filters.allTeachers") }, ...teacherFilterOptions]}
-                />
-              </FilterField>
-            ) : null}
-            <FilterField label={t("filters.class")} htmlFor="filter-class" className="sm:w-56">
-              <Select
-                id="filter-class"
-                name="class"
-                defaultValue={filters.class ?? ""}
-                submitOnChange
-                options={[{ value: "", label: t("filters.allClasses") }, ...classFilterOptions]}
-              />
-            </FilterField>
-            <FilterField label={t("filters.status")} htmlFor="filter-status" className="sm:w-44">
-              <Select
-                id="filter-status"
-                name="status"
-                defaultValue={filters.status}
-                submitOnChange
-                options={[
-                  { value: "active", label: t("filters.active") },
-                  { value: "inactive", label: t("filters.inactive") },
-                  { value: "all", label: t("filters.all") },
-                ]}
-              />
-            </FilterField>
-          </FilterBar>
+          {/* Z17 (D-Z17): one Filters · n button on a phone (ListFilters). */}
+          <WorkbookFilters
+            teacher={filters.teacher ?? ""}
+            classId={filters.class ?? ""}
+            status={filters.status}
+            teachers={showTeacher ? teacherFilterOptions : undefined}
+            classes={classFilterOptions}
+            resetHref={listHref}
+            labels={{
+              teacher: t("filters.teacher"),
+              allTeachers: t("filters.allTeachers"),
+              class: t("filters.class"),
+              allClasses: t("filters.allClasses"),
+              status: t("filters.status"),
+              active: t("filters.active"),
+              inactive: t("filters.inactive"),
+              all: t("filters.all"),
+            }}
+          />
         </CardContent>
       </Card>
 

@@ -258,7 +258,8 @@ export default async function StudentSchedulePage({
         dateLabel={t("filterDate")}
       />
 
-      <ResultsRegion className="flex flex-col gap-6">
+      {/* Z17 (D-Z17): on a wide screen Upcoming and Past sit side by side — each row keeps its full width of text. */}
+      <ResultsRegion className="flex flex-col gap-6 2xl:grid 2xl:grid-cols-2 2xl:items-start">
         <Card>
           <CardHeader>
             <CardTitle>{t("upcomingTitle")}</CardTitle>

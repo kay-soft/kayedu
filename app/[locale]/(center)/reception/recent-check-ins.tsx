@@ -1,6 +1,7 @@
 import { UserRound } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
+import { NewestPulseList } from "@/app/[locale]/(center)/reception/newest-pulse-list";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/shared/empty-state";
 import { cn } from "@/lib/utils";
@@ -60,7 +61,7 @@ export async function RecentCheckIns({
       {rows.length === 0 ? (
         <EmptyState compact icon={<UserRound />} title={t("recent.empty")} />
       ) : (
-        <ul className="flex flex-col gap-2">
+        <NewestPulseList newestId={rows[0]?.id ?? null} className="flex flex-col gap-2">
           {rows.map((row) => (
             <li
               key={row.id}
@@ -106,7 +107,7 @@ export async function RecentCheckIns({
               </div>
             </li>
           ))}
-        </ul>
+        </NewestPulseList>
       )}
 
       <LinkButton href={ROUTES.centerSession(sessionId)} className="w-full sm:w-fit">

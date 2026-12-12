@@ -202,8 +202,8 @@ function checkLayoutZ15() {
 
   const roster = stripComments(read("app/[locale]/(center)/sessions/[id]/session-roster.tsx"));
   check(
-    "The session roster is a card grid: 1 column, 2 from md, 3 from xl",
-    /grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3/.test(roster) && /data-roster-row/.test(roster),
+    "The session roster is a card grid: 1 column, 2 from md, 3 from xl, 4 from 2xl (Z17)",
+    /grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/.test(roster) && /data-roster-row/.test(roster),
   );
   check(
     "A roster card: the name on one line (truncate) with the full name in its tooltip, and a Find on this roster box",
@@ -253,16 +253,12 @@ function checkLayoutZ15() {
  * onto `Spinner` / `transition-ui` and empties this list. A file leaves the
  * list the moment it is clean (the check fails on a listed file that no longer
  * offends, so the list cannot rot).
+ *
+ * Z17 (D-Z17): emptied — the four own spinners are `Spinner`, the three
+ * untokened transitions `transition-ui` / `transition-ui-fast`. Kept as the
+ * mechanism: a file is listed here only with a recorded reason.
  */
-const Z17_MOTION_BYPASSES: Record<string, string> = {
-  "app/[locale]/(admin)/admin/catalog/catalog-manager.tsx": "transition-colors on the system tabs",
-  "app/[locale]/(auth)/invite/[token]/accept-invitation-form.tsx": "a bare Loader2 animate-spin, not Spinner",
-  "app/[locale]/(center)/classes/holidays-dialog.tsx": "a bare Loader2 animate-spin, not Spinner",
-  "app/[locale]/(center)/reception/session-check-in.tsx": "a bare Loader2 animate-spin, not Spinner",
-  "app/[locale]/(center)/settings/card/card-form.tsx": "transition-colors / transition-transform on the editor",
-  "app/[locale]/(student)/rating-popup.tsx": "a bare Loader2 animate-spin, not Spinner",
-  "app/[locale]/(teacher)/teacher/classes/page.tsx": "transition-colors on the class rows",
-};
+const Z17_MOTION_BYPASSES: Record<string, string> = {};
 
 /** What a UI file may not write: a raw duration, delay or curve, an untokened transition, a spinner of its own. */
 const RAW_MOTION: [RegExp, string][] = [
@@ -427,6 +423,120 @@ function checkMotion() {
     const shared = (JSON.parse(read(`messages/${locale}.json`)) as { Shared: { filters?: Record<string, string> } }).Shared.filters ?? {};
     check(`messages/${locale}.json has Shared.filters (open, title, done, reset)`, ["open", "title", "done", "reset"].every((key) => typeof shared[key] === "string"));
   }
+}
+
+// ── Z17. The page sweep (D-Z17, docs/04 §17.7) ──────────────────────────────
+
+/** The pages whose one main action is the phone's bottom bar (Fitts). */
+const Z17_BOTTOM_ACTION_PAGES = [
+  "app/[locale]/(center)/students/page.tsx",
+  "app/[locale]/(center)/teachers/page.tsx",
+  "app/[locale]/(center)/classes/page.tsx",
+  "app/[locale]/(center)/sessions/page.tsx",
+  "app/[locale]/(center)/workbooks/workbook-list-view.tsx",
+  "app/[locale]/(teacher)/teacher/sessions/page.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/page.tsx",
+  "app/[locale]/(assistant)/assistant/[teacherId]/assessments/page.tsx",
+];
+
+/** The filter rows Z16 listed, now one Filters · n button on a phone (Hick). */
+const Z17_LIST_FILTERS = [
+  "app/[locale]/(center)/classes/class-filters.tsx",
+  "app/[locale]/(center)/sessions/session-filters.tsx",
+  "app/[locale]/(center)/settlements/settlement-filters.tsx",
+  "app/[locale]/(center)/workbooks/workbook-filters.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/assessment-filters.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx",
+];
+
+function checkPageSweepZ17() {
+  console.log("\nThe page sweep (Z17)");
+  check("Z17: every motion bypass Z16 listed is gone (Z17_MOTION_BYPASSES is empty)", Object.keys(Z17_MOTION_BYPASSES).length === 0);
+
+  const bar = stripComments(read("components/shared/bottom-action-bar.tsx"));
+  const css = read("app/globals.css");
+  check(
+    "BottomActionBar marks itself and the page makes room at its end (no spacer beside a header action), toasts above the bar",
+    /data-bottom-action-bar/.test(bar) &&
+      !/aria-hidden className="h-\[calc/.test(bar) &&
+      /body:has\(\[data-bottom-action-bar\]\)\s*\{\s*padding-bottom:/.test(css) &&
+      /body:has\(\[data-bottom-action-bar\]\) \[data-toast-viewport\]/.test(css) &&
+      /data-toast-viewport/.test(read("components/ui/toast.tsx")),
+  );
+  for (const file of Z17_BOTTOM_ACTION_PAGES) {
+    check(`${file}: the one main action is a BottomActionBar`, /<BottomActionBar>/.test(stripComments(read(file))));
+  }
+  for (const file of Z17_LIST_FILTERS) {
+    check(`${file} renders ListFilters (one button on a phone)`, /<ListFilters\b/.test(stripComments(read(file))));
+  }
+  check(
+    "The date filter stays in view on Sessions and Settlements (its own FilterBar, outside the sheet)",
+    ["app/[locale]/(center)/sessions/session-filters.tsx", "app/[locale]/(center)/settlements/settlement-filters.tsx"].every((file) =>
+      /<FilterBar>\s*<DateFilter/.test(stripComments(read(file))),
+    ),
+  );
+  check(
+    "Assessment results: the search stays at the top, outside the sheet (Jakob)",
+    /<UrlFilterForm[\s\S]*name="q"[\s\S]*<ListFilters/.test(stripComments(read("app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx"))),
+  );
+  check("Sessions' KPI row is two up on a phone (three counts, one short sum)", /<StatGrid count=\{4\} dense>/.test(stripComments(read("app/[locale]/(center)/sessions/page.tsx"))));
+  const recent = stripComments(read("app/[locale]/(center)/reception/recent-check-ins.tsx"));
+  const pulseList = stripComments(read("app/[locale]/(center)/reception/newest-pulse-list.tsx"));
+  check(
+    "The desk's success feedback: the newest Recent check-in pulses once on a new check-in (never on load)",
+    /<NewestPulseList newestId=\{rows\[0\]\?\.id \?\? null\}/.test(recent) &&
+      /\[&>li:first-child\]:pulse-success/.test(pulseList) &&
+      /useState\(newestId\)/.test(pulseList),
+  );
+  check(
+    "Class details (Discover, Explore): two facts a row on a phone, three from xl",
+    /<dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:gap-4 xl:grid-cols-3">/.test(stripComments(read("components/explore/class-detail.tsx"))),
+  );
+  check(
+    "A class's upcoming sessions (Discover) sit two across from lg, three from 2xl, and stagger in",
+    /stagger-in grid gap-2 lg:grid-cols-2 2xl:grid-cols-3/.test(stripComments(read("app/[locale]/(student)/student/discover/upcoming-sessions.tsx"))),
+  );
+  for (const file of ["app/[locale]/(student)/student/schedule/page.tsx", "app/[locale]/(parent)/parent/page.tsx"]) {
+    check(`${file}: Upcoming and Past side by side from 2xl`, /2xl:grid 2xl:grid-cols-2 2xl:items-start/.test(stripComments(read(file))));
+  }
+  for (const file of ["app/[locale]/(teacher)/teacher/classes/page.tsx", "app/[locale]/(teacher)/teacher/sessions/page.tsx"]) {
+    check(`${file}: the card list staggers in`, /<ul className="stagger-in flex flex-col gap-3">/.test(stripComments(read(file))));
+  }
+
+  // Found by the Z17 screenshots: the Sessions list's headings read SESSION_COLUMNS from a
+  // "use client" module — a server file gets a client reference there, not the object, so
+  // every width class was undefined. A value shared by server and client lives in a plain module.
+  const isClient = (source: string) => /^\s*["']use client["']/.test(source);
+  const clientConstants = new Map<string, string[]>();
+  for (const file of FILES) {
+    const source = read(file);
+    if (!isClient(source)) continue;
+    const names = [...source.matchAll(/export const ([A-Z][A-Z0-9_]+)\b/g)].map((match) => match[1]);
+    if (names.length) clientConstants.set(`@/${file.replace(/\.tsx?$/, "")}`, names);
+  }
+  const leaks: string[] = [];
+  for (const file of FILES) {
+    const source = read(file);
+    if (isClient(source)) continue;
+    for (const match of source.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)) {
+      const names = clientConstants.get(match[2]);
+      const used = names?.filter((name) => new RegExp(`\\b${name}\\b`).test(match[1].replace(/\btype \w+/g, "")));
+      if (used?.length) leaks.push(`${file} <- ${match[2]} (${used.join(", ")})`);
+    }
+  }
+  check("No server file reads an UPPER_CASE value from a \"use client\" module (it would get a client reference)", leaks.length === 0, leaks.join(" | "));
+  for (const file of ["app/[locale]/(teacher)/teacher/classes/[id]/page.tsx", "app/[locale]/(assistant)/assistant/[teacherId]/classes/[id]/page.tsx"]) {
+    const source = stripComments(read(file));
+    check(
+      `${file}: a session row's actions wrap beside a fixed date column (no shrink-0 action group)`,
+      !/flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap/.test(source) && /(?:sm|md):w-40 (?:sm|md):shrink-0/.test(source),
+    );
+  }
+  check(
+    "The Sessions list's column widths live in a plain module, read by the page and the row",
+    !/SESSION_COLUMNS = /.test(read("app/[locale]/(center)/sessions/session-row.tsx")) &&
+      /export const SESSION_COLUMNS = /.test(read("app/[locale]/(center)/sessions/session-columns.ts")),
+  );
 }
 
 // ── Brand assets (Y23, D-Y23, docs/04 "Brand assets") ───────────────────────
@@ -1284,7 +1394,6 @@ function checkSoftUrlState() {
     /<UrlFilterForm\b/.test(filterBar) && !/<form\b/.test(stripComments(filterBar)),
   );
   for (const file of [
-    "app/[locale]/(center)/classes/class-filters.tsx",
     "components/teacher/branch-filter.tsx",
     "app/[locale]/(student)/student/schedule/schedule-date-filter.tsx",
     "app/[locale]/(parent)/parent/parent-date-filter.tsx",
@@ -1293,12 +1402,13 @@ function checkSoftUrlState() {
     check(`${file} filters through UrlFilterForm`, /<UrlFilterForm\b/.test(read(file)));
   }
   // Z16 (D-Z16): Discover's and Explore's filters are a ListFilters (one button on a
-  // phone), which renders FilterBar → UrlFilterForm.
-  check(
-    "app/[locale]/(student)/student/discover/discover-filters.tsx filters through UrlFilterForm (via ListFilters → FilterBar)",
-    /<ListFilters\b/.test(read("app/[locale]/(student)/student/discover/discover-filters.tsx")) &&
-      /<FilterBar\b/.test(read("components/shared/list-filters.tsx")),
-  );
+  // phone), which renders FilterBar → UrlFilterForm. Z17 (D-Z17): the classes list's too.
+  for (const file of ["app/[locale]/(student)/student/discover/discover-filters.tsx", "app/[locale]/(center)/classes/class-filters.tsx"]) {
+    check(
+      `${file} filters through UrlFilterForm (via ListFilters → FilterBar)`,
+      /<ListFilters\b/.test(read(file)) && /<FilterBar\b/.test(read("components/shared/list-filters.tsx")),
+    );
+  }
 
   // The type-ahead's submit is soft except where it is allow-listed.
   const typeAhead = stripComments(read("components/center/type-ahead-search.tsx"));
@@ -1612,6 +1722,7 @@ console.log("\nDensity (Y4)");
 checkDensity();
 checkLayoutZ15();
 checkMotion();
+checkPageSweepZ17();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");

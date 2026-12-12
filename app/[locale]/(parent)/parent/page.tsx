@@ -244,7 +244,8 @@ export default async function ParentPage({
         />
       </div>
 
-      <ResultsRegion className="flex flex-col gap-6">
+      {/* Z17 (D-Z17): as the student's My schedule — Upcoming beside Past on a wide screen. */}
+      <ResultsRegion className="flex flex-col gap-6 2xl:grid 2xl:grid-cols-2 2xl:items-start">
         <Card>
           <CardHeader>
             <CardTitle>{t("upcomingTitle")}</CardTitle>

@@ -7,10 +7,12 @@ import {
   type NewSessionClassOption,
 } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { SessionFilters } from "@/app/[locale]/(center)/sessions/session-filters";
-import { SESSION_COLUMNS, SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
+import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
+import { SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
 import { ListHeader } from "@/components/shared/list-header";
 import { cn } from "@/lib/utils";
 import { Pagination } from "@/components/center/pagination";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -265,6 +267,8 @@ export default async function SessionsPage({
         description={t("subtitle", { count: total })}
         action={
           newSession ? (
+            // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+            <BottomActionBar>
             <NewSessionDialog
               classes={newSession.classes}
               teachers={teacherOptions}
@@ -278,11 +282,13 @@ export default async function SessionsPage({
               todayIso={todayIso}
               noneLabel={tCommon("none")}
             />
+            </BottomActionBar>
           ) : undefined
         }
       />
 
-      <StatGrid count={4}>
+      {/* Z17 (D-Z17): three counts and one short sum — two up on a phone, not four screen-wide tiles. */}
+      <StatGrid count={4} dense>
         <StatCard
           label={t("stats.total")}
           value={formatNumber(total, locale)}

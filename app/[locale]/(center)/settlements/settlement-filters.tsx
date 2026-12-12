@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { DateFilter, type DateFilterValue } from "@/components/shared/date-filter";
 import { FilterBar, FilterField } from "@/components/shared/filter-bar";
+import { ListFilters } from "@/components/shared/list-filters";
 import { useUrlFilters } from "@/components/shared/url-filters";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -36,28 +37,41 @@ export function SettlementFilters({
 }) {
   const t = useTranslations("Settlements");
 
+  // Z17 (D-Z17): the date stays in view at every width; the teacher and
+  // "Not settled only" are a `ListFilters` — inline from `md`, one
+  // **Filters · n** button opening a bottom sheet on a phone (docs/04 §17.6).
   return (
-    <FilterBar>
-      <DateFilter
-        value={dateFilter}
-        todayIso={todayIso}
+    <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-end md:gap-x-3 md:gap-y-4">
+      <FilterBar>
+        <DateFilter
+          value={dateFilter}
+          todayIso={todayIso}
+          resetHref={resetHref}
+          presets={SETTLEMENT_PRESETS.map((kind) => ({ kind, label: t(`presets.${kind}`) }))}
+        />
+      </FilterBar>
+
+      <ListFilters
+        activeCount={(teacherId ? 1 : 0) + (heldOnly ? 1 : 0)}
         resetHref={resetHref}
-        presets={SETTLEMENT_PRESETS.map((kind) => ({ kind, label: t(`presets.${kind}`) }))}
+        fields={(prefix) => (
+          <>
+            <FilterField label={t("filters.teacher")} htmlFor={`${prefix}-teacher`} className="md:w-56">
+              <Select id={`${prefix}-teacher`} name="teacher" defaultValue={teacherId} submitOnChange>
+                <option value="">{t("filters.allTeachers")}</option>
+                {teachers.map((teacher) => (
+                  <option key={teacher.value} value={teacher.value}>
+                    {teacher.label}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+
+            <HeldOnlySwitch heldOnly={heldOnly} label={t("filters.heldOnly")} />
+          </>
+        )}
       />
-
-      <FilterField label={t("filters.teacher")} htmlFor="settlement-teacher" className="sm:w-56">
-        <Select id="settlement-teacher" name="teacher" defaultValue={teacherId} submitOnChange>
-          <option value="">{t("filters.allTeachers")}</option>
-          {teachers.map((teacher) => (
-            <option key={teacher.value} value={teacher.value}>
-              {teacher.label}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
-
-      <HeldOnlySwitch heldOnly={heldOnly} label={t("filters.heldOnly")} />
-    </FilterBar>
+    </div>
   );
 }
 

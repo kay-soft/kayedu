@@ -153,7 +153,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                       key={session.id}
                       className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="min-w-0 text-sm">
+                      <div className="min-w-0 text-sm sm:w-40 sm:shrink-0">
                         <p className="font-medium text-text-primary">{formatDay(session.date, locale)}</p>
                         <p className="text-xs text-text-muted" dir="ltr">
                           {formatTimeRange(session.startTime, session.endTime, locale)}
@@ -171,7 +171,8 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                           </p>
                         ) : null}
                       </div>
-                      <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                      {/* Z17 (D-Z17): the actions take the rest of the row and wrap — as `shrink-0` they crushed the date into a column and pushed the last button past the card's edge (the assistant's four verbs at 1440). */}
+                      <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
                         {waiting ? (
                           <>
                             <Badge variant="warning">{tRequests("waiting")}</Badge>

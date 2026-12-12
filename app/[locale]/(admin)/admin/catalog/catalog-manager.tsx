@@ -141,7 +141,7 @@ export function CatalogManager({
                 setGradeFilter("");
               }}
               className={cn(
-                "focus-ring flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg px-2 py-1.5 text-sm font-medium transition-colors sm:flex-row sm:gap-2",
+                "focus-ring flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg px-2 py-1.5 text-sm font-medium transition-ui-fast sm:flex-row sm:gap-2",
                 selected
                   ? "bg-surface text-text-primary shadow-sm"
                   : "text-text-secondary hover:text-text-primary",

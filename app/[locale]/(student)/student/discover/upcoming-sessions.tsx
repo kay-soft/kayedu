@@ -53,7 +53,8 @@ export async function UpcomingSessions({
         {sessions.length === 0 ? (
           <EmptyState compact icon={<CalendarDays />} title={t("empty")} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          // Z17 (D-Z17): short rows sit two / three across on a wide screen instead of 1,500px apart.
+          <ul className="stagger-in grid gap-2 lg:grid-cols-2 2xl:grid-cols-3">
             {await Promise.all(
               sessions.map(async (session) => {
                 const mine = myBookings.get(session.id);

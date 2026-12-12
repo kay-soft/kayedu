@@ -11,6 +11,7 @@ import {
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -144,7 +145,8 @@ export default async function TeachersPage({
       <PageHeader
         title={t("title")}
         description={t("subtitle")}
-        action={addTeacher}
+        // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+        action={<BottomActionBar>{addTeacher}</BottomActionBar>}
       />
 
       <Card>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type ReactNode } from "react";
-import { CalendarOff, Loader2, Trash2 } from "lucide-react";
+import { CalendarOff, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -19,6 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { notify } from "@/components/ui/toast";
 import type { HolidaySessionLine } from "@/lib/db/holidays";
 import { formatDay, formatTimeRange } from "@/lib/format";
@@ -467,7 +468,7 @@ function PanelButton({
       disabled={pending || disabled}
       onClick={onClick}
     >
-      {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+      {pending ? <Spinner /> : null}
       {children}
     </Button>
   );
