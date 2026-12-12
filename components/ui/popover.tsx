@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
  *
  * Wraps Base UI's Popover — already a dependency, like `dialog.tsx` — and
  * opens with the same `data-starting-style`/`data-ending-style` CSS
- * transition the dialog established, so no animation library is introduced.
+ * transition the dialog established, so no animation library is introduced
+ * (Z16: the `motion-float` utility, shared with Select and Combobox).
  *
  * RTL needs no special handling here: `align="start"`/`"end"` are *logical*
  * in Base UI, so a popover anchored to the start edge stays on the start edge
@@ -46,9 +47,9 @@ function PopoverContent({
           className={cn(
             "scrollbar-neutral max-h-[min(28rem,var(--available-height))] w-max max-w-[min(22rem,var(--available-width))] overflow-y-auto",
             "rounded-xl border border-border bg-popover p-1 text-sm text-popover-foreground shadow-popover outline-none",
-            "origin-(--transform-origin) transition-ui",
-            "data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
-            "data-[starting-style]:scale-95 data-[starting-style]:opacity-0",
+            // Z16 (docs/04 §17.2): from the anchor's corner, a short arc toward
+            // its side; out fast, ease-in. Opacity only under reduced motion.
+            "motion-float",
             className,
           )}
           {...props}

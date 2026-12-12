@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { AlertTriangle, ArrowUpCircle, Loader2 } from "lucide-react";
+import { AlertTriangle, ArrowUpCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged, GradeWarning } from "@/lib/grade-warning";
 
 /**
@@ -104,7 +105,7 @@ export function GradeWarningStep({
             className="h-auto min-h-11 w-full px-4 whitespace-normal sm:w-auto"
             disabled={pending}
           >
-            {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            {pending ? <Spinner /> : null}
             {t("moveConfirm", { count: currentClasses.length })}
           </Button>
         </div>
@@ -164,7 +165,7 @@ export function GradeWarningStep({
           className="h-11 w-full px-4 sm:w-auto"
           disabled={pending}
         >
-          {pending && primary === "continue" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+          {pending && primary === "continue" ? <Spinner /> : null}
           {t("continue")}
         </Button>
         {changeShown ? (
@@ -175,7 +176,7 @@ export function GradeWarningStep({
             disabled={pending || !changeEnabled}
             aria-describedby={holdsClasses ? "grade-change-reason" : undefined}
           >
-            {pending && primary === "change" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            {pending && primary === "change" ? <Spinner /> : null}
             {t("change", { grade: warning.targetGrade })}
           </Button>
         ) : null}

@@ -109,7 +109,7 @@ export function Hero() {
             </ul>
           </nav>
         </div>
-        <div className="reveal-rise" style={{ animationDelay: "120ms" }}>
+        <div className="reveal-rise [animation-delay:var(--motion-quick)]">
           <DeskMock />
         </div>
       </div>

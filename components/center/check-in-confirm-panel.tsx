@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useImperativeHandle, useRef, useState, useTransition } from "react";
-import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { checkInAction } from "@/app/[locale]/(center)/reception/actions";
@@ -22,6 +21,7 @@ import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/wo
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
@@ -366,7 +366,7 @@ export function CheckInConfirmPanel({
           disabled={pending || (future && !canBook && !enrolling)}
           className="h-11 w-full px-5 sm:w-auto"
         >
-          {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+          {pending ? <Spinner /> : null}
           {submitLabel}
         </Button>
       </div>

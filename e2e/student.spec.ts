@@ -96,6 +96,53 @@ test("Discover (Y15): Branches tab, a branch page with its address and map, the 
   expect(await upcoming.locator("li").count()).toBeLessThanOrEqual(3);
 });
 
+// Z16 (D-Z16 item 4): Explore's and Discover's filters are one "Filters · n"
+// button on a phone, opening a bottom sheet with the same fields; inline from
+// md. Read-only (opening the sheet changes nothing; a chosen branch is in the URL).
+test("Explore and Discover filters: one Filters button on a phone (a bottom sheet), inline from md", async ({ page, as, appLocale, msg }) => {
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  const filtersButton = (target: typeof page) =>
+    target.getByRole("button", { name: new RegExp(`^${msg("Shared.filters.open").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
+
+  // Explore, signed out: classes, then revisions.
+  for (const view of ["classes", "revisions"]) {
+    await page.goto(`/${appLocale}/explore?view=${view}`);
+    await expectHealthy(page, appLocale);
+    if (phone) {
+      await expect(page.locator("#filters-branch")).toBeHidden();
+      await expect(filtersButton(page)).toBeVisible();
+      await filtersButton(page).click();
+      const sheet = page.getByRole("dialog", { name: msg("Shared.filters.title") });
+      await expect(sheet).toBeVisible();
+      await expect(sheet.locator("#sheet-filters-branch")).toBeVisible();
+      // A bottom sheet: it ends at the bottom of the screen and starts below the top.
+      const box = await sheet.boundingBox();
+      const height = page.viewportSize()!.height;
+      expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(height - 1);
+      expect(box!.y).toBeGreaterThan(0);
+      await sheet.getByRole("button", { name: msg("Shared.filters.done"), exact: true }).click();
+      await expect(sheet).toBeHidden();
+    } else {
+      await expect(filtersButton(page)).toBeHidden();
+      await expect(page.locator("#filters-branch")).toBeVisible();
+    }
+  }
+
+  // With a filter on, the phone's button counts it.
+  if (phone) {
+    await page.goto(`/${appLocale}/explore?view=classes&day=0`);
+    await expectHealthy(page, appLocale);
+    await expect(filtersButton(page)).toContainText(appLocale === "ar" ? "١" : "1");
+  }
+
+  // Discover (signed in): the same control.
+  const student = await as("studentDowntown");
+  await student.goto(`/${appLocale}/student/discover`);
+  await expectHealthy(student, appLocale);
+  if (phone) await expect(filtersButton(student)).toBeVisible();
+  else await expect(student.locator("#filters-day")).toBeVisible();
+});
+
 test("a student with no centre sees their pending and declined requests", async ({ as, appLocale, msg }) => {
   const page = await as("studentNew");
   await page.goto(`/${appLocale}/student/reservations`);

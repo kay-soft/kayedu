@@ -56,6 +56,7 @@ import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/se
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
 
 const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" } as const;
 
@@ -347,6 +348,8 @@ function AttendeeRow({
   // voided or refunded row is "Not arrived" again), the menu once they have, nothing on a closed roster.
   const showCheckIn = !readOnly && canRecord && (!alreadyMarked || row.notArrived);
   const showMenu = !readOnly && alreadyMarked && !row.notArrived;
+  // Z16 (D-Z16 item 2): the card pulses once the moment its student is checked in.
+  const pulse = usePulseOnChange(alreadyMarked && !row.notArrived ? "in" : null);
 
   // Y11 — a discounted payment's green badge; the amount is in its accessible name.
   const discountBadge =
@@ -377,7 +380,8 @@ function AttendeeRow({
   return (
     <li
       data-roster-row
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3"
+      className={cn("flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3", pulse.className)}
+      onAnimationEnd={pulse.onAnimationEnd}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">

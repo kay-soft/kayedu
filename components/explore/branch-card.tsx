@@ -36,7 +36,7 @@ export function BranchCard({
       data-branch-card
       className={cn(
         "flex h-full min-h-16 items-start gap-3 rounded-xl border border-border bg-surface p-4 shadow-card transition-ui focus-ring",
-        "hover:border-border-strong hover:shadow-card-hover motion-safe:hover:-translate-y-0.5",
+        "hover-lift hover:border-border-strong",
       )}
     >
       <BrandAvatar name={name} logoUrl={logoUrl} themeColor={themeColor} size="lg" />
@@ -57,5 +57,5 @@ export function BranchCard({
 
 /** Branch cards: one column at 375px, two from `sm`, three from `lg`, rows of one height. */
 export function BranchCardGrid({ children }: { children: ReactNode }) {
-  return <ul className="grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{children}</ul>;
+  return <ul className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">{children}</ul>;
 }

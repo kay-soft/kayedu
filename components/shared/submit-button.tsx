@@ -1,9 +1,9 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 export function SubmitButton({
@@ -49,7 +49,7 @@ export function SubmitButton({
       aria-busy={pending || undefined}
       className={cn("h-11 px-4 md:dense:h-10", className)}
     >
-      {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+      {pending ? <Spinner /> : null}
       {pending && pendingLabel ? pendingLabel : children}
     </Button>
   );

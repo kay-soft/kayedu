@@ -1,9 +1,9 @@
 "use client";
 
 import { Children, Fragment, isValidElement, useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   Dialog,
   DialogBody,
@@ -113,7 +113,7 @@ export function DialogShell({
                 disabled={!open || submitPending || submitDisabled}
                 className={DIALOG_ACTION_CLASS}
               >
-                {submitPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                {submitPending ? <Spinner /> : null}
                 {submitLabel}
               </Button>
             ) : null}
@@ -220,7 +220,8 @@ export function DialogSections({ children }: { children: ReactNode }) {
  * opener, `render` draws the dialog. Each open mounts a new instance (a new
  * `key`), so a form never shows the last submit's errors or half-typed fields,
  * while closing leaves the same instance mounted just long enough for the
- * exit transition. Used by every class and session dialog.
+ * exit transition. Used by every class and session dialog. It opens one frame
+ * after it mounts, so the entrance animates (Z16).
  */
 export function DialogLauncher({
   button,
@@ -235,7 +236,12 @@ export function DialogLauncher({
     <>
       {button(() => {
         setGeneration((current) => current + 1);
-        setOpen(true);
+        // Z16 (docs/04 §17.2): the new instance mounts closed and opens on the
+        // next frame, so it enters like every other dialog (Base UI animates an
+        // open that happens while mounted; one mounted already open appeared
+        // without its entrance).
+        setOpen(false);
+        requestAnimationFrame(() => setOpen(true));
       })}
       {generation > 0 ? <Fragment key={generation}>{render({ open, onOpenChange: setOpen })}</Fragment> : null}
     </>

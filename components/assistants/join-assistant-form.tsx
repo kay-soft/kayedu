@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState } from "react";
-import { Loader2, UserCog } from "lucide-react";
+import { UserCog } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { previewAssistantCodeAction, redeemAssistantCodeAction } from "@/app/[locale]/account/assistant-actions";
@@ -11,6 +11,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -165,7 +166,7 @@ export function JoinAssistantForm({
             {t("cancel")}
           </Button>
           <Button type="button" className="w-full sm:w-auto" disabled={redeemPending} onClick={() => post("redeem", redeemAction)}>
-            {redeemPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <UserCog className="size-4" aria-hidden />}
+            {redeemPending ? <Spinner /> : <UserCog className="size-4" aria-hidden />}
             {redeemPending ? t("confirming") : t("confirm")}
           </Button>
         </div>
@@ -212,7 +213,7 @@ export function JoinAssistantForm({
 
       {signedIn ? (
         <Button type="submit" disabled={previewPending} className="w-full sm:w-fit">
-          {previewPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <UserCog className="size-4" aria-hidden />}
+          {previewPending ? <Spinner /> : <UserCog className="size-4" aria-hidden />}
           {previewPending ? t("checking") : t("continue")}
         </Button>
       ) : (

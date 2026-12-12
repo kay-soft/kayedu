@@ -102,7 +102,7 @@ export function Combobox({
           aria-invalid={ariaInvalid}
           aria-describedby={ariaDescribedBy}
           className={cn(
-            "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 text-sm text-foreground shadow-xs outline-none transition-colors",
+            "flex h-11 md:dense:h-10 w-full min-w-0 rounded-lg border border-border-control bg-surface ps-3 text-sm text-foreground shadow-xs outline-none transition-ui",
             selected ? "pe-[5.25rem]" : "pe-11",
             "placeholder:text-text-placeholder",
             "hover:border-border-control-hover",
@@ -120,9 +120,9 @@ export function Combobox({
           </ComboboxPrimitive.Clear>
           <ComboboxPrimitive.Trigger
             aria-label={openLabel}
-            className="flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
+            className="group/trigger flex size-11 md:dense:size-10 items-center justify-center rounded-lg text-text-muted transition-ui-fast focus-ring hover:text-text-primary"
           >
-            <ChevronDown className="size-4" aria-hidden />
+            <ChevronDown className="size-4 transition-ui group-data-[popup-open]/trigger:rotate-180" aria-hidden />
           </ComboboxPrimitive.Trigger>
         </div>
       </ComboboxPrimitive.InputGroup>
@@ -133,9 +133,8 @@ export function Combobox({
             className={cn(
               "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin)",
               "rounded-xl border border-border bg-popover text-sm text-popover-foreground shadow-popover",
-              "transition-ui",
-              "data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
-              "data-[starting-style]:scale-95 data-[starting-style]:opacity-0",
+              // Z16: opens from its field (docs/04 §17.2).
+              "motion-float",
             )}
           >
             <ComboboxPrimitive.Empty className="px-3 py-4 text-sm text-text-muted empty:hidden">

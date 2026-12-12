@@ -2,7 +2,7 @@
 
 import { startTransition, useEffect, useOptimistic, useRef, useState, type CSSProperties, type KeyboardEvent, type Ref } from "react";
 import { useFormStatus } from "react-dom";
-import { Check, ChevronDown, Loader2 } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { setDefaultExperienceAction, switchExperienceAction } from "@/app/[locale]/(auth)/actions";
@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Badge } from "@/components/ui/badge";
 import { popoverItemClass } from "@/components/ui/popover";
 import { notify } from "@/components/ui/toast";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { logBestEffort } from "@/lib/log";
 import { OPEN_ROLE_SWITCHER_EVENT } from "@/lib/ui/role-switcher-event";
@@ -125,7 +126,7 @@ export function ExperienceSwitcher({ data }: { data: ExperienceSwitcherData }) {
         className={cn(
           // Below sm: a full-width sheet on the bottom edge. It mirrors by itself.
           "inset-x-0 top-auto bottom-0 max-h-[85dvh] rounded-t-xl pb-[env(safe-area-inset-bottom)]",
-          "transition-[opacity,scale,translate] data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full",
+          "transition-[opacity,scale,translate] duration-(--motion-slow) data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full",
           // From sm: a panel under the header, at the trigger's end edge.
           "sm:inset-x-auto sm:end-(--experience-end) sm:top-[4.25rem] sm:bottom-auto sm:mx-0 sm:w-80 sm:max-w-80",
           "sm:max-h-[min(32rem,calc(100dvh-5.5rem))] sm:translate-y-0 sm:pb-0",
@@ -205,7 +206,7 @@ function SwitchRow({ row, isDefault, buttonRef }: { row: ExperienceRow; isDefaul
   return (
     <button ref={buttonRef} type="submit" role="menuitem" disabled={pending} aria-busy={pending || undefined} className={popoverItemClass}>
       <RowBody row={row} isDefault={isDefault} />
-      {pending ? <Loader2 className="size-4 shrink-0 animate-spin text-text-muted" aria-hidden /> : null}
+      {pending ? <Spinner className="text-text-muted" /> : null}
     </button>
   );
 }

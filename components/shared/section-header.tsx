@@ -22,7 +22,7 @@ export function SectionHeader({
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold text-text-primary">{title}</h2>
+        <h2 className="text-base font-semibold text-text-primary sm:text-lg">{title}</h2>
         {description ? (
           <p className="mt-1 text-sm text-text-secondary">{description}</p>
         ) : null}

@@ -1,12 +1,43 @@
+"use client";
+
 import * as React from "react";
 
+import { toAsciiDigits } from "@/lib/digits";
+import { formatPhone, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+/**
+ * Postel (Z16, D-Z16 item 3; docs/04 §17.5): accept every reasonable format,
+ * then show the normal one. On blur, an uncontrolled field shows what the
+ * server will store: a phone that parses (any spacing, `0020…`, Arabic-Indic
+ * digits) becomes `+20 101 234 5678` — the display form the server already
+ * accepts (U4) — and a numeric field's Arabic-Indic digits become Latin. A
+ * value that does not parse is left exactly as typed (the server stays the
+ * authority and says why). A controlled field (`value`) is its owner's to
+ * change, so it is left alone.
+ */
+function showNormalised(element: HTMLInputElement, type: string | undefined, inputMode: string | undefined) {
+  if (element.readOnly || element.disabled) return;
+  const typed = element.value;
+  let shown = typed;
+  if (type === "tel") {
+    const phone = normalizePhone(typed);
+    if (phone) shown = formatPhone(phone);
+  } else if (inputMode === "numeric" || inputMode === "decimal") {
+    shown = toAsciiDigits(typed);
+  }
+  if (shown !== typed) element.value = shown;
+}
+
+function Input({ className, type, onBlur, ...props }: React.ComponentProps<"input">) {
   return (
     <input
       type={type}
       data-slot="input"
+      onBlur={(event) => {
+        if (props.value === undefined) showNormalised(event.currentTarget, type, props.inputMode);
+        onBlur?.(event);
+      }}
       className={cn(
         // 44px min touch target (docs/04 §6) — inputs are used at the desk; 40px from md
         // inside a dense surface (docs/04 §15).

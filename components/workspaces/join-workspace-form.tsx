@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState } from "react";
-import { GraduationCap, Loader2 } from "lucide-react";
+import { GraduationCap } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -13,6 +13,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -157,7 +158,7 @@ export function JoinWorkspaceForm({
             {t("cancel")}
           </Button>
           <Button type="button" className="h-11 w-full px-4 sm:w-auto" disabled={redeemPending} onClick={() => post("redeem", redeemAction)}>
-            {redeemPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <GraduationCap className="size-4" aria-hidden />}
+            {redeemPending ? <Spinner /> : <GraduationCap className="size-4" aria-hidden />}
             {redeemPending ? t("confirming") : t("confirm")}
           </Button>
         </div>
@@ -203,7 +204,7 @@ export function JoinWorkspaceForm({
 
       {signedIn ? (
         <Button type="submit" disabled={previewPending} className="h-11 w-full px-4 sm:w-fit">
-          {previewPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <GraduationCap className="size-4" aria-hidden />}
+          {previewPending ? <Spinner /> : <GraduationCap className="size-4" aria-hidden />}
           {previewPending ? t("checking") : t("continue")}
         </Button>
       ) : (

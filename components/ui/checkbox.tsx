@@ -27,6 +27,8 @@ function Checkbox({
       indeterminate={indeterminate}
       className={cn(
         "flex size-5 shrink-0 items-center justify-center rounded-md border border-border-control-hover bg-surface",
+        // Z16 (Fitts, docs/04 §17.5): a 44px hit area below md around the 20px box.
+        "relative after:absolute after:-inset-3 md:after:hidden",
         "transition-ui-fast outline-none",
         "hover:border-brand hover:bg-brand/5",
         "focus-visible:ring-3 focus-visible:ring-brand/25 focus-visible:border-brand",

@@ -96,7 +96,13 @@
       "title": "{count, plural, zero {لا حقول تحتاج} one {حقل واحد يحتاج} two {حقلان يحتاجان} few {{count, number, arab} حقول تحتاج} many {{count, number, arab} حقلًا يحتاج} other {{count, number, arab} حقل يحتاج}} إلى مراجعة.",
       "first": "انتقل إلى أولها"
     },
-    "cancel": "إلغاء"
+    "cancel": "إلغاء",
+    "filters": {
+      "open": "عوامل التصفية",
+      "title": "تصفية النتائج",
+      "done": "تم",
+      "reset": "إعادة ضبط التصفية"
+    }
   },
   "Shell": {
     "productName": "كايإدو",

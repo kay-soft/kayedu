@@ -189,6 +189,7 @@ async function ClassesView({
         grades={gradeOptions}
         dayNames={dayNames}
         allLabel={allLabel}
+        resetHref={`${ROUTES.explore}?view=classes`}
       />
 
       <ResultsRegion className="flex flex-col gap-6">
@@ -302,6 +303,7 @@ async function RevisionsView({
           .sort((a, b) => a.label.localeCompare(b.label))}
         allLabel={allLabel}
         todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
+        resetHref={`${ROUTES.explore}?view=revisions`}
       />
 
       <ResultsRegion className="flex flex-col gap-6">

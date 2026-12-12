@@ -1,13 +1,13 @@
 "use client";
 
 import { startTransition } from "react";
-import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { decideYearAction } from "@/app/[locale]/account/year-actions";
 import { GradeBlockers } from "@/components/student/grade-blockers";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_YEAR_DECISION_STATE } from "@/lib/validation/school-year";
 
@@ -79,7 +79,7 @@ export function YearEndChoice({
           disabled={pending}
           onClick={() => decide("MOVE")}
         >
-          {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+          {pending ? <Spinner /> : null}
           {t("move", { grade: prompt.toGrade })}
         </Button>
         <Button

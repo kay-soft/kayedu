@@ -358,7 +358,7 @@ export function AppShell({
           (docs/04 §5). */}
       <aside
         className={cn(
-          "fixed inset-y-0 start-0 z-30 hidden flex-col bg-sidebar transition-[width] duration-[var(--motion-slow)] ease-[var(--ease-out)] lg:flex",
+          "fixed inset-y-0 start-0 z-30 hidden flex-col bg-sidebar transition-[width] duration-(--motion-slow) ease-(--ease-out) lg:flex",
           collapsed ? "w-18" : "w-60",
         )}
       >
@@ -375,8 +375,9 @@ export function AppShell({
           expanded, since a full-screen sheet has no need for a rail. */}
       <div
         className={cn(
-          "fixed inset-0 z-40 bg-sidebar/50 backdrop-blur-[1px] transition-opacity duration-[var(--motion-slow)] lg:hidden",
-          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0",
+          "fixed inset-0 z-40 bg-sidebar/50 backdrop-blur-[1px] transition-opacity duration-(--motion-slow) ease-(--ease-out) lg:hidden",
+          // Z16 (docs/04 §17.2): in over --motion-slow ease-out, out faster ease-in.
+          drawerOpen ? "opacity-100" : "pointer-events-none opacity-0 duration-(--motion-base) ease-(--ease-in)",
         )}
         onClick={() => setDrawerOpen(false)}
         aria-hidden
@@ -392,8 +393,10 @@ export function AppShell({
         aria-modal={drawerOpen || undefined}
         className={cn(
           "fixed inset-y-0 start-0 z-50 flex w-72 max-w-[85vw] flex-col bg-sidebar lg:hidden",
-          "transition-transform duration-[var(--motion-slow)] ease-[var(--ease-out)]",
-          drawerOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full",
+          "transition-[translate] duration-(--motion-slow) ease-(--ease-out)",
+          drawerOpen
+            ? "translate-x-0 shadow-dialog"
+            : "-translate-x-full rtl:translate-x-full duration-(--motion-base) ease-(--ease-in)",
         )}
       >
         <SidebarContent
@@ -411,7 +414,7 @@ export function AppShell({
         // Tab must not walk out of an open drawer into the page under it.
         inert={drawerOpen}
         className={cn(
-          "flex min-h-dvh flex-col transition-[padding] duration-[var(--motion-slow)] ease-[var(--ease-out)]",
+          "flex min-h-dvh flex-col transition-[padding] duration-(--motion-slow) ease-(--ease-out)",
           collapsed ? "lg:ps-18" : "lg:ps-60",
         )}
       >

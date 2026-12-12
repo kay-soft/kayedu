@@ -645,3 +645,14 @@ Checked with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % z
 - **`(admin)/admin/users/[id]`** — before: the side column (support, ban) ended at 650 px beside a 1,550 px main column. After: Recent platform activity and Internal notes sit side by side under both columns, "What they belong to" is two columns from `xl`, the empty notes state is compact.
 - **`(admin)/admin/centers/[id]`** — the six forms flow in two columns from `xl` (the short Lifecycle and Settings forms no longer leave blank blocks beside the taller Pause and Visibility ones).
 - **Swept, no change needed:** `(center)/settings/{rooms, payment-methods, terms, catalog, card, staff}`, `(teacher)/teacher/dashboard`, `(admin)/admin/{platform, centers, users}` lists — no overflow and no blank block at any width.
+
+## Z16 — the building blocks: motion, the UX laws and phones (D-Z16)
+
+Shared components and tokens only (docs/04 §17); every page inherits them. Captured before and after with headless screenshots on staging (375 / 768 / 1280 / 1280 at 125 % (1024) / 1440 / 1920, English and Arabic; the page list and what changed are in `docs/batch-Z-log.md`, Z16).
+
+- **Every page** — buttons press and spring back; dialogs and sheets come up from the bottom on a phone; popovers, selects, comboboxes open from their anchor; toasts arrive on an arc; spinners only after 300ms; cards 12px and card titles 14px on a phone; section headings 16px on a phone; one elevation scale. Nothing moves under reduced motion.
+- **`(public)/explore/page.tsx`** and **`(student)/student/discover/page.tsx`** — the class and revision filters are one **Filters · n** button on a phone, opening a bottom sheet (four full-width selects had filled the first 375px screen); inline from `md` as before. The pages pass the filters their count and reset link.
+- **The Explore / Discover / My classes card grids, KPI rows** — stagger in; class, revision and branch cards lift on hover.
+- **`(center)/sessions/[id]`** — a roster card pulses once when its student is checked in.
+- **`(landing)/kayedu`** — the entrance reveal is 300ms (was 480ms) and its delays are tokens.
+- **Listed for Z17 (pages that bypass a shared component):** see `check:design`'s `Z17_MOTION_BYPASSES` and the log — own spinners, untokened transitions, and filter rows not yet on `ListFilters` (classes, sessions, settlements, expenses, analytics, workbooks, earnings, the teacher's settlements, assessments) and pages whose one main action should take `BottomActionBar`.

@@ -119,7 +119,7 @@ export function BranchSwitcher({
         {/* Below sm only the mark shows; the button still says what it holds. */}
         <span className="sr-only sm:hidden">{activeRollup ? activeRollup.organizationName : activeName}</span>
         <ChevronDown
-          className="size-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-fast)] group-data-[popup-open]:rotate-180"
+          className="size-4 shrink-0 text-text-muted transition-ui group-data-[popup-open]:rotate-180"
           aria-hidden
         />
       </PopoverTrigger>
@@ -273,7 +273,7 @@ function TeacherSwitcher({
         {/* Below sm the label is hidden; the button still says what it holds. */}
         <span className="sr-only sm:hidden">{all ? t("allBranches") : activeName}</span>
         <ChevronDown
-          className="size-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-fast)] group-data-[popup-open]:rotate-180"
+          className="size-4 shrink-0 text-text-muted transition-ui group-data-[popup-open]:rotate-180"
           aria-hidden
         />
       </PopoverTrigger>

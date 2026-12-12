@@ -4,8 +4,8 @@ import { useTranslations } from "next-intl";
 
 import { FilterField } from "@/components/shared/filter-bar";
 import { GradeSubjectFilterFields } from "@/components/shared/grade-subject-filter";
+import { ListFilters } from "@/components/shared/list-filters";
 import { Select } from "@/components/ui/select";
-import { UrlFilterForm } from "@/components/shared/url-filters";
 import type { CatalogSubjectOption } from "@/lib/catalog-picker";
 
 export type DiscoverFilterOption = { value: string; label: string };
@@ -20,6 +20,9 @@ export type DiscoverFilterOption = { value: string; label: string };
  * the ones linked to it; with no grade every subject appears once (U3).
  * Y15 (D-Y15): a **Branch** filter first, when the page passes `branches`
  * (Discover: the accessible branches, by id; Explore: the listed ones, by slug).
+ * Z16 (D-Z16 item 4): a `ListFilters` — inline from `md`, one **Filters · n**
+ * button opening a bottom sheet on a phone (the four selects had filled the
+ * first 375px screen).
  */
 export function DiscoverFilters({
   subject,
@@ -32,6 +35,8 @@ export function DiscoverFilters({
   allLabel,
   branch = "",
   branches,
+  activeCount,
+  resetHref,
 }: {
   subject: string;
   grade: string;
@@ -50,54 +55,62 @@ export function DiscoverFilters({
   branch?: string;
   /** Y15 — the Branch filter's options; omitted, no Branch filter. */
   branches?: DiscoverFilterOption[];
+  /** Z16 — how many filters differ from the page's defaults; omitted, every non-empty one counts. */
+  activeCount?: number;
+  /** Z16 — the list without its filters (the phone sheet's Reset). */
+  resetHref?: string;
 }) {
   const t = useTranslations("StudentDiscover.filters");
+  const count =
+    activeCount ?? [branch, subject, day, grade !== allGradesValue ? grade : ""].filter((value) => value !== "").length;
 
   return (
-    <UrlFilterForm className={branches ? "grid gap-3 sm:grid-cols-2 lg:grid-cols-4" : "grid gap-3 sm:grid-cols-3"}>
-      {branches ? (
-        <FilterField label={t("branch")} htmlFor="filter-branch">
-          <Select id="filter-branch" name="branch" defaultValue={branch} className="rounded-full" submitOnChange>
-            <option value="">{allLabel}</option>
-            {branches.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-        </FilterField>
-      ) : null}
+    <ListFilters
+      activeCount={count}
+      resetHref={resetHref}
+      inlineClassName={branches ? "grid gap-3 md:grid-cols-2 lg:grid-cols-4" : "grid gap-3 md:grid-cols-3"}
+      fields={(prefix) => (
+        <>
+          {branches ? (
+            <FilterField label={t("branch")} htmlFor={`${prefix}-branch`}>
+              <Select id={`${prefix}-branch`} name="branch" defaultValue={branch} className="rounded-full" submitOnChange>
+                <option value="">{allLabel}</option>
+                {branches.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          ) : null}
 
-      <GradeSubjectFilterFields
-        gradeParam="grade"
-        subjectParam="subject"
-        gradeId={grade}
-        subjectId={subject}
-        grades={grades}
-        subjects={subjects}
-        allLabel={allLabel}
-        allGradesValue={allGradesValue}
-        gradeLabel={t("grade")}
-        subjectLabel={t("subject")}
-        selectClassName="rounded-full"
-      />
+          <GradeSubjectFilterFields
+            idPrefix={prefix}
+            gradeParam="grade"
+            subjectParam="subject"
+            gradeId={grade}
+            subjectId={subject}
+            grades={grades}
+            subjects={subjects}
+            allLabel={allLabel}
+            allGradesValue={allGradesValue}
+            gradeLabel={t("grade")}
+            subjectLabel={t("subject")}
+            selectClassName="rounded-full"
+          />
 
-      <FilterField label={t("day")} htmlFor="filter-day">
-        <Select
-          id="filter-day"
-          name="day"
-          defaultValue={day}
-          className="rounded-full"
-          submitOnChange
-        >
-          <option value="">{allLabel}</option>
-          {dayNames.map((name, index) => (
-            <option key={name} value={index}>
-              {name}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
-    </UrlFilterForm>
+          <FilterField label={t("day")} htmlFor={`${prefix}-day`}>
+            <Select id={`${prefix}-day`} name="day" defaultValue={day} className="rounded-full" submitOnChange>
+              <option value="">{allLabel}</option>
+              {dayNames.map((name, index) => (
+                <option key={name} value={index}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </FilterField>
+        </>
+      )}
+    />
   );
 }

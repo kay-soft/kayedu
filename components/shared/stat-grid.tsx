@@ -60,8 +60,8 @@ export function StatGrid({
   return (
     <div
       className={cn(
-        "grid",
-        dense ? "gap-3 sm:gap-4" : "gap-4",
+        // Z16 (docs/04 §17.2, §17.6): the tiles stagger in; 12px apart on a phone.
+        "stagger-in grid gap-3 sm:gap-4",
         (dense ? DENSE[count] : undefined) ?? COLUMNS[count] ?? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4",
         className,
       )}

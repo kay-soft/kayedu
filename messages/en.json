@@ -96,7 +96,13 @@
       "title": "{count, plural, one {# field needs} other {# fields need}} attention.",
       "first": "Go to the first"
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "filters": {
+      "open": "Filters",
+      "title": "Filter the results",
+      "done": "Done",
+      "reset": "Reset filters"
+    }
   },
   "Shell": {
     "productName": "KayEdu",

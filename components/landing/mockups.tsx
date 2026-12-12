@@ -114,8 +114,7 @@ export function DeskMock() {
 
       <div
         aria-hidden
-        style={{ animationDelay: "320ms" }}
-        className="reveal-rise absolute inset-x-4 bottom-0 flex items-center gap-3 rounded-xl border border-border bg-surface p-3 text-start text-text-primary shadow-popover sm:inset-x-auto sm:end-6 sm:w-72"
+        className="reveal-rise [animation-delay:var(--motion-slow)] absolute inset-x-4 bottom-0 flex items-center gap-3 rounded-xl border border-border bg-surface p-3 text-start text-text-primary shadow-popover sm:inset-x-auto sm:end-6 sm:w-72"
       >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-success-bg">
           <CheckCircle2 className="size-5 text-success-fg" />

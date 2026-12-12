@@ -82,7 +82,8 @@ export function StatCard({
     <div
       className={cn(
         "min-w-0 rounded-xl border border-border bg-surface shadow-card",
-        compact ? "p-3 sm:p-4" : "p-4 sm:p-5",
+        // Z16 (docs/04 §17.6): a phone pads 12px; 16 / 20 from sm / md.
+        compact ? "p-3 sm:p-4" : "p-3 sm:p-4 md:p-5",
         className,
       )}
     >
@@ -101,7 +102,8 @@ export function StatCard({
       <p
         className={cn(
           "mt-1 font-bold whitespace-nowrap tabular-nums",
-          compact ? "text-2xl" : long ? "text-2xl" : "text-2xl sm:text-3xl",
+          // A step smaller on a phone (Z16): 20 / 24px compact, 24 / 30px otherwise.
+          compact ? "text-xl sm:text-2xl" : long ? "text-xl sm:text-2xl" : "text-2xl sm:text-3xl",
           zero ? "text-text-secondary" : "text-text-primary",
         )}
       >

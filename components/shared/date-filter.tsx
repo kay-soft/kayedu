@@ -169,7 +169,7 @@ export function DateFilter({
             {quick.find((preset) => preset.kind === value.range)?.label ?? describeDateFilter(value, locale, t)}
           </span>
           <ChevronDown
-            className="size-4 shrink-0 text-text-muted transition-transform duration-[var(--motion-fast)] group-data-[popup-open]:rotate-180"
+            className="size-4 shrink-0 text-text-muted transition-ui group-data-[popup-open]:rotate-180"
             aria-hidden
           />
         </PopoverTrigger>

@@ -245,6 +245,190 @@ function checkLayoutZ15() {
   check("The teacher Profile: the photo and the public profile sit side by side from xl", /xl:grid-cols-2/.test(teacherProfile));
 }
 
+// ── Z16. Motion and phone density (D-Z16, docs/04 §4 "Motion", §15 "Phones") ─
+
+/**
+ * Pages that still bypass a shared motion component or token — Z16 changed the
+ * shared components only (D-Z16 item 5); Z17's page sweep moves each of these
+ * onto `Spinner` / `transition-ui` and empties this list. A file leaves the
+ * list the moment it is clean (the check fails on a listed file that no longer
+ * offends, so the list cannot rot).
+ */
+const Z17_MOTION_BYPASSES: Record<string, string> = {
+  "app/[locale]/(admin)/admin/catalog/catalog-manager.tsx": "transition-colors on the system tabs",
+  "app/[locale]/(auth)/invite/[token]/accept-invitation-form.tsx": "a bare Loader2 animate-spin, not Spinner",
+  "app/[locale]/(center)/classes/holidays-dialog.tsx": "a bare Loader2 animate-spin, not Spinner",
+  "app/[locale]/(center)/reception/session-check-in.tsx": "a bare Loader2 animate-spin, not Spinner",
+  "app/[locale]/(center)/settings/card/card-form.tsx": "transition-colors / transition-transform on the editor",
+  "app/[locale]/(student)/rating-popup.tsx": "a bare Loader2 animate-spin, not Spinner",
+  "app/[locale]/(teacher)/teacher/classes/page.tsx": "transition-colors on the class rows",
+};
+
+/** What a UI file may not write: a raw duration, delay or curve, an untokened transition, a spinner of its own. */
+const RAW_MOTION: [RegExp, string][] = [
+  [/\bduration-(?:\d|\[\d)/, "a raw Tailwind duration (use duration-(--motion-*))"],
+  [/\bdelay-(?:\d|\[\d)/, "a raw Tailwind delay"],
+  [/(?<![\w(-])ease-(?:in|out|in-out|linear)\b(?!-)/, "a built-in easing (use ease-(--ease-*))"],
+  [/\btransition-all\b/, "transition-all"],
+  [/\btransition-(?:colors|opacity|transform|shadow)\b/, "an untokened transition (use transition-ui / transition-ui-fast)"],
+  [/\btransition-\[/, "an untokened transition-[…] (give it duration-(--motion-*) on the same line)"],
+  [/\b(?:animationDelay|animationDuration|transitionDuration|transitionDelay)\s*:/, "a duration or delay in a style prop"],
+  [/\[(?:animation|transition)(?:-duration|-delay)?:[^\]]*\d+m?s/, "an arbitrary raw duration"],
+  [/\banimate-spin\b/, "a spinner of its own (use <Spinner />)"],
+];
+
+/** A token duration on the same line makes a named transition (`transition-opacity`, `transition-[width]`) tokened. */
+const TOKEN_DURATION = /duration-(?:\(--motion-|\[var\(--motion-)/;
+
+function checkMotion() {
+  console.log("\nMotion and phone density (Z16)");
+  const css = read("app/globals.css");
+  const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+
+  // 1. The tokens, with the decided values.
+  const token = (name: string) => root.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
+  check(
+    "Durations are tokens: instant 100ms, quick 150ms, base 200ms, slow 300ms (and the pending delay 300ms, the stagger 30ms)",
+    token("motion-instant") === "100ms" &&
+      token("motion-quick") === "150ms" &&
+      token("motion-base") === "200ms" &&
+      token("motion-slow") === "300ms" &&
+      token("motion-pending-delay") === "300ms" &&
+      token("motion-stagger") === "30ms" &&
+      !/--motion-fast\b/.test(css),
+  );
+  check(
+    "Easings are tokens: ease-out (entering), ease-in (leaving), ease-spring (an overshoot for feedback)",
+    /^cubic-bezier\(/.test(token("ease-out") ?? "") &&
+      /^cubic-bezier\(/.test(token("ease-in") ?? "") &&
+      /^cubic-bezier\(0\.\d+,\s*1\.\d+/.test(token("ease-spring") ?? ""),
+  );
+  check(
+    "Distances, the press scale and the elevation scale are tokens",
+    ["motion-distance-xs", "motion-distance-sm", "motion-distance-md", "motion-distance-lg", "motion-press-scale", "motion-pop-scale"].every((name) => token(name)) &&
+      token("motion-press-scale") === "0.96" &&
+      ["elevation-1", "elevation-2", "elevation-3", "elevation-4"].every((name) => token(name)),
+  );
+  const tokenMs = [...root.matchAll(/--motion-[\w-]+:\s*(\d+)ms/g)].map((match) => Number(match[1]));
+  check("No motion token is longer than 400ms", tokenMs.length > 0 && tokenMs.every((ms) => ms <= 400), tokenMs.join(", "));
+  const outsideRoot = css.replace(root, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rawMs = [...outsideRoot.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)m?s\b/g)].map((match) => match[0]).filter((value) => value !== "0.01ms");
+  check("globals.css writes no raw duration outside the tokens (only the reduced-motion 0.01ms)", rawMs.length === 0, rawMs.join(", "));
+  const theme = css.slice(css.indexOf("@theme inline {"), css.indexOf("}", css.indexOf("@theme inline {")));
+  for (const [shadow, level] of [["card", 1], ["card-hover", 2], ["popover", 3], ["dialog", 4]] as const) {
+    check(`shadow-${shadow} is elevation ${level} (a theme shadow, so it composes with a ring)`, theme.includes(`--shadow-${shadow}: var(--elevation-${level});`));
+  }
+  check("No shadow is a hand-written @utility (it would replace a ring rather than compose with it)", !/@utility shadow-/.test(css));
+
+  // 2. Reduced motion.
+  check(
+    "The global reduced-motion rule stands (every animation and transition ~0, smooth scrolling off)",
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration: 0\.01ms !important[\s\S]*?transition-duration: 0\.01ms !important/.test(css),
+  );
+  const utilityBody = (name: string) => {
+    const start = css.indexOf(`@utility ${name} {`);
+    if (start < 0) return "";
+    let depth = 0;
+    for (let i = css.indexOf("{", start); i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}" && --depth === 0) return css.slice(start, i + 1);
+    }
+    return "";
+  };
+  for (const name of ["pressable", "hover-lift", "stagger-in", "pulse-success", "reveal-rise", "reveal-on-scroll"]) {
+    const body = utilityBody(name);
+    check(
+      `@utility ${name} moves only under prefers-reduced-motion: no-preference`,
+      body !== "" && /prefers-reduced-motion: no-preference/.test(body) && !/\b(?:scale|translate|animation):/.test(body.split("@media")[0]),
+    );
+  }
+  const float = utilityBody("motion-float");
+  check(
+    "@utility motion-float fades everywhere and moves (scale, translate) only under no-preference",
+    /opacity: 0/.test(float.split("@media")[0]) && !/(scale|translate):/.test(float.split("@media")[0]) && /prefers-reduced-motion: no-preference[\s\S]*scale:/.test(float),
+  );
+
+  // 3. No raw motion in a UI file.
+  const offenders: string[] = [];
+  const stillListed: string[] = [];
+  for (const file of FILES) {
+    if (file === "components/ui/spinner.tsx") continue;
+    // Line by line: a named transition is fine when the same line gives it a token duration.
+    const lines = stripComments(read(file)).split("\n");
+    const found = RAW_MOTION.filter(([pattern, what]) =>
+      lines.some((line) => pattern.test(line) && !(what.startsWith("an untokened") && TOKEN_DURATION.test(line))),
+    ).map(([, what]) => what);
+    if (Z17_MOTION_BYPASSES[file]) {
+      if (found.length === 0) stillListed.push(file);
+      continue;
+    }
+    if (found.length) offenders.push(`${file} (${found.join("; ")})`);
+  }
+  check("No raw duration, delay, curve, untokened transition or own spinner in app/ or components/ (Z17 list aside)", offenders.length === 0, offenders.join(" | "));
+  check("The Z17 bypass list names only files that still bypass (remove a file once it is clean)", stillListed.length === 0, stillListed.join(", "));
+
+  // 4. The shared components carry the motion.
+  const button = stripComments(read("components/ui/button.tsx"));
+  check("Button presses (pressable: ~0.96, springing back) on its base class", /"group\/button[^"]*\bpressable\b/.test(button) && !/active:not-aria-\[haspopup\]:translate-y-px/.test(button));
+  check(
+    "Button sm / icon-sm keep a 44px hit area below md (40px from md)",
+    /sm: "[^"]*after:-inset-y-1 md:after:-inset-y-0\.5/.test(button) && /"icon-sm": "[^"]*after:-inset-1 md:after:-inset-0\.5/.test(button),
+  );
+  const dialog = stripComments(read("components/ui/dialog.tsx"));
+  check(
+    "Dialog: the backdrop fades; on a phone the panel comes up from the bottom; it enters ease-out (slow) and leaves ease-in (base)",
+    /max-sm:data-\[starting-style\]:translate-y-full/.test(dialog) &&
+      /data-\[ending-style\]:ease-\(--ease-in\)/.test(dialog) &&
+      /duration-\(--motion-slow\)/.test(dialog) &&
+      /data-\[ending-style\]:duration-\(--motion-base\)/.test(dialog) &&
+      /shadow-dialog/.test(dialog),
+  );
+  for (const file of ["components/ui/popover.tsx", "components/ui/select.tsx", "components/ui/combobox.tsx"]) {
+    check(`${file}'s floating panel enters through motion-float`, /\bmotion-float\b/.test(stripComments(read(file))));
+  }
+  check("Select and Combobox turn their chevron while open", /group-data-\[popup-open\]\/select:rotate-180/.test(read("components/ui/select.tsx")) && /group-data-\[popup-open\]\/trigger:rotate-180/.test(read("components/ui/combobox.tsx")));
+  const toast = stripComments(read("components/ui/toast.tsx"));
+  check("A toast arrives on a short arc (toast-arc) and leaves ease-in", /\btoast-arc\b/.test(toast) && /data-\[ending-style\]:ease-\(--ease-in\)/.test(toast));
+  for (const file of ["components/shared/submit-button.tsx", "components/shared/dialog-shell.tsx"]) {
+    check(`${file} shows the delayed Spinner while pending`, /<Spinner\b/.test(stripComments(read(file))));
+  }
+  check("The Spinner fades in after the pending delay", /motion-appear-late/.test(read("components/ui/spinner.tsx")) && /@utility motion-appear-late[\s\S]*?var\(--motion-pending-delay\)/.test(css));
+  for (const [file, component] of [
+    ["components/shared/stat-grid.tsx", "StatGrid"],
+    ["components/explore/class-card.tsx", "ClassCardGrid"],
+    ["components/explore/branch-card.tsx", "BranchCardGrid"],
+  ] as const) {
+    check(`${component} staggers its items in (stagger-in)`, /\bstagger-in\b/.test(stripComments(read(file))));
+  }
+  check(
+    "stagger-in: at most 8 items animate, ≤ 30ms apart",
+    /nth-child\(n \+ 9\)[\s\S]*?animation: none/.test(utilityBody("stagger-in")) && /var\(--motion-stagger\)/.test(utilityBody("stagger-in")),
+  );
+  for (const file of ["components/explore/class-card.tsx", "components/explore/revision-card.tsx", "components/explore/branch-card.tsx"]) {
+    check(`${file}: an openable card lifts on hover (hover-lift)`, /\bhover-lift\b/.test(stripComments(read(file))));
+  }
+  check(
+    "A successful check-in pulses the roster card once (usePulseOnChange → pulse-success)",
+    /usePulseOnChange\(/.test(read("app/[locale]/(center)/sessions/[id]/session-roster.tsx")) && /pulse-success/.test(read("lib/ui/use-pulse-on-change.ts")),
+  );
+
+  // 5. Phone density.
+  const card = stripComments(read("components/ui/card.tsx"));
+  check("Card padding is 12px on a phone, 16px from sm, 20px from md", /\[--card-spacing:--spacing\(3\)\] sm:\[--card-spacing:--spacing\(4\)\] md:\[--card-spacing:--spacing\(5\)\]/.test(card));
+  check("CardTitle is a step smaller on a phone (14px, 16px from sm)", /text-sm leading-snug font-semibold text-text-primary sm:text-base/.test(card));
+  check("SectionHeader is a step smaller on a phone (16px, 18px from sm)", /text-base font-semibold text-text-primary sm:text-lg/.test(read("components/shared/section-header.tsx")));
+  const listFilters = stripComments(read("components/shared/list-filters.tsx"));
+  check("ListFilters: one Filters · n button below md, opening a bottom sheet (narrow DialogShell)", /md:hidden/.test(listFilters) && /<DialogShell[\s\S]*size="narrow"/.test(listFilters));
+  for (const file of ["app/[locale]/(student)/student/discover/discover-filters.tsx", "components/explore/revision-filters.tsx"]) {
+    check(`${file} renders ListFilters (one button on a phone)`, /<ListFilters\b/.test(stripComments(read(file))));
+  }
+  check("BottomActionBar: a page's one main action sits in a sticky bar at the thumb below md", /fixed inset-x-0 bottom-0/.test(read("components/shared/bottom-action-bar.tsx")) && /md:hidden/.test(read("components/shared/bottom-action-bar.tsx")));
+  for (const locale of ["en", "ar"]) {
+    const shared = (JSON.parse(read(`messages/${locale}.json`)) as { Shared: { filters?: Record<string, string> } }).Shared.filters ?? {};
+    check(`messages/${locale}.json has Shared.filters (open, title, done, reset)`, ["open", "title", "done", "reset"].every((key) => typeof shared[key] === "string"));
+  }
+}
+
 // ── Brand assets (Y23, D-Y23, docs/04 "Brand assets") ───────────────────────
 
 /** A PNG's pixel size, from its IHDR chunk. */
@@ -1102,13 +1286,19 @@ function checkSoftUrlState() {
   for (const file of [
     "app/[locale]/(center)/classes/class-filters.tsx",
     "components/teacher/branch-filter.tsx",
-    "app/[locale]/(student)/student/discover/discover-filters.tsx",
     "app/[locale]/(student)/student/schedule/schedule-date-filter.tsx",
     "app/[locale]/(parent)/parent/parent-date-filter.tsx",
     "app/[locale]/(parent)/parent/child-selector.tsx",
   ]) {
     check(`${file} filters through UrlFilterForm`, /<UrlFilterForm\b/.test(read(file)));
   }
+  // Z16 (D-Z16): Discover's and Explore's filters are a ListFilters (one button on a
+  // phone), which renders FilterBar → UrlFilterForm.
+  check(
+    "app/[locale]/(student)/student/discover/discover-filters.tsx filters through UrlFilterForm (via ListFilters → FilterBar)",
+    /<ListFilters\b/.test(read("app/[locale]/(student)/student/discover/discover-filters.tsx")) &&
+      /<FilterBar\b/.test(read("components/shared/list-filters.tsx")),
+  );
 
   // The type-ahead's submit is soft except where it is allow-listed.
   const typeAhead = stripComments(read("components/center/type-ahead-search.tsx"));
@@ -1421,6 +1611,7 @@ checkAddDialogs();
 console.log("\nDensity (Y4)");
 checkDensity();
 checkLayoutZ15();
+checkMotion();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");
