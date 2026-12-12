@@ -43,6 +43,16 @@
  *      teacher photos (teacher.shared at both branches), two Downtown covers,
  *      two Downtown student photos — each key in its centre's folder, the
  *      object present in the configured store (a read-only HEAD), audited.
+ *      Skipped on a local database, as the seed skips its uploads there.
+ *  12. (Z18) the Z-batch, one section per prompt (Z1 … Z17), hand-written:
+ *      conflicts always WARN (Z3); the late joiner and no Absent before an
+ *      enrolment began anywhere (Z4); the Discounts page's readers on
+ *      Downtown's six discounted payments (Z5); teacher.downtown's upcoming
+ *      and past sessions (Z9); every seeded audit action classified for
+ *      retention (Z10); no limit override (Z11, a WARN); both names for
+ *      everyone (Z12); the two phone-link targets (Z13). Z2, Z5's split, Z6,
+ *      Z7 and Z8 live in sections 11, 10 and 9 and are named there; Z1 and
+ *      Z14–Z17 seed nothing (INFO).
  *
  * X1 also counts a live assistant link as a relationship in section 4's
  * "no relationship at all" check: an assistant-only account (W7a) holds no
@@ -61,7 +71,8 @@ import { join } from "node:path";
 import { PrismaClient, type Role, type SessionBookingMode } from "@prisma/client";
 import { DEFAULT_ROLE_GRANTS, can, type PermissionGrants } from "../lib/auth/permissions.ts";
 import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations.ts";
-import { expenseTotals, revenueTotals } from "../lib/db/analytics.ts";
+import { discountTotals, discountsByStaff, discountsByTeacher, expenseTotals, revenueTotals } from "../lib/db/analytics.ts";
+import { isClassifiedAuditAction } from "../lib/audit-retention.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { revenueTotalsRollup } from "../lib/db/organizations.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
@@ -99,11 +110,8 @@ import {
   BRANCHES,
   DEV_FAMILY_CODES,
   DEV_W_CODES,
-  DEV_Z_LATE_JOINER,
-  DEV_Z_LINK_TARGETS,
   EXPIRED_WORKSPACE,
   PREMIUM_WORKSPACE,
-  Z8_WORKSPACE_PRODUCTS,
   seedAccounts,
   type StaffRole,
 } from "../prisma/seed-data/plan.ts";
@@ -584,9 +592,18 @@ async function main() {
          AND NOT EXISTS (SELECT 1 FROM "Reservation" r WHERE r."studentId" = u."id")
          AND NOT EXISTS (SELECT 1 FROM "ChangeRequest" q WHERE q."requestedBy" = u."id")
          AND NOT EXISTS (SELECT 1 FROM "TeacherAssistant" t WHERE t."assistantUserId" = u."id" AND t."revokedAt" IS NULL)
-         AND u."bannedAt" IS NULL`,
+         AND u."bannedAt" IS NULL${
+           localDatabase
+             ? `
+         AND NOT (u."authId" IS NULL AND u."email" = '${mail("student.workspace").replace(/'/g, "''")}')`
+             : ""
+         }`,
       // Y24: a banned account (user.banned, Y19) is a plain sign-up with no
       // branch by design — its ban by the platform admin is what holds it.
+      // Z18: on a local database (no Supabase Auth) student.workspace has no
+      // login, so the seed cannot invite it to the workspace ("not invited —
+      // the account has no login") and its only relation never forms; section
+      // 9 SKIPs that step. Staging and dev stay strict.
     ],
   ];
   for (const [name, rawSql] of orphanChecks) {
@@ -793,84 +810,6 @@ async function main() {
   const yToday = todayInTimezone(DEFAULT_TIMEZONE);
   const yUser = (local: string) => prisma.user.findUnique({ where: { email: mail(local) }, select: { id: true, authId: true } });
 
-  // ── Z12 (D-Z12) ───────────────────────────────────────────────────────────
-  console.log("  Z12 — every seeded person has a name in English and in Arabic");
-  {
-    const LATIN = /^[\p{Script=Latin}\p{M}\s'’-]+$/u;
-    const ARABIC = /^[\p{Script=Arabic}\p{M}\s]+$/u;
-    const users = await prisma.user.findMany({
-      where: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } },
-      select: { email: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
-    });
-    const badUsers = users.filter(
-      (row) => !LATIN.test(`${row.firstName} ${row.lastName}`) || !ARABIC.test(`${row.firstNameAr ?? ""} ${row.lastNameAr ?? ""}`) || !row.firstNameAr || !row.lastNameAr,
-    );
-    check(
-      "Every account on the seed domain has an English (Latin) and an Arabic name",
-      users.length > 0 && badUsers.length === 0,
-      `${badUsers.length} of ${users.length} lack one, e.g. ${badUsers[0]?.email ?? ""}`,
-    );
-    const seedCenters = { center: { kind: "BRANCH" as const, slug: { in: centers.map((center) => center.slug) } } };
-    const localsMissing =
-      (await prisma.studentProfile.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } })) +
-      (await prisma.membership.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } }));
-    check("Every branch record (student and staff) carries both names", localsMissing === 0, `${localsMissing} records lack the Arabic name`);
-    const parentsMissing = await prisma.studentProfile.count({
-      where: { ...seedCenters, parentFirstName: { not: null }, OR: [{ parentFirstNameAr: null }, { parentLastNameAr: null }] },
-    });
-    check("Every seeded parent contact name is in both languages", parentsMissing === 0, `${parentsMissing} lack the Arabic parent name`);
-    const workspaceMissing = await prisma.studentProfile.count({
-      where: {
-        center: { kind: "PERSONAL", organization: { owner: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } } } },
-        user: { email: null },
-        OR: [{ firstNameAr: null }, { lastNameAr: null }],
-      },
-    });
-    check("Every workspace student the seed typed has both names", workspaceMissing === 0, `${workspaceMissing} lack the Arabic name`);
-  }
-
-  // ── Z13 (D-Z13) ───────────────────────────────────────────────────────────
-  console.log("  Z13 — a student and a teacher a branch registered, for a sign-up to be linked to by phone");
-  {
-    const branchCenter = (key: string) => centers.find((row) => row.name === BRANCHES.find((branch) => branch.key === key)?.name);
-    const { student, teacher } = DEV_Z_LINK_TARGETS;
-    const studentCenter = branchCenter(student.branch);
-    const teacherCenter = branchCenter(teacher.branch);
-    const profile = studentCenter
-      ? await prisma.studentProfile.findFirst({
-          where: { centerId: studentCenter.id, phone: normalizePhone(student.phone) ?? "" },
-          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
-        })
-      : null;
-    check(
-      `${student.branch}: ${student.first} ${student.last} is a branch student with phone ${student.phone} and a class`,
-      profile !== null && profile.firstName === student.first && profile._count.enrollments >= 1,
-    );
-    // Before anyone signs up: no login and no email (a tester's sign-up links it — then both are set).
-    check(
-      `${student.first} ${student.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
-      profile !== null && (profile.user.authId === null ? profile.user.email === null : profile.user.phone === normalizePhone(student.phone)),
-    );
-    const membership = teacherCenter
-      ? await prisma.membership.findFirst({
-          where: { centerId: teacherCenter.id, role: "TEACHER", phone: normalizePhone(teacher.phone) ?? "" },
-          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } } },
-        })
-      : null;
-    check(
-      `${teacher.branch}: ${teacher.first} ${teacher.last} is a branch teacher with phone ${teacher.phone}`,
-      membership !== null && membership.firstName === teacher.first,
-    );
-    check(
-      `${teacher.first} ${teacher.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
-      membership !== null && (membership.user.authId === null ? membership.user.email === null : membership.user.phone === normalizePhone(teacher.phone)),
-    );
-    check(
-      "No account claim waits anywhere (Z13: claims are gone)",
-      (await prisma.accountClaim.count({ where: { status: "PENDING" } })) === 0,
-    );
-  }
-
   // ── Y1 ────────────────────────────────────────────────────────────────────
   console.log("  Y1 — English for every account");
   {
@@ -1021,52 +960,6 @@ async function main() {
       "Downtown: exactly one student who is Secondary 1 here and Secondary 2 on their account, in Arabic · Secondary 1 and not in Physics · Secondary 3",
       warned.length === 1 && isIn("Arabic", "Secondary 1") && !isIn("Physics", "Secondary 3"),
       warned.map((row) => row.studentCode).join(", ") || "missing",
-    );
-  }
-
-  // ── Z4 ────────────────────────────────────────────────────────────────────
-  console.log("  Z4 — the late joiner (expected only from the day they joined)");
-  {
-    const classRow = await prisma.classGroup.findFirst({
-      where: {
-        center: { slug: Y_DOWNTOWN },
-        subject: { nameEn: "English" },
-        grade: { nameEn: DEV_Z_LATE_JOINER.grade },
-      },
-      select: { id: true },
-    });
-    const enrolments = classRow
-      ? await prisma.enrollment.findMany({ where: { classGroupId: classRow.id, status: "ACTIVE" }, orderBy: { activeSince: "asc" } })
-      : [];
-    const earliest = enrolments[0]?.activeSince.getTime() ?? 0;
-    // Enrolments some later fixture made through a real writer start at seed time (now); the joiner's is weeks back.
-    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    const late = enrolments.filter((row) => row.activeSince.getTime() > earliest && row.activeSince.getTime() < weekAgo);
-    const joiner = late[0];
-    const closed = classRow && joiner
-      ? await prisma.session.findMany({
-          where: { classGroupId: classRow.id, closedAt: { not: null }, status: "COMPLETED" },
-          select: { id: true, date: true, startTime: true, timezone: true },
-        })
-      : [];
-    const startOf = (session: (typeof closed)[number]) => sessionStartsAt(session, session.timezone ?? "Africa/Cairo");
-    const before = joiner ? closed.filter((session) => startOf(session).getTime() < joiner.activeSince.getTime()) : [];
-    const after = joiner ? closed.filter((session) => startOf(session).getTime() >= joiner.activeSince.getTime()) : [];
-    const rowsBefore = joiner
-      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: before.map((s) => s.id) } } })
-      : -1;
-    const rowsAfter = joiner
-      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: after.map((s) => s.id) } } })
-      : -1;
-    check(
-      `Downtown English · ${DEV_Z_LATE_JOINER.grade}: exactly one student joined ${DEV_Z_LATE_JOINER.joinedAfterDays} days into the history (activeSince after the class's first closed sessions)`,
-      late.length === 1 && before.length > 0 && after.length > 0,
-      JSON.stringify({ late: late.length, before: before.length, after: after.length }),
-    );
-    check(
-      "…no roster row (no Absent, no check-in) on the sessions before they joined; one on every closed session after",
-      rowsBefore === 0 && rowsAfter === after.length,
-      JSON.stringify({ rowsBefore, rowsAfter, after: after.length }),
     );
   }
 
@@ -1334,8 +1227,11 @@ async function main() {
       { title: "Algebra problem book", teacher: bookTeacherHesham, cut: "PERCENTAGE", cutValue: 25, price: 8_000, withClass: false, onHand: 26, sold: 4, position: -30_000 },
     ] as const;
     check(
-      "Six seeded products of the workbook ledger at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product); eight in the seed world with Z8's two in Premium Physics",
-      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 8,
+      // Z18 old → new: "eight in the seed world" counted Z8's two through
+      // seedCenterWhere, which leaves PERSONAL workspaces out (W8a), so it could
+      // never pass. Six in the branches; Z8's two are section 9's.
+      "Six seeded products of the workbook ledger at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product) and none at another branch; Z8's two in Premium Physics are checked in section 9",
+      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 6,
       seededBooks.map((row) => row.title).join(", "),
     );
     for (const expected of expectedBooks) {
@@ -2028,7 +1924,10 @@ async function main() {
   // ── 11. Placeholder images (Z2) — only when storage and uploads are on ──────
   console.log("");
   console.log("11. Placeholder images (Z2)");
-  if (!storageConfigured() || !mediaUploadsEnabled()) {
+  if (localDatabase) {
+    // Z18: the seed skips its images on a local database (it would write to the dev media folder), so this does too.
+    console.log("  INFO  skipped: local database — the seed uploads none then");
+  } else if (!storageConfigured() || !mediaUploadsEnabled()) {
     console.log(`  INFO  skipped: ${storageConfigured() ? "MEDIA_UPLOADS_ENABLED is not true" : "no file storage configured"} — the seed uploads none then`);
   } else {
     console.log(`  storage: ${storageDescription()}`);
@@ -2087,6 +1986,237 @@ async function main() {
         (await Promise.all(photos.map(async (row) => (await stored(AVATARS_BUCKET, row.centerId, row.photoUrl)) && (await audited("student.photo.update", row.id))))).every(Boolean),
       `${photos.length} found`,
     );
+  }
+
+  // ── 12. The Z-batch, one section per feature (Z18) ──────────────────────
+  // Z18 (D-Z18): every Z prompt in order. A feature whose data lives inside an
+  // earlier section's fixture (the Y11 discounts, the Y13 workbook ledger, the
+  // X1 workspace, the Z2 images) is checked there and named here; the rest is
+  // checked here. Expected values are written out by hand, never read from
+  // prisma/seed.ts or prisma/seed-data/*.
+  console.log("\n12. The Z-batch — one section per feature (hand-written expectations)");
+  const zDowntown = await prisma.center.findUnique({ where: { slug: Y_DOWNTOWN }, select: { id: true } });
+
+  console.log("  Z1 — production builds and error logging");
+  console.log("    INFO  nothing seeded (a build and logging fix)");
+
+  console.log("  Z2 — every stored image in Cloudinary, private");
+  console.log("    INFO  checked in section 11 (only when storage and uploads are on, and never on a local database)");
+
+  // ── Z3 (D-Z03) ────────────────────────────────────────────────────────────
+  console.log("  Z3 — conflicts always warn");
+  {
+    const notWarn = await prisma.centerSettings.count({ where: { ...seedCenterWhere, scheduleConflictPolicy: { not: "WARN" } } });
+    check("Every seeded branch's conflict policy is WARN (the Warn / Block control is gone)", notWarn === 0, `${notWarn} not WARN`);
+  }
+
+  // ── Z4 (D-Z04) ────────────────────────────────────────────────────────────
+  console.log("  Z4 — expected only while enrolled (the late joiner, and the rule over the whole seed world)");
+  {
+    // Hand-written: Downtown's English · Primary 6 has one student who joined
+    // 14 days into the 35-day history (prisma/seed-data/plan.ts is the seed's side).
+    const classRow = await prisma.classGroup.findFirst({
+      where: { center: { slug: Y_DOWNTOWN }, subject: { nameEn: "English" }, grade: { nameEn: "Primary 6" } },
+      select: { id: true },
+    });
+    const enrolments = classRow
+      ? await prisma.enrollment.findMany({ where: { classGroupId: classRow.id, status: "ACTIVE" }, orderBy: { activeSince: "asc" } })
+      : [];
+    const earliest = enrolments[0]?.activeSince.getTime() ?? 0;
+    // Enrolments some later fixture made through a real writer start at seed time (now); the joiner's is weeks back.
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const late = enrolments.filter((row) => row.activeSince.getTime() > earliest && row.activeSince.getTime() < weekAgo);
+    const joiner = late[0];
+    const closed = classRow && joiner
+      ? await prisma.session.findMany({
+          where: { classGroupId: classRow.id, closedAt: { not: null }, status: "COMPLETED" },
+          select: { id: true, date: true, startTime: true, timezone: true },
+        })
+      : [];
+    const startOf = (session: (typeof closed)[number]) => sessionStartsAt(session, session.timezone ?? "Africa/Cairo");
+    const before = joiner ? closed.filter((session) => startOf(session).getTime() < joiner.activeSince.getTime()) : [];
+    const after = joiner ? closed.filter((session) => startOf(session).getTime() >= joiner.activeSince.getTime()) : [];
+    const rowsBefore = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: before.map((s) => s.id) } } })
+      : -1;
+    const rowsAfter = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: after.map((s) => s.id) } } })
+      : -1;
+    const joinedDay = joiner ? Math.round((joiner.activeSince.getTime() - (Date.now() - 35 * 24 * 60 * 60 * 1000)) / (24 * 60 * 60 * 1000)) : -1;
+    check(
+      "Downtown English · Primary 6: exactly one student joined 14 days into the history (activeSince after the class's first closed sessions)",
+      late.length === 1 && before.length > 0 && after.length > 0 && Math.abs(joinedDay - 14) <= 1,
+      JSON.stringify({ late: late.length, before: before.length, after: after.length, joinedDay }),
+    );
+    check(
+      "…no roster row (no Absent, no check-in) on the sessions before they joined; one on every closed session after",
+      rowsBefore === 0 && rowsAfter === after.length,
+      JSON.stringify({ rowsBefore, rowsAfter, after: after.length }),
+    );
+    // The rule itself, everywhere in the seed world: no enrolled student is
+    // marked Absent at a class session that started before their enrolment's
+    // period did (a drop-in is never an enrolled row).
+    const absentBeforeJoining = await count(`SELECT COUNT(*)::int AS n FROM "SessionAttendee" a
+      JOIN "Session" s ON s."id" = a."sessionId"
+      JOIN "Enrollment" e ON e."studentProfileId" = a."studentProfileId" AND e."classGroupId" = s."classGroupId"
+      WHERE ${seedCenter("a")} AND a."attendanceStatus" = 'ABSENT' AND NOT a."isDropIn" AND e."status" = 'ACTIVE'
+        AND e."activeSince" > (((s."date"::date + s."startTime"::time) AT TIME ZONE COALESCE(s."timezone", 'Africa/Cairo')) AT TIME ZONE 'UTC')`);
+    check("No seeded Absent row for a student at a session that started before they enrolled", absentBeforeJoining === 0, `${absentBeforeJoining} rows`);
+  }
+
+  // ── Z5 (D-Z05) ────────────────────────────────────────────────────────────
+  console.log("  Z5 — split by percent; the Discounts page; the receipt");
+  console.log("    INFO  the percent-split payment (\"Exam prep (percent split)\", PERCENT 25, parts 7.50 / 22.50) is checked in section 10, Y11");
+  {
+    // Hand-written: Downtown's six discounted payments (section 10, Y11) total
+    // EGP 125 — the branch bore 62.50 (15 + 10 + 15 + 15 + 7.50), the teacher
+    // 62.50 (20 + 20 + 22.50) — all Mr. Yasser's. The Discounts page reads
+    // them through the same readers.
+    const range = { from: null, to: null };
+    const totals = zDowntown ? await discountTotals(prisma, zDowntown.id, range) : null;
+    check(
+      "Downtown's Discounts page (all time): 6 discounted payments, EGP 125 — branch 62.50, teachers 62.50",
+      totals !== null && totals.count === 6 && totals.total === 12_500 && totals.centerPart === 6_250 && totals.teacherPart === 6_250,
+      JSON.stringify(totals),
+    );
+    const byTeacher = zDowntown ? await discountsByTeacher(prisma, zDowntown.id, range) : [];
+    check(
+      "…By teacher: one teacher bore all six, and the section adds up to the totals",
+      byTeacher.length === 1 && byTeacher[0].count === 6 && byTeacher[0].total === 12_500 && byTeacher[0].teacherPart === 6_250,
+      JSON.stringify(byTeacher),
+    );
+    const byStaff = zDowntown ? await discountsByStaff(prisma, zDowntown.id, range) : [];
+    check(
+      "…By who gave them adds up to the totals",
+      byStaff.reduce((sum, row) => sum + row.total, 0) === 12_500 && byStaff.reduce((sum, row) => sum + row.count, 0) === 6,
+      JSON.stringify(byStaff),
+    );
+  }
+
+  console.log("  Z6 / Z7 — workbooks: stock, who can buy, settle and delete; access codes");
+  console.log("    INFO  checked in section 10, Y13/Y14/Z6/Z7 (the class-only and sold-out workbooks, the codes product and its check-in sale)");
+
+  console.log("  Z8 — workbooks and codes in a premium teacher's workspace");
+  console.log("    INFO  checked in section 9 (Premium Physics: the revision booklet and the codes product, at a 0 cut)");
+
+  // ── Z9 (D-Z09) ────────────────────────────────────────────────────────────
+  console.log("  Z9 — the teacher's Sessions page");
+  {
+    const mona = await yUser("teacher.downtown");
+    const where = { teacherId: mona?.id ?? "", center: { slug: Y_DOWNTOWN } };
+    const [upcoming, past] = await Promise.all([
+      prisma.session.count({ where: { ...where, date: { gte: yToday }, status: { in: ["SCHEDULED", "LIVE"] } } }),
+      prisma.session.count({ where: { ...where, closedAt: { not: null } } }),
+    ]);
+    check("teacher.downtown has upcoming and past (closed) sessions at Downtown — both lists of Sessions show rows", upcoming > 0 && past > 0, JSON.stringify({ upcoming, past }));
+  }
+
+  // ── Z10 (D-Z10) ───────────────────────────────────────────────────────────
+  console.log("  Z10 — the audit trail: filters and retention");
+  {
+    const actions = (await prisma.auditLog.findMany({ where: seedCenterWhere, distinct: ["action"], select: { action: true } })).map((row) => row.action);
+    const unclassified = actions.filter((action) => !isClassifiedAuditAction(action));
+    check(
+      "Every audit action the seed wrote is on the retention list (lib/audit-retention.ts)",
+      actions.length > 0 && unclassified.length === 0,
+      unclassified.join(", "),
+    );
+  }
+
+  // ── Z11 (D-Z11) ───────────────────────────────────────────────────────────
+  console.log("  Z11 — every limit changed from the console");
+  {
+    const overrides = await prisma.platformLimit.findMany({ select: { key: true } });
+    if (overrides.length === 0) console.log("  PASS  No limit is changed: every limit is at its default (the seed sets none)");
+    else {
+      warnings += 1;
+      console.log(`  WARN  ${overrides.length} limit(s) changed from the console (${overrides.map((row) => row.key).join(", ")}) — the seed sets none; Reset them on /admin/limits before the gates`);
+    }
+  }
+
+  // ── Z12 / Z13: moved here from section 10 by Z18 ─────────────────────────
+  // ── Z12 (D-Z12) ───────────────────────────────────────────────────────────
+  console.log("  Z12 — every seeded person has a name in English and in Arabic");
+  {
+    const LATIN = /^[\p{Script=Latin}\p{M}\s'’-]+$/u;
+    const ARABIC = /^[\p{Script=Arabic}\p{M}\s]+$/u;
+    const users = await prisma.user.findMany({
+      where: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } },
+      select: { email: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
+    });
+    const badUsers = users.filter(
+      (row) => !LATIN.test(`${row.firstName} ${row.lastName}`) || !ARABIC.test(`${row.firstNameAr ?? ""} ${row.lastNameAr ?? ""}`) || !row.firstNameAr || !row.lastNameAr,
+    );
+    check(
+      "Every account on the seed domain has an English (Latin) and an Arabic name",
+      users.length > 0 && badUsers.length === 0,
+      `${badUsers.length} of ${users.length} lack one, e.g. ${badUsers[0]?.email ?? ""}`,
+    );
+    const seedCenters = { center: { kind: "BRANCH" as const, slug: { in: centers.map((center) => center.slug) } } };
+    const localsMissing =
+      (await prisma.studentProfile.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } })) +
+      (await prisma.membership.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } }));
+    check("Every branch record (student and staff) carries both names", localsMissing === 0, `${localsMissing} records lack the Arabic name`);
+    const parentsMissing = await prisma.studentProfile.count({
+      where: { ...seedCenters, parentFirstName: { not: null }, OR: [{ parentFirstNameAr: null }, { parentLastNameAr: null }] },
+    });
+    check("Every seeded parent contact name is in both languages", parentsMissing === 0, `${parentsMissing} lack the Arabic parent name`);
+    const workspaceMissing = await prisma.studentProfile.count({
+      where: {
+        center: { kind: "PERSONAL", organization: { owner: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } } } },
+        user: { email: null },
+        OR: [{ firstNameAr: null }, { lastNameAr: null }],
+      },
+    });
+    check("Every workspace student the seed typed has both names", workspaceMissing === 0, `${workspaceMissing} lack the Arabic name`);
+  }
+
+  // ── Z13 (D-Z13) ───────────────────────────────────────────────────────────
+  console.log("  Z13 — a student and a teacher a branch registered, for a sign-up to be linked to by phone");
+  {
+    // Hand-written (Z18): docs/dev-accounts.md prints the same two phones.
+    const student = { branch: "Downtown", first: "Salma", last: "Fathy", phone: "01000001301" };
+    const teacher = { branch: "Nasr City", first: "Sherif", last: "Hamdy", phone: "01000001302" };
+    const studentCenter = centers.find((row) => row.slug === Y_DOWNTOWN);
+    const teacherCenter = centers.find((row) => row.slug === Y_NASR_CITY);
+    const profile = studentCenter
+      ? await prisma.studentProfile.findFirst({
+          where: { centerId: studentCenter.id, phone: normalizePhone(student.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+        })
+      : null;
+    check(
+      `${student.branch}: ${student.first} ${student.last} is a branch student with phone ${student.phone} and a class`,
+      profile !== null && profile.firstName === student.first && profile._count.enrollments >= 1,
+    );
+    // Before anyone signs up: no login and no email (a tester's sign-up links it — then both are set).
+    check(
+      `${student.first} ${student.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      profile !== null && (profile.user.authId === null ? profile.user.email === null : profile.user.phone === normalizePhone(student.phone)),
+    );
+    const membership = teacherCenter
+      ? await prisma.membership.findFirst({
+          where: { centerId: teacherCenter.id, role: "TEACHER", phone: normalizePhone(teacher.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } } },
+        })
+      : null;
+    check(
+      `${teacher.branch}: ${teacher.first} ${teacher.last} is a branch teacher with phone ${teacher.phone}`,
+      membership !== null && membership.firstName === teacher.first,
+    );
+    check(
+      `${teacher.first} ${teacher.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      membership !== null && (membership.user.authId === null ? membership.user.email === null : membership.user.phone === normalizePhone(teacher.phone)),
+    );
+    check(
+      "No account claim waits anywhere (Z13: claims are gone)",
+      (await prisma.accountClaim.count({ where: { status: "PENDING" } })) === 0,
+    );
+  }
+
+  for (const id of ["Z14 — What is KayEdu? (a static page)", "Z15 — pages that did not fit", "Z16 — motion, the UX laws and phones", "Z17 — the page sweep"]) {
+    console.log(`  ${id}`);
+    console.log("    INFO  nothing seeded (no data)");
   }
 
   console.log(
@@ -2287,9 +2417,13 @@ async function verifyWWorld(input: {
       earnings !== null && earnings.teacherShare === gross && earnings.refunds === refunds && earnings.net === gross - refunds,
       earnings ? `Earnings read ${earnings.teacherShare} − ${earnings.refunds} = ${earnings.net}` : "no source",
     );
-    // Z8 (D-Z08): the teacher's own workbook and codes product (prisma/seed-data/plan.ts Z8_WORKSPACE_PRODUCTS).
+    // Z8 (D-Z08): the teacher's own workbook and codes product. Hand-written
+    // (Z18) — the seed's side is prisma/seed-data/plan.ts Z8_WORKSPACE_PRODUCTS.
     {
-      const plan = Z8_WORKSPACE_PRODUCTS;
+      const plan = {
+        workbook: { title: "Physics S3 revision booklet", copies: 20 },
+        codes: { title: "Physics online sessions (access codes)", codes: { length: 5 } },
+      };
       const products = await prisma.workbook.findMany({ where: { centerId: ws.id, deletedAt: null } });
       const book = products.find((row) => row.title === plan.workbook.title);
       const codesProduct = products.find((row) => row.title === plan.codes.title);

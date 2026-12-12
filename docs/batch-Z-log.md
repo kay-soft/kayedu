@@ -25,6 +25,7 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 | Z15 | Pages that still did not fit or wasted space (class page clipped cards, compact roster cards, receipt, white gaps) | done (tsc + eslint; screenshots on staging; `check:design` and two specs edited, not run) | — |
 | Z16 | The building blocks: motion tokens and principles, the UX laws, a compact density for phones (Explore / Discover filters as one button) | done (tsc + eslint; `check:design` run statically while editing; screenshots on staging before / after; e2e `student.spec` edited, not run) | — |
 | Z17 | The page sweep: every page on the Z16 building blocks | done (tsc + eslint; `check:design` run statically once — all pass; screenshots on staging before / after; `check:design` and e2e `manager.spec` edited) | — |
+| Z18 | The Z-batch seed, its verifier and the tester checklist; the batch closed | done (tsc + eslint + `npm run build`; local dry run on a throwaway Postgres 18 — migrate deploy, db:seed, seed:verify, db:seed again, seed:verify --strict-clean: 344 PASS, 0 FAIL; three verifier defects fixed; no gate, no e2e). **Batch closed** — open items in Z18's "Z-batch — still open"; the final run is the user's (Z18 "Release sequence") | — |
 
 ## Log template (append one section per prompt)
 
@@ -989,3 +990,112 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
   - Found and **not** fixed (outside the sweep's markup): the student Calendar logs a hydration attribute mismatch in the console (the dev "1 Issue" badge; nothing visible); two "signed up and was linked" notifications show "—" for the person's name (`/notifications`, manager); Arabic time ranges render digits around the dash oddly ("٤:٠٠ – ٥:٣٠ م") on the class facts — pre-existing `formatTimeRange` output.
   - Not reachable with the seeded e2e accounts, so checked statically: the premium teacher's own workspace pages (no storage state for teacher.premium), the print pages, token pages (invite, change-password, account-pending, account-suspended), an attempt's or a student's exam page, the assessment builder and preview, revision pages, and the teacher profile pages under Discover / Explore teachers.
 
+---
+
+## Z18 — The Z-batch seed, its verifier, the tester checklist; the batch closed
+- Status: done. No STOP condition: no money, permission, tenant-isolation or deletion code changed — the seed is unchanged, the verifier only reads, and the one database written was a throwaway local Postgres in the scratchpad (never `.env` or `.env.staging`).
+- Testing items: none new — the batch's seed, its checks and its close.
+- What changed:
+  - **The seed already covers every Z feature** (checked against each prompt's "Seed" line and the code): Z2's images (`seed-data/z-media.ts`), Z4's late joiner (`DEV_Z_LATE_JOINER`), Z5's percent split ("Exam prep (percent split)"), Z6's class-only and sold-out workbooks (`seedZ6Workbooks`), Z7's codes product and its check-in sale (`seedZ7Codes`), Z8's workspace workbook and codes (`seedZ8WorkspaceProducts`), Z12's two names for everyone (`bilingualName`, `generatePerson`), Z13's two phone-link targets (`seedLinkTargets`). Each goes through its real writer and is found again by title or phone. Nothing was missing, so nothing was added.
+  - **`seed:verify` section 12, "The Z-batch"** — one heading per prompt, Z1 to Z17, every expected value written out in the verifier: Z3 every branch WARN; Z4 the late joiner plus, over the whole seed world, no Absent at a session that started before the student's enrolment did; Z5 the Discounts page's three readers on Downtown (6 payments, EGP 125, branch 62.50, teachers 62.50, one teacher, by-staff adds up); Z9 teacher.downtown has upcoming and past sessions; Z10 every seeded audit action is on the retention list; Z11 no limit override (a WARN); Z12 both names; Z13 Salma `01000001301` and Sherif `01000001302`. Z2 (section 11), Z5's split, Z6, Z7 (section 10) and Z8 (section 9) are named where they are checked; Z1 and Z14–Z17 seed nothing (INFO).
+  - **Three verifier defects the dry run found, fixed** (D-Z18 item 3): Z8's "eight workbooks in the seed world" could never pass; section 11 failed on a local database the seed deliberately skips; section 4 failed on a local database for `student.workspace`, which has no login there and so is never invited.
+  - **`docs/dev-accounts.md`:** a **Tester checklist (Z-batch)** (17 lines, one per role, each item tagged with its prompt); the admin sidebar row gains **Limits**; the Y checklist's stale counts fixed (admin 11 items, 6 discounted payments, 15 / 6 / 5 items at every branch, teacher.premium 13). The account table regenerated (`npm run seed:docs` — already up to date, 32 accounts).
+- Decisions taken (D-Z18): (1)–(5) in `docs/00` §5.1 "Z-batch". The choices left open: Z4, Z12 and Z13's blocks **moved** from section 10 into section 12 (one place per prompt), while Z5's split, Z6, Z7 and Z8 **stay** inside the Y11 / Y13 / X1 blocks whose variables they share and are **named** in section 12 (moving them would duplicate their reads); Z13's and Z8's expectations became **literals** (the Y24 rule: never read the seed's own constants); the new Z5 check reads the Discounts page's **own readers** (`discountTotals`, `discountsByTeacher`, `discountsByStaff`) against hand-written totals, all time, so it does not depend on the seed day; Z10's check uses the code's retention list (an invariant, like SEC-2b's, not a seed value); **Z11 is a WARN**, not a FAIL — a reseed without a wipe keeps an admin's override, and the message says to Reset it before the gates; the local-database exceptions are named precisely (one account, one section) and never apply to staging or dev; the second seed run's 24 `classGroup.update` audit rows are **recorded, not changed** (the re-run passes each class through `updateClassWithSessions` so its term end follows the seed day; changing the seed's re-run path was out of scope).
+- Migration: none.
+- Seed: none (every Z addition was already there — see "What changed").
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass; `npm run build` -> pass (Next 16.4.6, no warning).
+  - **Local dry run** on a throwaway PostgreSQL 18 cluster (scratchpad, port 54329; `DATABASE_URL`/`DIRECT_URL` exported to it, `KAYEDU_ENV` unset; the seed's local mode skips Supabase Auth and the images): `npx prisma migrate deploy` -> all 85 migrations applied; `npm run db:seed` -> done in 23 s; `npm run seed:verify` (before the fixes) -> 334 PASS, **11 FAIL** — section 4 "Users with no relationship to anything: 1" (`student.workspace`, local only), section 10 "Six … eight in the seed world" (6 found — Z8's assertion), section 11 nine image checks (the verifier did not skip a local database); after the fixes -> **344 PASS, 0 FAIL**, 4 SKIP (login steps, local only); `npm run db:seed` again -> every table's count unchanged (users 190, payments 883, sessions 691, workbook sales 18, codes 25, enrolments 212, roster 977, profiles 153, memberships 32, workbooks 8, movements 9, notifications 87) except **audit 1,532 -> 1,556** (24 `classGroup.update`, see Decisions); `npm run seed:verify -- --strict-clean` -> **344 PASS, 0 FAIL**. Sanity: the new Z4 SQL sees all 97 seeded Absent rows of enrolled students, each after its enrolment began; no seeded audit row is older than 30 days. The cluster was stopped and deleted afterwards.
+  - Not run (as instructed): no database gate, no e2e, no seed or `seed:verify` against staging or dev. Edited, not run on a shared database: `scripts/seed-verify.ts` (run locally only).
+- Assertions changed (all `seed:verify`, hand-written seed expectations — none about money, permissions, tenant isolation, reveal rules or audit content):
+  - section 10 (Y13/Z6/Z7): "Six seeded products … at Downtown …; eight in the seed world with Z8's two in Premium Physics" (`=== 8`) -> "… and none at another branch; Z8's two in Premium Physics are checked in section 9" (`=== 6`). Z8's edit counted through `seedCenterWhere`, which has left PERSONAL centres out since W8a, so it failed on every seed; the two workspace products are still asserted in section 9.
+  - section 11 (Z2): skipped with INFO on a local database (the seed skips its uploads there); staging and dev unchanged.
+  - section 4: on a local database only, `student.workspace` (no login, so never invited) is excused from "no relationship to anything"; staging and dev unchanged.
+  - Z13: the expected names, phones and branches are literals (were read from `DEV_Z_LINK_TARGETS`); same values, same conditions. Z8 (section 9): the titles, 20 copies and 5 codes are literals (were `Z8_WORKSPACE_PRODUCTS`); same conditions. Z4: the grade and the 14 days are literals (were `DEV_Z_LATE_JOINER`), and the joiner's day is now also checked (±1 day).
+  - Moved, unchanged: the Z4, Z12 and Z13 blocks, from section 10 to section 12.
+  - Added: section 12's Z3, Z4 (seed-wide rule), Z5 (three), Z9, Z10, Z11 checks.
+- Docs changed: `docs/dev-accounts.md` (the admin row, the Y checklist's counts, Z4's verifier note, **Tester checklist (Z-batch)**, "Running it" section 12), `docs/staging.md` (§6 the after-e2e note; §6b "The seed's Z-batch world"), `docs/deploy-vercel.md` (smoke item 2: the sign-up form's phone and two names), `docs/03-build-order.md` (Z18), `docs/00-master-product-spec.md` §5.1 (D-Z18; the batch closed), this log.
+- Manual checks: the **Tester checklist (Z-batch)** in `docs/dev-accounts.md` (17 roles, EN + AR, 375px + 1280px), after the release sequence below.
+
+### Release sequence (PowerShell, repo root) — for the final run
+
+```powershell
+# ── A. Staging: wipe, reseed, verify ──────────────────────────────────────
+$env:KAYEDU_ENV = "staging"
+npm run db:deploy:staging                   # no new migration in Z18; confirms staging is at Z13's
+npm run seed:preflight                      # BEFORE the wipe (docs/dev-accounts.md "Running it")
+$env:ALLOW_DEV_WIPE = "yes"
+npm run db:wipe-dev                         # prints the STAGING host; type the staging project ref
+Remove-Item Env:ALLOW_DEV_WIPE
+npm run db:seed
+npm run seed:verify                         # expect 0 FAIL; section 11 checks the images if MEDIA_UPLOADS_ENABLED=true
+
+# ── B. Staging: every gate, alone ─────────────────────────────────────────
+# /admin/limits on staging must show no "Changed" row first (Z11).
+npm run check:all                           # alone; ends with seed:verify --strict-clean
+
+# ── C. Staging: the full e2e suite, alone (before 22:30 Cairo) ─────────────
+# Window 1 — the dev server against staging:
+$env:KAYEDU_E2E = "1"; $env:NODE_OPTIONS = "--max-old-space-size=8192"
+node scripts/with-env.ts --staging --exec npx next dev
+# Window 2 — once /en/login answers 200:
+$env:KAYEDU_ENV = "staging"
+npm run e2e
+npm run e2e:clean-users                     # only if a run was killed
+# Stop the dev server (Ctrl+C in window 1).
+Remove-Item Env:KAYEDU_ENV
+
+# ── D. Dev: wipe, reseed, verify ───────────────────────────────────────────
+# A fresh PowerShell window (KAYEDU_ENV unset = the dev .env).
+npx prisma migrate deploy                   # dev is already at Z13's; harmless
+npm run seed:preflight                      # BEFORE the wipe
+$env:ALLOW_DEV_WIPE = "yes"
+npm run db:wipe-dev                         # prints the DEV host; type the dev project ref
+Remove-Item Env:ALLOW_DEV_WIPE
+npm run db:seed
+npm run seed:verify
+
+# ── E. Vercel ──────────────────────────────────────────────────────────────
+npm run build                               # must pass locally first
+# Only if the deployment's DATABASE_URL is NOT dev's (or staging's) — point the
+# two URLs at that database for this one command:
+$env:DATABASE_URL = "<the deployment's pooled URL>"; $env:DIRECT_URL = "<its direct URL>"
+npx prisma migrate deploy
+npm run check:rls
+Remove-Item Env:DATABASE_URL, Env:DIRECT_URL
+# Then Vercel → Settings → Environment Variables (docs/deploy-vercel.md §6 step 3),
+# Deployments → Redeploy (or git push), and the smoke list (§6) by hand.
+```
+
+- **Smoke list after the redeploy** (`docs/deploy-vercel.md` §6, in a private window, EN + AR, one phone width): 1. each role lands on its home (admin, owner.center60, manager.downtown, receptionist.downtown, accountant.downtown, teacher.downtown, student.downtown, parent.family) — the admin sidebar ends with **Limits**; 2. sign-up with a fresh phone and both names; 3. images: a student photo, a logo, a teacher photo, a class cover, an ID card — links are `api.cloudinary.com/…/download?…&expires_at=…`; 4. print a receipt (the summary block first); 5. response headers; 6. the start-up log (no `AuthMisconfiguredError`, the demo override's warning if set, `[kayedu] file storage: cloudinary (private, folder kayedu/prod)`); 7. tenant sanity (manager.downtown cannot see Al Nokhba; teacher.shared sees both branches); 8. Account settings; plus `/en/kayedu` and `/ar/kayedu` open signed out.
+
+### Z-batch — still open (the "For review" list, closing the batch)
+
+**Decisions recorded (docs/00 §5.1 "Z-batch")** — review any you want changed: D-Z01 (Next 16.4.6; a bare `NEXT_PUBLIC_APP_URL` repaired; the proxy fails safe; production errors logged by digest), D-Z02 (Cloudinary private + 10-minute `private_download_url`; no Admin API; `media:to-cloudinary`), D-Z03 (eight fixes: join card for students/parents only, the full branch name, teacher first, conflicts always warn, Publish first, request dialogs, the score's percentage), D-Z04 (expected only while enrolled — `activeSince`; Move them up), D-Z05 (the percent split; the Discounts page; the receipt's summary), D-Z06 (stock at creation, restock at a price, out of stock, who can buy, settle and delete), D-Z07 (access codes), D-Z08 (workbooks and codes in a workspace), D-Z09 (the teacher's Sessions page; add from a session), D-Z10 (audit filters; 30-day / 5-year retention, pruned on read), D-Z11 (every limit from the console, with a security floor), D-Z12 (two names for every person), D-Z13 (a sign-up links itself by phone, then email — the founder's decision), D-Z14 (What is KayEdu?), D-Z15 (pages that did not fit), D-Z16 (motion, the UX laws, phone density), D-Z17 (the page sweep), D-Z18 (this prompt).
+
+**Assertions changed in the batch** (each prompt's "Assertions changed" has the detail): Z1 `check:security` S1 (the seed command's place, stricter); Z2 `check:security` SYS-STORAGE (the Cloudinary adapter allowed, imports resolved — stricter); Z3 the DENY→WARN set (`check:approvals`, `check:branches`, `check:class-creation`, `check:one-off-sessions`, `check:enrollment`, `check:classes`, `check:class-periods`, `check:rooms`), `check:assessments` publish counts, six e2e specs; Z4 fixtures' `activeSince` (`check:session-lifecycle`, `check:student-portal`, `check:workspaces`, `check:reception`), `reception.spec`; Z5 `check:analytics` (by-staff moved to the Discounts page), `check:design` page-guard allowlist, `reception.spec` / `workspaces.spec` locators; Z6 `seed:verify` 3→5 workbooks; Z7 the shared nav oracle (+ Codes), `seed:verify` 5→6; Z8 `seed:verify` 6/6→6/8 (wrong — corrected by Z18 to 6/6); Z9 `check:filters`, `check:design`, `teacher.spec`, `navigation.spec`; Z10 `check:security` SEC-60 (label only); Z11 `check:security` SEC-25/26 (the registry), `check:admin` 10m (+ Limits); Z12 `check:people`, `check:class-creation`, `check:security` fixtures (names), call signatures, e2e name helpers; Z13 see its section; Z14 `check:public` (the public pages list); Z15 `check:design` (columns), `reception.spec` / `admin.spec` (menu); Z16 `check:design` (Discover through ListFilters); Z17 `check:design` (class filters through ListFilters); CP-A design ×3, security ×2, enrollment ×1 (none on money, permissions, isolation, reveal or audit); CP-B fixtures and locators only; Z18 `seed:verify` (above).
+
+**Checks not run, to run in the final sequence (A–C above):**
+1. `check:all` on staging — never run in the batch since CP-B; it includes every gate Z15–Z17 edited (`check:design` — run statically in Z16/Z17 only) and the gates CP-B fixed offline without a re-run: `check:security` (U1), `check:admin`, `check:class-creation`, `check:workspaces`.
+2. The full `npm run e2e` on staging — specs edited since CP-B and never run: `manager.spec` (Z15, Z17), `reception.spec` and `admin.spec` (Z15), `student.spec` (Z16).
+3. `db:seed` + `seed:verify` on staging and on dev — only the local dry run so far (Supabase Auth, the logins, the assistant links, the workspace invitations and the images are exercised only there).
+4. `check:security` on staging alone (Z1's open item — superseded by `check:all`, still worth reading in its output).
+5. Z2's `media:to-cloudinary` (dry run, then `--apply`) for dev and staging, and `MEDIA_UPLOADS_ENABLED="true"` in `.env`, `.env.staging` and Vercel.
+
+**Open items carried to the next batch:**
+1. **CP-B's five permission/privacy assertions** — `check:assistants` ×4 (an assistant file importing a centre module through Z8's shared workbook scope; the fourth assistant action file and its `return null` / `return []` refusals; Z12's `locale` argument in the experience/gate calls) and `check:admin` ×1 (Watch's row key list lacks `firstNameAr`/`lastNameAr`). Each needs your OLD → NEW; until then `check:all` fails on them.
+2. **The assessments 5 s transaction timeout** (W2/W9): a teacher's or assistant's save can fail under latency (P2028); the fix is `WRITE_TRANSACTION_OPTIONS` on the six `db.$transaction` calls in `lib/db/assessments.ts`.
+3. **e2e `reception` Z6** — selling the last copies never shows the done screen within 30 s (not diagnosed); two reception tests latency-bound; e2e `admin` billing statuses seed-dependent (a fresh seed should pass).
+4. **OD-19** (Z9) — whether an assistant may write a session's note.
+5. **Z13's accepted risk** — an unverified phone (or email) takes a branch-registered person; must not reach a real centre before M20's WhatsApp code. Also: Receptionists can link/unlink (they hold `student.manage`) — an OD for the founder if only Owners/Managers should; Unlink beyond a branch says "Contact KayEdu" and KayEdu has no tool yet; KayEdu's account edit still writes `contactPhone`; phone enumeration at sign-up.
+6. **Z10 retention vs `seed:verify`:** two hand-written checks ("…a holiday.create audit row", "…session.workbook.attach audit row") fail on a seed older than 30 days that has been pruned; a fresh seed passes. Needs a decision ("…or pruned after 30 days") — an audit-content assertion.
+7. **Z12 data:** pre-Z12 Arabic-script names sit in the English fields until edited (an English page shows Arabic script); accounts with no Arabic name show English on Arabic pages; a `.ts` reader defaulting to `"en"` is not caught by `check:design`.
+8. **Z14:** the contact line (`Landing.closing.contact`) is a placeholder; the public cost answer to confirm; a signed-in visitor sees Sign in / Create account on `/kayedu`.
+9. **Z5:** the roll-up rule exists twice (Analytics inline, `rollup-scope.ts`) — folding needs SEC-48 / `check:visibility` re-pointed; "attended / expected" can exceed 1 with drop-ins; `Session_discount_shape` was dropped and re-added.
+10. **Z6/Z7 support mode:** restock, delete, Add codes and return / write-off are treated as configuration/stock, not money (not in `SUPPORT_READ_ONLY_MONEY_ACTIONS`); a returned code may have been seen (it sells first); a hand-deactivated workbook reactivates on receive.
+11. **Z7/Z5 duplicate loaders** — the teacher Workbooks / Codes pages repeat ten lines (a `check:workbooks` section-7 assertion reads one of them).
+12. **Z9:** `searchOwnSessionStudentsTypeAheadAction` unused but named by SEC-52 — delete both once approved; Past reads cap at 1,000 rows per branch.
+13. **Z3 leftovers:** `ConflictPolicy` and its column are dead (a cleanup migration); `Classes.errors.scheduleConflict` still in the messages; Publish has no confirmation.
+14. **Z15–Z17 UI items:** Record payment / Void / Refund dialogs not clicked end to end; the long "Void — recorded by mistake" menu label; dialog triggers don't press (`aria-haspopup`); `body:has` has no fallback; the student Calendar's hydration warning; two "signed up and was linked" notices show "—" for the name; Arabic time ranges around the dash; Approvals' schedule line truncates at 1280.
+15. **Z1/Z2 infrastructure:** the share image and `metadataBase` warning on `/[locale]` pages (Y open item 6); Cloudinary links are not CDN-cached (token delivery is an Advanced-plan feature); local npm 11.6.2 drops the lockfile's optional `@emnapi` entries — upgrade npm.
+16. **Z18:** a re-run of `db:seed` writes 24 no-op `classGroup.update` audit rows (one per active seeded class) — harmless (30-day tier), but a seed that skipped an unchanged class would keep the trail quieter; Z11's "no override" is a WARN.
