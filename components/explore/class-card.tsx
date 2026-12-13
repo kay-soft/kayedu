@@ -90,7 +90,8 @@ export async function ClassCard({
       data-class-card
       className={cn(
         "group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition-ui",
-        href && "hover:border-border-strong hover:shadow-card-hover motion-safe:hover:-translate-y-0.5",
+        // Z16 (docs/04 §17.2): an openable card leans toward the pointer.
+        href && "hover-lift hover:border-border-strong",
       )}
     >
       {/* The frame: the same 16:9 box on every card, cover / teacher photo / generated look. */}
@@ -101,12 +102,12 @@ export async function ClassCard({
             src={imageUrl}
             alt=""
             loading="lazy"
-            className="size-full object-cover object-top transition-transform duration-150 ease-out motion-safe:group-hover:scale-[1.03]"
+            className="size-full object-cover object-top transition-ui motion-safe:group-hover:scale-[1.03]"
           />
         ) : (
           <div
             aria-hidden
-            className="flex size-full items-center justify-center transition-transform duration-150 ease-out motion-safe:group-hover:scale-[1.03]"
+            className="flex size-full items-center justify-center transition-ui motion-safe:group-hover:scale-[1.03]"
             style={{ backgroundColor: accent }}
           >
             <span className="flex size-16 items-center justify-center rounded-full bg-surface/20 text-3xl font-bold text-white">
@@ -206,6 +207,6 @@ export async function ClassCard({
  */
 export function ClassCardGrid({ children }: { children: ReactNode }) {
   return (
-    <div className="grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
+    <div className="stagger-in grid auto-rows-fr grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{children}</div>
   );
 }

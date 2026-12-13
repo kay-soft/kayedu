@@ -61,6 +61,9 @@
     "empty": {
       "noResults": "Nothing matched this filter"
     },
+    "score": {
+      "points": "{scoreText} / {maxText} {max, plural, one {point} other {points}}"
+    },
     "timePicker": {
       "placeholder": "e.g. 4:30 PM",
       "open": "Pick a time",
@@ -74,6 +77,8 @@
       "endAfterStart": "The end time must be after the start time.",
       "taken": "taken",
       "someDates": "clashes on {count, plural, one {# date} other {# dates}}",
+      "fieldTaken": "Already booked",
+      "fieldSomeDates": "Clashes on {count, plural, one {# date} other {# dates}}",
       "chosenTaken": "{time} is taken",
       "chosenSomeDates": "{time} clashes on {count, plural, one {# date} other {# dates}}",
       "legendTaken": "Red: taken in this room or by this teacher",
@@ -91,7 +96,13 @@
       "title": "{count, plural, one {# field needs} other {# fields need}} attention.",
       "first": "Go to the first"
     },
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "filters": {
+      "open": "Filters",
+      "title": "Filter the results",
+      "done": "Done",
+      "reset": "Reset filters"
+    }
   },
   "Shell": {
     "productName": "KayEdu",
@@ -188,7 +199,7 @@
     "watch": "Watch",
     "settings": "Settings",
     "calendar": "Calendar",
-    "profile": "Profile",
+    "profile": "Centers profile",
     "assistants": "Assistants",
     "home": "Home",
     "requests": "Requests",
@@ -196,9 +207,11 @@
     "workspaces": "Workspaces",
     "earnings": "Earnings",
     "workbooks": "Workbooks",
+    "codes": "Codes",
     "myClasses": "My classes",
     "billing": "Billing",
-    "announcements": "Announcements"
+    "announcements": "Announcements",
+    "limits": "Limits"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -228,7 +241,8 @@
       "lastName": "Last name",
       "optional": "optional",
       "firstNamePlaceholder": "e.g. Mona",
-      "lastNamePlaceholder": "e.g. Kamel"
+      "lastNamePlaceholder": "e.g. Kamel",
+      "phone": "Mobile number"
     },
     "guest": {
       "link": "Continue as guest"
@@ -263,7 +277,8 @@
       },
       "joining": "You're joining {branch} as {role}",
       "inviteSubtitle": "Create your account to accept the invitation.",
-      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here."
+      "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
+      "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history."
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -335,7 +350,8 @@
       "invalidInvitation": "Unknown invitation.",
       "rateLimited": "Too many attempts — wait a few minutes and try again.",
       "emailNotConfirmed": "Confirm your email address first, then accept the invitation.",
-      "intentRequired": "Choose how you are joining."
+      "intentRequired": "Choose how you are joining.",
+      "phoneHasAccount": "This phone number already has an account — sign in instead."
     },
     "shell": {
       "headline": "Run the whole centre from one screen.",
@@ -350,11 +366,6 @@
     },
     "accountPending": {
       "signOut": "Sign out",
-      "claimPending": {
-        "title": "Your account is waiting for a branch",
-        "body": "A branch already has a record with this email address.",
-        "next": "Visit the branch in person. Once a staff member confirms it is you, sign in again and your account will be connected."
-      },
       "unconfirmed": {
         "title": "Confirm your email first",
         "body": "This account cannot be used until its email address is confirmed.",
@@ -386,6 +397,9 @@
       "submit": "Save and continue",
       "submitting": "Saving…",
       "signOut": "Sign out"
+    },
+    "about": {
+      "link": "What is KayEdu?"
     }
   },
   "Staff": {
@@ -596,11 +610,7 @@
     "classesDescription": "The classes this teacher carries at this branch.",
     "classesEmpty": "No classes assigned to this teacher yet.",
     "deleteConfirm": "This removes them from this branch. It cannot be undone.",
-    "fields": {
-      "accountClaimed": "Signed in before",
-      "accountClaimedYes": "Yes",
-      "accountClaimedNo": "Not yet"
-    },
+    "fields": {},
     "rating": {
       "title": "Rating",
       "none": "No ratings yet"
@@ -658,7 +668,18 @@
     },
     "clearFilters": "Clear filters",
     "noFilterMatches": "No teachers match these filters.",
-    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher."
+    "noFilterMatchesHint": "Change the filters, or reset them to see every active teacher.",
+    "workbooks": {
+      "title": "Workbooks and codes",
+      "period": "{range} · owed is as of now",
+      "copies": "Copies sold",
+      "earned": "Earned",
+      "paid": "Paid to the teacher",
+      "owedNow": "Position now",
+      "open": "See their workbooks",
+      "codes": "Codes sold",
+      "openCodes": "See their codes"
+    }
   },
   "Students": {
     "title": "Students",
@@ -842,6 +863,10 @@
       "placeholder": "Choose a class",
       "submit": "Enrol",
       "none": "Every active class here already has this student, or there are none."
+    },
+    "account": {
+      "title": "Account",
+      "description": "The login this record belongs to."
     }
   },
   "Classes": {
@@ -1038,7 +1063,6 @@
       "restoreDescription": "Removing the holiday on {date}. These are the sessions it cancelled that are still ahead.",
       "clashes": "Clashes",
       "restoreConfirm": "I understand, restore anyway",
-      "restoreDenyHint": "This branch does not allow double-booking, so the sessions that clash stay cancelled.",
       "keptOther": "{count, plural, one {# session it cancelled can't come back — it changed since, has started, falls in a pause, or its class ended.} other {# sessions it cancelled can't come back — they changed since, have started, fall in a pause, or their class ended.}}",
       "bookingsNotRestored": "Bookings are not restored; students can book again.",
       "restore": "{count, plural, one {Restore # session} other {Restore # sessions}}",
@@ -1130,6 +1154,7 @@
       "gradeMismatch": "Check the student's grade first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
       "gradeNotOffered": "That grade isn't offered at this branch.",
+      "gradeMoveChanged": "The student's classes changed since the warning was shown. Check again.",
       "notPending": "This request was already decided.",
       "alreadyTeacher": "They already teach at this branch.",
       "matchGone": "That account no longer exists.",
@@ -1200,8 +1225,6 @@
     "choosePrimaryFirst": "Choose a room first.",
     "conflicts": {
       "warnTitle": "This double-books a room or a teacher",
-      "denyTitle": "This branch does not allow double-booking",
-      "denyHint": "Choose another day, time, room or teacher.",
       "roomOnDate": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} on {date}",
       "roomWeekly": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}, {time} every {day}",
       "roomPlain": "{room} is already booked by <link>{className}</link>{withTeacher, select, yes { with {bookedTeacher}} other {}}",
@@ -1296,7 +1319,13 @@
       "voidHelp": "Cancels a payment that shouldn't exist (wrong student, wrong amount, entered twice). No money is given back.",
       "refundHelp": "Records that the student was paid back. Shows on the Refunds page.",
       "reversalResets": "The student goes back to Not arrived and can check in again.",
-      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too."
+      "voidKeepsWorkbooks": "The workbook sale stays: it is a separate record. Void it on its own line below if it should go too.",
+      "actionsFor": "Actions for {name}",
+      "unpaid": "Unpaid",
+      "findLabel": "Find on this roster",
+      "findPlaceholder": "Name or code",
+      "findCount": "{shown} of {total}",
+      "noMatches": "No one on this roster matches that search."
     },
     "addAttendee": {
       "title": "Add a student",
@@ -1399,7 +1428,7 @@
       "discountLine": "Price {price} · discount {discount} · collected {collected}",
       "discountBorneBranch": "Borne by the branch",
       "discountBorneTeacher": "Borne by the teacher",
-      "discountBorneSplit": "Split: branch {branch}, teacher {teacher}",
+      "discountBorneSplit": "Split: branch {branch} ({branchPercent}), teacher {teacher} ({teacherPercent})",
       "discountRefunded": "refunded since",
       "workbooksTitle": "Workbooks",
       "workbooksApart": "Sold at this session. Separate from the attendance money above.",
@@ -1409,7 +1438,14 @@
       "workbooksCollected": "Workbooks collected ({copies, plural, one {# copy} other {# copies}})",
       "workbooksBranchShare": "Workbooks — branch share",
       "workbooksTeacherShare": "Workbooks — teacher share",
-      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})"
+      "workbooksVoidedLine": "Workbook sales voided — not counted ({count, plural, one {# sale} other {# sales}})",
+      "attended": "Attended",
+      "attendedOfExpected": "Attended / expected",
+      "attendedValue": "{attended} / {expected}",
+      "summaryDiscounts": "Discounts",
+      "summaryRefunds": "Refunds",
+      "totalsTitle": "Totals",
+      "discountsLine": "Discounts ({count, plural, one {# payment} other {# payments}})"
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -1498,6 +1534,7 @@
       "gradeMismatch": "Check the student's grade first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
       "gradeNotOffered": "That grade isn't offered at this branch.",
+      "gradeMoveChanged": "The student's classes changed since the warning was shown. Check again.",
       "notPending": "This request was already decided.",
       "alreadyTeacher": "They already teach at this branch.",
       "oneOffRequired": "Fill in the one-time session's title and price.",
@@ -1517,7 +1554,9 @@
         "tooMany": "Tick at most 10 workbooks at once.",
         "outOfStock": "That workbook is out of stock.",
         "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
-        "methodRequired": "Choose a payment method to sell a workbook."
+        "methodRequired": "Choose a payment method to sell a workbook.",
+        "notForThisBuyer": "A ticked workbook is for its class's students only. Untick it to continue. Nothing was recorded.",
+        "notClassStudent": "A ticked workbook is for its class's students. Tick “Sell anyway” under it, or untick it. Nothing was recorded."
       },
       "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
@@ -1562,6 +1601,8 @@
       "titleField": "Title",
       "titleHint": "What students and staff will see, e.g. \"Exam revision day\". Up to 80 characters.",
       "substituteHint": "Substitute — not the class's usual teacher.",
+      "teacherFirstHint": "Optional — pick a teacher to see only their classes.",
+      "noClassesForTeacher": "This teacher has no active classes at this branch.",
       "date": "Date",
       "dateHint": "Today or later. A time earlier today is fine.",
       "startTime": "Start time",
@@ -1768,11 +1809,22 @@
       "cancel": "Cancel",
       "continue": "Continue anyway",
       "change": "Change their grade here to {grade} and continue",
+      "changeBlocked": "{name} is still in {count, plural, one {# {grade} class} other {# {grade} classes}} here, so their grade can't be changed on its own. {move, select, yes {Move them up instead, or continue.} other {Remove them from those classes first, or continue.}}",
+      "move": "Move them to {grade}: leave their {from} classes and continue",
+      "moveNoPermission": "Moving a student up needs permission to manage classes and to promote students.",
+      "moveConfirmTitle": "Move {name} to {grade}?",
+      "moveConfirmLeaves": "{name} will leave {count, plural, one {this {grade} class} other {these # {grade} classes}} and stop being expected at their sessions:",
+      "moveConfirmKeeps": "Their attendance and payments in those classes stay on record. Their grade here becomes the new one.",
+      "moveBack": "Back",
+      "moveConfirm": "{count, plural, one {Leave this class and continue} other {Leave these classes and continue}}",
       "hasClasses": "{name}'s grade can't be changed here while they are enrolled in classes of their current grade:",
       "hasClassesHint": "Remove them from those classes first, or continue without changing their grade.",
       "notOffered": "{grade} isn't offered at this branch, so the grade can't be changed to it. Continue without changing it, or cancel.",
+      "moveChanged": "{name}'s classes changed since this was shown. Check the list again.",
       "changed": "{name}'s grade here was changed.",
-      "changedAskAccount": "{name}'s grade here was changed. Ask {name} to update their own grade in Account → Study details."
+      "changedAskAccount": "{name}'s grade here was changed. Ask {name} to update their own grade in Account → Study details.",
+      "moved": "{name} moved up here and left {count, plural, one {# class} other {# classes}}.",
+      "movedAskAccount": "{name} moved up here and left {count, plural, one {# class} other {# classes}}. Ask {name} to update their own grade in Account → Study details."
     }
   },
   "Analytics": {
@@ -1841,18 +1893,62 @@
       "gross": "At full price: {amount}",
       "branch": "Borne by the branch",
       "teacher": "Borne by teachers",
-      "byStaffTitle": "By who gave them",
-      "byStaffHint": "The staff member who recorded each discounted payment.",
-      "unknownStaff": "Former staff member",
-      "staffCount": "{count, plural, one {# payment} other {# payments}}",
-      "staffParts": "Branch bore {branch} · teachers bore {teacher}"
+      "seeDetails": "See discount details"
     },
     "workbooks": {
-      "title": "Workbooks",
-      "description": "{count, plural, one {# copy} other {# copies}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
-      "total": "Workbook sales",
+      "title": "Workbooks and codes",
+      "description": "{count, plural, one {# copy or code} other {# copies and codes}} sold in this period, from each sale's frozen price and shares. The branch share counts in Net.",
+      "total": "Workbook and code sales",
       "branchShare": "Branch share",
-      "teacherShare": "Teacher share"
+      "teacherShare": "Teacher share",
+      "kind": {
+        "WORKBOOK": "Workbooks · {count, plural, =0 {no copies} one {# copy} other {# copies}}",
+        "CODE": "Codes · {count, plural, =0 {no codes} one {# code} other {# codes}}"
+      },
+      "lineProfit": "{total} · branch {branch} · teachers {teacher}"
+    },
+    "discountsPage": {
+      "title": "Discounts",
+      "subtitle": "Who gave discounts and who bore them, from the payments as they were recorded.",
+      "back": "Back to Analytics",
+      "rollupBadge": "Whole Management — {organization}",
+      "filters": {
+        "branch": "Branch",
+        "allBranches": "All branches"
+      },
+      "emptyTitle": "No discounts in this period",
+      "emptyDescription": "No payment in {period} was discounted.",
+      "totals": {
+        "title": "Totals",
+        "description": "{count, plural, one {# discounted payment} other {# discounted payments}} · {period}",
+        "total": "Discounts given",
+        "gross": "At full price: {amount}",
+        "branch": "Borne by the branch",
+        "teacher": "Borne by teachers"
+      },
+      "byStaff": {
+        "title": "By who gave them",
+        "description": "The staff member who recorded each discounted payment."
+      },
+      "byTeacher": {
+        "title": "By teacher",
+        "description": "The discounts on each teacher's sessions, and who bore them · {period}",
+        "empty": "No discounted payment on a teacher's session in this period."
+      },
+      "bySession": {
+        "title": "Sessions with the most discount",
+        "description": "{shown} of {total} {count, plural, one {session} other {sessions}} with a discount, the largest first."
+      },
+      "sessionWide": {
+        "title": "Session-wide discounts",
+        "description": "Sessions in this period with a discount every payment starts with.",
+        "meta": "Set by {name} · {count, plural, =0 {no payment used it yet} one {# payment used it} other {# payments used it}} · {amount} off"
+      },
+      "sessionWhen": "{day} · {time}",
+      "payments": "{count, plural, one {# payment} other {# payments}}",
+      "parts": "Branch bore {branch} · teacher bore {teacher}",
+      "unknownStaff": "Former staff member",
+      "unknownTeacher": "Former teacher"
     }
   },
   "Expenses": {
@@ -1931,7 +2027,6 @@
       "sessionRequests": "Session requests",
       "enrolments": "Enrolments",
       "bookings": "Session bookings",
-      "accountClaims": "Account claims",
       "scheduleChanges": "Schedule changes"
     },
     "pageCapped": "Showing {shown} of {total}. Resolve some to see the rest.",
@@ -1990,8 +2085,6 @@
       "conflict": "That time double-books a room or the teacher, and this branch does not allow double-booking.",
       "duplicateSlot": "This class already has a session at that exact date and time.",
       "conflictsNeedConfirmation": "This double-books a room or the teacher. Tick “I understand, create anyway” and approve again.",
-      "alreadyResolved": "That claim has already been decided.",
-      "alreadyLinked": "That record or that account is already connected to a login.",
       "pastDate": "That date has passed — a session can't be added in the past. Decline the request instead.",
       "invalidDate": "The requested date isn't a valid date.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
@@ -2015,7 +2108,6 @@
       "session": "New session",
       "reservation": "Joining a class",
       "onboarding": "New teacher",
-      "accountClaim": "Account claim",
       "booking": "One session",
       "oneOff": "One-time session",
       "RESCHEDULE_SESSION": "Reschedule",
@@ -2025,21 +2117,6 @@
     "onboarding": {
       "headline": "Wants to teach at this branch",
       "hint": "Not a teacher here yet. Approving creates the class or session and adds them as this branch's teacher (trusted), in one step."
-    },
-    "accountClaims": {
-      "title": "Account claims",
-      "description": "Someone signed up with the email of a person this branch already has. Approve only when that person is in front of you.",
-      "empty": "No pending account claims.",
-      "emptyHint": "When someone signs up with the email of a person this branch already has, the claim waits here for you to approve in person.",
-      "headline": {
-        "student": "Wants to use their student record",
-        "teacher": "Wants to use their teacher record",
-        "staff": "Wants to use their staff record"
-      },
-      "emailLabel": "Signed up with",
-      "inPerson": "Check their identity in person before approving. Declining keeps the record as it is and gives them a new, separate account.",
-      "approved": "Connected",
-      "declined": "Declined"
     },
     "declineConfirm": {
       "title": "Decline this request?",
@@ -2421,16 +2498,10 @@
         "hint": "The by-teacher breakdown and Analytics filtered to one teacher. 1–{max} days."
       },
       "visibilityHint": "A read restriction only — nothing is ever deleted, so widening a window restores visibility instantly. Settlements and the activity log are never limited. A platform admin can also override these.",
-      "schedulingTitle": "Scheduling conflicts",
-      "schedulingDescription": "What happens when a class's sessions, or a single session, would double-book a teacher or a room.",
       "publicListingTitle": "Public listing",
       "publicListingDescription": "Whether people without an account can find this branch on Explore — its name, logo, classes open to new students, their prices and teachers. Contact details and students are never shown.",
       "publicListingLabel": "List this branch on Explore",
       "publicListingHint": "On by default. Turn it off and the branch's public pages disappear at once; signed-in students can still find its classes in Discover.",
-      "conflictPolicyLabel": "When there is a clash",
-      "policyWarn": "Warn",
-      "policyBlock": "Block",
-      "policyExplanation": "Applies when a new class or session uses a room or teacher that is already booked at that time. Warn: you see the clash and can still save after confirming — for example, two small groups sharing Room 3. Block: the clash can't be saved.",
       "teacherRequestsTitle": "Teacher requests",
       "teacherRequestsDescription": "Who can ask this branch for a new class or session.",
       "teacherRequestsLabel": "Any teacher can send class and session requests",
@@ -2804,38 +2875,28 @@
       "collected": "Your share {amount}",
       "refunded": "Refunded {amount}",
       "empty": "No payments in this period."
+    },
+    "workbooks": {
+      "title": "Workbooks and codes",
+      "open": "Open",
+      "line": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · earned {earned} · paid {paid}",
+      "now": "Now:",
+      "lineWithCodes": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, one {# code sold} other {# codes sold}} · earned {earned} · paid {paid}",
+      "workspaceTitle": "Your workbooks and codes",
+      "workspaceLine": "{copies, plural, =0 {No copies sold} one {# copy sold} other {# copies sold}} · {codes, plural, =0 {no codes sold} one {# code sold} other {# codes sold}} · earned {earned}",
+      "workspaceNote": "All yours: a workspace takes no cut and pays nothing out."
     }
   },
   "TeacherSessions": {
     "title": "My sessions",
-    "subtitle": "{count} sessions in this view.",
     "detailSubtitle": "{grade} · {date}",
     "printAction": "Print",
     "backToList": "All sessions",
-    "listTitle": "Sessions",
-    "listDescription": "Every session you teach at this branch in the selected range.",
-    "empty": "No sessions match these filters.",
-    "searchLabel": "Search by student",
-    "searchPlaceholder": "Name or student code",
-    "searchSubmit": "Search",
-    "stats": {
-      "inRange": "In range",
-      "upcoming": "Upcoming"
-    },
     "columns": {
       "marked": "{count, plural, one {# marked} other {# marked}}"
     },
-    "filters": {
-      "date": "Date",
-      "range": "Range",
-      "rangeDay": "Day",
-      "rangeWeek": "Next 7 days",
-      "rangeMonth": "Next 30 days",
-      "status": "Status",
-      "grade": "Grade",
-      "all": "All"
-    },
     "request": {
+      "button": "Request a session",
       "title": "Request a new session",
       "description": "An extra session on one of your classes, or a one-time session. The branch reviews it before it's added to the calendar.",
       "class": "Class",
@@ -2862,7 +2923,7 @@
       "title": "Session note",
       "hintDeadline": "Visible to this branch's staff. You can edit it until {hours, plural, one {# hour} other {# hours}} after the start of the session's day.",
       "hintNoDeadline": "Visible to this branch's staff. This branch lets you edit it at any time.",
-      "label": "Description",
+      "label": "Note",
       "placeholder": "What was covered, homework assigned, anything worth noting",
       "save": "Save note",
       "saved": "Saved."
@@ -2898,14 +2959,35 @@
       "notTrusted": "This branch has not marked you as a trusted teacher, so you cannot request a new class or session here.",
       "branchPaused": "The branch is paused on that date. Choose another date."
     },
-    "emptyHint": "No session matches these filters. Widen the date range, or clear a filter.",
-    "zeroHint": "No activity in this range"
+    "tabs": {
+      "label": "Sessions",
+      "selectLabel": "Show",
+      "today": "Today",
+      "upcoming": "Upcoming",
+      "past": "Past",
+      "description": {
+        "today": "Your sessions today. A live session is highlighted.",
+        "upcoming": "Your sessions in the next 14 days.",
+        "past": "Your past sessions, newest first, as far back as your history setting allows."
+      },
+      "empty": {
+        "today": "No sessions today",
+        "upcoming": "No sessions in the next 14 days",
+        "past": "No past sessions"
+      },
+      "emptyHint": {
+        "today": "Upcoming shows what's next.",
+        "upcoming": "New sessions appear here once the branch schedules them.",
+        "past": "Your history setting on Centers profile decides how far back this goes."
+      }
+    }
   },
   "TeacherAssessments": {
     "title": "Exams & homework",
     "subtitle": "Build exams and homework, preview them and publish when they're ready. Students can't see a draft.",
     "newExam": "New exam",
     "addHomework": "Add homework",
+    "addSessionExam": "Add exam for this session",
     "empty": "No exams or homework yet",
     "emptyHint": "Start an exam here or from a class page, or add homework from a session.",
     "emptyFiltered": "Nothing matches these filters",
@@ -2937,9 +3019,9 @@
       "empty": "No exams or homework for this class yet."
     },
     "sessionSection": {
-      "title": "Homework",
-      "empty": "No homework for this session yet.",
-      "oneOff": "A one-time session has no enrolled students, so it can't have homework."
+      "title": "Exams and homework",
+      "empty": "No exams or homework for this session yet.",
+      "oneOff": "A one-time session has no enrolled students, so it can't have exams or homework."
     },
     "pickClass": {
       "title": "New exam",
@@ -3001,8 +3083,11 @@
       "noQuestionsHint": "Add your first question below.",
       "maxQuestions": "You've reached the limit of 200 questions.",
       "totalPoints": "{count, plural, one {# point} other {# points}} in total",
-      "save": "Save draft",
+      "saveDraft": "Save as draft",
       "saving": "Saving…",
+      "publish": "Publish",
+      "publishing": "Publishing…",
+      "publishNotReady": "Not ready to publish yet. Finish the Ready to publish list ({count} left).",
       "saved": "Draft saved.",
       "unsaved": "Unsaved changes",
       "unsavedPreview": "Unsaved changes. Preview shows the last saved version.",
@@ -3084,15 +3169,6 @@
       "start": "Start",
       "startDisabled": "Students can start once it's published."
     },
-    "publish": {
-      "sectionTitle": "Publish",
-      "sectionHint": "Publishes the last saved version. Students enrolled in the class can then see it and start it when it opens.",
-      "label": "Publish",
-      "title": "Publish this now?",
-      "body": "Students enrolled in the class will see it and get a notification. You can unpublish until the first student starts. After that the questions are locked, and you can only extend the time.",
-      "notReadyHint": "Finish the Ready to publish list and save your draft first.",
-      "done": "Published."
-    },
     "unpublish": {
       "label": "Back to draft",
       "title": "Unpublish this?",
@@ -3171,7 +3247,6 @@
         "branch": "Branch",
         "status": "Status",
         "score": "Score",
-        "percentage": "Percentage",
         "timeTaken": "Time taken",
         "ended": "How it ended",
         "startedAt": "Started",
@@ -3287,6 +3362,7 @@
       "CANCELLED": "Withdrawn"
     },
     "request": {
+      "button": "Request a class",
       "title": "Request a new class",
       "description": "Everything you'd set for the class — the branch reviews it, sets the rooms and price, and can change anything before it becomes a real class.",
       "subject": "Subject",
@@ -4200,7 +4276,8 @@
       "name": "Student",
       "code": "Code",
       "status": "Attendance"
-    }
+    },
+    "detailsTitle": "Receipt details"
   },
   "Pickers": {
     "teacher": {
@@ -4218,18 +4295,33 @@
   },
   "Audit": {
     "title": "Audit trail",
-    "subtitle": "Every void, switch to absent, refund, settlement step and price change at this branch — and who checked in without paying.",
+    "subtitle": "Every void, switch to absent, refund, discount, settlement step and price change at this branch — and who checked in without paying.",
     "filtersLabel": "Show",
+    "trailFilters": {
+      "open": "Filters",
+      "title": "Filter the trail",
+      "done": "Done",
+      "reset": "Reset filters",
+      "person": "Who",
+      "anyone": "Anyone",
+      "from": "From",
+      "fromTime": "From time",
+      "to": "To",
+      "toTime": "To time",
+      "anyTime": "Any time"
+    },
     "filters": {
       "all": "Everything",
       "voids": "Voids",
       "absent": "Switched to absent",
       "refunds": "Refunds",
+      "discounts": "Discounts",
       "settlements": "Settlements",
       "pricing": "Price and cut changes",
       "unpaid": "Present, not paid"
     },
-    "trailDescription": "Newest first. The trail is kept in full — it is not limited by the visibility window.",
+    "trailDescription": "Newest first. Routine activity is kept for {routineDays} days; money, permission and security records for {keptYears} years. Not limited by the visibility window.",
+    "defaultWindow": "Showing the last {days} days. Pick a From date to look further back.",
     "unpaidDescription": "Students marked present or late who hold no payment, within this branch's visibility window.",
     "empty": "Nothing here",
     "emptyHint": "Nothing of this kind has happened at this branch.",
@@ -4269,7 +4361,11 @@
       "PERCENT": "Percent",
       "BRANCH": "Branch",
       "TEACHER": "Teacher",
-      "SPLIT": "Split"
+      "SPLIT": "Split",
+      "AMOUNT": "Amount",
+      "ANYONE": "Anyone",
+      "CLASS_WARN": "Class students (warn)",
+      "CLASS_ONLY": "Class students only"
     },
     "actions": {
       "payment": {
@@ -4337,7 +4433,9 @@
         "claim": {
           "approve": "Account claim approved",
           "reject": "Account claim declined"
-        }
+        },
+        "link": "Account linked",
+        "unlink": "Account unlinked"
       },
       "changeRequest": {
         "approve": "Teacher request approved",
@@ -4431,7 +4529,8 @@
         },
         "teacher": {
           "pay": "Workbook teacher paid"
-        }
+        },
+        "delete": "Workbook deleted"
       },
       "room": {
         "create": "Room added",
@@ -4460,7 +4559,9 @@
       "discountSnapshot": "Discount",
       "discountCenterPartSnapshot": "Branch's part",
       "discountTeacherPartSnapshot": "Teacher's part",
-      "capacity": "Capacity"
+      "capacity": "Capacity",
+      "discountSplitKind": "Split entered as",
+      "buyerRule": "Who can buy"
     },
     "unknownAction": "Other change",
     "diffSet": "{field}: {after}",
@@ -4512,15 +4613,15 @@
       "title": "Your details",
       "firstName": "First name",
       "lastName": "Last name",
-      "contactPhone": "Contact phone",
-      "contactPhoneHint": "Your own number, kept on your account. It does not change any branch's record.",
       "preferredLocale": "Preferred language",
       "preferredLocaleHint": "Where you land after signing in. The language switch at the top still changes this page.",
       "localeAr": "العربية",
       "localeEn": "English",
       "save": "Save details",
       "saving": "Saving…",
-      "saved": "Your details are saved."
+      "saved": "Your details are saved.",
+      "phone": "Mobile number",
+      "phoneHint": "Your account's number — the one you signed up with. No other account can use it. It does not change any branch's record."
     },
     "onFile": {
       "title": "How {branch} has you on file",
@@ -4576,7 +4677,8 @@
       "invalidNumber": "Enter a whole number in the allowed range.",
       "forbidden": "This setting is only for teachers.",
       "classesRunning": "Finish or leave the classes of your current grade first.",
-      "notRequired": "Your password doesn't need to be changed."
+      "notRequired": "Your password doesn't need to be changed.",
+      "phoneInUse": "This phone number is already in use. Use another number, or ask your branch."
     },
     "study": {
       "title": "Study details",
@@ -4911,7 +5013,8 @@
       "explore": "Explore",
       "signIn": "Sign in",
       "register": "Create account",
-      "dashboard": "Go to my dashboard"
+      "dashboard": "Go to my dashboard",
+      "about": "What is KayEdu?"
     },
     "sessions": {
       "title": "Attend one session",
@@ -4919,6 +5022,13 @@
       "approvalNote": "This class lets you request a single session online; the branch confirms it. You pay at the desk.",
       "see": "See upcoming sessions",
       "signIn": "Sign in to book a session"
+    },
+    "footer": {
+      "nav": "About KayEdu",
+      "tagline": "KayEdu — the platform for education centres, in Arabic and English.",
+      "about": "What is KayEdu?",
+      "explore": "Explore classes",
+      "register": "Create an account"
     }
   },
   "CatalogPicker": {
@@ -5192,7 +5302,9 @@
       "SUBSCRIPTION_OVERDUE": "Your KayEdu subscription for {organization} is overdue — it was due on {date}. Contact KayEdu to pay.",
       "PREMIUM_ENDING_SOON": "Premium ends on {date}. Contact KayEdu to renew.",
       "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew.",
-      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}"
+      "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}",
+      "ACCOUNT_LINKED": "Your account is linked to {branch}'s record.",
+      "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}."
     }
   },
   "StudentAssessments": {
@@ -5214,7 +5326,6 @@
     },
     "dueOn": "Due {date}",
     "windowLine": "{start} – {end}",
-    "scoreLine": "{score} / {max} ({percent}%)",
     "windowLabel": "Open",
     "deadlineLabel": "Deadline",
     "durationLabel": "Time limit",
@@ -5571,15 +5682,131 @@
     "legend": "Class requests and session bookings: made · cancelled by them · rejected by a branch. Teacher requests: new class or session requests filed. Recent attempts: what the rate limiter counts for this account in its current window.",
     "caps": {
       "title": "Self-service limits",
-      "description": "The limits every account already has, for reference.",
+      "description": "The limits in force now, read-only. Change them on Limits.",
+      "change": "Change limits",
+      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
+    }
+  },
+  "AdminLimits": {
+    "title": "Limits",
+    "subtitle": "Every rate limit and cap in KayEdu. A change is in force from the next request, everywhere; Reset to default removes it. Each change is recorded in the audit log.",
+    "columns": {
+      "limit": "Limit",
+      "value": "In force",
+      "default": "Default",
+      "range": "Allowed",
+      "actions": "Actions"
+    },
+    "changed": "Changed",
+    "floor": "Security floor",
+    "range": "{min}–{max}",
+    "defaultIs": "default {value}",
+    "updatedAt": "Changed {when}",
+    "counts": {
+      "rate": "Counted {per}, every {window}",
+      "cap": "Held at once, per account"
+    },
+    "per": {
+      "account": "per account",
+      "ip": "per network (IP address)",
+      "email": "per email address",
+      "branch": "per branch"
+    },
+    "window": {
+      "minutes": "{count, plural, one {minute} other {# minutes}}",
+      "hours": "{count, plural, one {hour} other {# hours}}",
+      "days": "{count, plural, one {day} other {# days}}"
+    },
+    "groups": {
+      "signIn": {
+        "title": "Sign-in and sign-up",
+        "description": "Per email and per network, before Supabase is asked. A security floor: they can be raised, never switched off."
+      },
+      "identity": {
+        "title": "Contact lookups",
+        "description": "Every path that can show who owns a phone or an email — per staff member and per branch. A security floor."
+      },
+      "account": {
+        "title": "Account settings",
+        "description": "Changes that check the current password (password, email). A security floor."
+      },
+      "codes": {
+        "title": "One-time codes",
+        "description": "Parent, assistant and workspace share codes — every try counts, right or wrong. A security floor."
+      },
+      "selfService": {
+        "title": "Student self-service",
+        "description": "Reserving, enrolling and booking from the student portal, across every branch. Staff are not limited by these."
+      },
+      "teachHere": {
+        "title": "Teacher requests",
+        "description": "\"Request to teach here\" — a new class or a session at a branch."
+      },
+      "workspaces": {
+        "title": "Premium teachers' workspaces",
+        "description": "Adding and inviting students, share codes, and how many workspaces a teacher keeps active."
+      },
+      "assessments": {
+        "title": "Exams and homework",
+        "description": "Starting an attempt and saving answers, per student."
+      }
+    },
+    "items": {
+      "signInPerEmail": "Sign-in attempts per email",
+      "signInPerIp": "Sign-in attempts per network",
+      "signUpPerEmail": "Sign-ups per email",
+      "signUpPerIp": "Sign-ups per network",
+      "resendPerEmail": "Confirmation emails resent per email",
+      "resendPerIp": "Confirmation emails resent per network",
+      "identityLookupPerUser": "Contact lookups per staff member",
+      "identityLookupPerCenter": "Contact lookups per branch",
+      "accountVerifyPerUser": "Current-password checks per account",
+      "accountVerifyPerIp": "Current-password checks per network",
+      "familyJoinPerUser": "Parent code tries per account",
+      "familyJoinPerIp": "Parent code tries per network",
+      "assistantJoinPerUser": "Assistant code tries per account",
+      "assistantJoinPerIp": "Assistant code tries per network",
+      "workspaceJoinPerUser": "Workspace share code tries per account",
+      "workspaceJoinPerIp": "Workspace share code tries per network",
       "openReservations": "Open class requests per account",
       "activeEnrollments": "Active enrolments when joining instantly",
       "openBookings": "Open session bookings per account",
-      "selfServicePerUser": "Self-service actions per account, per hour",
-      "selfServicePerIp": "Self-service actions per network, per hour",
-      "teachRequestPerUser": "Teacher requests per account, per day",
-      "teachRequestPerIp": "Teacher requests per network, per day",
-      "noIp": "Accounts sharing a network can't be listed: the rate limiter counts a network and an account separately and never records which accounts used which network."
+      "selfServicePerUser": "Self-service actions per account",
+      "selfServicePerIp": "Self-service actions per network",
+      "teachRequestPerUser": "Teacher requests per account",
+      "teachRequestPerIp": "Teacher requests per network",
+      "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
+      "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
+      "workspaceShareCodePerUser": "Workspace share codes made per teacher",
+      "workspaceActive": "Active workspaces per teacher",
+      "assessmentWritePerUser": "Exam and homework saves per student"
+    },
+    "edit": {
+      "open": "Edit",
+      "openFor": "Edit {label}",
+      "title": "Edit: {label}",
+      "description": "A whole number inside the allowed range.",
+      "descriptionFloor": "A whole number inside the allowed range. This limit protects sign-in or a lookup: its maximum keeps it on.",
+      "value": "Value",
+      "hint": "Allowed {min}–{max}. Default {default}.",
+      "save": "Save",
+      "saved": "Limit saved — in force from the next request.",
+      "unchanged": "Nothing changed."
+    },
+    "reset": {
+      "open": "Reset to default",
+      "openFor": "Reset {label} to default",
+      "title": "Reset to default: {label}",
+      "description": "From {value} back to {default}, from the next request.",
+      "confirm": "Reset",
+      "done": "Back to the default."
+    },
+    "errors": {
+      "required": "Enter a number.",
+      "outOfRange": "Enter a whole number from {min} to {max}.",
+      "unknownLimit": "This limit no longer exists. Reload the page.",
+      "forbidden": "Only a platform administrator can change limits.",
+      "failed": "Couldn't save the limit. Try again."
     }
   },
   "Assistants": {
@@ -5783,6 +6010,7 @@
         "sessionsHint": "The teacher's sessions of this class, as far back as the branch allows.",
         "noSessions": "No sessions in this period.",
         "addHomework": "Add homework",
+        "addSessionExam": "Add exam for this session",
         "schedule": "Weekly schedule",
         "period": "Period",
         "rosterTitle": "Students",
@@ -5879,7 +6107,9 @@
       "classes": "Classes",
       "sessions": "Sessions",
       "settings": "Settings",
-      "students": "Students"
+      "students": "Students",
+      "workbooks": "Workbooks",
+      "codes": "Codes"
     },
     "classes": {
       "title": "Classes",
@@ -6042,6 +6272,14 @@
       "notStarted": "This session hasn't started yet, so it can't be ended.",
       "required": "This field is required.",
       "tooLong": "This value is too long."
+    },
+    "workbooks": {
+      "title": "Workbooks and codes",
+      "description": "Your products this session offers: its class's own and the ones attached to it. Sell one here, or tick it on Record payment.",
+      "salesTitle": "Sold at this session",
+      "saleLine": "{buyer} · {count, plural, one {# copy} other {# copies}}",
+      "walkIn": "Walk-in",
+      "voided": "Voided"
     }
   },
   "WorkspaceStudents": {
@@ -6388,7 +6626,7 @@
       "bearerHint": {
         "BRANCH": "Taken off the branch's share. The teacher's share stays as it is.",
         "TEACHER": "Taken off the teacher's share. The branch's share stays as it is.",
-        "SPLIT": "Type the branch's part. The teacher bears the rest."
+        "SPLIT": "Enter the branch's part — a percent of the discount or an amount. The teacher bears the rest."
       },
       "branchPart": "Branch's part (EGP)",
       "branchPartHint": "The teacher bears the rest of the discount.",
@@ -6407,12 +6645,20 @@
       "cancel": "Cancel",
       "apply": "Apply discount",
       "save": "Save discount",
-      "remove": "Remove discount"
+      "remove": "Remove discount",
+      "splitAs": "Branch's part as",
+      "splitPercent": "Percent",
+      "splitAmount": "Amount",
+      "branchPercent": "Branch's share of the discount (%)",
+      "branchPercentHint": "0–100. The teacher bears the rest of the discount.",
+      "partWithPercent": "{amount} · {percent}"
     },
     "toast": {
       "set": "Session discount saved. New payments here start with it.",
       "cleared": "Session discount removed. Payments already recorded keep theirs."
-    }
+    },
+    "bearerSplitPercent": "split, the branch bears {percent} of it",
+    "bearerSplitAmount": "split, the branch bears {amount}"
   },
   "Workbooks": {
     "title": "Workbooks",
@@ -6453,7 +6699,9 @@
       "received": "{received} received · {out} returned or adjusted",
       "branchShare": "Branch share",
       "teacherShare": "Teacher share",
-      "paid": "{amount} paid to the teacher"
+      "paid": "{amount} paid to the teacher",
+      "yours": "Yours",
+      "yoursHint": "Every sale is yours: no cut, nothing to settle."
     },
     "columns": {
       "title": "Workbook",
@@ -6471,7 +6719,8 @@
       "price": "Price per copy",
       "cut": "Branch cut",
       "status": "Status",
-      "created": "Added"
+      "created": "Added",
+      "buyerRule": "Who can buy"
     },
     "stock": {
       "title": "Stock",
@@ -6482,7 +6731,8 @@
         "RECEIVED": "Received",
         "RETURNED": "Returned",
         "ADJUSTMENT": "Adjusted"
-      }
+      },
+      "atPrice": "at {price} a copy"
     },
     "stockDialog": {
       "button": {
@@ -6509,7 +6759,11 @@
       "quantity": "Copies",
       "reason": "Reason",
       "reasonHint": "Lost, damaged… It stays on the record.",
-      "note": "Note"
+      "note": "Note",
+      "priceLegend": "Price from now on",
+      "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs.",
+      "reactivates": "This workbook is inactive. Receiving copies makes it active again.",
+      "priceHintWorkspace": "A new price applies to every later sale. Recorded sales keep theirs."
     },
     "sell": {
       "button": "Sell",
@@ -6539,7 +6793,12 @@
       "done": "Done",
       "titleSession": "Sell a workbook",
       "workbook": "Workbook",
-      "workbookOption": "{title} · {price}"
+      "workbookOption": "{title} · {price}",
+      "thisWorkbooksClass": "this workbook's class",
+      "classOnlyHint": "Only students of {class} can buy it.",
+      "notClassStudent": "Not a student of {class}.",
+      "notForThisBuyer": "Not a student of {class}: this workbook is for its students only.",
+      "sellAnyway": "Sell anyway"
     },
     "sales": {
       "title": "Sales",
@@ -6584,7 +6843,9 @@
       "kindPayoutHint": "For copies sold, up to what is owed.",
       "kindAdvanceHint": "Paid before copies sell. Nothing recovers it automatically.",
       "amount": "Amount (EGP)",
-      "note": "Note"
+      "note": "Note",
+      "buttonOwed": "Pay the teacher what's owed",
+      "buttonAdvance": "Pay an advance"
     },
     "position": {
       "owed": "Owed {amount}",
@@ -6600,7 +6861,7 @@
     "form": {
       "addTitle": "New workbook",
       "editTitle": "Edit workbook",
-      "addDescription": "A teacher's workbook the branch will keep and sell. Receive the copies after adding it.",
+      "addDescription": "A teacher's workbook the branch will keep and sell. Enter the copies received now, or receive them later.",
       "editDescription": "A new price or cut applies to later sales only. Every recorded sale keeps its own.",
       "cancel": "Cancel",
       "save": "Save",
@@ -6622,7 +6883,22 @@
       "cutTypeFixed": "Fixed per copy",
       "cutTypeHint": "The same rule as a class's cut, applied to each copy.",
       "active": "Active",
-      "activeHint": "An inactive workbook takes no new copies or sales."
+      "activeHint": "An inactive workbook takes no sales. It goes inactive on its own when its last copy leaves, and receiving copies makes it active again.",
+      "initialCopies": "Copies received now",
+      "initialCopiesHint": "Leave it empty to receive copies later.",
+      "buyerRule": "Who can buy",
+      "buyerRules": {
+        "ANYONE": "Anyone",
+        "CLASS_WARN": "This class's students",
+        "CLASS_ONLY": "This class's students only"
+      },
+      "buyerRuleHints": {
+        "ANYONE": "Any student of the branch, or a walk-in.",
+        "CLASS_WARN": "Students of the class (or of a session it's attached to). Selling to anyone else shows a warning and needs a tick.",
+        "CLASS_ONLY": "Students of the class (or of a session it's attached to) only. No walk-ins."
+      },
+      "buyerRuleNeedsClass": "Pick a class to limit who can buy.",
+      "priceHintWorkspace": "What a buyer pays for one copy. You keep all of it."
     },
     "toasts": {
       "created": "Workbook added",
@@ -6634,7 +6910,8 @@
       },
       "sold": "Sale recorded",
       "voided": "Sale voided",
-      "paid": "Payment recorded"
+      "paid": "Payment recorded",
+      "deleted": "Workbook deleted"
     },
     "receipt": {
       "title": "Workbook receipt",
@@ -6682,7 +6959,7 @@
       "invalidQuantity": "Enter a whole number of copies, at least 1.",
       "reasonRequired": "Say why copies are adjusted (lost, damaged…).",
       "notEnoughStock": "Only {onHand} on hand.",
-      "inactive": "This workbook is inactive. Make it active to receive or sell copies.",
+      "inactive": "This workbook is inactive. Receive copies, or make it active, to sell it.",
       "invalidMethod": "Choose an active payment method.",
       "methodRequired": "Choose a payment method.",
       "studentNotFound": "That student isn't at this branch.",
@@ -6693,7 +6970,6 @@
       "alreadyVoided": "This sale was already voided.",
       "payoutExceedsOwed": "A payout can be at most what is owed ({owed}). Record the rest as an advance.",
       "nothingOwed": "Nothing is owed right now. Record an advance instead.",
-      "workspaceNotAllowed": "Workspaces don't keep workbooks.",
       "failed": "Something went wrong. Try again.",
       "notOffered": "This session doesn't offer that workbook.",
       "sessionNotToday": "Workbooks are sold at a session on its own day.",
@@ -6703,7 +6979,25 @@
       "alreadyOffered": "This session already offers that workbook.",
       "notAttached": "That workbook isn't attached to this session.",
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
-      "supportReadOnlyMoney": "Money is read-only in support mode."
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "notForThisBuyer": "This workbook is for its class's students only.",
+      "notClassStudent": "This buyer isn't one of the class's students. Tick “Sell anyway” to sell to them.",
+      "buyerRuleNeedsClass": "Limiting who can buy needs a class (or a session it's attached to). Set Who can buy to Anyone first.",
+      "invalidBuyerRule": "Choose who can buy.",
+      "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
+      "notSettled": "Settle with the teacher first: their position must be exactly zero.",
+      "workbookDeleted": "This workbook was deleted: its sales stay as they are.",
+      "codesRequired": "This product sells codes: add, return or write off codes from its page.",
+      "tooManyCodes": "At most 1,000 codes at a time ({count} given).",
+      "invalidCode": "A code must be 1 to 100 characters on one line, and each only once.",
+      "existingCodes": "Already on this product: line {lines}{more}. Remove those lines and add again.",
+      "codesUnavailable": "Some ticked codes are no longer in stock. Refresh the page and tick again.",
+      "notCodes": "That's a workbook, not a codes product.",
+      "badCodeLines": "Some lines can't be added.",
+      "workspaceCutFixed": "A workspace product takes no cut: you keep the whole price.",
+      "workspaceNotSettled": "Nothing to pay in a workspace: every sale is already yours.",
+      "premiumRequired": "Renew premium to make changes in this workspace.",
+      "workspaceArchived": "This workspace is archived. Restore it to make changes."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -6719,7 +7013,14 @@
       "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
       "badge": "Workbook",
       "badgeLabel": "Bought here: {titles}",
-      "rosterLine": "{title} × {quantity} · {amount}"
+      "rosterLine": "{title} × {quantity} · {amount}",
+      "onlyClass": "Only for students of {class}",
+      "notClassStudent": "Not a student of {class}.",
+      "sellAnyway": "Sell anyway",
+      "thisWorkbooksClass": "this workbook's class",
+      "boughtCode": "Bought code: {title} ({price})",
+      "codesOnHand": "{onHand} codes left",
+      "codes": "Codes"
     },
     "sessionCard": {
       "sell": "Sell workbook",
@@ -6736,8 +7037,227 @@
       "attachHint": "For a one-time or revision session. The class's own workbooks are offered already.",
       "attached": "Workbook attached to this session.",
       "detached": "Workbook removed from this session.",
-      "remove": "Remove"
-    }
+      "remove": "Remove",
+      "outOfStock": "Out of stock",
+      "rule": {
+        "CLASS_WARN": "Class students",
+        "CLASS_ONLY": "Class only"
+      },
+      "metaCodes": "{price} a code · {onHand} in stock",
+      "codes": "Codes",
+      "attachCodesOption": "{title} · Codes"
+    },
+    "outOfStock": "Out of stock",
+    "buyerRule": {
+      "ANYONE": "Anyone",
+      "CLASS_WARN": "Students of {class} (others with a warning)",
+      "CLASS_ONLY": "Students of {class} only"
+    },
+    "buyerRuleShort": {
+      "CLASS_WARN": "Class students",
+      "CLASS_ONLY": "Class only"
+    },
+    "settlement": {
+      "title": "Settlement",
+      "description": "Where the branch stands with the teacher for this workbook: what their copies earned, what they were paid, and what is owed now.",
+      "workspaceDescription": "In your workspace you sell your own copies, so there is nobody to settle with.",
+      "workspaceSummary": "You earned {earned}, all yours."
+    },
+    "delete": {
+      "offer": "Nothing on hand and the teacher is settled: this workbook can be deleted.",
+      "button": "Delete workbook",
+      "title": "Delete “{title}”?",
+      "description": "It leaves the workbook list and every picker. This can't be undone here.",
+      "keeps": "Its sales, stock and teacher payments stay on record, and Analytics keeps counting them.",
+      "leaves": "Its sales can no longer be voided.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    },
+    "subtitleWorkspace": "Your own workbooks: stock, sales at your price, and every piastre is yours."
+  },
+  "Codes": {
+    "title": "Codes",
+    "subtitle": "Access codes for teachers' online sessions: one code per copy, sold at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
+    "add": "New codes product",
+    "back": "Codes",
+    "empty": "No codes products yet",
+    "emptyHint": "When a manager adds a teacher's codes, they show here.",
+    "emptyHintManage": "Add a teacher's codes product, then add the codes they hand over.",
+    "emptyFiltered": "No codes products match these filters",
+    "stats": {
+      "onHand": "Codes in stock",
+      "copiesSold": "{count, plural, one {# code sold} other {# codes sold}}",
+      "received": "{received} added · {out} returned or written off"
+    },
+    "columns": {
+      "title": "Codes product",
+      "onHand": "In stock"
+    },
+    "details": {
+      "price": "Price per code"
+    },
+    "stock": {
+      "title": "Codes in and out",
+      "description": "Codes the teacher handed over, returned to them, or written off. Sold codes come off on their own.",
+      "empty": "No codes added yet",
+      "emptyHint": "Add the codes the teacher hands over.",
+      "kind": {
+        "RECEIVED": "Added",
+        "RETURNED": "Returned",
+        "ADJUSTMENT": "Written off"
+      },
+      "atPrice": "at {price} a code",
+      "usedOnVoid": "Written off: already used"
+    },
+    "sell": {
+      "noStock": "No codes in stock.",
+      "description": "{price} a code · {onHand} in stock. Paid in full now.",
+      "quantity": "Codes",
+      "doneBody": "“{title}” is sold. Give the buyer their code, or print the receipt."
+    },
+    "sales": {
+      "description": "Every sale freezes its price and both shares. A void puts its codes back in stock, or writes them off if they were already used.",
+      "emptyHint": "Sell a code from the button at the top.",
+      "line": "{count, plural, one {# code} other {# codes}} × {price}"
+    },
+    "void": {
+      "description": "The sale stays on the list, struck through, and leaves every total. Its codes go back in stock unless they were already used.",
+      "used": "This code was already used",
+      "usedOn": "It's written off, never sold again. Stock stays as it is.",
+      "usedOff": "Leave it unticked to put the code back in stock for the next buyer."
+    },
+    "pay": {
+      "descriptionOwed": "{owed} is owed for codes sold.",
+      "kindPayoutHint": "For codes sold, up to what is owed.",
+      "kindAdvanceHint": "Paid before codes sell. Nothing recovers it automatically."
+    },
+    "form": {
+      "addTitle": "New codes product",
+      "editTitle": "Edit codes product",
+      "addDescription": "Access codes for a teacher's online sessions, one code per copy. Add the codes on its page once it's saved.",
+      "create": "Add codes product",
+      "price": "Price per code (EGP)",
+      "priceHint": "What a buyer pays for one code.",
+      "cutFixed": "Branch cut per code (EGP)",
+      "cutPercentHint": "Of each code's price, rounded to the piastre.",
+      "cutFixedHint": "Taken from each code, never more than the price.",
+      "cutTypeFixed": "Fixed per code",
+      "cutTypeHint": "The same rule as a class's cut, applied to each code.",
+      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last code leaves, and adding codes makes it active again.",
+      "priceHintWorkspace": "What a buyer pays for one code. You keep all of it."
+    },
+    "toasts": {
+      "created": "Codes product added",
+      "saved": "Codes product saved",
+      "added": "{count, plural, one {# code added} other {# codes added}}",
+      "returned": "{count, plural, one {# code returned} other {# codes returned}}",
+      "writtenOff": "{count, plural, one {# code written off} other {# codes written off}}",
+      "voided": "Sale voided. Its codes are back in stock.",
+      "voidedUsed": "Sale voided. Its codes were written off as used.",
+      "deleted": "Codes product deleted"
+    },
+    "receipt": {
+      "title": "Code receipt",
+      "back": "Codes product",
+      "workbook": "Codes product",
+      "quantity": "Codes",
+      "unitPrice": "Price per code",
+      "codes": "Codes",
+      "codesHidden": "Shown in full to staff who sell codes."
+    },
+    "teacher": {
+      "title": "Codes",
+      "subtitle": "Your codes products at each branch: codes in stock and sold, what you earned, what the branch paid you, and what is owed. The codes themselves stay with the branch.",
+      "empty": "No codes products",
+      "emptyHint": "When a branch adds codes for your online sessions, they show here.",
+      "price": "{price} a code",
+      "onHand": "In stock",
+      "sold": "Sold",
+      "badge": "Codes"
+    },
+    "errors": {
+      "notFound": "That codes product or sale could not be found at this branch.",
+      "notEnoughStock": "Only {onHand} codes in stock.",
+      "inactive": "This codes product is inactive. Add codes, or make it active, to sell it.",
+      "copiesOnHand": "Only a product with no codes in stock can be deleted ({onHand} in stock). Return them to the teacher first.",
+      "lineSeparator": ", ",
+      "linesMore": " and {count, plural, one {# more} other {# more}}",
+      "badLines": {
+        "lead": "Fix these lines and add again.",
+        "blank": "Blank: line {lines}{more}.",
+        "duplicate": "Repeated: line {lines}{more}.",
+        "tooLong": "Over 100 characters: line {lines}{more}."
+      }
+    },
+    "delete": {
+      "offer": "No codes in stock and the teacher is settled: this product can be deleted.",
+      "button": "Delete codes product",
+      "keeps": "Its sales, codes and teacher payments stay on record, and Analytics keeps counting them."
+    },
+    "addDialog": {
+      "button": "Add codes",
+      "title": "Add codes",
+      "description": "One code per line. {onHand} in stock now.",
+      "codes": "Codes",
+      "hint": "Paste them one per line, or upload a .txt or .csv file with one per line. Up to {max} at a time.",
+      "upload": "Upload a file",
+      "fileRead": "Read from {file}. Check them below.",
+      "fileTooLarge": "That file is too large. Use one with up to 1,000 codes.",
+      "count": "{count, plural, one {# code} other {# codes}} to add",
+      "confirm": "Add codes",
+      "confirmCount": "Add {count, plural, one {# code} other {# codes}}",
+      "reactivates": "This product is inactive. Adding codes makes it active again.",
+      "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs."
+    },
+    "inStock": {
+      "title": "Codes in stock",
+      "description": "Sold oldest first. Codes stay hidden except to managers, who can show one. {sold} on sales · {out} returned or written off.",
+      "empty": "No codes in stock.",
+      "selectAll": "Select all shown",
+      "pick": "Select code {code}",
+      "show": "Show",
+      "hide": "Hide",
+      "voidedBack": "Back from a void",
+      "shownOf": "Showing the oldest {shown} of {total}."
+    },
+    "remove": {
+      "button": {
+        "RETURNED": "Return to teacher ({countLabel})",
+        "ADJUSTMENT": "Write off ({countLabel})"
+      },
+      "title": {
+        "RETURNED": "Return {count, plural, one {# code} other {# codes}} to the teacher?",
+        "ADJUSTMENT": "Write off {count, plural, one {# code} other {# codes}}?"
+      },
+      "description": {
+        "RETURNED": "They leave the stock for good and go back to the teacher.",
+        "ADJUSTMENT": "Codes that don't work, say. They leave the stock for good, with your reason."
+      },
+      "confirm": {
+        "RETURNED": "Return",
+        "ADJUSTMENT": "Write off"
+      },
+      "cancel": "Cancel",
+      "note": "Note",
+      "reason": "Reason",
+      "reasonHint": "Doesn't work, expired… It stays on the record."
+    },
+    "sold": {
+      "title": "{count, plural, one {Code} other {Codes}}",
+      "titleFor": "Codes: {title}",
+      "copy": "Copy code",
+      "copyAll": "Copy all",
+      "copied": "Copied",
+      "dialogTitle": "Codes sold",
+      "dialogHint": "Give the buyer their code. The sale's receipt keeps it.",
+      "done": "Done"
+    },
+    "saleCodes": {
+      "hidden": "Shown in full to staff who sell codes.",
+      "writtenOff": "Written off as used:",
+      "returned": "Its codes went back in stock."
+    },
+    "subtitleWorkspace": "Your own access codes for your online sessions, one code per copy, sold at your price. Every piastre is yours."
   },
   "Revisions": {
     "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",
@@ -6891,7 +7411,12 @@
       "action": "Action",
       "actionPlaceholder": "e.g. platform.support",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "category": "Category",
+      "anyCategory": "Any category",
+      "fromTime": "From time",
+      "toTime": "To time",
+      "anyTime": "Any time"
     }
   },
   "AdminBilling": {
@@ -7110,6 +7635,353 @@
       "notLater": "Premium already runs past this period. Reload and try again.",
       "dateInPast": "Choose today or a later date.",
       "dateTooFar": "Premium can be paid at most 400 days ahead — choose fewer months."
+    }
+  },
+  "PersonName": {
+    "firstName": "First name",
+    "lastName": "Last name",
+    "en": {
+      "legend": "Name in English",
+      "parentLegend": "Parent's name in English",
+      "firstPlaceholder": "e.g. Ahmed",
+      "lastPlaceholder": "e.g. Hassan"
+    },
+    "ar": {
+      "legend": "Name in Arabic",
+      "parentLegend": "Parent's name in Arabic",
+      "firstPlaceholder": "مثال: أحمد",
+      "lastPlaceholder": "مثال: حسن"
+    },
+    "parentHint": "Optional. Once any part is typed, the English and the Arabic name are both needed.",
+    "errors": {
+      "required": "Required.",
+      "nameRequired": "Required.",
+      "tooLong": "Too long — 60 characters at most.",
+      "nameLatinOnly": "Use English letters only (spaces, hyphens and apostrophes are fine).",
+      "nameArabicOnly": "Use Arabic letters only (spaces are fine).",
+      "parentNameBoth": "Type the parent's name in English and in Arabic, or leave all four empty.",
+      "invalid": "Check this field."
+    }
+  },
+  "AccountLink": {
+    "label": "Linked account",
+    "notLinked": "Not linked yet",
+    "noContact": "Linked (no email or phone on the account)",
+    "unlink": "Unlink",
+    "unlinkTitle": "Unlink this account?",
+    "unlinkBody": "The login keeps working as a new, empty account. This record and all its history stay here, not linked to anyone.",
+    "unlinked": "Account unlinked.",
+    "link": "Link to an account",
+    "linkTitle": "Link to an account",
+    "linkBody": "Type the exact mobile number or email of the account this person signed up with. Only an account that isn't anyone's yet can be linked.",
+    "accountField": "Mobile number or email",
+    "accountHint": "The account's own number or email, exactly.",
+    "find": "Find account",
+    "found": "An account with <contact></contact> was found.",
+    "foundNext": "Linking it gives that login this record, with its classes, attendance and payments. The account's own empty record is removed.",
+    "linkConfirm": "Link",
+    "linked": "Account linked.",
+    "errors": {
+      "required": "Enter a mobile number or an email.",
+      "tooLong": "This is too long.",
+      "invalidAccount": "Enter an Egyptian mobile number or an email address.",
+      "accountNotFound": "No account has this mobile number or email.",
+      "accountInUse": "This account already belongs to someone, so it can't be linked here.",
+      "sameAccount": "This is already this person's account.",
+      "alreadyLinked": "This person is already linked to an account.",
+      "notLinked": "This person isn't linked to an account.",
+      "usedElsewhere": "This account is also used outside this branch's record, so it can't be unlinked here. Contact KayEdu.",
+      "notFound": "This record no longer exists.",
+      "forbidden": "You are not allowed to do this.",
+      "pickBranch": "Pick a branch first.",
+      "rateLimited": "Too many lookups — wait a minute, then try again."
+    }
+  },
+  "Landing": {
+    "meta": {
+      "title": "KayEdu — run your education centre from one screen",
+      "description": "KayEdu runs an education centre's desk, payments, teacher settlements and timetable, with portals for teachers, students and parents. In Arabic and English, on any phone.",
+      "imageAlt": "KayEdu"
+    },
+    "hero": {
+      "eyebrow": "For education centres in Egypt — and their teachers, students and parents",
+      "title": "Your whole centre, on one screen.",
+      "lead": "KayEdu runs the desk, the money, the teachers and the timetable of every branch — and gives each teacher, student and parent a portal of their own. In Arabic or English, on any phone.",
+      "register": "Create an account",
+      "explore": "Explore classes",
+      "audiencesLabel": "Who it is for",
+      "audiences": {
+        "centres": "Centres",
+        "teachers": "Teachers",
+        "students": "Students",
+        "parents": "Parents"
+      }
+    },
+    "subjects": {
+      "physics": "Physics",
+      "chemistry": "Chemistry",
+      "math": "Mathematics",
+      "biology": "Biology"
+    },
+    "grade": "Grade 3 secondary",
+    "status": {
+      "live": "Live",
+      "upcoming": "Upcoming",
+      "present": "Present",
+      "late": "Late",
+      "absent": "Absent",
+      "paid": "Paid"
+    },
+    "desk": {
+      "label": "Illustration: the reception desk on a session day",
+      "title": "Reception · Today",
+      "scan": "Scan a card or type a student code",
+      "checkedIn": "Checked in",
+      "paidAmount": "Paid {amount}"
+    },
+    "centres": {
+      "kicker": "For centres",
+      "title": "Run every branch the same careful way",
+      "lead": "From the first scan at the desk to the teacher's payout, every step is recorded — and the money is frozen the moment it is taken.",
+      "features": {
+        "desk": {
+          "title": "The desk and check-in",
+          "body": "Scan a student's card, see their session, take the payment and mark them present — in seconds."
+        },
+        "money": {
+          "title": "Money frozen at payment",
+          "body": "Each payment keeps the price and both shares it was taken at. A mistake is voided or refunded, never edited."
+        },
+        "settlements": {
+          "title": "Teacher settlements",
+          "body": "Pay a teacher for a session in one step, from the shares already recorded, and print the slip."
+        },
+        "discounts": {
+          "title": "Discounts",
+          "body": "Take an amount off one payment and choose who bears it — the branch, the teacher or both."
+        },
+        "workbooks": {
+          "title": "Workbooks and codes",
+          "body": "Sell a teacher's workbooks and online-session codes at the desk, with stock and each side's cut."
+        },
+        "analytics": {
+          "title": "Analytics",
+          "body": "Revenue, attendance and each teacher's numbers — per branch, or all branches together."
+        },
+        "branches": {
+          "title": "Branches",
+          "body": "Each branch has its own classes, rooms and staff; the owner sees every one of them."
+        },
+        "roles": {
+          "title": "Staff roles and permissions",
+          "body": "Owner, manager, receptionist, accountant — each sees and does only what the owner allows."
+        },
+        "scheduling": {
+          "title": "Holidays and scheduling",
+          "body": "Weekly class times, extra sessions and holidays, with a warning before two sessions clash."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a payment with its frozen shares",
+        "title": "Payment recorded",
+        "price": "Session price",
+        "discount": "Discount · the branch bears it",
+        "paid": "Paid",
+        "branchShare": "Branch share",
+        "teacherShare": "Teacher share",
+        "frozen": "Frozen at payment",
+        "settle": "Teacher paid for this session"
+      }
+    },
+    "teachers": {
+      "kicker": "For teachers",
+      "title": "Every branch you teach at, in one portal",
+      "lead": "One account for all your centres — your sessions, your students and what you have earned, wherever you teach.",
+      "features": {
+        "portal": {
+          "title": "All your branches",
+          "body": "Your timetable, classes and rosters at every centre you teach at, in one place."
+        },
+        "requests": {
+          "title": "Requests",
+          "body": "Ask a branch to open a class or add a session, and follow its answer."
+        },
+        "assessments": {
+          "title": "Exams and homework",
+          "body": "Multiple-choice exams and homework, marked for you, with results shown when you choose."
+        },
+        "earnings": {
+          "title": "Earnings",
+          "body": "What each session paid you, per branch — from the same frozen shares the branch records."
+        }
+      },
+      "premium": {
+        "badge": "Premium",
+        "title": "Teach on your own, too",
+        "privateClasses": {
+          "title": "Private classes",
+          "body": "Your own workspace for classes outside any centre — students, sessions and payments, all yours."
+        },
+        "assistants": {
+          "title": "Assistants",
+          "body": "Invite assistants to take attendance or prepare exams for you, with only the rights you switch on."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a teacher's day across two branches",
+        "title": "My sessions · Today",
+        "branchA": "Maadi branch",
+        "branchB": "Heliopolis branch",
+        "earned": "Earned this month",
+        "sessions": "{count} sessions"
+      }
+    },
+    "students": {
+      "kicker": "For students",
+      "title": "Find a class, keep your seat, keep up",
+      "lead": "Browse every listed branch, join a class or a single session, and have your timetable, exams and results in one place.",
+      "features": {
+        "discover": {
+          "title": "Discover",
+          "body": "Search classes by subject, grade, day and branch — with the price and whether seats are left."
+        },
+        "booking": {
+          "title": "One session, or the whole class",
+          "body": "Book a single session, or enrol in a class and keep your seat every week."
+        },
+        "revisions": {
+          "title": "Revisions",
+          "body": "Book a seat at a teacher's revision before the exam."
+        },
+        "myClasses": {
+          "title": "My classes",
+          "body": "Your classes, upcoming sessions, attendance and payments, in one list."
+        },
+        "exams": {
+          "title": "Exams and homework",
+          "body": "Take them online before the deadline, and see your score."
+        },
+        "calendar": {
+          "title": "Calendar",
+          "body": "Every session and deadline on one month view."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a class card on Discover",
+        "days": "Sun & Wed",
+        "perSession": "per session",
+        "seats": "Few seats left",
+        "enrol": "Enrol",
+        "book": "Book one session"
+      }
+    },
+    "parents": {
+      "kicker": "For parents",
+      "title": "Know where your child should be, and whether they were",
+      "lead": "Your child gives you a one-time code. Enter it once, and their timetable and attendance are in your own account.",
+      "features": {
+        "code": {
+          "title": "One code links a child",
+          "body": "A code from your child or their branch, used once. A phone number alone links no one."
+        },
+        "schedule": {
+          "title": "Their timetable",
+          "body": "Every class and session, as a list and on a calendar."
+        },
+        "attendance": {
+          "title": "Their attendance",
+          "body": "Present, late or absent — session by session."
+        },
+        "children": {
+          "title": "Several children, one account",
+          "body": "Switch between your children, even at different centres."
+        }
+      },
+      "mock": {
+        "label": "Illustration: a child's week in the parent portal",
+        "title": "This week",
+        "linked": "Linked with a code",
+        "sat": "Sat",
+        "sun": "Sun",
+        "mon": "Mon",
+        "wed": "Wed"
+      }
+    },
+    "pillars": {
+      "title": "Built for how centres in Egypt work",
+      "bilingual": {
+        "title": "Arabic and English",
+        "body": "Every screen in both languages, right to left or left to right. Each person picks their own."
+      },
+      "phone": {
+        "title": "Phone-first",
+        "body": "Every screen works on the phone in your pocket as well as on the desk computer."
+      },
+      "private": {
+        "title": "Private by design",
+        "body": "Nothing about a student is public. Explore shows branches, classes, prices and seat status — never a name, a phone or an email."
+      }
+    },
+    "how": {
+      "title": "How a centre starts",
+      "step": "Step {number}",
+      "steps": {
+        "talk": {
+          "title": "Talk to KayEdu",
+          "body": "We set up your centre and its branches, and send you an Owner invitation."
+        },
+        "setup": {
+          "title": "Add your people and classes",
+          "body": "Rooms, teachers, staff with their own roles, and each class's weekly times."
+        },
+        "open": {
+          "title": "Open the desk",
+          "body": "Students check in and pay, teachers are paid per session, and your classes appear on Explore."
+        }
+      },
+      "others": "Teacher, student or parent? Create an account — it takes a minute. If a branch has already registered you, your account joins that record by your mobile number."
+    },
+    "faq": {
+      "title": "Questions centres ask",
+      "items": {
+        "cost": {
+          "q": "How much does KayEdu cost?",
+          "a": "A centre pays KayEdu a monthly plan, agreed when we set it up, and every feature is included — no plan switches anything off. Students and parents use KayEdu free; teachers too, with Premium as a paid extra."
+        },
+        "online": {
+          "q": "Do students pay online?",
+          "a": "No. Students pay at the branch's desk, per session, and the desk records it. There are no balances and no debts — each payment is for one session."
+        },
+        "privacy": {
+          "q": "Who can see our students' details?",
+          "a": "Your staff and the student's teachers, each within the rights your owner sets; the student; and the parents they link with a code. Nothing about a student is public."
+        },
+        "branches": {
+          "q": "We have more than one branch. Does it work for us?",
+          "a": "Yes. Each branch keeps its own classes, rooms, staff and settings, and the owner sees each one — or all of them together in Analytics."
+        },
+        "language": {
+          "q": "Does it work in Arabic?",
+          "a": "Fully. Every screen and printout is in Arabic and English, and each person chooses their own language."
+        },
+        "teachers": {
+          "q": "Our teachers also teach at other centres. Is that a problem?",
+          "a": "No. A teacher has one KayEdu account and sees each centre they teach at in one portal; each centre sees only its own classes, students and money."
+        },
+        "parents": {
+          "q": "How does a parent follow their child?",
+          "a": "The student, or the branch, makes a one-time code; the parent enters it in their own account and sees that child's timetable and attendance."
+        },
+        "install": {
+          "q": "Do we need to install anything?",
+          "a": "No. KayEdu runs in the browser — on the desk computer, a tablet or a phone. A card scanner at the desk helps, but a student's code can also be typed."
+        }
+      }
+    },
+    "closing": {
+      "title": "Ready when your centre is",
+      "lead": "Create an account to look around, or explore the classes already on KayEdu.",
+      "contact": "Questions, or ready to set up your centre? Contact the KayEdu team — contact details coming soon."
     }
   }
 }

@@ -51,6 +51,8 @@ export async function inviteParentAction(
     studentUserId: user.id,
     declaredParentFirstName: parsed.data.parentFirstName,
     declaredParentLastName: parsed.data.parentLastName,
+    declaredParentFirstNameAr: parsed.data.parentFirstNameAr,
+    declaredParentLastNameAr: parsed.data.parentLastNameAr,
     declaredParentPhone: parsed.data.parentPhone,
   });
   if (!result.ok) return { error: result.error };

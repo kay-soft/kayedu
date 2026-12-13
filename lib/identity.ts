@@ -62,34 +62,7 @@ export function contactMatchWhere(input: ContactInput): {
   return clauses.length > 0 ? { OR: clauses } : null;
 }
 
-export function fullName(user: Pick<IdentityUser, "firstName" | "lastName">): string {
-  return [user.firstName, user.lastName.replace(/^-+$/, "")]
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(" ");
-}
-
-/**
- * The name to show/edit for a person **at this center** — a
- * `StudentProfile`/`Membership` local record (docs/01-data-model.md §2, §6).
- *
- * Name is center-local, exactly like email/phone/altPhone: it is seeded from
- * the global `User` the moment this center's record is created (`register`
- * or `add-existing-person`), then editable here immediately and
- * independently of what any other center stores or what the global `User`
- * says — never locked, and never written back to `User`.
- *
- * The fallback to `global` only matters for a record whose local name was
- * never seeded (a Membership created by the older staff-invite path, which
- * does not go through the people screens this module supports) — everything
- * created via `register`/`add-existing-person` always has a local name.
- */
-export function localName(
-  local: { firstName: string | null; lastName: string | null },
-  global: Pick<IdentityUser, "firstName" | "lastName">,
-): { firstName: string; lastName: string } {
-  return {
-    firstName: local.firstName ?? global.firstName,
-    lastName: local.lastName ?? global.lastName,
-  };
-}
+// Z12 (D-Z12): a person's name is shown through lib/person-name.ts's
+// `displayName(person, locale)` (and `localPersonName` for a branch's own
+// record) — the one resolver. `fullName`/`localName` lived here before and
+// showed one language only.

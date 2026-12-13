@@ -58,8 +58,10 @@ function ToastList() {
         toast={toast}
         className={cn(
           "flex w-full items-start gap-3 rounded-xl border border-border bg-surface p-3 pe-1.5 text-sm text-text-primary shadow-popover",
-          "transition-[opacity,translate] duration-(--motion-base) ease-(--ease-out)",
-          "data-[starting-style]:translate-y-2 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
+          // Z16 (docs/04 §17.2): it arrives on a short arc (`toast-arc`, up and in
+          // from its corner's side) and leaves ease-in, sinking a little.
+          "toast-arc transition-[opacity,translate] duration-(--motion-base)",
+          "data-[ending-style]:opacity-0 data-[ending-style]:ease-(--ease-in) motion-safe:data-[ending-style]:translate-y-(--motion-distance-sm)",
           "data-[limited]:hidden",
         )}
       >
@@ -89,6 +91,7 @@ export function Toaster() {
     <Toast.Provider toastManager={toastManager} limit={4}>
       <Toast.Portal>
         <Toast.Viewport
+          data-toast-viewport=""
           aria-label={t("region")}
           className="fixed inset-x-4 bottom-4 z-[70] mx-auto flex max-w-[22.5rem] flex-col-reverse gap-2 outline-none sm:inset-x-auto sm:end-6 sm:bottom-6 sm:mx-0 sm:w-[22.5rem]"
         >

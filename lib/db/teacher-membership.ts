@@ -154,22 +154,22 @@ export async function addTeacherMembership(
     const hits = resolution.kind === "matched" ? [resolution.match, ...resolution.others] : resolution.others;
     for (const hit of hits) {
       const refusal = await privilegedRefusal(tx, centerId, hit.user);
-      if (refusal) return fail(refusal, await describeMatch(centerId, hit, contact, tx));
+      if (refusal) return fail(refusal, await describeMatch(centerId, hit, contact, input.locale, tx));
     }
   }
 
   const matchedDescription =
-    resolution.kind === "matched" ? await describeMatch(centerId, resolution.match, contact, tx) : null;
+    resolution.kind === "matched" ? await describeMatch(centerId, resolution.match, contact, input.locale, tx) : null;
 
   // The name to seed onto this centre's record: the existing person's real
   // name when linking to a match (unless masked, D-08), or the form's own
   // input for a brand-new person (docs/01 §6) — editable here either way.
   const name = seedLocalName(
     resolution,
-    { firstName: input.firstName, lastName: input.lastName },
+    { firstName: input.firstName, lastName: input.lastName, firstNameAr: input.firstNameAr, lastNameAr: input.lastNameAr },
     matchedDescription,
   );
-  const local = { firstName: name.firstName, lastName: name.lastName, email, phone, altPhone };
+  const local = { firstName: name.firstName, lastName: name.lastName, firstNameAr: name.firstNameAr, lastNameAr: name.lastNameAr, email, phone, altPhone };
 
   if (resolution.kind === "none") {
     if (options.linkUserId) return fail("matchGone");
@@ -266,6 +266,8 @@ async function addAccountMembership(
   const local = {
     firstName: input.firstName,
     lastName: input.lastName,
+    firstNameAr: input.firstNameAr,
+    lastNameAr: input.lastNameAr,
     email: input.email,
     phone: normalizePhone(input.phone),
     altPhone: normalizePhone(input.altPhone),

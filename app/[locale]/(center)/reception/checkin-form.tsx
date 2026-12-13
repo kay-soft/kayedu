@@ -23,6 +23,7 @@ import {
   WorkbookPurchaseRows,
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -135,10 +136,12 @@ export function CheckInForm({
         {state.gradeChanged ? <GradeChangedNote changed={state.gradeChanged} /> : null}
         {(() => {
           // Y14 — what was bought with the check-in, and any workbook that ran out.
-          const { sold, outOfStock } = workbookText(state);
+          const { sold, outOfStock, codes } = workbookText(state);
           return (
             <>
               {sold ? <FormMessage tone="success">{sold}</FormMessage> : null}
+              {/* Z7 (D-Z07 item 5) — each code sold with this check-in. */}
+              <SoldCodesList groups={codes} />
               {outOfStock.map((line) => (
                 <FormMessage key={line} tone="warning">
                   {line}
@@ -171,7 +174,11 @@ export function CheckInForm({
       {warning ? (
         <GradeWarningStep
           warning={warning}
-          refusal={state.error === "gradeHasClasses" || state.error === "gradeNotOffered" ? state.error : null}
+          refusal={
+            state.error === "gradeHasClasses" || state.error === "gradeNotOffered" || state.error === "gradeMoveChanged"
+              ? state.error
+              : null
+          }
           pending={false}
           asSubmit
           onCancel={() => setDismissedWarning(state)}
@@ -229,6 +236,8 @@ export function CheckInForm({
               key={selected.sessionId}
               offers={selected.workbooks}
               idPrefix={`desk-${selected.sessionId}`}
+              buyerId={studentProfileId}
+              joiningClass={showChoice && joinAs === "enrol"}
             />
           </div>
         ) : null}

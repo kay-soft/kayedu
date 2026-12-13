@@ -27,11 +27,11 @@ import { branchName } from "@/lib/branch-name";
 import { billingOverview, suspendable, type OrganizationBillingRow } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
 import { formatMoney, formatMonthYear } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { dayMarker } from "@/lib/scheduling";
 import { billingListParamsSchema } from "@/lib/validation/billing";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminBilling");
@@ -240,7 +240,7 @@ export default async function AdminBillingPage({
                     <span className="w-72 shrink-0 text-end">{t("columns.actions")}</span>
                   </ListHeader>
                   {teachers.map((row) => {
-                    const name = fullName(row);
+                    const name = displayName(row, locale);
                     return (
                       <li
                         key={row.userId}

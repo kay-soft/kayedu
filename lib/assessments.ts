@@ -239,6 +239,24 @@ export function isReady(items: readonly ReadinessItem[]): boolean {
   return items.every((item) => item.ok);
 }
 
+/**
+ * Z3 (D-Z03 item 5) — "Publish" straight from the builder saves and publishes
+ * in one action, so the checks publish makes anyway (every draft limit, then
+ * "Ready to publish") run **before anything is written**: null = clear to save
+ * and publish. `publishAssessment` re-reads the saved row and stays the
+ * authority.
+ */
+export function publishBlocker(
+  type: AssessmentType,
+  draft: AssessmentDraft,
+  now: Date,
+): { error: "invalid"; errors: DraftError[] } | { error: "notReady" } | null {
+  const errors = draftErrors(type, draft);
+  if (errors.length > 0) return { error: "invalid", errors };
+  if (!isReady(readiness(type, draft, now))) return { error: "notReady" };
+  return null;
+}
+
 export function totalPoints(questions: readonly { points: number }[]): number {
   return questions.reduce((sum, question) => sum + question.points, 0);
 }

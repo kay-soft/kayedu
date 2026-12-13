@@ -12,6 +12,7 @@ import {
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { SoftLink } from "@/components/shared/soft-link";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -33,11 +34,11 @@ import { isWithinUndoWindow, undoDeadline } from "@/lib/promotion";
 import { parseListStatus, studentListFilterWhere } from "@/lib/db/people-filters";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Students (spec §4.1 item 4) — a dashboard first: search, filter and a
@@ -96,7 +97,7 @@ export default async function StudentsPage({
 
   const rows: StudentRowData[] = students.map((student) => ({
     studentProfileId: student.id,
-    name: fullName(localName(student, student.user)),
+    name: localDisplayName(student, student.user, locale),
     studentCode: student.studentCode,
     gradeName: student.grade ? catalogLabelWithSelection(locale, student.grade) : null,
     contact: formatPhone(student.parentPhone ?? student.phone) || student.email,
@@ -176,7 +177,10 @@ export default async function StudentsPage({
                 {t("promote.open")}
               </LinkButton>
             ) : null}
-            <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+            {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
+            <BottomActionBar>
+              <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} />
+            </BottomActionBar>
           </div>
         }
       />

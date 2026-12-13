@@ -23,7 +23,7 @@ type Params = { params: Promise<{ slug: string; teacherUserId: string }> };
 const load = cache(async (slug: string, teacherUserId: string) => {
   const branch = await publicBranchBySlug(prisma, decodeURIComponent(slug));
   if (!branch) return null;
-  const teacher = await publicTeacherAt(prisma, branch, decodeURIComponent(teacherUserId), new Date());
+  const teacher = await publicTeacherAt(prisma, branch, decodeURIComponent(teacherUserId), new Date(), await getLocale());
   if (!teacher) return null;
   return { branch, teacher, photoUrl: await publicTeacherPhotoUrl(prisma, branch, teacher.teacherUserId) };
 });

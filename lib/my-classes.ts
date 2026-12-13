@@ -84,7 +84,7 @@ export async function myClassesAt(profile: ProfileAt, now: Date, locale: string)
   const rows = await studentActiveClasses(prisma, profile.centerId, profile.studentProfileId, today);
   const classes = rows.map((row) => row.classGroup);
   const [names, next] = await Promise.all([
-    teacherDisplayNames(prisma, profile.centerId, [...new Set(classes.map((row) => row.teacherId))]),
+    teacherDisplayNames(prisma, profile.centerId, [...new Set(classes.map((row) => row.teacherId))], locale),
     Promise.all(
       classes.map((row) => nextClassSessions(prisma, profile.centerId, row.id, today, now, 1, profile.timeZone)),
     ),
@@ -103,7 +103,7 @@ export async function myClassDetailAt(
   const row = await studentActiveClass(prisma, profile.centerId, profile.studentProfileId, classGroupId, today);
   if (!row) return null;
   const [names, upcoming, attendance] = await Promise.all([
-    teacherDisplayNames(prisma, profile.centerId, [row.teacherId]),
+    teacherDisplayNames(prisma, profile.centerId, [row.teacherId], locale),
     nextClassSessions(prisma, profile.centerId, row.id, today, now, MY_CLASS_UPCOMING_SHOWN, profile.timeZone),
     classAttendanceSummary(prisma, profile.centerId, profile.studentProfileId, row.id),
   ]);

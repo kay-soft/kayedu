@@ -10,7 +10,7 @@ import {
   deleteWorkspaceSessionAction,
   rescheduleWorkspaceSessionAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
-import { SlotConflictNotice, useSlotConflicts } from "@/components/center/slot-conflict-notice";
+import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -88,7 +88,7 @@ function NewSessionDialog({
   const locale = useLocale();
   const [kind, setKind] = useState<"extra" | "oneOff">(defaultClassId || classes.length > 0 ? "extra" : "oneOff");
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useSlotConflicts(null, state);
+  const conflicts = useRefusedSlotConflicts(state);
   const errors = state.fieldErrors ?? {};
   useActionFeedback(state, {
     success: (status) => {
@@ -171,7 +171,6 @@ function NewSessionDialog({
           workspaceId={workspaceId}
           idPrefix="ws-session"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
@@ -226,7 +225,7 @@ function RescheduleDialog({
   const message = useWorkspaceMessage();
   const locale = useLocale();
   const [state, dispatch, pending] = useGuardedActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useSlotConflicts(null, state);
+  const conflicts = useRefusedSlotConflicts(state);
   const errors = state.fieldErrors ?? {};
   useActionFeedback(state, {
     success: (status) => {
@@ -275,7 +274,6 @@ function RescheduleDialog({
           workspaceId={workspaceId}
           idPrefix={`ws-reschedule-${sessionId}`}
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

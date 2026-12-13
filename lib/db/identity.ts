@@ -6,17 +6,12 @@ import type { Prisma, PrismaClient, User } from "@prisma/client";
 // reasoning as lib/db/students.ts). The reads below take an optional client so
 // that path can read through its own transaction; the default is the shared one.
 import { prisma } from "./client.ts";
-import {
-  fullName,
-  normalizeContact,
-  normalizeEmail,
-  type ContactInput,
-  type ContactMatchField,
-} from "../identity.ts";
+import { normalizeContact, normalizeEmail, type ContactInput, type ContactMatchField } from "../identity.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits, type RateLimitName } from "../rate-limit.ts";
 import { requireEmailConfirmation } from "../auth/auth-config.ts";
 import type { MatchCandidate } from "../validation/people.ts";
+import { displayName, type PersonNameInput } from "../person-name.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -54,8 +49,9 @@ export type ContactMatch = {
  * another centre's local record (a self-registered student can write their
  * own local contact once, SEC-17). With `REQUIRE_EMAIL_CONFIRMATION=true`, an
  * email that belongs to a login must also be confirmed. Linking to a person
- * with no login exposes nothing to anyone: their own later sign-up still
- * needs a staff-approved claim (`lib/db/account-claims.ts`).
+ * with no login exposes nothing to anyone. (Z13, D-Z13: a *sign-up* links
+ * itself to such a person by phone, then email — `lib/db/account-link.ts`;
+ * this rule is staff attaching a new branch record, and is unchanged.)
  */
 export function isLinkableMatch(
   match: ContactMatch,
@@ -200,6 +196,8 @@ export async function describeMatch(
   centerId: string,
   match: ContactMatch,
   input: ContactInput,
+  /** Z12: the page's language — the matched person's name is shown in it. */
+  locale: string,
   db: Db = prisma,
 ): Promise<MatchCandidate> {
   const { user, matchedOn } = match;
@@ -220,7 +218,7 @@ export async function describeMatch(
     userId: user.id,
     // SEC-11 / D-08 (b): a person known only outside this organisation is
     // described without a name — "an account with this contact exists".
-    name: inOrganization ? fullName(user) : null,
+    name: inOrganization ? displayName(user, locale) : null,
     email,
     phone,
     matchedOn,
@@ -313,21 +311,22 @@ export async function resolveContact(
  */
 export function seedLocalName(
   resolution: ContactResolution,
-  formName: { firstName: string; lastName: string },
+  formName: PersonNameInput,
   described?: Pick<MatchCandidate, "name"> | null,
-): { firstName: string; lastName: string } {
+): PersonNameInput {
   // A match described without a name (D-08 (b): known only outside this
   // organisation) never leaks it through the seeded record either.
   if (resolution.kind !== "matched" || described?.name === null) return formName;
   return {
     firstName: resolution.match.user.firstName,
     lastName: resolution.match.user.lastName,
+    firstNameAr: resolution.match.user.firstNameAr,
+    lastNameAr: resolution.match.user.lastNameAr,
   };
 }
 
-export type PersonInput = {
-  firstName: string;
-  lastName: string;
+/** Z12: the name pair (English + Arabic — `PersonNameInput`) and the contact. */
+export type PersonInput = PersonNameInput & {
   email: string | null;
   phone: string | null;
   altPhone: string | null;
@@ -359,6 +358,8 @@ export async function createPerson(
     data: {
       firstName: data.firstName,
       lastName: data.lastName,
+      firstNameAr: data.firstNameAr ?? null,
+      lastNameAr: data.lastNameAr ?? null,
       email: emailTaken ? null : email,
       phone: phoneTaken ? null : phone,
       altPhone: normalizePhone(data.altPhone),
@@ -377,11 +378,11 @@ export async function createPerson(
  * it holds nothing else (`lib/db/workspace-students.ts`).
  */
 export function createPlaceholderPerson(
-  data: { firstName: string; lastName: string; locale: string },
+  data: PersonNameInput & { locale: string },
   tx: Db = prisma,
 ): Promise<User> {
   return tx.user.create({
-    data: { firstName: data.firstName, lastName: data.lastName, email: null, phone: null, altPhone: null, locale: data.locale },
+    data: { firstName: data.firstName, lastName: data.lastName, firstNameAr: data.firstNameAr ?? null, lastNameAr: data.lastNameAr ?? null, email: null, phone: null, altPhone: null, locale: data.locale },
   });
 }
 
@@ -415,5 +416,5 @@ export async function deletePersonIfOrphaned(userId: string, db: Db = prisma): P
 
 /** People's global names by id (a fallback when no centre-local record exists yet). */
 export function usersByIds(db: Db, ids: string[]) {
-  return db.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true } });
+  return db.user.findMany({ where: { id: { in: ids } }, select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } });
 }

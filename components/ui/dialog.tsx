@@ -37,8 +37,11 @@ function DialogContent({
     <DialogPrimitive.Portal>
       <DialogPrimitive.Backdrop
         className={cn(
-          "fixed inset-0 z-50 bg-sidebar/50 transition-opacity duration-200",
+          // Staging (Z16, docs/04 §17.2): the backdrop fades in with the panel
+          // and out a step faster.
+          "fixed inset-0 z-50 bg-sidebar/50 transition-opacity duration-(--motion-slow) ease-(--ease-out)",
           "data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
+          "data-[ending-style]:duration-(--motion-base) data-[ending-style]:ease-(--ease-in)",
           backdropClassName,
         )}
       />
@@ -47,10 +50,16 @@ function DialogContent({
           // Mobile: a full-screen sheet — no floating card on a 375px phone.
           // `dense` (docs/04 §15): controls inside a dialog may be 40px from md.
           "dense fixed inset-0 z-50 flex flex-col overflow-y-auto bg-surface outline-none",
-          // Opacity + scale only (DES, docs/04 §14.1a) — it had been
-          // `transition-all`, which also animated the insets on a resize.
-          "transition-[opacity,scale] duration-(--motion-slow) ease-(--ease-out)",
+          // Opacity, scale and translate only (DES, docs/04 §14.1a) — it had
+          // been `transition-all`, which also animated the insets on a resize.
+          // Z16 (§17.2): it enters ease-out over --motion-slow and leaves
+          // ease-in over --motion-base; on a phone it comes up from the bottom
+          // edge (a full-screen sheet and a bottom sheet alike), from sm it
+          // scales in. Reduced motion: the global rule makes it a cut.
+          "transition-[opacity,scale,translate] duration-(--motion-slow) ease-(--ease-out)",
+          "data-[ending-style]:duration-(--motion-base) data-[ending-style]:ease-(--ease-in)",
           "data-[ending-style]:opacity-0 data-[starting-style]:opacity-0",
+          "max-sm:data-[starting-style]:translate-y-full max-sm:data-[ending-style]:translate-y-full",
           // Nothing in a dialog that is animating out takes input (DES).
           "data-[ending-style]:pointer-events-none",
           // Desktop: a centered card. Horizontally by symmetric insets and
@@ -60,7 +69,7 @@ function DialogContent({
           // DES: a 16px gutter until the max width takes over.
           "sm:inset-x-0 sm:bottom-auto sm:top-1/2 sm:mx-auto sm:max-h-[85vh] sm:w-[calc(100%-2rem)]",
           "sm:max-w-lg sm:-translate-y-1/2 sm:rounded-xl",
-          "sm:shadow-card-hover sm:ring-1 sm:ring-foreground/10",
+          "shadow-dialog sm:ring-1 sm:ring-foreground/10",
           "sm:data-[starting-style]:scale-95 sm:data-[ending-style]:scale-95",
           className,
         )}
@@ -68,7 +77,7 @@ function DialogContent({
       >
         {showClose ? (
           <DialogPrimitive.Close
-            className="absolute end-3 top-3 flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary active:bg-surface-active sm:size-9"
+            className="absolute end-3 top-0.5 flex size-11 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-ui focus-ring hover:bg-surface-hover hover:text-text-primary active:bg-surface-active sm:top-1.5 sm:size-9"
             aria-label={t("close")}
           >
             <X className="size-5 sm:size-4" aria-hidden />

@@ -269,7 +269,6 @@ function EditClassDialogContent({
             <SlotConflictNotice
               idPrefix={`class-${classGroupId}`}
               conflicts={slotConflicts.conflicts}
-              policy={slotConflicts.policy}
               confirmed={slotConflicts.confirmed}
               onConfirmedChange={slotConflicts.setConfirmed}
             />

@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
-import { E2E_USER_PREFIX, e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
-import { t } from "./support/i18n";
-import { choose, dayFromToday, escapeRegExp, field, firstDetailLink, isoDayFromToday, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { t, tPattern } from "./support/i18n";
+import { choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -54,12 +54,61 @@ test("approvals, settlements, analytics, expenses, refunds and audit render for 
   await expectHealthy(page, appLocale);
 });
 
+// Z10 (D-Z10 items 1, 4): the Audit trail's Discounts tab, its person and
+// date-and-time filters (in the URL, kept by the tabs), and the last 30 days
+// by default. Read-only — every run sees the same page.
+test("the Audit trail: a Discounts tab, person and date-and-time filters, the last 30 days by default", async ({ as, appLocale }) => {
+  const page = await as("manager");
+  const tr = (key: string) => t(appLocale, key);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+
+  await page.goto(`/${appLocale}/audit`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByText(tPattern(appLocale, "Audit.defaultWindow")).first()).toBeVisible();
+  const discountsTab = page.getByRole("link", { name: tr("Audit.filters.discounts"), exact: true });
+  await expect(discountsTab).toBeVisible();
+
+  // The filters: inline from md, in a sheet on a phone.
+  if (phone) {
+    await page.getByRole("button", { name: new RegExp(`^${escapeRegExp(tr("Audit.trailFilters.open"))}`) }).click();
+    await expect(page.locator("#sheet-filters-person")).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.fromTime"), { exact: true }).last()).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("#filters-person")).toBeVisible();
+    await expect(page.locator("#filters-from")).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.fromTime"), { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel(tr("Audit.trailFilters.toTime"), { exact: true }).first()).toBeVisible();
+  }
+
+  // A range from further back than 30 days, with times, on the Discounts tab.
+  const from = isoDayFromToday(-60);
+  const to = isoDayFromToday(0);
+  await page.goto(`/${appLocale}/audit?kind=discounts&from=${from}&fromTime=08:00&to=${to}&toTime=23:00`);
+  await expectHealthy(page, appLocale);
+  await expect(page.getByRole("link", { name: tr("Audit.filters.discounts"), exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText(tPattern(appLocale, "Audit.defaultWindow"))).toHaveCount(0);
+  // The other tabs keep the range.
+  const everything = page.getByRole("link", { name: tr("Audit.filters.all"), exact: true });
+  await expect(everything).toHaveAttribute("href", new RegExp(`from=${from}.*fromTime=08%3A00`));
+
+  // The unpaid list is attendance: no trail filters there.
+  await page.goto(`/${appLocale}/audit?kind=unpaid`);
+  await expectHealthy(page, appLocale);
+  await expect(page.locator("#filters-person, #sheet-filters-person")).toHaveCount(0);
+});
+
 /** Creates a one-time session on `day` (06:00–06:45, first room, first teacher, 150 EGP). */
 async function createOneOffSession(page: Page, locale: AppLocale, title: string, day: Date) {
   const tr = (key: string) => t(locale, key);
   await page.goto(`/${locale}/sessions`);
   await page.getByRole("button", { name: tr("Sessions.newSession.button"), exact: true }).click();
   const dialog = openDialog(page);
+  // Z3 (D-Z03 item 3): in "For a class" the Teacher field comes before the Class field.
+  if (await dialog.locator("#new-session-class").count()) {
+    const order = await dialog.locator("#new-session-teacher, #new-session-class").evaluateAll((nodes) => nodes.map((node) => node.id));
+    expect(order[0]).toBe("new-session-teacher");
+  }
   await dialog.getByRole("button", { name: tr("Sessions.newSession.modeOneOff"), exact: true }).click();
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
   // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
@@ -72,13 +121,54 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await dialog.getByLabel(tr("Sessions.newSession.endTime"), { exact: true }).press("Tab");
   await choose(dialog, tr("RoomSets.room"), /.+/);
   await dialog.getByLabel(tr("Classes.fields.price"), { exact: true }).fill("150");
-  // A WARN-policy double-booking needs the explicit tick (R3); DENY would refuse.
+  // A double-booking needs the explicit tick (R3) — every branch warns since Z3.
   await submitConfirmingConflicts(dialog, locale, tr("Sessions.newSession.submit"));
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
   await expectHealthy(page, locale);
   await expect(page.getByText(title).first()).toBeVisible();
   await expect(page.getByText(tr("Sessions.kind.oneOff")).first()).toBeVisible();
 }
+
+// Z17 (D-Z17): on a phone a list's filters are one Filters button (a bottom sheet) and its one
+// main action sits in the bottom bar; from md both are inline. UI only — nothing is written.
+test("Classes and Sessions: one Filters button and the main action at the thumb on a phone, inline on a desk", async ({ as, appLocale }) => {
+  const page = await as("manager");
+  const tr = (key: string) => t(appLocale, key);
+  const phone = (page.viewportSize()?.width ?? 1280) < 768;
+  const filtersButton = page.getByRole("button", { name: new RegExp(`^${escapeRegExp(tr("Shared.filters.open"))}`) });
+
+  await page.goto(`/${appLocale}/classes`);
+  await expectHealthy(page, appLocale);
+  const addClass = page.getByRole("button", { name: tr("Classes.add"), exact: true });
+  await expect(addClass).toHaveCount(1);
+  if (phone) {
+    await expect(page.locator("[data-bottom-action-bar]").getByRole("button", { name: tr("Classes.add"), exact: true })).toBeVisible();
+    await expect(page.locator("#filters-teacherId")).toBeHidden();
+    await filtersButton.click();
+    await expect(page.locator("#sheet-filters-teacherId")).toBeVisible();
+    await expect(page.locator("#sheet-filters-gradeId")).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("[data-bottom-action-bar]")).toBeHidden();
+    await expect(addClass).toBeVisible();
+    await expect(page.locator("#filters-teacherId")).toBeVisible();
+    await expect(filtersButton).toBeHidden();
+  }
+
+  await page.goto(`/${appLocale}/sessions`);
+  await expectHealthy(page, appLocale);
+  // The date stays in view at every width; the selects and "Show moved" go behind the button on a phone.
+  if (phone) {
+    await expect(page.locator("#filters-status")).toBeHidden();
+    await filtersButton.click();
+    await expect(page.locator("#sheet-filters-status")).toBeVisible();
+    await expect(page.getByText(tr("Sessions.filters.showMoved")).last()).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    await expect(page.locator("#filters-status")).toBeVisible();
+    await expect(page.locator("#filters-classGroupId")).toBeVisible();
+  }
+});
 
 test("@write one-time session: create, reschedule, cancel (confirmed) — and a pristine one deletes", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
@@ -112,7 +202,8 @@ test("@write one-time session: create, reschedule, cancel (confirmed) — and a 
 test("@write class: create with a weekly row and a brand-new teacher in one step, then delete both", async ({ as, appLocale, msg }) => {
   const page = await as("manager");
   const tag = uniqueTag();
-  const lastName = `Teach${tag}`;
+  // Z12: a typed English name is letters only.
+  const lastName = `Teach${nameTag(tag)}`;
   await page.goto(`/${appLocale}/classes`);
 
   // Y6: holidays are managed from Classes — the header's Holidays button opens
@@ -134,8 +225,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // Teacher: New teacher (R6) — created in the same transaction as the class.
   await dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true }).click();
-  await dialog.getByLabel(field(msg("People.fields.firstName"))).fill("Eetoo");
-  await dialog.getByLabel(field(msg("People.fields.lastName"))).fill(lastName);
+  await fillNamePair(dialog, { first: "Eetoo", last: lastName });
   await dialog.getByLabel(field(msg("People.fields.phone"))).first().fill(`010${String(Date.now()).slice(-8)}`);
 
   // Room (the first one), its combinable extra if offered (R3), a custom period, one weekly row.
@@ -185,7 +275,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // The class lists with its new teacher; open it and delete it (it never ran).
   await page.goto(`/${appLocale}/classes`);
-  const row = page.getByRole("listitem").filter({ hasText: lastName }).first();
+  const row = page.getByRole("listitem").filter({ hasText: shownSurname(lastName) }).first();
   // DES: the row's name is its link (the separate "Open" button is gone).
   await row.locator('a[href*="/classes/"]').first().click();
   await expect(page).toHaveURL(/\/classes\/[0-9a-f-]{36}$/);
@@ -200,7 +290,7 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
 
   // The teacher created with it has no class or session left — delete them too.
   await page.goto(`/${appLocale}/teachers`);
-  await page.locator('main a[href*="/teachers/"]').filter({ hasText: lastName }).first().click();
+  await page.locator('main a[href*="/teachers/"]').filter({ hasText: shownSurname(lastName) }).first().click();
   await page.getByRole("button", { name: msg("Settings.common.delete"), exact: true }).click();
   await page.getByRole("button", { name: msg("Settings.common.deleteYes"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/teachers(\\?.*)?$`));

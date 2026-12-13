@@ -37,7 +37,7 @@ function Switch({
       <SwitchPrimitive.Thumb
         className={cn(
           "absolute top-1/2 size-[18px] -translate-y-1/2 rounded-full bg-white shadow-card",
-          "transition-[inset-inline-start] duration-[var(--motion-base)] ease-[var(--ease-out)]",
+          "transition-[inset-inline-start] duration-(--motion-quick) ease-(--ease-spring)",
           // A logical inset, so the thumb slides toward the end edge in
           // Arabic exactly as it does in English (docs/04 §7).
           "start-[2px] data-[checked]:start-[22px]",

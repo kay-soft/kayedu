@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import type { AttendanceStatus, SessionCloseMode } from "@prisma/client";
 
 import { prisma } from "@/lib/db/client";
@@ -7,12 +8,13 @@ import {
   type SessionReceiptTotals,
 } from "@/lib/db/payments";
 import { sessionChangeLog, sessionClosure, type ChangeLogEvent } from "@/lib/db/session-lifecycle";
+import { expectedCountsForSessions } from "@/lib/db/sessions";
 import {
   sessionWorkbookSales,
   sessionWorkbookTotals,
   type SessionWorkbookTotals,
 } from "@/lib/db/session-workbooks";
-import { fullName, localName } from "@/lib/identity";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /** One line of a student's "Changes during session" timeline (T5), names resolved for display. */
 export type ReceiptChangeEvent =
@@ -28,8 +30,8 @@ export type ReceiptChange = {
   events: ReceiptChangeEvent[];
 };
 
-function receiptEvent(event: ChangeLogEvent): ReceiptChangeEvent {
-  const name = (person: { firstName: string; lastName: string } | null) => (person ? fullName(person) : null);
+function receiptEvent(event: ChangeLogEvent, locale: string): ReceiptChangeEvent {
+  const name = (person: { firstName: string; lastName: string } | null) => (person ? displayName(person, locale) : null);
   switch (event.kind) {
     case "checkIn":
       return event;
@@ -90,6 +92,9 @@ export type ReceiptDiscount = {
   discount: number;
   centerPart: number;
   teacherPart: number;
+  /** Z5 — a SPLIT as entered (null for Branch / Teacher, and a split before Z5). */
+  splitKind: "PERCENT" | "AMOUNT" | null;
+  splitValue: number | null;
   amount: number;
   refunded: boolean;
 };
@@ -130,6 +135,12 @@ export type ReceiptWorkbooks = {
 
 export type SessionReceiptView = {
   totals: SessionReceiptTotals;
+  /**
+   * Z5 (D-Z05 item 3) — the summary's "attended / expected": attended is
+   * Present + Late; expected is who the class expects at this session (Z4's
+   * one rule, `expectedCountsForSessions`), null for a session with no class.
+   */
+  attendance: { attended: number; expected: number | null };
   closure: ReceiptClosure;
   changes: ReceiptChange[];
   voids: ReceiptVoid[];
@@ -157,60 +168,73 @@ export async function loadSessionReceiptView(
     closedAt: Date | null;
     closeMode: SessionCloseMode | null;
     closedBy: string | null;
+    classGroupId: string | null;
+    date: Date;
+    startTime: string;
+    timezone: string | null;
   },
+  /** The branch's timezone — a session without its own frozen zone reads in it. */
+  centreZone: string,
 ): Promise<SessionReceiptView> {
-  const [totals, closure, changes, lines, workbookLines, workbookTotals] = await Promise.all([
+  // Z12 (D-Z12): names in the page's language — the receipt and both prints.
+  const locale = await getLocale();
+  const [totals, closure, changes, lines, workbookLines, workbookTotals, expected] = await Promise.all([
     sessionReceiptTotals(prisma, centerId, session.id),
     sessionClosure(prisma, centerId, session),
     sessionChangeLog(prisma, centerId, session.id),
     sessionReceiptLines(prisma, centerId, session.id),
     sessionWorkbookSales(prisma, centerId, session.id),
     sessionWorkbookTotals(prisma, centerId, session.id),
+    expectedCountsForSessions(prisma, centerId, [session], centreZone),
   ]);
 
   return {
     totals,
+    attendance: {
+      attended: totals.presentCount + totals.lateCount,
+      expected: session.classGroupId ? (expected.get(session.id) ?? 0) : null,
+    },
     closure: closure
       ? {
           closedAt: closure.closedAt,
           closeMode: closure.closeMode,
-          closedByName: closure.closedByName ? fullName(closure.closedByName) : null,
+          closedByName: closure.closedByName ? displayName(closure.closedByName, locale) : null,
         }
       : null,
     changes: changes.map((entry) => ({
       studentProfileId: entry.studentProfileId,
-      studentName: fullName(entry.studentName),
-      events: entry.events.map(receiptEvent),
+      studentName: displayName(entry.studentName, locale),
+      events: entry.events.map((event) => receiptEvent(event, locale)),
     })),
     voids: lines.voids.map((line) => ({
       paymentId: line.paymentId,
-      studentName: fullName(line.studentName),
+      studentName: displayName(line.studentName, locale),
       amount: line.amount,
       voidedAt: line.voidedAt,
-      voidedByName: line.voidedByName ? fullName(line.voidedByName) : null,
+      voidedByName: line.voidedByName ? displayName(line.voidedByName, locale) : null,
       reason: line.reason,
     })),
     refunds: lines.refunds.map((line) => ({
       paymentId: line.paymentId,
-      studentName: fullName(line.studentName),
+      studentName: displayName(line.studentName, locale),
       amount: line.amount,
       refundedAt: line.refundedAt,
-      refundedByName: line.refundedByName ? fullName(line.refundedByName) : null,
+      refundedByName: line.refundedByName ? displayName(line.refundedByName, locale) : null,
       reason: line.reason,
     })),
     unpaid: lines.unpaid.map((line) => ({
       attendeeId: line.attendeeId,
-      studentName: fullName(line.studentName),
+      studentName: displayName(line.studentName, locale),
       status: line.status,
     })),
-    discounts: lines.discounts.map((line) => ({ ...line, studentName: fullName(line.studentName) })),
+    discounts: lines.discounts.map((line) => ({ ...line, studentName: displayName(line.studentName, locale) })),
     workbooks: {
       lines: workbookLines.map((line) => ({
         saleId: line.saleId,
         workbookId: line.workbookId,
         title: line.title,
         studentProfileId: line.studentProfileId,
-        studentName: line.student ? fullName(localName(line.student, line.student.user)) : null,
+        studentName: line.student ? localDisplayName(line.student, line.student.user, locale) : null,
         buyerName: line.buyerName,
         quantity: line.quantity,
         unitPrice: line.unitPrice,

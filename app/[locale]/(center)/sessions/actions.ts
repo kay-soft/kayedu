@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -33,11 +34,11 @@ import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { closeSession, runInTransaction, WRITE_TRANSACTION_OPTIONS } from "@/lib/db/session-lifecycle";
 import { validateReceptionSession } from "@/lib/db/reception";
 import { staffBookSession } from "@/lib/db/session-bookings";
-import { enrolAndCheckIn, enrolStudent } from "@/lib/db/staff-add";
+import { enrolAndCheckIn, enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
 import { formatDate } from "@/lib/format";
 import type { GradeChanged } from "@/lib/grade-warning";
-import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { runGradeStep } from "@/lib/staff-add-step";
+import { CONFLICT_POLICY, DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { AdjustedSettlement } from "@/lib/db/settlements";
 import {
   cancelSession,
@@ -50,7 +51,6 @@ import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { scopedData } from "@/lib/db/tenant-scope";
-import { fullName, localName } from "@/lib/identity";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
@@ -86,12 +86,14 @@ import {
   type DiscountPreviewState,
 } from "@/lib/validation/discounts";
 import { previewSessionDiscount, setSessionDiscount } from "@/lib/db/discounts";
+import { discountPartPercents } from "@/lib/money";
 import {
   describeSessionSales,
   sellSessionWorkbooksOrThrow,
   SessionWorkbookRefusal,
 } from "@/lib/db/session-workbooks";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -143,6 +145,7 @@ export async function searchAddAttendeeCandidatesAction(
   sessionId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await sessionScope();
   if (isPickBranch(scope)) return [];
   const { ctx, db } = scope;
@@ -180,7 +183,7 @@ export async function searchAddAttendeeCandidatesAction(
   return Promise.all(
     rows.map(async (row) => ({
       id: row.id,
-      primary: fullName(localName(row, row.user)),
+      primary: localDisplayName(row, row.user, locale),
       secondary: row.studentCode,
       href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
       photoUrl:
@@ -348,7 +351,7 @@ export async function addNewAttendeeAction(
   const parsed = addNewAttendeeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { locale, sessionId, firstName, lastName, email, phone, linkUserId, joinAs } =
+  const { locale, sessionId, firstName, lastName, firstNameAr, lastNameAr, email, phone, linkUserId, joinAs } =
     parsed.data;
   const centerId = ctx.center.id;
 
@@ -386,7 +389,7 @@ export async function addNewAttendeeAction(
   let userId: string | null = null;
   let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
   if (resolution.kind === "matched") {
-    const match = await describeMatch(centerId, resolution.match, contact);
+    const match = await describeMatch(centerId, resolution.match, contact, locale);
     described = match;
     if (linkUserId !== resolution.match.user.id) {
       return { status: "matchFound", match };
@@ -401,7 +404,7 @@ export async function addNewAttendeeAction(
     return { error: "matchGone" };
   }
 
-  const name = seedLocalName(resolution, { firstName, lastName }, described);
+  const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
   let studentProfileId: string;
   try {
@@ -410,7 +413,7 @@ export async function addNewAttendeeAction(
         userId ??
         (
           await createPerson(
-            { firstName, lastName, email, phone, altPhone: null, locale },
+            { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone: null, locale },
             tx,
           )
         ).id;
@@ -429,6 +432,8 @@ export async function addNewAttendeeAction(
           studentCode: code,
           firstName: name.firstName,
           lastName: name.lastName,
+          firstNameAr: name.firstNameAr,
+          lastNameAr: name.lastNameAr,
           email,
           phone,
         }),
@@ -570,7 +575,7 @@ export async function addToFutureSessionAction(
 
   const parsed = futureSessionAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, joinAs, gradeDecision } = parsed.data;
+  const { locale, sessionId, studentProfileId, joinAs, gradeDecision, moveClassIds } = parsed.data;
 
   // The scoped, windowed reader (rule 9) — never a direct prisma.session read on a centre page.
   const session = await db.sessions.findDetailById(sessionId);
@@ -598,30 +603,51 @@ export async function addToFutureSessionAction(
     targetGradeId: session.classGroup?.gradeId ?? session.gradeId ?? null,
     targetKind: revision ? "session" : "class",
     decision: gradeDecision,
+    moveClassIds,
     locale,
   });
   if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-  const changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
+  let changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
   if (step.changed) revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
 
-  if (enrol) {
-    const result = await runInTransaction(prisma, (tx) =>
-      enrolStudent(tx, {
-        centerId,
-        classGroupId: session.classGroupId!,
-        studentProfileId,
-        actorUserId: ctx.user.id,
-        source: "session",
-        sessionId,
-      }),
-    );
+  const enrolHere = (tx: Prisma.TransactionClient) =>
+    enrolStudent(tx, {
+      centerId,
+      classGroupId: session.classGroupId!,
+      studentProfileId,
+      actorUserId: ctx.user.id,
+      source: "session",
+      sessionId,
+    });
+  const bookHere = (tx: Prisma.TransactionClient) =>
+    staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id });
+
+  if (step.move) {
+    // Z4 (D-Z04) — "Move them up", then the add (enrol or book), as one
+    // transaction: a refused add moves nothing.
+    const plan = step.move.plan;
+    const mover = { centerId, studentProfileId, actorUserId: ctx.user.id, plan };
+    let done: { left: number; accountGradeId: string | null };
+    if (enrol) {
+      const moved = await moveThenAdd(prisma, mover, enrolHere);
+      if (!moved.ok) return moved.refused === "move" ? { error: moved.error } : futureOrDeskError(moved.result, locale);
+      done = moved.move;
+    } else {
+      const moved = await moveThenAdd(prisma, mover, bookHere);
+      if (!moved.ok) return moved.refused === "move" ? { error: moved.error } : { error: moved.result.error };
+      done = moved.move;
+    }
+    changed = { gradeChanged: movedNote(step.move, done) };
+    for (const leftId of plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
+    revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+    if (enrol) revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
+  } else if (enrol) {
+    const result = await runInTransaction(prisma, enrolHere);
     if (!result.ok) return { ...futureOrDeskError(result, locale), ...changed };
     revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId!)}`);
     revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
   } else {
-    const result = await runInTransaction(prisma, (tx) =>
-      staffBookSession(tx, { centerId, sessionId, studentProfileId, staffUserId: ctx.user.id }),
-    );
+    const result = await runInTransaction(prisma, bookHere);
     if (!result.ok) return { error: result.error, ...changed };
   }
 
@@ -727,6 +753,8 @@ export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<
   const preview = await previewSessionDiscount(prisma, ctx.center.id, visible.id, input.input);
   if (!preview.ok) return { ok: false, error: preview.error };
   const showProfit = ctxCan(ctx, "center.profit.view");
+  // Z5 (D-Z05 item 1) — the parts in money and in percent of the discount.
+  const percents = discountPartPercents(preview.split);
   return {
     ok: true,
     price: preview.price,
@@ -734,6 +762,8 @@ export async function previewDiscountAction(args: DiscountPreviewArgs): Promise<
     collected: preview.split.amount,
     centerPart: preview.split.centerPart,
     teacherPart: preview.split.teacherPart,
+    centerPartPercent: percents.center,
+    teacherPartPercent: percents.teacher,
     centerShare: showProfit ? preview.split.centerShare : null,
     teacherShare: showProfit ? preview.split.teacherShare : null,
   };
@@ -982,7 +1012,7 @@ const MAX_SHOWN_CONFLICTS = 30;
 /** Conflicts → the print-ready list a form shows (R3, `SlotConflictNotice`). */
 async function shownConflicts(ctx: TenantContext, conflicts: DatedConflict[]) {
   return conflicts.length > 0
-    ? describeConflicts(prisma, ctx.center.id, conflicts.slice(0, MAX_SHOWN_CONFLICTS))
+    ? describeConflicts(prisma, ctx.center.id, conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale())
     : undefined;
 }
 
@@ -1007,7 +1037,7 @@ function roomSetFieldErrors(error: string): SessionActionState {
 /**
  * Reschedule (M15) — R3: the replacement takes the original's room set
  * unless the form picks another valid one, and the whole window is
- * re-checked. A conflict is refused with the list (DENY always; WARN until
+ * re-checked. A conflict is refused with the list (until
  * `confirmConflicts`), and a confirmed one is audited by the data layer.
  */
 export async function rescheduleSessionAction(
@@ -1026,7 +1056,7 @@ export async function rescheduleSessionAction(
 
   const before = await db.sessions.findForEdit(sessionId);
 
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await rescheduleSession(
     prisma,
     ctx.center.id,
@@ -1101,7 +1131,7 @@ export async function updateSessionRoomsAction(
   const before = await db.sessions.findForEdit(sessionId);
   if (!before) return NOT_FOUND;
 
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await updateSessionRooms(
     prisma,
     ctx.center.id,
@@ -1234,7 +1264,7 @@ export async function createSessionAction(
 
   const raw = Object.fromEntries(formData);
   const centerId = ctx.center.id;
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   let locale: string;
   let result: CreateManualSessionResult;
 

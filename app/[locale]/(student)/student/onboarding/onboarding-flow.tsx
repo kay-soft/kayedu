@@ -7,6 +7,7 @@ import { inviteParentAction } from "@/app/[locale]/account/family-actions";
 import { WhatsAppShare } from "@/app/[locale]/account/family-controls";
 import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
 import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
@@ -129,14 +130,13 @@ function ParentStep({ studentName }: { studentName: string }) {
         <form action={formAction} className="flex flex-col gap-4" noValidate>
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="onboarding-parent-first" label={tInvite("firstName")} error={fieldError("parentFirstName")}>
-              <Input id="onboarding-parent-first" name="parentFirstName" autoComplete="off" required maxLength={60} />
-            </Field>
-            <Field id="onboarding-parent-last" label={tInvite("lastName")} error={fieldError("parentLastName")}>
-              <Input id="onboarding-parent-last" name="parentLastName" autoComplete="off" required maxLength={60} />
-            </Field>
-          </div>
+          {/* Z12 (D-Z12): the parent's name in English and in Arabic, both required here. */}
+          <NamePairFields
+            idPrefix="onboarding"
+            parent
+            error={(field) => state.fieldErrors?.[field]}
+            translateOther={(key) => tErrors(key)}
+          />
           <Field
             id="onboarding-parent-phone"
             label={tInvite("phone")}

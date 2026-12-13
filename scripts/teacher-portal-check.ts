@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
-import { classRequestSchema, sessionRequestSchema } from "../lib/validation/teacher.ts";
+import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -248,7 +248,56 @@ function checkRequestDirectoryAndForms(): void {
   );
 }
 
+/**
+ * Z9 (D-Z09) — static (no database). Old -> new (allowed by Z9): the Sessions
+ * page's student search and date / range / status / grade filters are removed;
+ * it opens on Today, then Upcoming (14 days), then Past. The session page offers
+ * "Add exam for this session" beside "Add homework", under the same gate; the
+ * nav item reads "Centers profile".
+ */
+function checkSessionsTabsAndSessionEntries(): void {
+  console.log("\nZ9 — Sessions tabs, the session's exam entry, the nav label (static)");
+  const read = (path: string) => readFileSync(path, "utf8");
+  const page = read("app/[locale]/(teacher)/teacher/sessions/page.tsx");
+  check(
+    "Z9: the tabs are Today, Upcoming, Past in that order; no tab (or an unknown one) is Today; Upcoming is 14 days",
+    TEACHER_SESSION_TABS.join(",") === "today,upcoming,past" && teacherSessionTabSchema.parse({}).tab === "today" &&
+      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 14,
+  );
+  check(
+    "Z9: the Sessions page has no student search and no date, range, status or grade filter",
+    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|gradeId|studentQuery|name="(date|range|status)"/.test(page),
+  );
+  check(
+    "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)",
+    /<BranchFilter/.test(page) && /<Pagination/.test(page) && /branches\.map\(async \(ctx\)/.test(page) && /scoped\(ctx\)/.test(page),
+  );
+  check(
+    "Z9: Past is bounded by the teacher's own history preference (U6), newest first",
+    /teacherPortalHistoryFloor\(ctx, now\)/.test(page) && /searchLatest\(/.test(page) && /tab === "past" \? -1 : 1/.test(page),
+  );
+  const linked = read("app/[locale]/(teacher)/teacher/assessments/linked-assessments.tsx");
+  check(
+    "Z9: the session card offers Add exam for this session only where the teacher may build (resolveAssessmentTeacher) and the class is their own active class",
+    /resolveAssessmentTeacher\(/.test(linked) && /findOwnClassForExam\(prisma, teacher, props\.classGroupId\)/.test(linked) &&
+      /type=EXAM&\$\{branch\}&class=.*&session=/.test(linked),
+  );
+  const sessionPage = read("app/[locale]/(teacher)/teacher/sessions/[id]/page.tsx");
+  check(
+    "Z9: the session page keeps its note (the description, the branch's edit deadline) and the exams-and-homework card",
+    /<SessionDescriptionForm/.test(sessionPage) && /teacherEditDeadlineHours/.test(sessionPage) && /<LinkedAssessments/.test(sessionPage),
+  );
+  const en = JSON.parse(read("messages/en.json"));
+  const ar = JSON.parse(read("messages/ar.json"));
+  const profileItem = TEACHER_NAV.find((item) => item.href === ROUTES.teacherProfile);
+  check(
+    "Z9: the teacher nav's Profile item reads Centers profile / ملف المراكز (same route)",
+    profileItem?.labelKey === "profile" && en.Nav.profile === "Centers profile" && ar.Nav.profile === "ملف المراكز",
+  );
+}
+
 async function main() {
+  checkSessionsTabsAndSessionEntries();
   checkRequestDirectoryAndForms();
   checkClassesTabsAndScheduleRequests();
   await cleanup();

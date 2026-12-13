@@ -178,11 +178,364 @@ function checkDensity() {
   );
   const general = stripComments(read("app/[locale]/(center)/settings/general-form.tsx"));
   check(
-    "General settings: cards two across by the form's own width (@3xl), fields paired by the card's (@md) — no viewport sm: pairs",
+    "General settings: cards two across by the form's own width (@3xl, CSS columns since Z15), fields paired by the card's (@md) — no viewport sm: pairs",
     /@container flex flex-col gap-6/.test(general) &&
-      /@3xl:grid-cols-2/.test(general) &&
+      /@3xl:columns-2/.test(general) &&
       /@md:grid-cols-2/.test(general) &&
       !/\bsm:grid-cols-2/.test(general),
+  );
+}
+
+// ── Z15. Layout fixes (D-Z15, docs/04 §15 "The roster card") ────────────────
+
+function checkLayoutZ15() {
+  console.log("\nLayout fixes (Z15)");
+  const layout = stripComments(read("components/shared/detail-layout.tsx"));
+  check(
+    "DetailLayout has no sticky side column (it clipped the cards: Card is overflow-hidden and shrinks in a capped flex column) and offers a full-width top row",
+    !/stickySide|max-h-\[calc\(100dvh/.test(layout) && /\btop\?: ReactNode/.test(layout),
+  );
+  check(
+    "No page asks for a sticky side column",
+    FILES.every((file) => !/\bstickySide\b/.test(stripComments(read(file)))),
+  );
+
+  const roster = stripComments(read("app/[locale]/(center)/sessions/[id]/session-roster.tsx"));
+  check(
+    "The session roster is a card grid: 1 column, 2 from md, 3 from xl, 4 from 2xl (Z17)",
+    /grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/.test(roster) && /data-roster-row/.test(roster),
+  );
+  check(
+    "A roster card: the name on one line (truncate) with the full name in its tooltip, and a Find on this roster box",
+    /title=\{row\.name\}/.test(roster) && /\btruncate\b/.test(roster) && /t\("findLabel"\)/.test(roster),
+  );
+  check(
+    "A roster card's actions are Check in (unmarked) or a menu (Popover) — no inline attendance control, no inline payment form",
+    /<Popover\b/.test(roster) &&
+      !/<AttendanceControl\b/.test(roster) &&
+      /<DialogShell[\s\S]*paymentFormAction/.test(roster) &&
+      /<DialogShell[\s\S]*voidFormAction/.test(roster) &&
+      /<DialogShell[\s\S]*refundFormAction/.test(roster),
+  );
+  const sessionPage = stripComments(read("app/[locale]/(center)/sessions/[id]/page.tsx"));
+  check("The session page puts the roster in the layout's full-width top row", /<DetailLayout[\s\S]*top=\{\s*<SessionCheckInProvider/.test(sessionPage));
+
+  const classRoster = stripComments(read("app/[locale]/(center)/classes/[id]/class-roster.tsx"));
+  check(
+    "The class roster lists are card grids that follow the card's width (container query)",
+    /@container flex flex-col gap-6/.test(classRoster) && /@xl:grid-cols-2 @4xl:grid-cols-3/.test(classRoster),
+  );
+  const classPage = stripComments(read("app/[locale]/(center)/classes/[id]/page.tsx"));
+  check("The class page's roster is a full-width row under the columns (below=)", /below=\{\s*<DetailCard title=\{t\("roster\.title"\)\}/.test(classPage));
+
+  for (const locale of ["en", "ar"]) {
+    const messages = JSON.parse(read(`messages/${locale}.json`)) as { Sessions: { roster: Record<string, string> } };
+    check(
+      `Sessions.roster has the Z15 keys in ${locale}`,
+      ["actionsFor", "unpaid", "findLabel", "findPlaceholder", "findCount", "noMatches"].every((key) => typeof messages.Sessions.roster[key] === "string"),
+    );
+  }
+
+  // Settings and profile pages: cards flow in columns (no grid rows of unequal cards leaving blank blocks).
+  const account = stripComments(read("app/[locale]/account/page.tsx"));
+  check("Account: the small sections flow in columns (2 from lg, 3 from xl)", /lg:columns-2/.test(account) && /xl:columns-3/.test(account));
+  const adminBranch = stripComments(read("app/[locale]/(admin)/admin/centers/[id]/page.tsx"));
+  check("The admin branch page's six forms flow in two columns from xl", /xl:columns-2/.test(adminBranch));
+  const teacherProfile = stripComments(read("app/[locale]/(teacher)/teacher/profile/page.tsx"));
+  check("The teacher Profile: the photo and the public profile sit side by side from xl", /xl:grid-cols-2/.test(teacherProfile));
+}
+
+// ── Z16. Motion and phone density (D-Z16, docs/04 §4 "Motion", §15 "Phones") ─
+
+/**
+ * Pages that still bypass a shared motion component or token — Z16 changed the
+ * shared components only (D-Z16 item 5); Z17's page sweep moves each of these
+ * onto `Spinner` / `transition-ui` and empties this list. A file leaves the
+ * list the moment it is clean (the check fails on a listed file that no longer
+ * offends, so the list cannot rot).
+ *
+ * Z17 (D-Z17): emptied — the four own spinners are `Spinner`, the three
+ * untokened transitions `transition-ui` / `transition-ui-fast`. Kept as the
+ * mechanism: a file is listed here only with a recorded reason.
+ */
+const Z17_MOTION_BYPASSES: Record<string, string> = {};
+
+/** What a UI file may not write: a raw duration, delay or curve, an untokened transition, a spinner of its own. */
+const RAW_MOTION: [RegExp, string][] = [
+  [/\bduration-(?:\d|\[\d)/, "a raw Tailwind duration (use duration-(--motion-*))"],
+  [/\bdelay-(?:\d|\[\d)/, "a raw Tailwind delay"],
+  [/(?<![\w(-])ease-(?:in|out|in-out|linear)\b(?!-)/, "a built-in easing (use ease-(--ease-*))"],
+  [/\btransition-all\b/, "transition-all"],
+  [/\btransition-(?:colors|opacity|transform|shadow)\b/, "an untokened transition (use transition-ui / transition-ui-fast)"],
+  [/\btransition-\[/, "an untokened transition-[…] (give it duration-(--motion-*) on the same line)"],
+  [/\b(?:animationDelay|animationDuration|transitionDuration|transitionDelay)\s*:/, "a duration or delay in a style prop"],
+  [/\[(?:animation|transition)(?:-duration|-delay)?:[^\]]*\d+m?s/, "an arbitrary raw duration"],
+  [/\banimate-spin\b/, "a spinner of its own (use <Spinner />)"],
+];
+
+/** A token duration on the same line makes a named transition (`transition-opacity`, `transition-[width]`) tokened. */
+const TOKEN_DURATION = /duration-(?:\(--motion-|\[var\(--motion-)/;
+
+function checkMotion() {
+  console.log("\nMotion and phone density (Z16)");
+  const css = read("app/globals.css");
+  const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+
+  // 1. The tokens, with the decided values.
+  const token = (name: string) => root.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
+  check(
+    "Durations are tokens: instant 100ms, quick 150ms, base 200ms, slow 300ms (and the pending delay 300ms, the stagger 30ms)",
+    token("motion-instant") === "100ms" &&
+      token("motion-quick") === "150ms" &&
+      token("motion-base") === "200ms" &&
+      token("motion-slow") === "300ms" &&
+      token("motion-pending-delay") === "300ms" &&
+      token("motion-stagger") === "30ms" &&
+      !/--motion-fast\b/.test(css),
+  );
+  check(
+    "Easings are tokens: ease-out (entering), ease-in (leaving), ease-spring (an overshoot for feedback)",
+    /^cubic-bezier\(/.test(token("ease-out") ?? "") &&
+      /^cubic-bezier\(/.test(token("ease-in") ?? "") &&
+      /^cubic-bezier\(0\.\d+,\s*1\.\d+/.test(token("ease-spring") ?? ""),
+  );
+  check(
+    "Distances, the press scale and the elevation scale are tokens",
+    ["motion-distance-xs", "motion-distance-sm", "motion-distance-md", "motion-distance-lg", "motion-press-scale", "motion-pop-scale"].every((name) => token(name)) &&
+      token("motion-press-scale") === "0.96" &&
+      ["elevation-1", "elevation-2", "elevation-3", "elevation-4"].every((name) => token(name)),
+  );
+  const tokenMs = [...root.matchAll(/--motion-[\w-]+:\s*(\d+)ms/g)].map((match) => Number(match[1]));
+  check("No motion token is longer than 400ms", tokenMs.length > 0 && tokenMs.every((ms) => ms <= 400), tokenMs.join(", "));
+  const outsideRoot = css.replace(root, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rawMs = [...outsideRoot.matchAll(/(?<![\w.-])(\d+(?:\.\d+)?)m?s\b/g)].map((match) => match[0]).filter((value) => value !== "0.01ms");
+  check("globals.css writes no raw duration outside the tokens (only the reduced-motion 0.01ms)", rawMs.length === 0, rawMs.join(", "));
+  const theme = css.slice(css.indexOf("@theme inline {"), css.indexOf("}", css.indexOf("@theme inline {")));
+  for (const [shadow, level] of [["card", 1], ["card-hover", 2], ["popover", 3], ["dialog", 4]] as const) {
+    check(`shadow-${shadow} is elevation ${level} (a theme shadow, so it composes with a ring)`, theme.includes(`--shadow-${shadow}: var(--elevation-${level});`));
+  }
+  check("No shadow is a hand-written @utility (it would replace a ring rather than compose with it)", !/@utility shadow-/.test(css));
+
+  // 2. Reduced motion.
+  check(
+    "The global reduced-motion rule stands (every animation and transition ~0, smooth scrolling off)",
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?animation-duration: 0\.01ms !important[\s\S]*?transition-duration: 0\.01ms !important/.test(css),
+  );
+  const utilityBody = (name: string) => {
+    const start = css.indexOf(`@utility ${name} {`);
+    if (start < 0) return "";
+    let depth = 0;
+    for (let i = css.indexOf("{", start); i < css.length; i++) {
+      if (css[i] === "{") depth++;
+      else if (css[i] === "}" && --depth === 0) return css.slice(start, i + 1);
+    }
+    return "";
+  };
+  for (const name of ["pressable", "hover-lift", "stagger-in", "pulse-success", "reveal-rise", "reveal-on-scroll"]) {
+    const body = utilityBody(name);
+    check(
+      `@utility ${name} moves only under prefers-reduced-motion: no-preference`,
+      body !== "" && /prefers-reduced-motion: no-preference/.test(body) && !/\b(?:scale|translate|animation):/.test(body.split("@media")[0]),
+    );
+  }
+  const float = utilityBody("motion-float");
+  check(
+    "@utility motion-float fades everywhere and moves (scale, translate) only under no-preference",
+    /opacity: 0/.test(float.split("@media")[0]) && !/(scale|translate):/.test(float.split("@media")[0]) && /prefers-reduced-motion: no-preference[\s\S]*scale:/.test(float),
+  );
+
+  // 3. No raw motion in a UI file.
+  const offenders: string[] = [];
+  const stillListed: string[] = [];
+  for (const file of FILES) {
+    if (file === "components/ui/spinner.tsx") continue;
+    // Line by line: a named transition is fine when the same line gives it a token duration.
+    const lines = stripComments(read(file)).split("\n");
+    const found = RAW_MOTION.filter(([pattern, what]) =>
+      lines.some((line) => pattern.test(line) && !(what.startsWith("an untokened") && TOKEN_DURATION.test(line))),
+    ).map(([, what]) => what);
+    if (Z17_MOTION_BYPASSES[file]) {
+      if (found.length === 0) stillListed.push(file);
+      continue;
+    }
+    if (found.length) offenders.push(`${file} (${found.join("; ")})`);
+  }
+  check("No raw duration, delay, curve, untokened transition or own spinner in app/ or components/ (Z17 list aside)", offenders.length === 0, offenders.join(" | "));
+  check("The Z17 bypass list names only files that still bypass (remove a file once it is clean)", stillListed.length === 0, stillListed.join(", "));
+
+  // 4. The shared components carry the motion.
+  const button = stripComments(read("components/ui/button.tsx"));
+  check("Button presses (pressable: ~0.96, springing back) on its base class", /"group\/button[^"]*\bpressable\b/.test(button) && !/active:not-aria-\[haspopup\]:translate-y-px/.test(button));
+  check(
+    "Button sm / icon-sm keep a 44px hit area below md (40px from md)",
+    /sm: "[^"]*after:-inset-y-1 md:after:-inset-y-0\.5/.test(button) && /"icon-sm": "[^"]*after:-inset-1 md:after:-inset-0\.5/.test(button),
+  );
+  const dialog = stripComments(read("components/ui/dialog.tsx"));
+  check(
+    "Dialog: the backdrop fades; on a phone the panel comes up from the bottom; it enters ease-out (slow) and leaves ease-in (base)",
+    /max-sm:data-\[starting-style\]:translate-y-full/.test(dialog) &&
+      /data-\[ending-style\]:ease-\(--ease-in\)/.test(dialog) &&
+      /duration-\(--motion-slow\)/.test(dialog) &&
+      /data-\[ending-style\]:duration-\(--motion-base\)/.test(dialog) &&
+      /shadow-dialog/.test(dialog),
+  );
+  for (const file of ["components/ui/popover.tsx", "components/ui/select.tsx", "components/ui/combobox.tsx"]) {
+    check(`${file}'s floating panel enters through motion-float`, /\bmotion-float\b/.test(stripComments(read(file))));
+  }
+  check("Select and Combobox turn their chevron while open", /group-data-\[popup-open\]\/select:rotate-180/.test(read("components/ui/select.tsx")) && /group-data-\[popup-open\]\/trigger:rotate-180/.test(read("components/ui/combobox.tsx")));
+  const toast = stripComments(read("components/ui/toast.tsx"));
+  check("A toast arrives on a short arc (toast-arc) and leaves ease-in", /\btoast-arc\b/.test(toast) && /data-\[ending-style\]:ease-\(--ease-in\)/.test(toast));
+  for (const file of ["components/shared/submit-button.tsx", "components/shared/dialog-shell.tsx"]) {
+    check(`${file} shows the delayed Spinner while pending`, /<Spinner\b/.test(stripComments(read(file))));
+  }
+  check("The Spinner fades in after the pending delay", /motion-appear-late/.test(read("components/ui/spinner.tsx")) && /@utility motion-appear-late[\s\S]*?var\(--motion-pending-delay\)/.test(css));
+  for (const [file, component] of [
+    ["components/shared/stat-grid.tsx", "StatGrid"],
+    ["components/explore/class-card.tsx", "ClassCardGrid"],
+    ["components/explore/branch-card.tsx", "BranchCardGrid"],
+  ] as const) {
+    check(`${component} staggers its items in (stagger-in)`, /\bstagger-in\b/.test(stripComments(read(file))));
+  }
+  check(
+    "stagger-in: at most 8 items animate, ≤ 30ms apart",
+    /nth-child\(n \+ 9\)[\s\S]*?animation: none/.test(utilityBody("stagger-in")) && /var\(--motion-stagger\)/.test(utilityBody("stagger-in")),
+  );
+  for (const file of ["components/explore/class-card.tsx", "components/explore/revision-card.tsx", "components/explore/branch-card.tsx"]) {
+    check(`${file}: an openable card lifts on hover (hover-lift)`, /\bhover-lift\b/.test(stripComments(read(file))));
+  }
+  check(
+    "A successful check-in pulses the roster card once (usePulseOnChange → pulse-success)",
+    /usePulseOnChange\(/.test(read("app/[locale]/(center)/sessions/[id]/session-roster.tsx")) && /pulse-success/.test(read("lib/ui/use-pulse-on-change.ts")),
+  );
+
+  // 5. Phone density.
+  const card = stripComments(read("components/ui/card.tsx"));
+  check("Card padding is 12px on a phone, 16px from sm, 20px from md", /\[--card-spacing:--spacing\(3\)\] sm:\[--card-spacing:--spacing\(4\)\] md:\[--card-spacing:--spacing\(5\)\]/.test(card));
+  check("CardTitle is a step smaller on a phone (14px, 16px from sm)", /text-sm leading-snug font-semibold text-text-primary sm:text-base/.test(card));
+  check("SectionHeader is a step smaller on a phone (16px, 18px from sm)", /text-base font-semibold text-text-primary sm:text-lg/.test(read("components/shared/section-header.tsx")));
+  const listFilters = stripComments(read("components/shared/list-filters.tsx"));
+  check("ListFilters: one Filters · n button below md, opening a bottom sheet (narrow DialogShell)", /md:hidden/.test(listFilters) && /<DialogShell[\s\S]*size="narrow"/.test(listFilters));
+  for (const file of ["app/[locale]/(student)/student/discover/discover-filters.tsx", "components/explore/revision-filters.tsx"]) {
+    check(`${file} renders ListFilters (one button on a phone)`, /<ListFilters\b/.test(stripComments(read(file))));
+  }
+  check("BottomActionBar: a page's one main action sits in a sticky bar at the thumb below md", /fixed inset-x-0 bottom-0/.test(read("components/shared/bottom-action-bar.tsx")) && /md:hidden/.test(read("components/shared/bottom-action-bar.tsx")));
+  for (const locale of ["en", "ar"]) {
+    const shared = (JSON.parse(read(`messages/${locale}.json`)) as { Shared: { filters?: Record<string, string> } }).Shared.filters ?? {};
+    check(`messages/${locale}.json has Shared.filters (open, title, done, reset)`, ["open", "title", "done", "reset"].every((key) => typeof shared[key] === "string"));
+  }
+}
+
+// ── Z17. The page sweep (D-Z17, docs/04 §17.7) ──────────────────────────────
+
+/** The pages whose one main action is the phone's bottom bar (Fitts). */
+const Z17_BOTTOM_ACTION_PAGES = [
+  "app/[locale]/(center)/students/page.tsx",
+  "app/[locale]/(center)/teachers/page.tsx",
+  "app/[locale]/(center)/classes/page.tsx",
+  "app/[locale]/(center)/sessions/page.tsx",
+  "app/[locale]/(center)/workbooks/workbook-list-view.tsx",
+  "app/[locale]/(teacher)/teacher/sessions/page.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/page.tsx",
+  "app/[locale]/(assistant)/assistant/[teacherId]/assessments/page.tsx",
+];
+
+/** The filter rows Z16 listed, now one Filters · n button on a phone (Hick). */
+const Z17_LIST_FILTERS = [
+  "app/[locale]/(center)/classes/class-filters.tsx",
+  "app/[locale]/(center)/sessions/session-filters.tsx",
+  "app/[locale]/(center)/settlements/settlement-filters.tsx",
+  "app/[locale]/(center)/workbooks/workbook-filters.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/assessment-filters.tsx",
+  "app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx",
+];
+
+function checkPageSweepZ17() {
+  console.log("\nThe page sweep (Z17)");
+  check("Z17: every motion bypass Z16 listed is gone (Z17_MOTION_BYPASSES is empty)", Object.keys(Z17_MOTION_BYPASSES).length === 0);
+
+  const bar = stripComments(read("components/shared/bottom-action-bar.tsx"));
+  const css = read("app/globals.css");
+  check(
+    "BottomActionBar marks itself and the page makes room at its end (no spacer beside a header action), toasts above the bar",
+    /data-bottom-action-bar/.test(bar) &&
+      !/aria-hidden className="h-\[calc/.test(bar) &&
+      /body:has\(\[data-bottom-action-bar\]\)\s*\{\s*padding-bottom:/.test(css) &&
+      /body:has\(\[data-bottom-action-bar\]\) \[data-toast-viewport\]/.test(css) &&
+      /data-toast-viewport/.test(read("components/ui/toast.tsx")),
+  );
+  for (const file of Z17_BOTTOM_ACTION_PAGES) {
+    check(`${file}: the one main action is a BottomActionBar`, /<BottomActionBar>/.test(stripComments(read(file))));
+  }
+  for (const file of Z17_LIST_FILTERS) {
+    check(`${file} renders ListFilters (one button on a phone)`, /<ListFilters\b/.test(stripComments(read(file))));
+  }
+  check(
+    "The date filter stays in view on Sessions and Settlements (its own FilterBar, outside the sheet)",
+    ["app/[locale]/(center)/sessions/session-filters.tsx", "app/[locale]/(center)/settlements/settlement-filters.tsx"].every((file) =>
+      /<FilterBar>\s*<DateFilter/.test(stripComments(read(file))),
+    ),
+  );
+  check(
+    "Assessment results: the search stays at the top, outside the sheet (Jakob)",
+    /<UrlFilterForm[\s\S]*name="q"[\s\S]*<ListFilters/.test(stripComments(read("app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx"))),
+  );
+  check("Sessions' KPI row is two up on a phone (three counts, one short sum)", /<StatGrid count=\{4\} dense>/.test(stripComments(read("app/[locale]/(center)/sessions/page.tsx"))));
+  const recent = stripComments(read("app/[locale]/(center)/reception/recent-check-ins.tsx"));
+  const pulseList = stripComments(read("app/[locale]/(center)/reception/newest-pulse-list.tsx"));
+  check(
+    "The desk's success feedback: the newest Recent check-in pulses once on a new check-in (never on load)",
+    /<NewestPulseList newestId=\{rows\[0\]\?\.id \?\? null\}/.test(recent) &&
+      /\[&>li:first-child\]:pulse-success/.test(pulseList) &&
+      /useState\(newestId\)/.test(pulseList),
+  );
+  check(
+    "Class details (Discover, Explore): two facts a row on a phone, three from xl",
+    /<dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:gap-4 xl:grid-cols-3">/.test(stripComments(read("components/explore/class-detail.tsx"))),
+  );
+  check(
+    "A class's upcoming sessions (Discover) sit two across from lg, three from 2xl, and stagger in",
+    /stagger-in grid gap-2 lg:grid-cols-2 2xl:grid-cols-3/.test(stripComments(read("app/[locale]/(student)/student/discover/upcoming-sessions.tsx"))),
+  );
+  for (const file of ["app/[locale]/(student)/student/schedule/page.tsx", "app/[locale]/(parent)/parent/page.tsx"]) {
+    check(`${file}: Upcoming and Past side by side from 2xl`, /2xl:grid 2xl:grid-cols-2 2xl:items-start/.test(stripComments(read(file))));
+  }
+  for (const file of ["app/[locale]/(teacher)/teacher/classes/page.tsx", "app/[locale]/(teacher)/teacher/sessions/page.tsx"]) {
+    check(`${file}: the card list staggers in`, /<ul className="stagger-in flex flex-col gap-3">/.test(stripComments(read(file))));
+  }
+
+  // Found by the Z17 screenshots: the Sessions list's headings read SESSION_COLUMNS from a
+  // "use client" module — a server file gets a client reference there, not the object, so
+  // every width class was undefined. A value shared by server and client lives in a plain module.
+  const isClient = (source: string) => /^\s*["']use client["']/.test(source);
+  const clientConstants = new Map<string, string[]>();
+  for (const file of FILES) {
+    const source = read(file);
+    if (!isClient(source)) continue;
+    const names = [...source.matchAll(/export const ([A-Z][A-Z0-9_]+)\b/g)].map((match) => match[1]);
+    if (names.length) clientConstants.set(`@/${file.replace(/\.tsx?$/, "")}`, names);
+  }
+  const leaks: string[] = [];
+  for (const file of FILES) {
+    const source = read(file);
+    if (isClient(source)) continue;
+    for (const match of source.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)) {
+      const names = clientConstants.get(match[2]);
+      const used = names?.filter((name) => new RegExp(`\\b${name}\\b`).test(match[1].replace(/\btype \w+/g, "")));
+      if (used?.length) leaks.push(`${file} <- ${match[2]} (${used.join(", ")})`);
+    }
+  }
+  check("No server file reads an UPPER_CASE value from a \"use client\" module (it would get a client reference)", leaks.length === 0, leaks.join(" | "));
+  for (const file of ["app/[locale]/(teacher)/teacher/classes/[id]/page.tsx", "app/[locale]/(assistant)/assistant/[teacherId]/classes/[id]/page.tsx"]) {
+    const source = stripComments(read(file));
+    check(
+      `${file}: a session row's actions wrap beside a fixed date column (no shrink-0 action group)`,
+      !/flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap/.test(source) && /(?:sm|md):w-40 (?:sm|md):shrink-0/.test(source),
+    );
+  }
+  check(
+    "The Sessions list's column widths live in a plain module, read by the page and the row",
+    !/SESSION_COLUMNS = /.test(read("app/[locale]/(center)/sessions/session-row.tsx")) &&
+      /export const SESSION_COLUMNS = /.test(read("app/[locale]/(center)/sessions/session-columns.ts")),
   );
 }
 
@@ -238,6 +591,7 @@ function checkBrand() {
   for (const file of [
     "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx",
     "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx",
+    "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx",
     "components/shared/session-print-sheet.tsx",
   ]) {
     check(`${file} ends with <PoweredByKayEdu>`, /<PoweredByKayEdu\b/.test(stripComments(read(file))));
@@ -425,6 +779,8 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/page.tsx":
     "entry point — redirect-only: a signed-in visitor goes home, a signed-out one to Explore (F5), which renders its own heading",
   "app/[locale]/[...rest]/page.tsx": "unknown-path catch-all — calls notFound(), renders nothing (DES)",
+  "app/[locale]/(landing)/kayedu/page.tsx":
+    "What is KayEdu? (Z14) — a public product page: its hero carries the one h1, in the public shell",
   "app/[locale]/(student)/student/profile/page.tsx": "redirect-only (the layout renders the profile form)",
   "app/[locale]/(auth)/login/page.tsx": "signed-out screen — AuthCard carries the heading",
   "app/[locale]/(auth)/register/page.tsx": "signed-out screen — AuthCard carries the heading",
@@ -442,7 +798,32 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
+  "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };
+
+/**
+ * True when the page renders `<Name` for a component it imports from a repo
+ * module (the `@/` alias or a relative path) whose source renders `<PageHeader`.
+ * One level only: a view that itself delegates the header is not followed.
+ */
+function rendersViewWithPageHeader(page: string, source: string): boolean {
+  const imports = source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g);
+  for (const [, names, specifier] of imports) {
+    let base: string;
+    if (specifier.startsWith("@/")) base = specifier.slice(2);
+    else if (specifier.startsWith(".")) base = norm(join(page, "..", specifier));
+    else continue;
+    const file = [`${base}.tsx`, `${base}.ts`, `${base}/index.tsx`].find((candidate) => existsSync(join(ROOT, candidate)));
+    if (!file || !/<PageHeader\b/.test(read(file))) continue;
+    const rendered = names
+      .split(",")
+      .map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/).pop()!)
+      .filter(Boolean)
+      .some((name) => new RegExp(`<${name}\\b`).test(source));
+    if (rendered) return true;
+  }
+  return false;
+}
 
 function checkPages() {
   console.log("\nPages");
@@ -460,7 +841,12 @@ function checkPages() {
   const missing: string[] = [];
   for (const page of pages) {
     if (page in PAGEHEADER_EXEMPT) continue;
-    if (/<PageHeader\b/.test(read(page))) continue;
+    const pageSource = read(page);
+    if (/<PageHeader\b/.test(pageSource)) continue;
+    // Z6/Z7 old -> new: a page may render a shared view that opens with PageHeader
+    // (Workbooks and Codes share `WorkbookListView` / `WorkbookDetailView`,
+    // the teacher's two pages `TeacherProductsView`): followed one import deep.
+    if (rendersViewWithPageHeader(page, pageSource)) continue;
     // A route group's (or the settings section's) layout may supply it.
     const segments = page.split("/");
     let covered = false;
@@ -490,9 +876,11 @@ function checkShellBrandName() {
   check("The sidebar avatar takes brand.name", /<BrandAvatar[^>]*\bname=\{brand\.name\}/.test(flatShell));
   check("The branch switcher takes brand.name", /<BranchSwitcher[^>]*\bactiveName=\{brand\.name\}/.test(flatShell));
   // Y23 (D-Y23): where there is no branch the label is KayEdu's logo, otherwise brand.name.
+  // Z3 (D-Z03 item 2) old -> new: the name sits in its own wrapping <span title={brand.name}>
+  // (two lines at 375px, an ellipsis below it) instead of bare text — same rule, new markup.
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
-    /\{brand\.platform \? <KayEduLogo size="sm" \/> : brand\.name\}\s*<\/span>/.test(shell),
+    /\{brand\.platform \? \(\s*<KayEduLogo size="sm" \/>\s*\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the
@@ -548,6 +936,73 @@ function checkInitials() {
   for (const file of ["components/shared/brand-avatar.tsx", "components/shared/person-avatar.tsx"]) {
     check(`${file} takes its letter from lib/initials.ts`, /from\s+["']@\/lib\/initials["']/.test(read(file)));
   }
+}
+
+// ── Z12. Person names (D-Z12) ───────────────────────────────────────────────
+
+/** A raw person-name join in source: a template interpolating a name part, two parts side by side in JSX, or an array join. */
+const RAW_NAME_PATTERNS: RegExp[] = [
+  /\$\{[^}]*\.(?:parentF|parentL|f|l)(?:irst|ast)Name(?:Ar)?\b[^}]*\}/,
+  /\{[\w.?!]+\.(?:first|parentFirst)Name(?:Ar)?\}\s*\{?["' ]*\}?\s*\{[\w.?!]+\.(?:last|parentLast)Name(?:Ar)?\}/,
+  /\[[\w.?!]+\.(?:first|parentFirst)Name(?:Ar)?,\s*[\w.?!]+\.(?:last|parentLast)Name(?:Ar)?\]/,
+];
+
+export function rawNameJoin(source: string): string | null {
+  for (const pattern of RAW_NAME_PATTERNS) {
+    const hit = source.match(pattern);
+    if (hit) return hit[0];
+  }
+  return null;
+}
+
+/** A name input posted outside the shared name block. */
+const NAME_INPUT = /name=["'](?:parent)?(?:F|f)irstName(?:Ar)?["']|name=["'](?:parent)?(?:L|l)astName(?:Ar)?["']/;
+
+function checkPersonNames() {
+  console.log("\nPerson names (Z12)");
+  const flagged = [
+    "<p>{`${user.firstName} ${user.lastName}`}</p>",
+    "<span>{row.firstName} {row.lastName}</span>",
+    "const n = [student.parentFirstName, student.parentLastName].join(' ');",
+    "title={`${a.firstNameAr} ${a.lastNameAr}`}",
+  ];
+  const fine = [
+    "<p>{displayName(user, locale)}</p>",
+    "<NamePairFields values={{ firstName, lastName }} />",
+    "firstName={account.firstName}",
+  ];
+  check(
+    "The raw-name rule flags template, JSX and array joins and passes displayName",
+    flagged.every((line) => rawNameJoin(line) !== null) && fine.every((line) => rawNameJoin(line) === null),
+    `missed: ${flagged.filter((line) => rawNameJoin(line) === null).join(" | ")}; false: ${fine.filter((line) => rawNameJoin(line) !== null).join(" | ")}`,
+  );
+
+  const offenders = FILES.filter((file) => file.endsWith(".tsx"))
+    .map((file) => ({ file, hit: rawNameJoin(stripComments(read(file))) }))
+    .filter((row) => row.hit !== null);
+  check(
+    "No .tsx builds a person's name from its parts — every display goes through lib/person-name.ts's displayName",
+    offenders.length === 0,
+    offenders.map((row) => `${row.file}: ${row.hit}`).join("; "),
+  );
+
+  const inputs = FILES.filter((file) => file.endsWith(".tsx") && file !== "components/shared/name-pair-fields.tsx").filter(
+    (file) => NAME_INPUT.test(stripComments(read(file))),
+  );
+  check(
+    "Every form types a name through NamePairFields (English + Arabic, both required)",
+    inputs.length === 0,
+    inputs.join(", "),
+  );
+  const block = read("components/shared/name-pair-fields.tsx");
+  check(
+    "NamePairFields renders the English pair LTR and the Arabic pair RTL",
+    /dir=\{script === "en" \? "ltr" : "rtl"\}/.test(block) && /lang=\{script\}/.test(block),
+  );
+  check(
+    "lib/identity.ts no longer exports a one-language name join (fullName/localName)",
+    !/export function (fullName|localName)\b/.test(read("lib/identity.ts")),
+  );
 }
 
 // ── 9. Detail pages ─────────────────────────────────────────────────────────
@@ -854,7 +1309,7 @@ const URL_STATE_CONTROLS = [
   "<FilterBar",
   "<ClassFilters",
   "<SessionFilters",
-  "<TeacherSessionFilters",
+  // Z9 (D-Z09 item 1): the teacher's TeacherSessionFilters is gone — Today / Upcoming / Past tabs (QueueTabs) and the Branch filter.
   // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
   "<StudentFilters",
   "<TeacherFilters",
@@ -867,6 +1322,9 @@ const URL_STATE_CONTROLS = [
   "<TypeAheadSearch",
   "<AddAttendeeSearch",
   "<QueueTabs",
+  // Z10 (D-Z10 item 1) — the Audit trail's filters (ListFilters → FilterBar).
+  "<AuditTrailFilters",
+  "<AuditFilters",
 ];
 
 function checkSoftUrlState() {
@@ -936,14 +1394,20 @@ function checkSoftUrlState() {
     /<UrlFilterForm\b/.test(filterBar) && !/<form\b/.test(stripComments(filterBar)),
   );
   for (const file of [
-    "app/[locale]/(center)/classes/class-filters.tsx",
-    "app/[locale]/(teacher)/teacher/sessions/session-filters.tsx",
-    "app/[locale]/(student)/student/discover/discover-filters.tsx",
+    "components/teacher/branch-filter.tsx",
     "app/[locale]/(student)/student/schedule/schedule-date-filter.tsx",
     "app/[locale]/(parent)/parent/parent-date-filter.tsx",
     "app/[locale]/(parent)/parent/child-selector.tsx",
   ]) {
     check(`${file} filters through UrlFilterForm`, /<UrlFilterForm\b/.test(read(file)));
+  }
+  // Z16 (D-Z16): Discover's and Explore's filters are a ListFilters (one button on a
+  // phone), which renders FilterBar → UrlFilterForm. Z17 (D-Z17): the classes list's too.
+  for (const file of ["app/[locale]/(student)/student/discover/discover-filters.tsx", "app/[locale]/(center)/classes/class-filters.tsx"]) {
+    check(
+      `${file} filters through UrlFilterForm (via ListFilters → FilterBar)`,
+      /<ListFilters\b/.test(read(file)) && /<FilterBar\b/.test(read("components/shared/list-filters.tsx")),
+    );
   }
 
   // The type-ahead's submit is soft except where it is allow-listed.
@@ -1026,6 +1490,9 @@ const BRANCH_GUARD_PAGE_ALLOWLIST: Record<string, string> = {
     "sums the organization — a union of per-branch scoped queries (docs/02 §4)",
   "app/[locale]/(center)/dashboard/page.tsx":
     "redirects to Analytics under a roll-up (asserted on its own below)",
+  // Z5 (D-Z05 item 2): Analytics' Discounts page sums the roll-up the same way.
+  "app/[locale]/(center)/analytics/discounts/page.tsx":
+    "sums the organization — a union of per-branch scoped queries, like Analytics (docs/02 §4)",
 };
 
 /** Indexes of every line of `source` that calls `getTenantContext(`. */
@@ -1248,10 +1715,14 @@ checkNoDecorativeAccents();
 checkPages();
 checkShellBrandName();
 checkInitials();
+checkPersonNames();
 checkDetailPages();
 checkAddDialogs();
 console.log("\nDensity (Y4)");
 checkDensity();
+checkLayoutZ15();
+checkMotion();
+checkPageSweepZ17();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");

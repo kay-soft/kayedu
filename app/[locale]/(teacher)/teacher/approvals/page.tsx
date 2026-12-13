@@ -20,9 +20,9 @@ import { BranchFilter } from "@/components/teacher/branch-filter";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName } from "@/lib/person-name";
 
 /** The teacher's `?type=` tabs (F7); Enrolments is the bare URL. */
 const TEACHER_APPROVALS_TABS = ["enrolments", "bookings"] as const;
@@ -150,7 +150,7 @@ export default async function TeacherApprovalsPage({
                 key={reservation.id}
                 kind="reservation"
                 kindLabel={t("kindLabel")}
-                requesterName={fullName(reservation.student)}
+                requesterName={displayName(reservation.student, locale)}
                 headline={[t("headline"), classLabel].filter(Boolean).join(" — ")}
                 requestedOn={t("requestedOn", {
                   date: formatDate(reservation.requestedAt, locale),
@@ -176,7 +176,7 @@ export default async function TeacherApprovalsPage({
                 key={booking.id}
                 kind="booking"
                 kindLabel={t("bookingKindLabel")}
-                requesterName={fullName(booking.student)}
+                requesterName={displayName(booking.student, locale)}
                 headline={[t("bookingHeadline"), classLabel].filter(Boolean).join(" — ")}
                 requestedOn={t("requestedOn", { date: formatDate(booking.requestedAt, locale) })}
                 details={[

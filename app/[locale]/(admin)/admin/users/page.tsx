@@ -21,13 +21,13 @@ import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { ADMIN_USERS_PAGE_SIZE, listAdminUsers, type AdminUserFilters } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatNumber } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { adminUserListParamsSchema } from "@/lib/validation/admin";
 import { parsePageParam } from "@/lib/validation/people";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminUsers");
@@ -153,7 +153,7 @@ export default async function AdminUsersPage({
                           href={ROUTES.adminUser(row.id)}
                           className="truncate rounded-sm text-base font-semibold text-brand focus-ring hover:underline md:text-sm md:font-medium"
                         >
-                          {fullName(row)}
+                          {displayName(row, locale)}
                         </Link>
                       </div>
                       <div className="col-span-2 flex min-w-0 flex-col md:col-span-1 md:flex-1">

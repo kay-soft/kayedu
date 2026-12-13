@@ -10,6 +10,7 @@ import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { formatPhone } from "@/lib/phone";
 import { dateKey } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 /**
  * What the teacher's request forms offer per branch (Y9, D-Y09). Every read
@@ -100,14 +101,14 @@ export async function ownClassOptions(
 }
 
 /** The signed-in account's own name, email and phone, for a request to a branch they don't teach at. */
-export async function requestContactFor(userId: string): Promise<RequestContact> {
+export async function requestContactFor(userId: string, locale: string): Promise<RequestContact> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { firstName: true, lastName: true, email: true, contactPhone: true, phone: true },
+    select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, contactPhone: true, phone: true },
   });
   const phone = user?.contactPhone ?? user?.phone ?? null;
   return {
-    name: user ? `${user.firstName} ${user.lastName}`.trim() : "",
+    name: user ? displayName(user, locale) : "",
     email: user?.email ?? null,
     phone: phone ? formatPhone(phone) : "",
   };

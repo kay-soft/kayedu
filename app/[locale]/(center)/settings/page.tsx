@@ -22,12 +22,12 @@ export default async function GeneralSettingsPage() {
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "center.settings.edit");
 
+  const locale = await getLocale();
   const [settings, blocks] = await Promise.all([
     scoped(ctx).settings.get(),
-    listTeacherRequestBlocks(prisma, ctx.center.id),
+    listTeacherRequestBlocks(prisma, ctx.center.id, locale),
   ]);
   const t = await getTranslations("Settings.general");
-  const locale = await getLocale();
 
   return (
     <div className="flex flex-col gap-6">
@@ -42,7 +42,6 @@ export default async function GeneralSettingsPage() {
           teacherTimeoutDays: settings?.teacherTimeoutDays ?? null,
           defaultLateThreshold: settings?.defaultLateThreshold ?? 10,
           timezone: settings?.timezone ?? "Africa/Cairo",
-          scheduleConflictPolicy: settings?.scheduleConflictPolicy ?? "WARN",
           teacherEditDeadlineHours: settings?.teacherEditDeadlineHours ?? null,
           centerDataVisibilityDays: settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
           teacherDataVisibilityDays: settings?.teacherDataVisibilityDays ?? DEFAULT_TEACHER_VISIBILITY_DAYS,

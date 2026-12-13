@@ -59,6 +59,7 @@ import {
   studentQrPayload,
 } from "../lib/id-card.ts";
 import { splitShare } from "../lib/money.ts";
+import { GRADE_DECISIONS } from "../lib/grade-warning.ts";
 import { dayMarker, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -356,6 +357,37 @@ function staticChecks() {
       !/user\.update\(/.test(staffAdd),
   );
 
+  // Z4 (D-Z04) — the warning's fourth choice: "Move them to <grade>".
+  const stepSource = read("components/center/grade-warning-step.tsx");
+  check(
+    "Z4: the warning offers Cancel · Continue anyway · Change their grade here · Move them up (three answers the server accepts, plus Cancel)",
+    GRADE_DECISIONS.join() === "continue,change,move" &&
+      stepSource.includes('t("cancel")') &&
+      stepSource.includes('t("continue")') &&
+      stepSource.includes('t("change", { grade: warning.targetGrade })') &&
+      stepSource.includes('t("move", { grade: warning.targetGrade, from: warning.move!.fromGrade })'),
+  );
+  check(
+    "Z4: the move opens a confirmation naming every class they'll leave and saying attendance and payments stay; its confirm posts the classes (moveClassIds)",
+    /confirmingMove && warning\.move/.test(stepSource) &&
+      /currentClasses\.map\(\(entry\) => \(\s*<li key=\{entry\.id\}>\{entry\.label\}<\/li>/.test(stepSource) &&
+      stepSource.includes('t("moveConfirmKeeps")') &&
+      stepSource.includes('name="moveClassIds"') &&
+      panelSource.includes('formData.set("moveClassIds"'),
+  );
+  check(
+    "Z4: without class.manage + student.promote the move shows disabled with the reason; Change shows disabled while classes of the current grade are held",
+    /disabled=\{pending \|\| !moveEnabled\}/.test(stepSource) &&
+      stepSource.includes('t("moveNoPermission")') &&
+      /disabled=\{pending \|\| !changeEnabled\}/.test(stepSource) &&
+      stepSource.includes('t("changeBlocked"'),
+  );
+  check(
+    "Z4: the move writes StudentProfile.gradeId only — never User.gradeId — and ends enrolments as staff Remove does (REMOVED)",
+    staffAdd.includes("tx.studentProfile.update({ where: { id: studentProfileId }, data: { gradeId: plan.toGradeId } })") &&
+      /export async function applyGradeMove[\s\S]*?data: \{ status: removed \}/.test(staffAdd),
+  );
+
   // Wiring.
   const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
   check("package.json wires check:reception", (pkg.scripts["check:reception"] ?? "").includes("scripts/reception-check.ts"));
@@ -547,7 +579,7 @@ async function sessionOf(classGroupId: string, date: string) {
 async function enroll(centerId: string, studentProfileId: string, classGroupId: string) {
   // Enrolled before the session day: an absence is only written for someone enrolled by then (R2).
   await prisma.enrollment.create({
-    data: scopedData(centerId, { studentProfileId, classGroupId, status: "ACTIVE", enrolledAt: day("2026-10-01") }),
+    data: scopedData(centerId, { studentProfileId, classGroupId, status: "ACTIVE", enrolledAt: day("2026-10-01"), activeSince: day("2026-10-01") }),
   });
 }
 
@@ -779,11 +811,14 @@ async function main() {
   // No N+1: the statement count does not grow with the number of sessions.
   const logged = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
   let statements = 0;
-  logged.$on("query", () => {
+  let queries: string[] = [];
+  logged.$on("query", (event) => {
     statements += 1;
+    queries.push(event.query.replace(/\$\d+/g, "$").replace(/\s+/g, " ").slice(0, 160));
   });
   await cardsAt(NOW, ALL, logged as unknown as PrismaClient);
   const before = statements;
+  const beforeQueries = queries;
   for (const [i, teacher] of [t1, t2, t4].entries()) {
     const extra = await createOneOffSession(
       prisma,
@@ -807,12 +842,19 @@ async function main() {
     if (!extra.ok) throw new Error(`fixture refused: ${JSON.stringify(extra)}`);
   }
   statements = 0;
+  queries = [];
   const grown = await cardsAt(NOW, ALL, logged as unknown as PrismaClient);
+  // On a failure, name the statements the second read ran that the first did not.
+  const extraQueries = [...queries];
+  for (const query of beforeQueries) {
+    const at = extraQueries.indexOf(query);
+    if (at >= 0) extraQueries.splice(at, 1);
+  }
   await logged.$disconnect();
   check(
     "No N+1: with three more sessions and teachers the same number of statements runs",
     grown.length === 7 && statements === before && before <= 16,
-    `before=${before} after=${statements} cards=${grown.length}`,
+    `before=${before} after=${statements} cards=${grown.length}${extraQueries.length ? ` extra: ${extraQueries.join(" | ")}` : ""}`,
   );
 
   // ── 2. Session mode: the id in the URL is untrusted ──────────────────────
@@ -844,7 +886,7 @@ async function main() {
 
   // ── 3. Resolving a scan ──────────────────────────────────────────────────
   console.log("\n3. Resolving what was scanned or typed (centre-scoped)");
-  const resolve = (raw: string, centerId = A) => resolveStudentInput(prisma, { centerId, raw });
+  const resolve = (raw: string, centerId = A) => resolveStudentInput(prisma, { centerId, raw, locale: "en" });
   const monaResult = await resolve(studentQrPayload(A, "1001"));
   check("This centre's card resolves to this centre's student", monaResult.kind === "student" && monaResult.student.id === sMona.profile.id && monaResult.student.name === "Mona Hassan");
   check("A bare code resolves in THIS centre only (B's 1001 is a different person)", (await resolve("1001")).kind === "student" && ((await resolve("1001")) as { student: { id: string } }).student.id === sMona.profile.id);
@@ -973,7 +1015,7 @@ async function main() {
   );
   const again = await pay(A, m1.id, at("11:07"));
   check("A second payment for the same student is refused (alreadyPaid) — a re-confirm never double-charges", !again.ok && again.error === "alreadyPaid");
-  const recent = await recentCheckIns(prisma, { centerId: A, sessionId: S_live.id });
+  const recent = await recentCheckIns(prisma, { centerId: A, sessionId: S_live.id, locale: "en" });
   check(
     "Recent check-ins: newest first, Present/Late only, scoped to the session",
     recent.length === 3 && recent[0].studentName === "Drew Dropin" && recent[recent.length - 1].studentName === "Mona Hassan" &&
@@ -982,7 +1024,7 @@ async function main() {
   );
   check(
     "Recent check-ins are bounded and empty for another centre's lookup",
-    (await recentCheckIns(prisma, { centerId: B, sessionId: S_live.id })).length === 0,
+    (await recentCheckIns(prisma, { centerId: B, sessionId: S_live.id, locale: "en" })).length === 0,
   );
 
   // ── 6b. A booked student at the desk (F6) ──────────────────────────────

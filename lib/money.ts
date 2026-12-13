@@ -125,6 +125,11 @@ export function centerCutError(
 
 export type DiscountKind = "PERCENT" | "FIXED";
 export type DiscountBearer = "BRANCH" | "TEACHER" | "SPLIT";
+/**
+ * Z5 (D-Z05 item 1) — how a SPLIT was entered: the branch's share of the
+ * discount as a whole percent (`PERCENT`), or as an amount (`AMOUNT`, Y11's).
+ */
+export type DiscountSplitKind = "PERCENT" | "AMOUNT";
 
 /** A discount as staff entered it. */
 export type DiscountInput = {
@@ -132,8 +137,14 @@ export type DiscountInput = {
   /** PERCENT: a whole percent 1–100. FIXED: piastres, ≥ 1. */
   value: number;
   bearer: DiscountBearer;
-  /** SPLIT only: the piastres the branch bears; the teacher bears the rest. */
+  /** SPLIT entered as an amount: the piastres the branch bears; the teacher bears the rest. */
   branchPart?: number | null;
+  /**
+   * Z5 — SPLIT entered as a percent: the branch's share **of the discount**, a
+   * whole percent 0–100; the teacher bears the rest. A SPLIT carries exactly
+   * one of `branchPart` and `branchPercent`.
+   */
+  branchPercent?: number | null;
 };
 
 export type DiscountError =
@@ -141,7 +152,10 @@ export type DiscountError =
   | "invalidDiscount"
   /** More than the price. */
   | "discountExceedsPrice"
-  /** SPLIT: the branch's part is not a whole amount from 0 to the discount. */
+  /**
+   * SPLIT: the branch's part is not a whole amount from 0 to the discount, nor
+   * a whole percent 0–100 (or both, or neither, were given).
+   */
   | "invalidSplit"
   /** A side's part is larger than that side's share of the full price. */
   | "discountExceedsShare";
@@ -155,6 +169,10 @@ export type DiscountedSplit = ShareSplit & {
   centerPart: number;
   /** The discount's part taken off the teacher's share. */
   teacherPart: number;
+  /** Z5 — SPLIT only: how the split was entered (null for Branch / Teacher / no discount). */
+  splitKind: DiscountSplitKind | null;
+  /** Z5 — SPLIT only: the percent, or the branch's piastres, as entered. */
+  splitValue: number | null;
 };
 
 /**
@@ -166,6 +184,9 @@ export type DiscountedSplit = ShareSplit & {
  *   2. D = round(P × percent / 100) for PERCENT, the amount for FIXED; 0 < D ≤ P.
  *   3. The bearer splits D into centerPart + teacherPart (Branch: all centre;
  *      Teacher: all teacher; Split: the branch's typed part, the rest teacher).
+ *      Z5 (D-Z05 item 1): a Split typed as a percent q of the discount is
+ *      centerPart = round(D × q / 100) — one rounding, in piastres, with
+ *      `Math.round` — and teacherPart = D − centerPart.
  *   4. centerShare = baseCenter − centerPart, teacherShare = baseTeacher −
  *      teacherPart — refused (`discountExceedsShare`) when a part is larger
  *      than its side's base share, never clamped.
@@ -181,21 +202,37 @@ export function discountedSplit(
 ): { ok: true; split: DiscountedSplit } | { ok: false; error: DiscountError } {
   const base = splitShare(price, shareType, shareValue);
   if (!discount) {
-    return { ok: true, split: { ...base, amount: price, discount: 0, centerPart: 0, teacherPart: 0 } };
+    return {
+      ok: true,
+      split: { ...base, amount: price, discount: 0, centerPart: 0, teacherPart: 0, splitKind: null, splitValue: null },
+    };
   }
   const amountOff = discountAmount(price, discount.kind, discount.value);
   if (amountOff === null) return { ok: false, error: "invalidDiscount" };
   if (amountOff > price) return { ok: false, error: "discountExceedsPrice" };
 
   let centerPart: number;
+  let splitKind: DiscountSplitKind | null = null;
+  let splitValue: number | null = null;
   if (discount.bearer === "BRANCH") centerPart = amountOff;
   else if (discount.bearer === "TEACHER") centerPart = 0;
   else {
-    const part = discount.branchPart;
-    if (part === null || part === undefined || !Number.isInteger(part) || part < 0 || part > amountOff) {
-      return { ok: false, error: "invalidSplit" };
+    const part = discount.branchPart ?? null;
+    const percent = discount.branchPercent ?? null;
+    if ((part === null) === (percent === null)) return { ok: false, error: "invalidSplit" };
+    if (percent !== null) {
+      if (!Number.isInteger(percent) || percent < 0 || percent > 100) return { ok: false, error: "invalidSplit" };
+      centerPart = Math.round((amountOff * percent) / 100);
+      splitKind = "PERCENT";
+      splitValue = percent;
+    } else {
+      if (part === null || !Number.isInteger(part) || part < 0 || part > amountOff) {
+        return { ok: false, error: "invalidSplit" };
+      }
+      centerPart = part;
+      splitKind = "AMOUNT";
+      splitValue = part;
     }
-    centerPart = part;
   }
   const teacherPart = amountOff - centerPart;
   if (centerPart > base.centerShare || teacherPart > base.teacherShare) {
@@ -210,8 +247,32 @@ export function discountedSplit(
       discount: amountOff,
       centerPart,
       teacherPart,
+      splitKind,
+      splitValue,
     },
   };
+}
+
+/**
+ * Z5 (D-Z05 item 1) — each side's part as a whole percent **of the
+ * discount**, for the preview and the receipt ("Branch bears EGP 6.00 ·
+ * 25%"). A split entered as a percent is shown as entered; otherwise the
+ * branch's part is rounded with `Math.round` and the teacher's is the rest,
+ * so the two always add up to 100. Display only: never stored, never used to
+ * compute money.
+ */
+export function discountPartPercents(split: {
+  discount: number;
+  centerPart: number;
+  splitKind: DiscountSplitKind | null;
+  splitValue: number | null;
+}): { center: number; teacher: number } {
+  if (split.discount <= 0) return { center: 0, teacher: 0 };
+  const center =
+    split.splitKind === "PERCENT" && split.splitValue !== null
+      ? split.splitValue
+      : Math.round((split.centerPart * 100) / split.discount);
+  return { center, teacher: 100 - center };
 }
 
 /**

@@ -46,7 +46,7 @@ export default async function TeacherCentersPage() {
   const requestable = branches.filter((branch) => branch.canRequest && !branch.member);
   const [catalog, contact, extras] = await Promise.all([
     globalRequestCatalog(locale),
-    requestContactFor(session.user.id),
+    requestContactFor(session.user.id, locale),
     // One branch's own terms and rooms per branch, unioned (CLAUDE.md rule 1).
     Promise.all(requestable.map(async (branch) => [branch.id, await branchRequestExtras(branch.id)] as const)),
   ]);

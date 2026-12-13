@@ -33,9 +33,10 @@ import {
   type PaymentDiscountChoice,
 } from "../lib/db/payments.ts";
 import { refundPayment } from "../lib/db/refunds.ts";
-import { sessionDiscountStamp, setSessionDiscount } from "../lib/db/discounts.ts";
+import { previewSessionDiscount, sessionDiscountStamp, sessionDiscountView, setSessionDiscount } from "../lib/db/discounts.ts";
 import { writeAuditRow } from "../lib/db/audit-row.ts";
-import { discountedSplit, splitShare } from "../lib/money.ts";
+import { discountedSplit, discountPartPercents, splitShare } from "../lib/money.ts";
+import { discountInputFrom } from "../lib/validation/discounts.ts";
 
 const prisma = await gatePrisma();
 
@@ -563,6 +564,18 @@ async function main() {
     subjectId: subjectA.id,
     gradeId: gradeA.id,
   });
+
+  // Z5 — the percent split (below). Everything above is unchanged.
+  checkPurePercentSplit();
+  await checkPercentSplit({
+    centerId: centerA.id,
+    otherCenterId: centerB.id,
+    methodId: cashA.id,
+    teacherId: teacherA.id,
+    actorId,
+    subjectId: subjectA.id,
+    gradeId: gradeA.id,
+  });
 }
 
 // ── Y11 (D-Y11) — discounts ─────────────────────────────────────────────────
@@ -927,6 +940,318 @@ async function checkDiscounts(fx: DiscountFixtures) {
     refusedReasonInAudit = true;
   }
   check("An audit row carrying discountReason is refused (D-20)", refusedReasonInAudit);
+}
+
+// ── Z5 (D-Z05 item 1) — a Split entered as a percent of the discount ───────
+//
+// Added by Z5; every assertion above is untouched (a Split typed as an amount
+// is Y11's, and still passes unchanged). centerPart = round(D × q / 100) —
+// one rounding, piastres — teacherPart = D − centerPart; the exceeds-share
+// refusal is the same. Then the real writers: a payment, the session-wide
+// default, the CHECK, the audit rows.
+
+function checkPurePercentSplit() {
+  console.log("\nDiscounts — the percent split (lib/money.ts discountedSplit, Z5)");
+  // 120 EGP, 25 % cut: base centre 30, base teacher 90. 20 % off: D = 24 EGP.
+  const split = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 });
+  check(
+    "20 % off, branch bears 25 % of it: D 24, branch part 6, teacher part 18, centre 24, teacher 72, collected 96 EGP",
+    split.ok && split.split.discount === 2_400 && split.split.centerPart === 600 && split.split.teacherPart === 1_800 &&
+      split.split.centerShare === 2_400 && split.split.teacherShare === 7_200 && split.split.amount === 9_600 &&
+      split.split.splitKind === "PERCENT" && split.split.splitValue === 25,
+    JSON.stringify(split),
+  );
+  check(
+    "Percent split: centerShare + teacherShare = amount = P − D, and the parts sum to D",
+    split.ok && split.split.centerShare + split.split.teacherShare === split.split.amount &&
+      split.split.amount === 12_000 - split.split.discount && split.split.centerPart + split.split.teacherPart === split.split.discount,
+  );
+  // One rounding, half up: 15 % of 9.99 = 1.50; 33 % of that = 0.495 → 0.50 (Math.round), teacher the rest 1.00.
+  const rounded = discountedSplit(999, "PERCENTAGE", 50, { kind: "PERCENT", value: 15, bearer: "SPLIT", branchPercent: 33 });
+  check(
+    "Percent split rounds once, to the nearest piastre (33 % of 1.50 = 0.50, teacher 1.00)",
+    rounded.ok && rounded.split.discount === 150 && rounded.split.centerPart === 50 && rounded.split.teacherPart === 100,
+    JSON.stringify(rounded),
+  );
+  const half = discountedSplit(10, "PERCENTAGE", 50, { kind: "PERCENT", value: 10, bearer: "SPLIT", branchPercent: 50 });
+  check(
+    "A half piastre rounds up to the branch (50 % of 1 piastre = 1 / 0)",
+    half.ok && half.split.discount === 1 && half.split.centerPart === 1 && half.split.teacherPart === 0,
+    JSON.stringify(half),
+  );
+  const edges = [0, 100].map((q) =>
+    discountedSplit(12_000, "PERCENTAGE", 50, { kind: "PERCENT", value: 10, bearer: "SPLIT", branchPercent: q }),
+  );
+  check(
+    "0 % and 100 % are allowed: all teacher / all branch",
+    edges[0].ok && edges[0].split.centerPart === 0 && edges[0].split.teacherPart === 1_200 &&
+      edges[1].ok && edges[1].split.centerPart === 1_200 && edges[1].split.teacherPart === 0,
+    JSON.stringify(edges),
+  );
+  const fixedByPercent = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPercent: 40 });
+  check(
+    "An amount discount split by percent (the toggle): 30 EGP, branch 40 % = 12, teacher 18",
+    fixedByPercent.ok && fixedByPercent.split.centerPart === 1_200 && fixedByPercent.split.teacherPart === 1_800 &&
+      fixedByPercent.split.splitKind === "PERCENT",
+    JSON.stringify(fixedByPercent),
+  );
+  const percentByAmount = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPart: 500 });
+  check(
+    "A percent discount split by amount (the toggle): branch 5, teacher 19, split kind AMOUNT",
+    percentByAmount.ok && percentByAmount.split.centerPart === 500 && percentByAmount.split.teacherPart === 1_900 &&
+      percentByAmount.split.splitKind === "AMOUNT" && percentByAmount.split.splitValue === 500,
+    JSON.stringify(percentByAmount),
+  );
+  const exceedsBranch = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 50, bearer: "SPLIT", branchPercent: 75 });
+  const exceedsTeacher = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 100, bearer: "SPLIT", branchPercent: 0 });
+  check(
+    "Percent split: a part above its side's base share is refused (discountExceedsShare), never clamped — both sides",
+    !exceedsBranch.ok && exceedsBranch.error === "discountExceedsShare" &&
+      !exceedsTeacher.ok && exceedsTeacher.error === "discountExceedsShare",
+    JSON.stringify([exceedsBranch, exceedsTeacher]),
+  );
+  const invalid = [
+    { branchPercent: 101 },
+    { branchPercent: -1 },
+    { branchPercent: 2.5 },
+    { branchPercent: 25, branchPart: 500 },
+    {},
+  ].map((extra) => discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 20, bearer: "SPLIT", ...extra }));
+  check(
+    "Percent split: 101, −1, 2.5, both a percent and an amount, or neither, are refused (invalidSplit)",
+    invalid.every((result) => !result.ok && result.error === "invalidSplit"),
+    JSON.stringify(invalid),
+  );
+  const branchOnly = discountedSplit(12_000, "PERCENTAGE", 25, { kind: "PERCENT", value: 10, bearer: "BRANCH" });
+  check(
+    "Branch / Teacher carry no split kind or value",
+    branchOnly.ok && branchOnly.split.splitKind === null && branchOnly.split.splitValue === null,
+  );
+  const shown = split.ok ? discountPartPercents(split.split) : null;
+  const shownAmount = percentByAmount.ok ? discountPartPercents(percentByAmount.split) : null;
+  check(
+    "The preview's percents: as entered for a percent split (25 / 75), rounded for an amount (21 / 79), always summing to 100",
+    shown?.center === 25 && shown.teacher === 75 && shownAmount?.center === 21 && shownAmount.teacher === 79,
+    JSON.stringify([shown, shownAmount]),
+  );
+
+  // The form parser: what staff typed → the input (no money math).
+  const parsed = discountInputFrom({
+    discountKind: "PERCENT", discountValue: "20", discountBearer: "SPLIT", discountSplitKind: "PERCENT", discountBranchPart: "٢٥",
+  });
+  const parsedLegacy = discountInputFrom({
+    discountKind: "FIXED", discountValue: "30", discountBearer: "SPLIT", discountBranchPart: "10",
+  });
+  const parsedBad = discountInputFrom({
+    discountKind: "PERCENT", discountValue: "20", discountBearer: "SPLIT", discountSplitKind: "PERCENT", discountBranchPart: "101",
+  });
+  check(
+    "The form: a percent split reads the branch part as a percent (Arabic digits too); with no split kind it is EGP (Y11's form); 101 % is refused",
+    parsed.ok && parsed.input.branchPercent === 25 && parsed.input.branchPart === undefined &&
+      parsedLegacy.ok && parsedLegacy.input.branchPart === 1_000 && parsedLegacy.input.branchPercent === undefined &&
+      !parsedBad.ok && parsedBad.field === "discountBranchPart" && parsedBad.error === "invalidSplit",
+    JSON.stringify([parsed, parsedLegacy, parsedBad]),
+  );
+}
+
+async function checkPercentSplit(fx: DiscountFixtures) {
+  console.log("\nDiscounts — the percent split, through the writers (Z5)");
+  const PRICE = 12_000;
+  const splitClass = await prisma.classGroup.create({
+    data: scopedData(fx.centerId, {
+      startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
+      teacherId: fx.teacherId,
+      subjectId: fx.subjectId,
+      gradeId: fx.gradeId,
+      price: PRICE,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 25,
+    }),
+  });
+  let code = 500;
+  const attendeeIn = async (sessionId: string) => {
+    code += 1;
+    const student = await makeStudent(fx.centerId, `PZ${code}`);
+    return createAttendance(prisma, {
+      centerId: fx.centerId,
+      sessionId,
+      studentProfileId: student.profile.id,
+      enrollmentId: null,
+      isDropIn: true,
+      recordedBy: fx.actorId,
+    }, { historicalBackfill: true, status: "PRESENT" });
+  };
+  const pay = (attendeeId: string, discount?: PaymentDiscountChoice) =>
+    prisma.$transaction((tx) =>
+      recordPayment(tx, fx.centerId, attendeeId, fx.methodId, fx.actorId, { historicalBackfill: true, discount }),
+    );
+
+  // ── One payment: 20 % off, branch bears 25 % of it ──
+  const session = await makeSession(fx.centerId, splitClass.id, fx.teacherId, PRICE, new Date("2026-04-06T00:00:00Z"));
+  const paid = await pay((await attendeeIn(session.id)).id, {
+    mode: "custom",
+    input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 },
+    reason: "Split by percent",
+  });
+  check(
+    "Recorded: collected 96, centre 24, teacher 72, parts 6 / 18, split PERCENT 25 frozen beside them",
+    paid.ok && paid.payment.amount === 9_600 && paid.payment.priceSnapshot === PRICE &&
+      paid.payment.centerShareSnapshot === 2_400 && paid.payment.teacherShareSnapshot === 7_200 &&
+      paid.payment.discountSnapshot === 2_400 && paid.payment.discountCenterPartSnapshot === 600 &&
+      paid.payment.discountTeacherPartSnapshot === 1_800 && paid.payment.discountSplitKind === "PERCENT" &&
+      paid.payment.discountSplitValue === 25,
+    JSON.stringify(paid),
+  );
+  const amountSplit = await pay((await attendeeIn(session.id)).id, {
+    mode: "custom",
+    input: { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 },
+    reason: "Split by amount",
+  });
+  const branchBorne = await pay((await attendeeIn(session.id)).id, {
+    mode: "custom",
+    input: { kind: "PERCENT", value: 10, bearer: "BRANCH" },
+    reason: "Branch",
+  });
+  check(
+    "An amount split freezes AMOUNT with the branch's piastres; Branch / Teacher freeze no split",
+    amountSplit.ok && amountSplit.payment.discountSplitKind === "AMOUNT" && amountSplit.payment.discountSplitValue === 1_000 &&
+      branchBorne.ok && branchBorne.payment.discountSplitKind === null && branchBorne.payment.discountSplitValue === null,
+    JSON.stringify([amountSplit, branchBorne]),
+  );
+  const refusedAttendee = await attendeeIn(session.id);
+  const refused = await pay(refusedAttendee.id, {
+    mode: "custom",
+    input: { kind: "PERCENT", value: 50, bearer: "SPLIT", branchPercent: 75 },
+    reason: "Too much for the branch",
+  });
+  check(
+    "A percent split above the branch's share is refused (discountExceedsShare), nothing written",
+    !refused.ok && refused.error === "discountExceedsShare" &&
+      (await prisma.payment.count({ where: { sessionAttendeeId: refusedAttendee.id } })) === 0,
+    JSON.stringify(refused),
+  );
+
+  // ── The CHECK: the split as entered agrees with the frozen part ──
+  const probeSession = await makeSession(fx.centerId, splitClass.id, fx.teacherId, PRICE, new Date("2026-04-07T00:00:00Z"));
+  const probeAttendee = await attendeeIn(probeSession.id);
+  const probe = (data: Partial<Prisma.PaymentUncheckedCreateInput>) =>
+    prisma.payment
+      .create({
+        data: {
+          centerId: fx.centerId, sessionId: probeSession.id, teacherId: fx.teacherId,
+          sessionAttendeeId: probeAttendee.id, studentProfileId: probeAttendee.studentProfileId!,
+          paymentMethodId: fx.methodId, methodLabelSnapshot: "Cash", recordedBy: fx.actorId,
+          voided: true, voidReason: "probe", voidedAt: new Date(), voidedBy: fx.actorId,
+          amount: 9_600, priceSnapshot: 12_000, centerShareSnapshot: 2_400, teacherShareSnapshot: 7_200,
+          discountSnapshot: 2_400, discountCenterPartSnapshot: 600, discountTeacherPartSnapshot: 1_800,
+          discountKind: "PERCENT", discountValue: 20, discountSource: "STUDENT", discountReason: "probe",
+          discountSplitKind: "PERCENT", discountSplitValue: 25,
+          ...data,
+        },
+      })
+      .then(() => "accepted" as const, () => "refused" as const);
+  check("Control: a consistent percent-split row is accepted", (await probe({})) === "accepted");
+  check(
+    "CHECK: a percent that does not produce the stored branch part is refused",
+    (await probe({ discountSplitValue: 30 })) === "refused",
+  );
+  check("CHECK: a percent above 100 is refused", (await probe({ discountSplitValue: 101 })) === "refused");
+  check("CHECK: a split kind without its value is refused", (await probe({ discountSplitValue: null })) === "refused");
+  check(
+    "CHECK: an AMOUNT split must equal the branch part",
+    (await probe({ discountSplitKind: "AMOUNT", discountSplitValue: 600 })) === "accepted" &&
+      (await probe({ discountSplitKind: "AMOUNT", discountSplitValue: 700 })) === "refused",
+  );
+  check(
+    "CHECK: an undiscounted row carries no split",
+    (await probe({
+      amount: 12_000, centerShareSnapshot: 3_000, teacherShareSnapshot: 9_000,
+      discountSnapshot: 0, discountCenterPartSnapshot: 0, discountTeacherPartSnapshot: 0,
+      discountKind: null, discountValue: null, discountSource: null, discountReason: null,
+    })) === "refused",
+  );
+
+  // ── Session-wide: a percent split, applied per payment at its own price ──
+  const sessionTwo = await makeSession(fx.centerId, splitClass.id, fx.teacherId, PRICE, new Date("2026-04-13T00:00:00Z"));
+  const set = await setSessionDiscount(
+    prisma, fx.centerId, sessionTwo.id,
+    { input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 }, reason: "Exam week split" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  check(
+    "A session-wide percent split is stored as PERCENT 25 with no fixed part",
+    set.ok && set.session.discountBearer === "SPLIT" && set.session.discountSplitKind === "PERCENT" &&
+      set.session.discountSplitValue === 25 && set.session.discountBranchPart === null,
+    JSON.stringify(set),
+  );
+  if (!set.ok) throw new Error("setSessionDiscount (percent split) failed");
+  const view = sessionDiscountView(set.session);
+  check("The page reads it back as a percent split", view?.branchPercent === 25 && view.branchPart === null, JSON.stringify(view));
+  const preview = await previewSessionDiscount(prisma, fx.centerId, sessionTwo.id, {
+    kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25,
+  });
+  check(
+    "The preview computes the same parts on the server (6 / 18)",
+    preview.ok && preview.split.centerPart === 600 && preview.split.teacherPart === 1_800,
+    JSON.stringify(preview),
+  );
+  const defaultPaid = await pay((await attendeeIn(sessionTwo.id)).id, { mode: "session", stamp: sessionDiscountStamp(set.session) });
+  check(
+    "A payment taking the session's percent split: source SESSION, parts 6 / 18, split PERCENT 25",
+    defaultPaid.ok && defaultPaid.payment.discountSource === "SESSION" &&
+      defaultPaid.payment.discountCenterPartSnapshot === 600 && defaultPaid.payment.discountTeacherPartSnapshot === 1_800 &&
+      defaultPaid.payment.discountSplitKind === "PERCENT" && defaultPaid.payment.discountSplitValue === 25,
+    JSON.stringify(defaultPaid),
+  );
+  const amountSet = await setSessionDiscount(
+    prisma, fx.centerId, sessionTwo.id,
+    { input: { kind: "FIXED", value: 3_000, bearer: "SPLIT", branchPart: 1_000 }, reason: "Amount split" },
+    fx.actorId, { historicalBackfill: true },
+  );
+  check(
+    "A session-wide amount split stores AMOUNT with the part in both columns",
+    amountSet.ok && amountSet.session.discountSplitKind === "AMOUNT" && amountSet.session.discountSplitValue === 1_000 &&
+      amountSet.session.discountBranchPart === 1_000,
+    JSON.stringify(amountSet),
+  );
+  const sessionProbe = (data: Prisma.SessionUncheckedUpdateInput) =>
+    prisma.session.update({ where: { id: sessionTwo.id }, data }).then(() => "accepted" as const, () => "refused" as const);
+  check(
+    "Session CHECK: a percent split with a fixed part, or a split on a Branch discount, is refused",
+    (await sessionProbe({ discountSplitKind: "PERCENT", discountSplitValue: 25 })) === "refused" &&
+      (await sessionProbe({ discountBearer: "BRANCH", discountBranchPart: null })) === "refused",
+  );
+  check(
+    "Session CHECK: a SPLIT with a part and no split kind (one set before Z5) is still accepted",
+    (await sessionProbe({ discountSplitKind: null, discountSplitValue: null })) === "accepted",
+  );
+
+  // ── Audit: the split kind and value, amounts and enums only ──
+  if (!paid.ok) throw new Error("percent-split payment was not ok");
+  await prisma.$transaction((tx) => writePaymentRecordAudit(tx, fx.centerId, fx.actorId, paid.payment));
+  const paymentRow = await prisma.auditLog.findFirst({
+    where: { centerId: fx.centerId, action: "payment.discount", entityId: paid.payment.id },
+  });
+  const after = (paymentRow?.after ?? {}) as Record<string, unknown>;
+  check(
+    "payment.discount carries discountSplitKind PERCENT and discountSplitValue 25, no reason",
+    after.discountSplitKind === "PERCENT" && after.discountSplitValue === 25 &&
+      after.discountCenterPartSnapshot === 600 && !("discountReason" in after),
+    JSON.stringify(paymentRow),
+  );
+  const setRows = await prisma.auditLog.findMany({
+    where: { centerId: fx.centerId, entityId: sessionTwo.id, action: "session.discount.set" },
+    orderBy: { createdAt: "asc" },
+  });
+  const firstAfter = (setRows[0]?.after ?? {}) as Record<string, unknown>;
+  const secondAfter = (setRows[1]?.after ?? {}) as Record<string, unknown>;
+  check(
+    "session.discount.set carries the split kind and value (PERCENT 25, then AMOUNT 1000)",
+    setRows.length === 2 && firstAfter.discountSplitKind === "PERCENT" && firstAfter.discountSplitValue === 25 &&
+      secondAfter.discountSplitKind === "AMOUNT" && secondAfter.discountSplitValue === 1_000 &&
+      setRows.every((row) => !JSON.stringify(row.after ?? {}).includes("Exam week split")),
+    JSON.stringify(setRows),
+  );
 }
 
 main()

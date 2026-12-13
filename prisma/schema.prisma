@@ -78,6 +78,14 @@ enum DiscountBearer {
   SPLIT
 }
 
+// Z5 (D-Z05 item 1) — how a SPLIT discount was entered: the branch's share of
+// the discount as a whole percent, or as an amount in piastres (Y11's). A
+// SPLIT row from before Z5 has none and reads as AMOUNT with its stored part.
+enum DiscountSplitKind {
+  PERCENT
+  AMOUNT
+}
+
 enum ShareType {
   FIXED // centerShareValue is piastres taken by the center
   PERCENTAGE // centerShareValue is a whole-number percent (e.g. 15)
@@ -272,9 +280,10 @@ enum SignupIntent {
   TEACHER
 }
 
-// A self-registered account's claim on a staff-created person (SEC-2a, D-01).
-// A sign-up whose email equals an unlinked, staff-created `User` never links
-// on its own: it opens a PENDING claim that centre staff approve in person.
+// DEPRECATED (Z13, D-Z13): a self-registered account's claim on a
+// staff-created person (SEC-2a, D-01). No claim is written since Z13 — a
+// sign-up links itself by phone, then email (lib/db/account-link.ts). Kept,
+// unused, so Z13 stays additive; dropped after the pilot (docs/05).
 enum AccountClaimStatus {
   PENDING
   APPROVED
@@ -323,6 +332,13 @@ enum NotificationKind {
   // read (rule 12; no fan-out at publish), one per announcement. Payload
   // {announcementId}; the text is rendered from the announcement row.
   PLATFORM_ANNOUNCEMENT
+  // Z13 (D-Z13): a sign-up was linked to a branch's record of this person
+  // (by phone, then email). To the person: payload {} with the branch as the
+  // row's centerId — "Your account is linked to <branch>'s record". To that
+  // branch's OWNERs and MANAGERs: payload {userId} — "<name> signed up and was
+  // linked to their record", the name read at render from the branch's record.
+  ACCOUNT_LINKED
+  ACCOUNT_LINKED_BRANCH
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -352,26 +368,40 @@ model User {
   id              String    @id @default(uuid())
   // Links to Supabase auth.users.id; kept as the app-side profile.
   authId          String?   @unique
+  // Z12 (D-Z12): `firstName`/`lastName` are the person's name in English
+  // (Latin script); `firstNameAr`/`lastNameAr` the same person's name in
+  // Arabic. Both are required on every form that types a name; shown only
+  // through lib/person-name.ts's `displayName` (the Arabic name in ar, the
+  // English one in en, each falling back to the other). Names never match,
+  // link or refuse anyone (rule 4).
   firstName       String
   lastName        String
+  firstNameAr     String?
+  lastNameAr      String?
   email           String?   @unique
   // SEC-2a (D-01): Supabase's `email_confirmed_at` for this login, mirrored on
   // every sync. Null for a staff-created person who has never signed in. When
   // REQUIRE_EMAIL_CONFIRMATION=true, an email-based link needs it set.
   emailVerifiedAt DateTime?
-  // A staff-typed (never self-typed) contact, seeded once at creation. Phone
-  // is never an identity key (SEC-2a, D-02): nothing links on it, and sign-up
-  // never writes it.
+  // The account's phone (Z13, D-Z13 — reverses D-02 (a) for linking). For a
+  // person a branch created it is seeded once from the staff-typed contact;
+  // for an account it is the phone typed at sign-up (required) or changed on
+  // Account settings — unique, so a phone another account holds is refused.
+  // A sign-up links itself to an unlinked staff-created person whose phone
+  // (here, or on their TEACHER membership or student profile at a branch)
+  // equals its own (lib/db/account-link.ts). A phone never relinks a person
+  // who already has a login, and never matches a parent (parentPhone).
   // U4: every phone column in this schema stores E.164 `+20XXXXXXXXXX`, only
   // ever written through lib/phone.ts's `normalizePhone` (docs/01 "Phone numbers").
   phone           String?   @unique
   altPhone        String?
-  // F2: the person's own self-declared phone, set on Account settings and
-  // normalized through lib/phone.ts. NOT unique and never an identity key
-  // (D-02 (a)): nothing matches, links, originates or refuses on it — only
-  // the account page reads it. Distinct from `phone` above, which is
-  // staff-typed and unique; a self-typed value there would let anyone squat
-  // a number (`check:account` asserts the identity modules never read this).
+  // F2: the person's own self-declared phone. Since Z13 (D-Z13) Account
+  // settings writes `phone` above instead (the account's phone; the Z13
+  // migration copied this value there where it was free) — this column is
+  // written only by KayEdu's account edit and read as a fallback where a
+  // contact is shown. NOT unique and never an identity key: nothing matches,
+  // links, originates or refuses on it (`check:account` asserts the identity
+  // modules never read it).
   contactPhone    String?
   // DEPRECATED (U9): unused and never written. Only teachers have photos now,
   // and theirs live per branch on `Membership.photoKey`. Kept (not dropped) so
@@ -500,7 +530,13 @@ model User {
 }
 
 /**
- * A pending "this staff-created person is me" claim (SEC-2a, D-01,
+ * DEPRECATED (Z13, D-Z13): no row is written since Z13 and nothing reads the
+ * table — a sign-up links itself to an unlinked staff-created person by phone,
+ * then email (lib/db/account-link.ts). The Z13 migration resolved every
+ * PENDING claim (linked where the target still had no login, else REJECTED).
+ * Kept so the batch stays additive; dropped after the pilot (docs/05).
+ *
+ * Was: a pending "this staff-created person is me" claim (SEC-2a, D-01,
  * docs/01-data-model.md "People layer"). Written by `syncUserFromAuth`
  * (`lib/auth/identity-link.ts`) when a new login's email equals a `User` a
  * centre created (`authId` null); that login has **no app `User` at all**
@@ -683,6 +719,8 @@ model Center {
   workbookTeacherPayments WorkbookTeacherPayment[]
   // Y14 (D-Y14) — workbooks attached to one session.
   sessionWorkbooks        SessionWorkbook[]
+  // Z7 (D-Z07) — the access codes of a CODE product, one per copy.
+  workbookCodes           WorkbookCode[]
 
   @@index([organizationId])
 }
@@ -726,7 +764,9 @@ model CenterSettings {
   timezone                 String         @default("Africa/Cairo")
   // Teacher/room double-booking (docs/02-architecture.md §11): WARN refuses
   // the write with the conflict list until it is explicitly confirmed (R3,
-  // then saved and audited); DENY refuses it outright.
+  // then saved and audited). Z3 (D-Z03): every branch warns — nothing reads
+  // this column any more (a DENY row behaves as WARN); the column and enum
+  // stay (additive-only), and the Z3 migration set every row to WARN.
   scheduleConflictPolicy   ConflictPolicy @default(WARN)
   // A teacher's deadline to edit their own session description, in hours
   // after the session date (M10, closing the gap flagged at M5/M7). Null =
@@ -785,8 +825,11 @@ model Membership {
   // but name and contact are what *this* center has on file — seeded from
   // User at creation, then editable here independently of what any other
   // center stores, and never written back to User.
+  // Z12 (D-Z12): English (firstName/lastName) + Arabic (…Ar) — see User.
   firstName        String?
   lastName         String?
+  firstNameAr      String?
+  lastNameAr       String?
   email            String?
   phone            String?
   altPhone         String?
@@ -822,6 +865,8 @@ model Membership {
   @@index([centerId])
   @@index([centerId, role])
   @@index([userId])
+  // Z13 (D-Z13): the sign-up link looks a teacher up by this record's phone.
+  @@index([phone])
 }
 
 model Invitation {
@@ -1262,13 +1307,19 @@ model StudentProfile {
   // Center-local record for the student themselves — see the note on
   // Membership above. `User` stays the auth credential + platform default;
   // these are this center's own name/contact and never write back to it.
+  // Z12 (D-Z12): English (firstName/lastName) + Arabic (…Ar) — see User; the
+  // parent's contact name likewise (parentFirstName/LastName + …Ar).
   firstName          String?
   lastName           String?
+  firstNameAr        String?
+  lastNameAr         String?
   email              String?
   phone              String?
   altPhone           String?
   parentFirstName    String?
   parentLastName     String?
+  parentFirstNameAr  String?
+  parentLastNameAr   String?
   parentPhone        String?
   parentAltPhone     String?
   // Center-uploaded student photo (Storage `avatars/{centerId}/…`). It lives
@@ -1310,6 +1361,8 @@ model StudentProfile {
   @@unique([centerId, studentCode])
   @@index([centerId])
   @@index([centerId, active])
+  // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
+  @@index([phone])
 }
 
 /**
@@ -1392,6 +1445,13 @@ model Enrollment {
   // reactivated (rejoin, or staff re-enrol), so it never outlives the REMOVED
   // state it describes.
   leftByStudentAt  DateTime?
+  // Z4 (D-Z04) — the start of this enrolment's current ACTIVE period: set to
+  // now at every activation (a new row, a rejoin, a staff re-enrol, an
+  // unblock). A session is on the student's roster only when the enrolment is
+  // ACTIVE and `activeSince` ≤ the session's start (lib/expected-at.ts's
+  // `expectedAt`, the one rule). A database trigger stamps it when a writer
+  // flips the status to ACTIVE without setting it. Backfilled from enrolledAt.
+  activeSince      DateTime         @default(now())
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -1400,6 +1460,8 @@ model Enrollment {
   @@unique([studentProfileId, classGroupId])
   @@index([centerId])
   @@index([classGroupId])
+  // Z4 — the roster reads: a class's ACTIVE enrolments up to a session's start.
+  @@index([classGroupId, status, activeSince])
 }
 
 model StudentBlock {
@@ -1499,6 +1561,12 @@ model Session {
   discountValue      Int?
   discountBearer     DiscountBearer?
   discountBranchPart Int?
+  // Z5 (D-Z05 item 1) — a SPLIT as entered: PERCENT (the branch's share of the
+  // discount, 0–100; `discountBranchPart` stays null, the part depends on each
+  // payment's price) or AMOUNT (= `discountBranchPart`). Set together, SPLIT
+  // only (`Session_discount_shape`); null on a SPLIT set before Z5 (AMOUNT).
+  discountSplitKind  DiscountSplitKind?
+  discountSplitValue Int?
   discountReason     String?
   discountSetBy      String?
   discountSetAt      DateTime?
@@ -1700,6 +1768,13 @@ model Payment {
   discountKind                DiscountKind?
   discountValue               Int? // as entered: a whole percent, or piastres
   discountSource              DiscountSource?
+  // Z5 (D-Z05 item 1) — a SPLIT discount's split as entered, beside the two
+  // frozen parts: PERCENT (the branch's share of the discount, 0–100; the
+  // centre part is round(D × value / 100)) or AMOUNT (= the centre part).
+  // Set together, on a discounted row only (`Payment_discount_split_shape`);
+  // null for Branch / Teacher and on every row before Z5.
+  discountSplitKind           DiscountSplitKind?
+  discountSplitValue          Int?
   discountReason              String?
   receiptRef           String?
   voided               Boolean                   @default(false)
@@ -1944,6 +2019,23 @@ enum WorkbookStockKind {
   ADJUSTMENT // lost or damaged — the reason (`note`) is required
 }
 
+/// What a workbook-ledger product is (Z7, D-Z07 item 1). Fixed at creation
+/// (trigger `Workbook_kind_fixed`): both kinds count stock the same way, but a
+/// CODE product's copies are its unsold `WorkbookCode` rows.
+enum WorkbookKind {
+  WORKBOOK // printed copies the teacher hands over (Y13)
+  CODE // access codes for the teacher's online sessions, one code per copy
+}
+
+/// Who may buy a workbook (Z6, D-Z06 item 4). "The class" is the workbook's
+/// class plus the sessions it is attached to; a workbook with neither can
+/// only be ANYONE (`lib/db/workbooks.ts`).
+enum WorkbookBuyerRule {
+  ANYONE // any student of the branch, or a walk-in (Y13's rule)
+  CLASS_WARN // the class's students; anyone else needs a tick ("Sell anyway")
+  CLASS_ONLY // the class's students only (`notForThisBuyer`); no walk-in
+}
+
 /// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
 enum WorkbookTeacherPaymentKind {
   ADVANCE // paid before copies sell
@@ -1957,9 +2049,15 @@ enum WorkbookTeacherPaymentKind {
  * cut (`centerShareType`/`centerShareValue`: the same shape, and the same
  * lib/money.ts rule, as a class's cut, applied per copy) are the **current**
  * configuration: a sale freezes its own snapshots, so editing either never
- * moves a recorded sale (CLAUDE.md rule 2). Never deleted: `active = false`
- * stops new sales and stock in. Tenant table: `centerId` is the sole key,
- * read through `scoped(ctx).workbooks`. CHECKs in the Y13 migration.
+ * moves a recorded sale (CLAUDE.md rule 2). `active = false` stops new
+ * sales; since Z6 (D-Z06) it is also set when the copies on hand reach 0 ("Out
+ * of stock"), and receiving copies sets it again. Never hard-deleted: since
+ * Z6 a settled workbook with nothing on hand may be **soft-deleted**
+ * (`deletedAt` + `deletedBy`, both or neither — CHECK): it leaves every list
+ * and picker, while its sales, movements and payments stay and every
+ * analytics figure keeps counting them. Tenant table: `centerId` is the sole
+ * key, read through `scoped(ctx).workbooks`. CHECKs in the Y13 and Z6
+ * migrations.
  */
 model Workbook {
   id               String      @id @default(uuid())
@@ -1973,6 +2071,13 @@ model Workbook {
   centerShareType  ShareType   @default(PERCENTAGE)
   centerShareValue Int // percent OR piastres per copy
   active           Boolean     @default(true)
+  // Z6 (D-Z06 item 4) — who may buy it.
+  buyerRule        WorkbookBuyerRule @default(ANYONE)
+  // Z6 (D-Z06 item 6) — the soft delete: both set or neither (CHECK).
+  deletedAt        DateTime?
+  deletedBy        String?
+  // Z7 (D-Z07 item 1) — a workbook or a codes product; never changes.
+  kind             WorkbookKind @default(WORKBOOK)
   createdBy        String
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -1982,6 +2087,8 @@ model Workbook {
   teacherPayments WorkbookTeacherPayment[]
   // Y14 (D-Y14) — the single sessions this workbook is attached to.
   sessionLinks    SessionWorkbook[]
+  // Z7 (D-Z07) — a CODE product's codes.
+  codes           WorkbookCode[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -2001,8 +2108,17 @@ model WorkbookStockMovement {
   kind       WorkbookStockKind
   quantity   Int // > 0 (CHECK)
   note       String? // required for ADJUSTMENT (CHECK); on the record only, never audited
+  // Z6 (D-Z06 item 2) — the price per copy in force when the copies were
+  // received (piastres). Set on RECEIVED from Z6; null on every other kind
+  // and on RECEIVED rows from before Z6 (CHECK).
+  unitPrice  Int?
   recordedBy String
   recordedAt DateTime          @default(now())
+
+  // Z7 (D-Z07) — on a CODE product: the codes this movement added (RECEIVED,
+  // "Add codes") or took out of stock (RETURNED, or an ADJUSTMENT write-off).
+  codesAdded WorkbookCode[]    @relation("WorkbookCodeAdded")
+  codesOut   WorkbookCode[]    @relation("WorkbookCodeOut")
 
   @@index([centerId])
   @@index([workbookId])
@@ -2048,11 +2164,61 @@ model WorkbookSale {
   voidedAt             DateTime?
   voidedBy             String?
   createdAt            DateTime            @default(now())
+  // Z7 (D-Z07 item 3) — a CODE product's sale: the codes it handed out.
+  codes                WorkbookCode[]
 
   @@index([centerId])
   @@index([workbookId])
   @@index([centerId, soldAt])
   @@index([centerId, teacherId])
+}
+
+/**
+ * Z7 (D-Z07) — one access code of a CODE product (`Workbook.kind = CODE`):
+ * the product's "copies" are its codes, one per copy. Stock stays Y13's
+ * ledger: adding codes writes one RECEIVED movement (`addedMovementId`); a
+ * sale of n copies takes n codes in stock, oldest first, under the
+ * workbook's row lock (`saleId`); a void puts them back (`saleId` cleared,
+ * `voidedBack` set) or — "This code was already used" — writes them off with
+ * an ADJUSTMENT (`outMovementId`, `saleId` kept on the voided sale); a return
+ * to the teacher or a write-off of an unsold code sets `outMovementId`.
+ * **In stock = `saleId` and `outMovementId` both null**, and that count
+ * always equals the ledger's on hand.
+ *
+ * The code itself is a secret: masked (last 4) everywhere but to
+ * `workbook.manage` on the product page; a sold one shown only on its sale's
+ * receipt and row (`workbook.sell` / `workbook.manage`); never in an audit
+ * row, a notification or a log. Written only by lib/db/workbooks.ts. A
+ * trigger (`WorkbookCode_guard`) keeps it on a CODE product of its own
+ * branch, its sale on the same product, and its identity columns unchanged;
+ * CHECKs in the Z7 migration. Tenant table: `centerId` is the sole key.
+ */
+model WorkbookCode {
+  id              String                 @id @default(uuid())
+  centerId        String
+  center          Center                 @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  workbookId      String
+  workbook        Workbook               @relation(fields: [workbookId], references: [id], onDelete: Cascade)
+  code            String // trimmed, 1–100 characters, no line break (CHECK); unique per product
+  // The "Add codes" movement that brought it in, and its line in that batch
+  // (oldest first = addedAt, then batchLine).
+  addedMovementId String
+  addedMovement   WorkbookStockMovement  @relation("WorkbookCodeAdded", fields: [addedMovementId], references: [id], onDelete: Cascade)
+  batchLine       Int
+  addedBy         String
+  addedAt         DateTime               @default(now())
+  // The sale holding it (a voided one only for a code written off as used).
+  saleId          String?
+  sale            WorkbookSale?          @relation(fields: [saleId], references: [id])
+  // It came back to stock from a voided sale at least once.
+  voidedBack      Boolean                @default(false)
+  // The RETURNED / ADJUSTMENT movement that took it out of stock for good.
+  outMovementId   String?
+  outMovement     WorkbookStockMovement? @relation("WorkbookCodeOut", fields: [outMovementId], references: [id])
+
+  @@unique([workbookId, code])
+  @@index([centerId])
+  @@index([workbookId, saleId])
 }
 
 /**
@@ -2340,8 +2506,12 @@ model FamilyInvitation {
   issuingCenter           Center?                @relation(fields: [issuingCenterId], references: [id], onDelete: SetNull)
   createdBy               String
   createdAt               DateTime               @default(now())
-  declaredParentFirstName String?
-  declaredParentLastName  String?
+  // Z12 (D-Z12): English + Arabic, copied into a new branch profile's
+  // parent contact name (parentFirstName/…Ar) by `seedFromAccount`.
+  declaredParentFirstName   String?
+  declaredParentLastName    String?
+  declaredParentFirstNameAr String?
+  declaredParentLastNameAr  String?
   declaredParentPhone     String?
   status                  FamilyInvitationStatus @default(PENDING)
   acceptedBy              String?
@@ -2515,6 +2685,22 @@ model AuditLog {
   // Y20: /admin/audit reads support rows and platform rows, newest first.
   @@index([actorKind, createdAt])
   @@index([supportSessionId])
+  // Z10 (D-Z10): the retention prune finds old rows by age, and routine rows
+  // by action and age.
+  @@index([createdAt])
+  @@index([action, createdAt])
+}
+
+// Z10 (D-Z10 item 3): the audit log's retention prune runs lazily (no cron,
+// rule 12) — on a read of the admin console or an Audit trail page, at most
+// once a day. One row (id = 1, CHECK), claimed under an advisory lock:
+// `lastStartedAt` is the claim (a lease, so a crashed run is retried),
+// `lastFinishedAt` the last run that deleted everything due. RLS on, no
+// policy — the app's own connection only.
+model AuditPruneMarker {
+  id             Int       @id @default(1)
+  lastStartedAt  DateTime?
+  lastFinishedAt DateTime?
 }
 
 // Y20 (D-Y20): who wrote an audit row.
@@ -3038,4 +3224,17 @@ model AdminNote {
 
   @@index([organizationId, createdAt])
   @@index([userId, createdAt])
+}
+
+// Z11 (D-Z11): a platform admin's override of one limit in lib/limits.ts.
+// A missing row = the registry's default; a row is the value in force (clamped
+// into the registry's range on read). `key` is a registry key; `value` is a
+// count (CHECK value >= 0, hand-written). Reset to default deletes the row.
+// `updatedById` is the admin's User id — no FK, like AuditLog's actor: the
+// `platform.limits.update` audit row is the record of who changed what.
+model PlatformLimit {
+  key         String   @id
+  value       Int
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }

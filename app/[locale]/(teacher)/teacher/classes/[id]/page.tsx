@@ -21,12 +21,12 @@ import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { formatDay, formatDayRange, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
 import { readEndClassRequest, readRescheduleRequest } from "@/lib/teacher-requests";
+import { displayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -82,7 +82,7 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
     canRequest ? pendingScheduleRequestsFor(prisma, { centerId: ctx.center.id, teacherUserId: ctx.user.id }) : [],
   ]);
   const sessions = (detail?.sessions ?? []).slice(0, SHOWN_SESSIONS);
-  const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: fullName(student) })).sort((a, b) => a.name.localeCompare(b.name));
+  const roster = (detail?.roster ?? []).map((student) => ({ id: student.id, name: displayName(student, locale) })).sort((a, b) => a.name.localeCompare(b.name));
   const pendingBySession = new Map(pending.filter((row) => row.target.sessionId).map((row) => [row.target.sessionId!, row]));
   const pendingEnd = pending.find((row) => row.type === "END_CLASS" && row.target.classGroupId === classGroup.id);
   const className = sessionDisplayName(locale, { classGroup });
@@ -142,7 +142,7 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
                     const slot = `${formatDay(session.date, locale)} · ${formatTimeRange(session.startTime, session.endTime, locale)}`;
                     return (
                       <li key={session.id} className="flex flex-col gap-3 rounded-xl border border-border p-3 md:flex-row md:items-center md:justify-between">
-                        <div className="min-w-0 text-sm">
+                        <div className="min-w-0 text-sm md:w-40 md:shrink-0">
                           <Link
                             href={ROUTES.teacherSession(session.id)}
                             className="font-medium text-text-primary underline-offset-4 hover:underline focus-ring"
@@ -165,7 +165,8 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
                             </p>
                           ) : null}
                         </div>
-                        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                        {/* Z17 (D-Z17): the actions take the rest of the row and wrap — as `shrink-0` they crushed the date into a column and pushed the last button past the card's edge (the assistant's four verbs at 1440). */}
+                        <div className="flex min-w-0 flex-col items-stretch gap-2 sm:flex-row sm:flex-wrap sm:items-center md:flex-1 md:justify-end">
                           {waiting ? (
                             <>
                               <Badge variant="warning">{tRequests("waiting")}</Badge>

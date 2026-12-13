@@ -2,8 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-import { Field, FieldGrid } from "@/components/shared/field";
-import { Input } from "@/components/ui/input";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 
 /**
  * A person's name **as this center has it on file** — a center-local field on
@@ -11,10 +10,16 @@ import { Input } from "@/components/ui/input";
  * `components/center/contact-fields.tsx` (docs/01-data-model.md §6). Seeded
  * from the global `User` when this center's record is created, then always
  * editable here, independently of any other center, with no lock of any kind.
+ *
+ * Z12 (D-Z12): the name is typed in English and in Arabic, both required —
+ * the shared `NamePairFields` block (docs/04 §5 "The name pair"). Editing an
+ * old record with one language missing asks for it before save.
  */
 export type PersonValues = {
   firstName?: string;
   lastName?: string;
+  firstNameAr?: string;
+  lastNameAr?: string;
 };
 
 export function PersonFields({
@@ -36,48 +41,16 @@ export function PersonFields({
    */
   ownProfile?: boolean;
 }) {
-  const t = useTranslations("People.fields");
   const tErrors = useTranslations("People.errors");
 
-  const error = (name: string) =>
-    fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
-
   return (
-    <FieldGrid>
-      <Field
-        id={`${idPrefix}-firstName`}
-        label={t("firstName")}
-        error={error("firstName")}
-      >
-        <Input
-          id={`${idPrefix}-firstName`}
-          name="firstName"
-          autoComplete={ownProfile ? "given-name" : "off"}
-          defaultValue={values?.firstName ?? ""}
-          maxLength={60}
-          required
-          autoFocus={autoFocus}
-          placeholder={t("firstNamePlaceholder")}
-          aria-invalid={fieldErrors?.firstName ? true : undefined}
-        />
-      </Field>
-
-      <Field
-        id={`${idPrefix}-lastName`}
-        label={t("lastName")}
-        error={error("lastName")}
-      >
-        <Input
-          id={`${idPrefix}-lastName`}
-          name="lastName"
-          autoComplete={ownProfile ? "family-name" : "off"}
-          defaultValue={values?.lastName ?? ""}
-          maxLength={60}
-          required
-          placeholder={t("lastNamePlaceholder")}
-          aria-invalid={fieldErrors?.lastName ? true : undefined}
-        />
-      </Field>
-    </FieldGrid>
+    <NamePairFields
+      idPrefix={idPrefix}
+      values={values}
+      error={(field) => fieldErrors?.[field]}
+      translateOther={(key) => tErrors(key)}
+      autoFocus={autoFocus}
+      ownProfile={ownProfile}
+    />
   );
 }

@@ -12,6 +12,7 @@ import {
 } from "@/app/[locale]/account/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { Field, FieldGrid } from "@/components/shared/field";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { FormMessage } from "@/components/shared/form-message";
 import { Ltr } from "@/components/shared/ltr";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -34,17 +35,23 @@ function useErrorText() {
   return (key: string | undefined) => (key ? (t.has(key) ? t(key) : t("failed")) : undefined);
 }
 
-/** Name, contact phone and preferred language — the `User` row only (F2). */
+/** Name, the account's phone (Z13) and preferred language — the `User` row only (F2). */
 export function AccountProfileForm({
   firstName,
   lastName,
-  contactPhone,
+  firstNameAr,
+  lastNameAr,
+  phone,
   preferredLocale,
   className,
 }: {
   firstName: string;
   lastName: string;
-  contactPhone: string;
+  /** Z12 (D-Z12): the Arabic name ("" for an account that has none yet — required before save). */
+  firstNameAr: string;
+  lastNameAr: string;
+  /** Z13 (D-Z13): the account's phone (`User.phone`) — the one a sign-up typed. */
+  phone: string;
   preferredLocale: "ar" | "en";
   className?: string;
 }) {
@@ -63,38 +70,38 @@ export function AccountProfileForm({
         <CardTitle>{t("title")}</CardTitle>
       </CardHeader>
       <CardContent>
-        {/* Y4 (docs/04 §15): the four fields sit two by two — name beside name, phone
-            beside language — not one full-width row each. */}
+        {/* Y4 (docs/04 §15): the fields sit two by two — name beside name (each
+            language its own pair, Z12), phone beside language. */}
         <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
-          <FieldGrid>
-            <Field id="account-firstName" label={t("firstName")} error={errorText(form.error("firstName"))}>
-              <Input id="account-firstName" name="firstName" autoComplete="given-name" defaultValue={firstName} required />
-            </Field>
-            <Field id="account-lastName" label={t("lastName")} error={errorText(form.error("lastName"))}>
-              <Input id="account-lastName" name="lastName" autoComplete="family-name" defaultValue={lastName} required />
-            </Field>
-          </FieldGrid>
+          <NamePairFields
+            idPrefix="account"
+            ownProfile
+            values={{ firstName, lastName, firstNameAr, lastNameAr }}
+            error={(field) => form.error(field)}
+            translateOther={(key) => errorText(key) ?? ""}
+          />
 
           <FieldGrid>
           <Field
-            id="account-contactPhone"
-            label={t("contactPhone")}
+            id="account-phone"
+            label={t("phone")}
             optional
-            hint={t("contactPhoneHint")}
-            error={errorText(form.error("contactPhone"))}
+            hint={t("phoneHint")}
+            error={errorText(form.error("phone"))}
           >
             <Input
-              id="account-contactPhone"
-              name="contactPhone"
+              id="account-phone"
+              name="phone"
               type="tel"
               inputMode="tel"
               autoComplete="tel"
               dir="ltr"
               placeholder="01012345678"
-              defaultValue={formatPhone(contactPhone)}
+              defaultValue={formatPhone(phone)}
+              aria-invalid={form.error("phone") ? true : undefined}
             />
           </Field>
 

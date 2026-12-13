@@ -146,7 +146,7 @@ async function ClassesView({
   const t = await getTranslations("Explore");
   const now = new Date();
   const [classes, options, branchOptions, user] = await Promise.all([
-    searchPublicClasses(prisma, now, filters),
+    searchPublicClasses(prisma, now, filters, locale),
     publicFilterOptions(prisma),
     // Y15 — the Branch filter: every listed branch.
     publicBranchOptions(prisma),
@@ -189,6 +189,7 @@ async function ClassesView({
         grades={gradeOptions}
         dayNames={dayNames}
         allLabel={allLabel}
+        resetHref={`${ROUTES.explore}?view=classes`}
       />
 
       <ResultsRegion className="flex flex-col gap-6">
@@ -266,7 +267,7 @@ async function RevisionsView({
       subjectId: filters.subjectId,
       gradeId: filters.gradeId,
       date: filters.date ? dayMarker(filters.date) : undefined,
-    }),
+    }, locale),
     publicFilterOptions(prisma),
     publicBranchOptions(prisma),
     getCurrentUser(),
@@ -302,6 +303,7 @@ async function RevisionsView({
           .sort((a, b) => a.label.localeCompare(b.label))}
         allLabel={allLabel}
         todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
+        resetHref={`${ROUTES.explore}?view=revisions`}
       />
 
       <ResultsRegion className="flex flex-col gap-6">

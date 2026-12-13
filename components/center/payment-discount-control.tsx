@@ -7,14 +7,14 @@ import { useLocale, useTranslations } from "next-intl";
 import {
   DiscountDialog,
   EMPTY_DISCOUNT_DRAFT,
+  draftFromDiscount,
   type DiscountBearerValue,
   type DiscountDraft,
   type DiscountKindValue,
 } from "@/components/center/discount-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatMoney, formatNumber } from "@/lib/format";
-import { piastresToInputValue } from "@/lib/money";
+import { formatMoney, formatNumber, formatPercent } from "@/lib/format";
 
 /** A session-wide discount as the page passes it (lib/db/discounts.ts `SessionDiscountView`). */
 export type SessionDiscountProp = {
@@ -22,8 +22,10 @@ export type SessionDiscountProp = {
   /** A whole percent, or piastres. */
   value: number;
   bearer: DiscountBearerValue;
-  /** SPLIT only, piastres. */
+  /** SPLIT entered as an amount (or set before Z5), piastres. */
   branchPart: number | null;
+  /** Z5 (D-Z05 item 1) — SPLIT entered as a percent: the branch's share of the discount. */
+  branchPercent: number | null;
   reason: string;
 };
 
@@ -43,6 +45,25 @@ export function useDiscountValueLabel() {
   const locale = useLocale();
   return (kind: DiscountKindValue, value: number) =>
     kind === "PERCENT" ? `${formatNumber(value, locale)}%` : formatMoney(value, locale);
+}
+
+/**
+ * Who bears a session discount, in words: "the branch bears it", or for a
+ * split the branch's part as entered (Z5) — "split, the branch bears 25% of it".
+ */
+export function useDiscountBearerLabel() {
+  const t = useTranslations("Discounts");
+  const locale = useLocale();
+  return (discount: Pick<SessionDiscountProp, "bearer" | "branchPart" | "branchPercent">) => {
+    if (discount.bearer !== "SPLIT") return t(`bearerShort.${discount.bearer}`);
+    if (discount.branchPercent !== null) {
+      return t("bearerSplitPercent", { percent: formatPercent(discount.branchPercent, locale) });
+    }
+    if (discount.branchPart !== null) {
+      return t("bearerSplitAmount", { amount: formatMoney(discount.branchPart, locale) });
+    }
+    return t("bearerShort.SPLIT");
+  };
 }
 
 type Mode = "session" | "none" | "custom";
@@ -71,6 +92,7 @@ export function PaymentDiscountControl({
   const t = useTranslations("Discounts");
   const locale = useLocale();
   const valueLabel = useDiscountValueLabel();
+  const sessionBearerLabel = useDiscountBearerLabel();
   const { sessionDiscount, canDiscount } = setup;
   const [mode, setMode] = useState<Mode>("session");
   const [custom, setCustom] = useState<{ draft: DiscountDraft; amount: number } | null>(null);
@@ -88,19 +110,7 @@ export function PaymentDiscountControl({
 
   // Opening "Change" starts from what applies now: this student's own, or the session's.
   const initial: DiscountDraft =
-    custom?.draft ??
-    (sessionDiscount
-      ? {
-          kind: sessionDiscount.kind,
-          value:
-            sessionDiscount.kind === "PERCENT"
-              ? String(sessionDiscount.value)
-              : piastresToInputValue(sessionDiscount.value),
-          bearer: sessionDiscount.bearer,
-          branchPart: sessionDiscount.branchPart !== null ? piastresToInputValue(sessionDiscount.branchPart) : "",
-          reason: "",
-        }
-      : EMPTY_DISCOUNT_DRAFT);
+    custom?.draft ?? (sessionDiscount ? draftFromDiscount(sessionDiscount, "") : EMPTY_DISCOUNT_DRAFT);
 
   const bearerLabel = (bearer: DiscountBearerValue) => t(`bearerShort.${bearer}`);
 
@@ -113,6 +123,7 @@ export function PaymentDiscountControl({
           <input type="hidden" name="discountKind" value={custom.draft.kind} />
           <input type="hidden" name="discountValue" value={custom.draft.value} />
           <input type="hidden" name="discountBearer" value={custom.draft.bearer} />
+          <input type="hidden" name="discountSplitKind" value={custom.draft.bearer === "SPLIT" ? custom.draft.splitKind : ""} />
           <input type="hidden" name="discountBranchPart" value={custom.draft.bearer === "SPLIT" ? custom.draft.branchPart : ""} />
           <input type="hidden" name="discountReason" value={custom.draft.reason} />
         </>
@@ -144,7 +155,7 @@ export function PaymentDiscountControl({
         <DiscountLine
           label={t("control.session", {
             value: valueLabel(sessionDiscount.kind, sessionDiscount.value),
-            bearer: bearerLabel(sessionDiscount.bearer),
+            bearer: sessionBearerLabel(sessionDiscount),
           })}
           badgeLabel={t("sessionBadgeLabel", { value: valueLabel(sessionDiscount.kind, sessionDiscount.value) })}
         >

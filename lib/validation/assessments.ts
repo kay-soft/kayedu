@@ -32,6 +32,8 @@ export const assessmentFormSchema = z.object({
   classGroupId: optionalRef,
   sessionId: optionalRef,
   payload: z.string().max(2_000_000, "invalid"),
+  /** Z3 (D-Z03 item 5): "Publish" saves and publishes in one action; "Save as draft" only saves. */
+  intent: z.enum(["draft", "publish"]).catch("draft"),
 });
 
 export const assessmentDeleteSchema = z.object({

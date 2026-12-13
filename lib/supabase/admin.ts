@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { requireSupabaseEnv } from "@/lib/supabase/env";
+// Relative (Z2): the storage adapters run outside Next too (the seed, `media:to-cloudinary`).
+import { requireSupabaseEnv } from "./env.ts";
 
 /**
  * Service-role Supabase client — **server only**.

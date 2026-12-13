@@ -3,6 +3,7 @@ import type { AttendanceStatus, EnrollmentStatus, Payment, Prisma, PrismaClient,
 // Relative imports on purpose: `npm run check:workspaces` runs this module
 // directly, outside the Next.js runtime. The client is injected.
 import { attendanceDisplay } from "../attendance-rules.ts";
+import { expectedAt } from "../expected-at.ts";
 import { changeAttendanceStatus, createAttendance, findAttendee, recheckInAttendee } from "./attendance.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { recordPayment, voidPayment, writePaymentRecordAudit, type RecordPaymentResult } from "./payments.ts";
@@ -10,6 +11,7 @@ import { WORKSPACE_PAYMENT_METHOD_NAME } from "./platform.ts";
 import { refundPayment } from "./refunds.ts";
 import {
   closeSession,
+  sessionTimeZone,
   SessionClosedError,
   type SessionClosedReason,
   WRITE_TRANSACTION_OPTIONS,
@@ -24,6 +26,13 @@ import {
 } from "./workspaces.ts";
 import type { AssistantPermission } from "../assistant-catalog.ts";
 import { assistantCan, assistantWorkspaceFloor, onBehalfOf, resolveAssistantActing } from "./assistant-acting.ts";
+import {
+  sellSessionWorkbooksOrThrow,
+  SessionWorkbookRefusal,
+  type SessionSaleError,
+  type SessionSalesOutcome,
+} from "./session-workbooks.ts";
+import type { WorkbookPurchase } from "../validation/workbooks.ts";
 
 /**
  * Check-in and payments in a PERSONAL workspace (W8c, D-W23, D-W24, D-W40;
@@ -94,7 +103,7 @@ const ASSISTANT_KEY_FOR: Partial<Record<WorkspaceCapability, AssistantPermission
   "workspace.payments.manage": "payments.workspace",
 };
 
-type Authorized = {
+export type WorkspaceAuthorized = {
   ok: true;
   access: WorkspaceAccess;
   /** The assistant's read floor (the teacher's `teacherHistoryDays`), or null for the teacher's own write. */
@@ -126,7 +135,7 @@ async function authorize(
   workspaceId: string,
   action: WorkspaceCapability,
   now: Date,
-): Promise<Authorized | { ok: false; error: WorkspaceAuthError }> {
+): Promise<WorkspaceAuthorized | { ok: false; error: WorkspaceAuthError }> {
   if (actor.actorUserId === actor.teacherUserId) {
     const auth = await authorizeWrite(db, actor.actorUserId, workspaceId, action, now);
     if (!auth.ok) return auth;
@@ -164,6 +173,15 @@ function findWorkspaceSession(db: Db, centerId: string, sessionId: string) {
     select: { id: true, classGroupId: true, teacherId: true, date: true },
   });
 }
+
+/**
+ * Z8 (D-Z08 item 4) — the same gate, for the workspace workbook writers
+ * (`lib/db/workspace-workbooks.ts`): a sale or its void is
+ * `workspace.payments.manage` (`payments.workspace` for an assistant);
+ * managing products is `workspace.workbooks.manage`, which no assistant key
+ * stands for (`ASSISTANT_KEY_FOR`), so every assistant is forbidden it.
+ */
+export const authorizeWorkspaceActor = authorize;
 
 /**
  * D-W19 for writes: an assistant acts only on a session they can see — one on
@@ -336,8 +354,13 @@ export async function workspaceSetAttendance(
 // ── Money ──────────────────────────────────────────────────────────────────
 
 export type WorkspaceRecordPaymentResult =
-  | { ok: true; payment: Payment }
-  | { ok: false; error: WorkspaceAuthError | Extract<RecordPaymentResult, { ok: false }>["error"] };
+  | { ok: true; payment: Payment; workbooks: SessionSalesOutcome | null }
+  | {
+      ok: false;
+      error: WorkspaceAuthError | Extract<RecordPaymentResult, { ok: false }>["error"] | "workbookRefused";
+      /** Z8 — the refused workbook part (`lib/db/session-workbooks.ts`); nothing was recorded. */
+      workbookError?: SessionSaleError;
+    };
 
 /**
  * Records the payment of a checked-in (PRESENT/LATE) student — the engine's
@@ -345,29 +368,61 @@ export type WorkspaceRecordPaymentResult =
  * the locks (no amount is ever posted), the cut is the session's or class's
  * PERCENTAGE 0, frozen with the method's label. Audited `payment.record` on
  * the same transaction. Authority is re-checked inside that transaction.
+ *
+ * **Z8 (D-Z08 item 3) — "Bought …" at the payment.** The ticked workbooks and
+ * codes products (`purchases`) are sold on the **same** transaction, Y14's
+ * way (`sellSessionWorkbooksOrThrow`): to this roster row's student, with the
+ * hidden Cash method, at the forced 0 cut, each sale's audit row carrying
+ * `onBehalfOfUserId` for an assistant. Out of stock skips that workbook
+ * only (`workbooks.outOfStock`); any other refusal rolls the payment back
+ * with it (`workbookRefused`). The sale stays a separate record (D-Y14 item 5).
  */
 export async function workspaceRecordPayment(
   db: PrismaClient,
   actor: WorkspaceActor,
   workspaceId: string,
-  input: { attendeeId: string },
+  input: { attendeeId: string; purchases?: readonly WorkbookPurchase[] },
   now: Date = new Date(),
 ): Promise<WorkspaceRecordPaymentResult> {
-  return db.$transaction(async (tx): Promise<WorkspaceRecordPaymentResult> => {
-    const auth = await authorize(tx, actor, workspaceId, "workspace.payments.manage", now);
-    if (!auth.ok) return { ok: false, error: auth.error };
-    const centerId = auth.access.centerId;
-    if (await beforeFloor(tx, centerId, auth.floor, { attendeeId: input.attendeeId })) return { ok: false, error: "notFound" };
-    const method = await workspacePaymentMethod(tx, centerId);
-    if (!method) return { ok: false, error: "invalidMethod" };
-    // Y11 (D-Y11 item 11): no discounts in a workspace — explicitly none.
-    const recorded = await recordPayment(tx, centerId, input.attendeeId, method.id, actor.actorUserId, {
-      now,
-      discount: { mode: "none" },
-    });
-    if (recorded.ok) await writePaymentRecordAudit(tx, centerId, actor.actorUserId, recorded.payment, auth.onBehalfOfUserId);
-    return recorded;
-  }, WRITE_TRANSACTION_OPTIONS);
+  try {
+    return await db.$transaction(async (tx): Promise<WorkspaceRecordPaymentResult> => {
+      const auth = await authorize(tx, actor, workspaceId, "workspace.payments.manage", now);
+      if (!auth.ok) return { ok: false, error: auth.error };
+      const centerId = auth.access.centerId;
+      if (await beforeFloor(tx, centerId, auth.floor, { attendeeId: input.attendeeId })) return { ok: false, error: "notFound" };
+      const method = await workspacePaymentMethod(tx, centerId);
+      if (!method) return { ok: false, error: "invalidMethod" };
+      // Y11 (D-Y11 item 11): no discounts in a workspace — explicitly none.
+      const recorded = await recordPayment(tx, centerId, input.attendeeId, method.id, actor.actorUserId, {
+        now,
+        discount: { mode: "none" },
+      });
+      if (recorded.ok) await writePaymentRecordAudit(tx, centerId, actor.actorUserId, recorded.payment, auth.onBehalfOfUserId);
+      if (!recorded.ok) return recorded;
+      const purchases = input.purchases ?? [];
+      if (purchases.length === 0) return { ok: true, payment: recorded.payment, workbooks: null };
+      const attendee = await tx.sessionAttendee.findFirst({
+        where: scopedWhere(centerId, { id: input.attendeeId }),
+        select: { id: true, sessionId: true, studentProfileId: true },
+      });
+      if (!attendee?.studentProfileId) throw new SessionWorkbookRefusal("studentNotFound");
+      const workbooks = await sellSessionWorkbooksOrThrow(tx, {
+        centerId,
+        sessionId: attendee.sessionId,
+        purchases,
+        paymentMethodId: method.id,
+        buyer: { kind: "student", studentProfileId: attendee.studentProfileId },
+        sessionAttendeeId: attendee.id,
+        actorUserId: actor.actorUserId,
+        onBehalfOfUserId: auth.onBehalfOfUserId,
+        now,
+      });
+      return { ok: true, payment: recorded.payment, workbooks };
+    }, WRITE_TRANSACTION_OPTIONS);
+  } catch (error) {
+    if (error instanceof SessionWorkbookRefusal) return { ok: false, error: "workbookRefused", workbookError: error.error };
+    throw error;
+  }
 }
 
 export type WorkspaceReversalResult =
@@ -531,7 +586,7 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       priceSnapshot: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
-      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME } },
+      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, active: true } },
       rescheduledFrom: { select: { date: true, startTime: true } },
     },
   });
@@ -545,6 +600,9 @@ export type WorkspaceSessionRosterRow = {
   attendeeId: string | null;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   studentCode: string;
   /** Still ACTIVE in the class — only they can be checked in (D-W40 item 4). */
   enrolled: boolean;
@@ -563,25 +621,29 @@ export type WorkspaceSessionRosterRow = {
 };
 
 /**
- * The session's roster (D-W40 item 9): the class's ACTIVE enrolments, marked
- * or not, plus any roster row whose enrolment has since ended (its history
- * stays). Names are the workspace's own local record (rule 4). Ordered by name.
+ * The session's roster (D-W40 item 9): the students expected at it — the
+ * class's ACTIVE enrolments whose period had begun by its start (Z4, D-Z04,
+ * `expectedAt`, the one rule) — marked or not, plus any roster row whose
+ * enrolment has since ended (its history stays). Names are the workspace's
+ * own local record (rule 4). Ordered by name.
  */
 export async function workspaceSessionRoster(
   db: Db,
   centerId: string,
-  session: { id: string; classGroupId: string | null; closedAt: Date | null },
+  session: { id: string; classGroupId: string | null; closedAt: Date | null; date: Date; startTime: string; timezone: string | null },
   readOnly: boolean,
   options: { withPhones?: boolean } = {},
 ): Promise<WorkspaceSessionRosterRow[]> {
   const withPhones = options.withPhones === true;
-  const profileSelect = { id: true, firstName: true, lastName: true, studentCode: true, phone: withPhones } as const;
+  const profileSelect = { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true, phone: withPhones } as const;
+  const zone = sessionTimeZone(session, null);
   const [enrollments, attendees] = await Promise.all([
     session.classGroupId
-      ? db.enrollment.findMany({
-          where: scopedWhere(centerId, { classGroupId: session.classGroupId, status: ACTIVE, studentProfile: { active: true } }),
-          select: { studentProfile: { select: profileSelect } },
-        })
+      ? db.enrollment
+          .findMany({
+            where: scopedWhere(centerId, { classGroupId: session.classGroupId, status: ACTIVE, studentProfile: { active: true } }),
+            select: { status: true, activeSince: true, studentProfile: { select: profileSelect } },
+          })
       : Promise.resolve([]),
     db.sessionAttendee.findMany({
       where: scopedWhere(centerId, { sessionId: session.id, studentProfileId: { not: null } }),
@@ -601,8 +663,19 @@ export async function workspaceSessionRoster(
   const closed = session.closedAt !== null;
   const enrolledIds = new Set(enrollments.map((row) => row.studentProfile.id));
   const byStudent = new Map(attendees.map((row) => [row.studentProfile!.id, row]));
-  const profiles = new Map<string, { id: string; firstName: string | null; lastName: string | null; studentCode: string; phone?: string | null }>();
-  for (const row of enrollments) profiles.set(row.studentProfile.id, row.studentProfile);
+  const profiles = new Map<
+    string,
+    {
+      id: string;
+      firstName: string | null;
+      lastName: string | null;
+      firstNameAr: string | null;
+      lastNameAr: string | null;
+      studentCode: string;
+      phone?: string | null;
+    }
+  >();
+  for (const row of enrollments) if (expectedAt(row, session, zone)) profiles.set(row.studentProfile.id, row.studentProfile);
   for (const row of attendees) if (row.studentProfile) profiles.set(row.studentProfile.id, row.studentProfile);
 
   const rows = [...profiles.values()].map((profile): WorkspaceSessionRosterRow => {
@@ -614,6 +687,8 @@ export async function workspaceSessionRoster(
       attendeeId: attendee?.id ?? null,
       firstName: profile.firstName ?? "",
       lastName: profile.lastName ?? "",
+      firstNameAr: profile.firstNameAr ?? "",
+      lastNameAr: profile.lastNameAr ?? "",
       studentCode: profile.studentCode,
       enrolled: enrolledIds.has(profile.id),
       status: attendee?.attendanceStatus ?? null,

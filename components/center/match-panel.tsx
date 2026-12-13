@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, UserCheck } from "lucide-react";
+import { UserCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { ROUTES } from "@/lib/routes";
@@ -8,6 +8,7 @@ import { formatPhone } from "@/lib/phone";
 import { Button } from "@/components/ui/button";
 import type { MatchCandidate } from "@/lib/validation/people";
 import { LinkButton } from "@/components/shared/link-button";
+import { Spinner } from "@/components/ui/spinner";
 
 /**
  * The duplicate-match workflow, made visible (spec §5, docs/02 §3).
@@ -131,7 +132,7 @@ export function MatchPanel({
             className="h-11 w-full gap-2 px-5 shadow-card sm:w-auto"
           >
             {pending ? (
-              <Loader2 className="size-4 animate-spin" aria-hidden />
+              <Spinner />
             ) : (
               <UserCheck className="size-4" aria-hidden />
             )}

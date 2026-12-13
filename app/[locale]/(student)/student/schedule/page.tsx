@@ -91,7 +91,7 @@ async function loadCenterSchedule(
       ...history.map((row) => row.session.teacherId),
     ]),
   ];
-  const names = await teacherDisplayNames(prisma, centerId, teacherIds);
+  const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
 
   const upcoming = futureSessions.map((row) => ({
     centerId,
@@ -146,6 +146,7 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
               prisma,
               centerId,
               booked.filter((entry) => entry.centerId === centerId).map((entry) => entry.session.teacherId),
+              locale,
             ),
           ] as const,
       ),
@@ -257,7 +258,8 @@ export default async function StudentSchedulePage({
         dateLabel={t("filterDate")}
       />
 
-      <ResultsRegion className="flex flex-col gap-6">
+      {/* Z17 (D-Z17): on a wide screen Upcoming and Past sit side by side — each row keeps its full width of text. */}
+      <ResultsRegion className="flex flex-col gap-6 2xl:grid 2xl:grid-cols-2 2xl:items-start">
         <Card>
           <CardHeader>
             <CardTitle>{t("upcomingTitle")}</CardTitle>

@@ -30,7 +30,6 @@ import { actorNames } from "@/lib/db/payments";
 import { scoped, scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
@@ -42,6 +41,7 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { expenseFilterSchema } from "@/lib/validation/analytics";
 import { toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { displayName } from "@/lib/person-name";
 
 /**
  * Expenses (M6, spec §4.1 item 6): category CRUD (Y1: in the header's Categories
@@ -118,7 +118,7 @@ export default async function ExpensesPage({
         ? {
             reason: expense.voidReason,
             at: expense.voidedAt ? expense.voidedAt.toISOString() : null,
-            byName: voider ? fullName(voider) : null,
+            byName: voider ? displayName(voider, locale) : null,
           }
         : null,
     };

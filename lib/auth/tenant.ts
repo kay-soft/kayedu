@@ -1,3 +1,4 @@
+import type { SignupIntent } from "@prisma/client";
 import { cache } from "react";
 import { getLocale } from "next-intl/server";
 import type {
@@ -17,7 +18,7 @@ import {
   type PermissionGrants,
   type TenantRole,
 } from "@/lib/auth/permissions";
-import { assistantExperienceSources, loadExperiences, type ExperienceEntry } from "@/lib/auth/experiences";
+import { assistantExperienceSources, loadExperiences, offersPrivateClassJoin, type ExperienceEntry } from "@/lib/auth/experiences";
 import {
   resolveCenterRelations,
   resolveOwnerOrgGroups,
@@ -33,7 +34,6 @@ import { liveSupportSession, type LiveSupportSession } from "@/lib/db/support-se
 import { activeChildLinks } from "@/lib/db/parents";
 import { ownsAnyWorkspace } from "@/lib/db/workspaces";
 import { hasWorkspaceStudentProfile, studentWorkspaceProfiles } from "@/lib/db/workspace-students";
-import { fullName, localName } from "@/lib/identity";
 import { redirect } from "@/lib/i18n/navigation";
 import {
   ACCOUNT_HUB_HINT,
@@ -44,6 +44,7 @@ import {
   type ShellExperience,
 } from "@/lib/routes";
 import { centerLogoSrc } from "@/lib/storage-paths";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 export type { CenterRelation, Experience, OwnerOrgGroup };
 
@@ -180,13 +181,18 @@ export const listExperiences = cache(
         return row?.isPlatformAdmin ?? false;
       },
       // W7a: effective links only, premium worked out on this request.
-      assistantLinks: (id) => assistantExperienceSources(prisma, id),
+      assistantLinks: async (id) => assistantExperienceSources(prisma, id, new Date(), await getLocale()),
       // W8a (D-W38 item 11): owning a workspace gives the Teacher entry.
       ownsWorkspace: (id) => ownsAnyWorkspace(prisma, id),
       // W8b (D-W39 item 9): a linked workspace profile gives the Student entry.
       studentInWorkspace: (id) => hasWorkspaceStudentProfile(prisma, id),
     }),
 );
+
+/** Z3 (D-Z03 item 1): whether "Join a private class" is offered to this account — see `offersPrivateClassJoin`. */
+export async function offersPrivateClassJoinTo(user: { id: string; signupIntent: SignupIntent | null }): Promise<boolean> {
+  return offersPrivateClassJoin(await listExperiences(user.id), user.signupIntent === "STUDENT");
+}
 
 async function redirectTo(href: string): Promise<never> {
   redirect({ href, locale: await getLocale() });
@@ -549,7 +555,8 @@ export type ParentChildren = {
  * revoked link is gone from the next request.
  */
 export const getParentChildren = cache(async (parentUserId: string): Promise<ParentChildren> => {
-  const links = await activeChildLinks(prisma, parentUserId);
+  // Z12 (D-Z12): the child's name in the page's language.
+  const [links, locale] = await Promise.all([activeChildLinks(prisma, parentUserId), getLocale()]);
   return {
     options: links.flatMap((link) =>
       link.studentUser.studentProfiles.map((profile) => ({
@@ -559,12 +566,12 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
         centerLogoUrl: centerLogoSrc(profile.center),
         centerThemeColor: profile.center.themeColor,
         studentProfileId: profile.id,
-        childName: fullName(localName(profile, link.studentUser)),
+        childName: localDisplayName(profile, link.studentUser, locale),
       })),
     ),
     linked: links.map((link) => ({
       linkId: link.id,
-      childName: fullName(link.studentUser),
+      childName: displayName(link.studentUser, locale),
       branchCount: link.studentUser.studentProfiles.length,
     })),
   };

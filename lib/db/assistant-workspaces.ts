@@ -3,6 +3,7 @@ import type { EnrollmentStatus, Prisma, PrismaClient } from "@prisma/client";
 // Relative imports on purpose — `npm run check:assistants` calls these
 // outside the Next.js runtime.
 import { scopedWhere } from "./tenant-scope.ts";
+import { englishName } from "../person-name.ts";
 
 /**
  * The assistant's read-only views of the teacher's PERSONAL workspace (W8d,
@@ -25,6 +26,9 @@ export type AssistantWorkspaceRosterRow = {
   studentProfileId: string;
   firstName: string;
   lastName: string;
+  /** Z12: the Arabic name ("" when the profile has none yet). */
+  firstNameAr: string;
+  lastNameAr: string;
   studentCode: string;
   /** Present only when read `withPhones`. */
   phone?: string | null;
@@ -41,7 +45,7 @@ export async function assistantWorkspaceClassRoster(
     where: scopedWhere(centerId, { classGroupId, status: ACTIVE, studentProfile: { active: true } }),
     select: {
       studentProfile: {
-        select: { id: true, firstName: true, lastName: true, studentCode: true, phone: options.withPhones },
+        select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, studentCode: true, phone: options.withPhones },
       },
     },
   });
@@ -50,8 +54,10 @@ export async function assistantWorkspaceClassRoster(
       studentProfileId: profile.id,
       firstName: profile.firstName ?? "",
       lastName: profile.lastName ?? "",
+      firstNameAr: profile.firstNameAr ?? "",
+      lastNameAr: profile.lastNameAr ?? "",
       studentCode: profile.studentCode,
       ...(options.withPhones ? { phone: (profile as { phone?: string | null }).phone ?? null } : {}),
     }))
-    .sort((a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`));
+    .sort((a, b) => englishName(a).localeCompare(englishName(b)));
 }

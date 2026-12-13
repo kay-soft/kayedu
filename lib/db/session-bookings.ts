@@ -13,6 +13,7 @@ import type {
 import { bookingSeatError, bookingSeatStatus, type SeatStatus } from "../capacity.ts";
 import { classSeatLimit, effectiveCapacity, revisionSeatLimit } from "../rooms.ts";
 import { centreTimeZone, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
+import { LIMITS, limitValue } from "../limits.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { notifyBookingResolved } from "./notifications.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
@@ -50,7 +51,7 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
  * - **Same checks as reservations:** accessible centre, active class that
  *   accepts new students, both `StudentBlock` scopes at request and at
  *   confirm, not enrolled, not already booked; at most
- *   `BOOKING_CAPS.openBookings` open bookings per account (serialized per
+ *   the `openBookings` limit of open bookings per account (Z11: `lib/limits.ts`) (serialized per
  *   account, D-18); no cooling-off.
  * - **Closing booking:** setting a class's mode to OFF stops new requests and
  *   the confirming of pending ones (`bookingOff`); bookings already CONFIRMED
@@ -76,9 +77,14 @@ import { scopedData, scopedWhere } from "./tenant-scope.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
+/**
+ * Z11 (D-Z11): the **default**, from the registry (`lib/limits.ts`, key
+ * `openBookings`); `requestBooking` reads the value in force, which a platform
+ * admin may change on `/admin/limits`. Kept for the gates.
+ */
 export const BOOKING_CAPS = {
   /** PENDING + upcoming CONFIRMED bookings one account may hold, across every branch. */
-  openBookings: 10,
+  openBookings: LIMITS.openBookings.default,
 } as const;
 
 /**
@@ -354,7 +360,7 @@ export async function requestBooking(
   // The per-account cap, after every per-session refusal, serialized per
   // account with the same lock D-18's reservation caps use.
   await lockSelfService(tx, studentUserId);
-  if ((await openBookingCount(tx, studentUserId, now)) >= BOOKING_CAPS.openBookings) {
+  if ((await openBookingCount(tx, studentUserId, now)) >= (await limitValue("openBookings"))) {
     return { ok: false, error: "bookingLimit" };
   }
 

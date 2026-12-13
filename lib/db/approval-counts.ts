@@ -1,7 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 // Relative imports and an injected client, like `scoped.ts`: `npm run
 // check:approvals` calls these directly, outside the Next.js runtime.
-import { countPendingClaimsForCenter } from "./account-claims.ts";
 import { prisma as sharedClient } from "./client.ts";
 import { scopedWith, type ScopeContext } from "./scoped.ts";
 
@@ -19,7 +18,6 @@ export type PendingApprovalCounts = {
   scheduleChanges: number;
   enrolments: number;
   bookings: number;
-  accountClaims: number;
   total: number;
 };
 
@@ -30,11 +28,11 @@ export async function pendingApprovalCounts(
   options: { now?: Date } = {},
 ): Promise<PendingApprovalCounts> {
   const db = scopedWith(client, ctx);
-  const [byType, enrolments, bookings, accountClaims] = await Promise.all([
+  // Z13 (D-Z13): account claims are gone — no count of them here or on the badge.
+  const [byType, enrolments, bookings] = await Promise.all([
     db.changeRequests.countPendingByType(),
     db.reservations.countPending(),
     db.sessionBookings.countPending({ now: options.now }),
-    countPendingClaimsForCenter(client, ctx.center.id),
   ]);
   return {
     classRequests: byType.newClass,
@@ -42,8 +40,7 @@ export async function pendingApprovalCounts(
     scheduleChanges: byType.scheduleChanges,
     enrolments,
     bookings,
-    accountClaims,
-    total: byType.newClass + byType.newSession + byType.scheduleChanges + enrolments + bookings + accountClaims,
+    total: byType.newClass + byType.newSession + byType.scheduleChanges + enrolments + bookings,
   };
 }
 
@@ -55,8 +52,8 @@ export type PendingTeacherApprovalCounts = {
 
 /**
  * A teacher's own queue (`reservation.manage.own`): pinned to the classes
- * `teacherUserId` teaches — never another teacher's, never a class request or
- * an account claim, which are the branch's decisions.
+ * `teacherUserId` teaches — never another teacher's, never a class request,
+ * which is the branch's decision.
  */
 export async function pendingTeacherApprovalCounts(
   ctx: ScopeContext,

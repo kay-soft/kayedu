@@ -50,7 +50,7 @@ export async function claimStudentCode(
  * Fields a list row actually renders — never the whole `User`/`Grade` row.
  * `firstName`/`lastName` are the **local** name (docs/01 §6); `user` is kept
  * only as the fallback for a record whose local name was never seeded (see
- * `lib/identity.ts` `localName()`).
+ * `lib/person-name.ts` `localPersonName()`).
  *
  * A function of `centerId`, not a static object (M13): `grade` carries a
  * nested, centre-scoped `selections` lookup so the grade shown resolves this
@@ -66,13 +66,15 @@ export function studentListSelect(centerId: string) {
     active: true,
     firstName: true,
     lastName: true,
+    firstNameAr: true,
+    lastNameAr: true,
     email: true,
     phone: true,
     parentPhone: true,
     gradeId: true,
     // A Storage path (not a URL): the session page signs it for the check-in confirm panel (T2).
     photoUrl: true,
-    user: { select: { firstName: true, lastName: true } },
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     grade: {
       select: {
         nameAr: true,
@@ -89,9 +91,11 @@ export const TEACHER_LIST_SELECT = {
   active: true,
   firstName: true,
   lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
   phone: true,
   email: true,
-  user: { select: { firstName: true, lastName: true } },
+  user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
 } satisfies Prisma.MembershipSelect;
 
 /** The typed words — one word when the whole query is written like a phone. Y19: shared with the admin's Users search. */
@@ -137,12 +141,19 @@ export function studentSearchWhere(
       return {
         OR: [
           { studentCode: contains },
+          // Z12 (D-Z12): a person is found by either of their names.
           { firstName: contains },
           { lastName: contains },
+          { firstNameAr: contains },
+          { lastNameAr: contains },
           { user: { firstName: contains } },
           { user: { lastName: contains } },
+          { user: { firstNameAr: contains } },
+          { user: { lastNameAr: contains } },
           { parentFirstName: contains },
           { parentLastName: contains },
+          { parentFirstNameAr: contains },
+          { parentLastNameAr: contains },
           ...(phone ? [{ phone }, { parentPhone: phone }] : []),
         ],
       };
@@ -168,10 +179,15 @@ export function teacherSearchWhere(
 
       return {
         OR: [
+          // Z12 (D-Z12): a person is found by either of their names.
           { firstName: contains },
           { lastName: contains },
+          { firstNameAr: contains },
+          { lastNameAr: contains },
           { user: { firstName: contains } },
           { user: { lastName: contains } },
+          { user: { firstNameAr: contains } },
+          { user: { lastNameAr: contains } },
           { email: contains },
           ...(phone ? [{ phone }] : []),
         ],

@@ -25,11 +25,11 @@ import { prisma } from "@/lib/db/client";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceClass, workspaceSessions } from "@/lib/db/workspaces";
 import { workspaceClassRoster } from "@/lib/db/workspace-students";
-import { fullName } from "@/lib/identity";
 import { catalogLabel } from "@/lib/catalog";
 import { formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Workspaces.classes");
@@ -158,7 +158,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
             <ul className="flex flex-col gap-2">
               {roster.roster.map(({ enrollmentId, student }) => (
                 <li key={enrollmentId} className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
-                  <span className="min-w-0 break-words text-sm text-text-primary">{fullName(student)}</span>
+                  <span className="min-w-0 break-words text-sm text-text-primary">{displayName(student, locale)}</span>
                   <span className="flex shrink-0 items-center gap-2">
                     <LinkedBadge linked={student.linked} />
                     {writable ? (
@@ -166,7 +166,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
                         workspaceId={ctx.center.id}
                         classId={row.id}
                         enrollmentId={enrollmentId}
-                        studentName={fullName(student)}
+                        studentName={displayName(student, locale)}
                       />
                     ) : null}
                   </span>
@@ -178,7 +178,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
             <EnrolStudentForm
               workspaceId={ctx.center.id}
               classId={row.id}
-              students={roster.enrollable.map((student) => ({ id: student.id, label: fullName(student) }))}
+              students={roster.enrollable.map((student) => ({ id: student.id, label: displayName(student, locale) }))}
             />
           ) : null}
         </div>

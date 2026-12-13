@@ -9,6 +9,7 @@ import type { AttendanceStatus, PrismaClient } from "@prisma/client";
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
 import { addDays, dateKey, zonedDateTimeToUtc } from "../scheduling.ts";
 import { moneyNumber } from "./money-sums.ts";
+import { sessionListSelect } from "./sessions.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -220,6 +221,173 @@ export async function discountsByStaff(
     .sort((a, b) => b.total - a.total || a.userId.localeCompare(b.userId));
 }
 
+// ── The Discounts page (Z5, D-Z05 item 2) ──────────────────────────────────
+//
+// `/analytics/discounts`: the same frozen columns and the same rows as
+// `discountTotals` (non-voided payments, refunded ones included), grouped
+// three more ways. Every grouping is the same rows split differently, so each
+// one's totals add up to `discountTotals` over the same range — the page and
+// `check:analytics` reconcile them. Ids only: the page resolves names.
+
+export type TeacherDiscountRow = { teacherId: string; total: number; centerPart: number; teacherPart: number; count: number };
+
+/** Discounts on each teacher's sessions: what the branch bore, what the teacher bore. Largest first. */
+export async function discountsByTeacher(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+): Promise<TeacherDiscountRow[]> {
+  const rows = await db.$queryRaw<(Omit<DiscountRow, "gross"> & { teacherId: string })[]>`
+    SELECT p."teacherId" AS "teacherId",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           COUNT(*)::int AS "count"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY p."teacherId"`;
+  return rows
+    .map((row) => ({
+      teacherId: row.teacherId,
+      total: moneyNumber(row.total),
+      centerPart: moneyNumber(row.center),
+      teacherPart: moneyNumber(row.teacher),
+      count: row.count,
+    }))
+    .sort((a, b) => b.total - a.total || a.teacherId.localeCompare(b.teacherId));
+}
+
+export type SessionDiscountTotalRow = {
+  sessionId: string;
+  total: number;
+  centerPart: number;
+  teacherPart: number;
+  count: number;
+};
+
+/** How many sessions the "most discount" list shows. */
+export const TOP_DISCOUNT_SESSIONS = 10;
+
+/**
+ * The sessions with the most discount in the range (largest total first, at
+ * most `limit`), and how many sessions carried any — so the page can say
+ * "10 of 23".
+ */
+export async function discountsBySession(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+  limit: number = TOP_DISCOUNT_SESSIONS,
+): Promise<{ rows: SessionDiscountTotalRow[]; sessionCount: number }> {
+  const rows = await db.$queryRaw<(Omit<DiscountRow, "gross"> & { sessionId: string; sessionCount: number })[]>`
+    SELECT p."sessionId" AS "sessionId",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total",
+           COALESCE(SUM(p."discountCenterPartSnapshot"), 0)::bigint AS "center",
+           COALESCE(SUM(p."discountTeacherPartSnapshot"), 0)::bigint AS "teacher",
+           COUNT(*)::int AS "count",
+           (COUNT(*) OVER ())::int AS "sessionCount"
+    FROM "Payment" p
+    JOIN "Session" s ON s."id" = p."sessionId"
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY p."sessionId"
+    ORDER BY SUM(p."discountSnapshot") DESC, p."sessionId" ASC
+    LIMIT ${limit}`;
+  return {
+    rows: rows.map((row) => ({
+      sessionId: row.sessionId,
+      total: moneyNumber(row.total),
+      centerPart: moneyNumber(row.center),
+      teacherPart: moneyNumber(row.teacher),
+      count: row.count,
+    })),
+    sessionCount: rows[0]?.sessionCount ?? 0,
+  };
+}
+
+export type SessionWideDiscountRow = {
+  sessionId: string;
+  kind: "PERCENT" | "FIXED";
+  value: number;
+  bearer: "BRANCH" | "TEACHER" | "SPLIT";
+  /** SPLIT entered as an amount (or before Z5), piastres. */
+  branchPart: number | null;
+  /** SPLIT entered as a percent of the discount (Z5). */
+  branchPercent: number | null;
+  setBy: string | null;
+  setAt: Date | null;
+  /** Non-voided payments recorded with it (source SESSION), and what they took off. */
+  paymentCount: number;
+  total: number;
+};
+
+/**
+ * The session-wide discounts on the range's sessions (Y11 item 6): every
+ * session dated in the range that carries one now, with who set it and what
+ * the payments recorded with it (source SESSION) took off. Newest session first.
+ */
+export async function sessionWideDiscounts(
+  db: Db,
+  centerId: string,
+  range: DateRange,
+): Promise<SessionWideDiscountRow[]> {
+  const rows = await db.$queryRaw<
+    {
+      sessionId: string;
+      kind: "PERCENT" | "FIXED";
+      value: number;
+      bearer: "BRANCH" | "TEACHER" | "SPLIT";
+      branchPart: number | null;
+      splitKind: "PERCENT" | "AMOUNT" | null;
+      splitValue: number | null;
+      setBy: string | null;
+      setAt: Date | null;
+      paymentCount: number;
+      total: bigint;
+    }[]
+  >`
+    SELECT s."id" AS "sessionId", s."discountKind" AS "kind", s."discountValue" AS "value",
+           s."discountBearer" AS "bearer", s."discountBranchPart" AS "branchPart",
+           s."discountSplitKind" AS "splitKind", s."discountSplitValue" AS "splitValue",
+           s."discountSetBy" AS "setBy", s."discountSetAt" AS "setAt",
+           (COUNT(p."id"))::int AS "paymentCount",
+           COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total"
+    FROM "Session" s
+    LEFT JOIN "Payment" p ON p."sessionId" = s."id" AND p."centerId" = ${centerId}
+      AND p."voided" = false AND p."discountSource" = 'SESSION'
+    WHERE s."centerId" = ${centerId} AND s."discountKind" IS NOT NULL
+      ${dayRangeSql(SESSION_DATE, range)}
+    GROUP BY s."id"
+    ORDER BY s."date" DESC, s."startTime" DESC, s."id" ASC`;
+  return rows.map((row) => ({
+    sessionId: row.sessionId,
+    kind: row.kind,
+    value: row.value,
+    bearer: row.bearer,
+    branchPart: row.splitKind === "PERCENT" ? null : row.branchPart,
+    branchPercent: row.splitKind === "PERCENT" ? row.splitValue : null,
+    setBy: row.setBy,
+    setAt: row.setAt,
+    paymentCount: row.paymentCount,
+    total: moneyNumber(row.total),
+  }));
+}
+
+/**
+ * The listed sessions' label fields (class, subject, grade, date, time,
+ * teacher), one centre's, for the Discounts page's session rows. The ids
+ * come from the range-bounded reads above, so they are inside the window.
+ */
+export async function discountSessionLabels(db: Db, centerId: string, sessionIds: string[]) {
+  if (sessionIds.length === 0) return [];
+  return db.session.findMany({
+    where: { centerId, id: { in: sessionIds } },
+    select: sessionListSelect(centerId),
+  });
+}
+
 // ── One teacher's money at one centre, broken down (W8d, D-W29, D-W41) ─────
 //
 // The Earnings page's breakdowns. Each is one centre, one teacher, one range
@@ -423,15 +591,26 @@ export async function revenueByTeacher(
 // own calendar day — the range's day markers become the instants that start
 // and end those days in `timeZone`.
 
-export type WorkbookSalesTotals = {
+/** One kind's sales (Z7, D-Z07 item 7): a workbook's copies, or a codes product's codes. */
+export type WorkbookKindSales = {
   total: number;
   branchShare: number;
   teacherShare: number;
+  /** Copies (WORKBOOK) or codes (CODE) in the sales. */
   copies: number;
   sales: number;
 };
 
-const EMPTY_WORKBOOK_SALES: WorkbookSalesTotals = { total: 0, branchShare: 0, teacherShare: 0, copies: 0, sales: 0 };
+export type WorkbookSalesTotals = WorkbookKindSales & {
+  /** Z7 — the same figures per kind; the two lines add up to the totals above. */
+  byKind: { WORKBOOK: WorkbookKindSales; CODE: WorkbookKindSales };
+};
+
+const EMPTY_KIND_SALES: WorkbookKindSales = { total: 0, branchShare: 0, teacherShare: 0, copies: 0, sales: 0 };
+const EMPTY_WORKBOOK_SALES: WorkbookSalesTotals = {
+  ...EMPTY_KIND_SALES,
+  byKind: { WORKBOOK: EMPTY_KIND_SALES, CODE: EMPTY_KIND_SALES },
+};
 
 /** The instants a day range covers in `timeZone`: [start of `from`, start of the day after `to`). */
 export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date; lt?: Date } {
@@ -441,7 +620,95 @@ export function rangeInstants(range: DateRange, timeZone: string): { gte?: Date;
   };
 }
 
-/** One branch's workbook sales over a range (optionally one teacher's workbooks). */
+/** One teacher's workbook line at one branch (Z6, D-Z06 item 7). */
+export type TeacherWorkbookLine = {
+  /** Copies in non-voided sales made in the period — Z7: codes included (one code is one copy). */
+  copies: number;
+  /** Z7 (D-Z07 item 7) — of those, the codes sold (codes products); `copies − codes` are workbook copies. */
+  codes: number;
+  /** Teacher shares of those sales (frozen snapshots). */
+  earned: number;
+  /** What the branch paid the teacher for workbooks in the period (advances + payouts). */
+  paid: number;
+  /** The position over every workbook now: > 0 owed, < 0 paid ahead (a balance — the whole history, D-Y13 item 13). */
+  owed: number;
+  /** The teacher has a workbook here (deleted ones included): the line shows only then. */
+  any: boolean;
+};
+
+export const EMPTY_TEACHER_WORKBOOK_LINE: TeacherWorkbookLine = { copies: 0, codes: 0, earned: 0, paid: 0, owed: 0, any: false };
+
+/**
+ * The Workbooks line of the teacher's Earnings and of the centre's teacher
+ * page (Z6, D-Z06 item 7), at one branch: copies sold, earned and paid in the
+ * period (the branch's calendar days, like `workbookSalesTotals`), and what
+ * is owed now. Sales and payments are read from their own tables by
+ * `teacherId`, never through the workbook list — so a **deleted** workbook
+ * keeps counting.
+ */
+export async function teacherWorkbookLine(
+  db: Db,
+  centerId: string,
+  teacherId: string,
+  range: DateRange,
+  timeZone: string,
+): Promise<TeacherWorkbookLine> {
+  const instants = rangeInstants(range, timeZone);
+  const soldIn = Prisma.sql`${instants.gte ? Prisma.sql`AND s."soldAt" >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND s."soldAt" < ${instants.lt}` : Prisma.empty}`;
+  const paidIn = Prisma.sql`${instants.gte ? Prisma.sql`AND p."paidAt" >= ${instants.gte}` : Prisma.empty}
+    ${instants.lt ? Prisma.sql`AND p."paidAt" < ${instants.lt}` : Prisma.empty}`;
+  const rows = await db.$queryRaw<
+    { copies: bigint; codes: bigint; earned: bigint; paid: bigint; earnedAll: bigint; paidAll: bigint; books: bigint }[]
+  >`
+    SELECT
+      COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "copies",
+      COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s
+                JOIN "Workbook" b ON b."id" = s."workbookId" AND b."centerId" = s."centerId"
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided"
+                  AND b."kind" = 'CODE' ${soldIn}), 0)::bigint AS "codes",
+      COALESCE((SELECT SUM(s."teacherShareSnapshot") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided" ${soldIn}), 0)::bigint AS "earned",
+      COALESCE((SELECT SUM(p."amount") FROM "WorkbookTeacherPayment" p
+                WHERE p."centerId" = ${centerId} AND p."teacherId" = ${teacherId} ${paidIn}), 0)::bigint AS "paid",
+      COALESCE((SELECT SUM(s."teacherShareSnapshot") FROM "WorkbookSale" s
+                WHERE s."centerId" = ${centerId} AND s."teacherId" = ${teacherId} AND NOT s."voided"), 0)::bigint AS "earnedAll",
+      COALESCE((SELECT SUM(p."amount") FROM "WorkbookTeacherPayment" p
+                WHERE p."centerId" = ${centerId} AND p."teacherId" = ${teacherId}), 0)::bigint AS "paidAll",
+      (SELECT COUNT(*) FROM "Workbook" w WHERE w."centerId" = ${centerId} AND w."teacherId" = ${teacherId})::bigint AS "books"`;
+  const row = rows[0];
+  if (!row) return EMPTY_TEACHER_WORKBOOK_LINE;
+  return {
+    copies: moneyNumber(row.copies),
+    codes: moneyNumber(row.codes),
+    earned: moneyNumber(row.earned),
+    paid: moneyNumber(row.paid),
+    owed: moneyNumber(row.earnedAll) - moneyNumber(row.paidAll),
+    any: moneyNumber(row.books) > 0,
+  };
+}
+
+/** Sums the line over several branches (the teacher's all-branches Earnings). */
+export function sumTeacherWorkbookLines(lines: Iterable<TeacherWorkbookLine>): TeacherWorkbookLine {
+  const total = { ...EMPTY_TEACHER_WORKBOOK_LINE };
+  for (const line of lines) {
+    total.copies += line.copies;
+    total.codes += line.codes;
+    total.earned += line.earned;
+    total.paid += line.paid;
+    total.owed += line.owed;
+    total.any = total.any || line.any;
+  }
+  return total;
+}
+
+/**
+ * One branch's workbook sales over a range (optionally one teacher's
+ * workbooks). Z7 (D-Z07 item 7): grouped by the product's kind — the totals
+ * are the sum of the WORKBOOK and CODE lines (a codes product's "copies" are
+ * its codes), so every figure before Z7 reads the same.
+ */
 export async function workbookSalesTotals(
   db: Db,
   centerId: string,
@@ -450,26 +717,50 @@ export async function workbookSalesTotals(
   teacherId?: string | null,
 ): Promise<WorkbookSalesTotals> {
   const instants = rangeInstants(range, timeZone);
-  const rows = await db.$queryRaw<{ total: bigint; center: bigint; teacher: bigint; copies: bigint; count: number }[]>`
-    SELECT COALESCE(SUM(w."amount"), 0)::bigint AS "total",
+  const rows = await db.$queryRaw<
+    { kind: "WORKBOOK" | "CODE"; total: bigint; center: bigint; teacher: bigint; copies: bigint; count: number }[]
+  >`
+    SELECT b."kind" AS "kind",
+           COALESCE(SUM(w."amount"), 0)::bigint AS "total",
            COALESCE(SUM(w."centerShareSnapshot"), 0)::bigint AS "center",
            COALESCE(SUM(w."teacherShareSnapshot"), 0)::bigint AS "teacher",
            COALESCE(SUM(w."quantity"), 0)::bigint AS "copies",
            COUNT(*)::int AS "count"
     FROM "WorkbookSale" w
+    JOIN "Workbook" b ON b."id" = w."workbookId" AND b."centerId" = w."centerId"
     WHERE w."centerId" = ${centerId} AND w."voided" = false
       ${teacherId ? Prisma.sql`AND w."teacherId" = ${teacherId}` : Prisma.empty}
       ${instants.gte ? Prisma.sql`AND w."soldAt" >= ${instants.gte}` : Prisma.empty}
-      ${instants.lt ? Prisma.sql`AND w."soldAt" < ${instants.lt}` : Prisma.empty}`;
-  const row = rows[0];
-  if (!row || row.count === 0) return EMPTY_WORKBOOK_SALES;
-  return {
-    total: moneyNumber(row.total),
-    branchShare: moneyNumber(row.center),
-    teacherShare: moneyNumber(row.teacher),
-    copies: moneyNumber(row.copies),
-    sales: row.count,
+      ${instants.lt ? Prisma.sql`AND w."soldAt" < ${instants.lt}` : Prisma.empty}
+    GROUP BY b."kind"`;
+  if (rows.length === 0) return EMPTY_WORKBOOK_SALES;
+  const line = (kind: "WORKBOOK" | "CODE"): WorkbookKindSales => {
+    const row = rows.find((entry) => entry.kind === kind);
+    if (!row || row.count === 0) return EMPTY_KIND_SALES;
+    return {
+      total: moneyNumber(row.total),
+      branchShare: moneyNumber(row.center),
+      teacherShare: moneyNumber(row.teacher),
+      copies: moneyNumber(row.copies),
+      sales: row.count,
+    };
   };
+  const byKind = { WORKBOOK: line("WORKBOOK"), CODE: line("CODE") };
+  return { ...sumKindSales([byKind.WORKBOOK, byKind.CODE]), byKind };
+}
+
+/** Sums kind lines (integer piastres and counts). */
+export function sumKindSales(lines: readonly WorkbookKindSales[]): WorkbookKindSales {
+  return lines.reduce(
+    (sum, row) => ({
+      total: sum.total + row.total,
+      branchShare: sum.branchShare + row.branchShare,
+      teacherShare: sum.teacherShare + row.teacherShare,
+      copies: sum.copies + row.copies,
+      sales: sum.sales + row.sales,
+    }),
+    EMPTY_KIND_SALES,
+  );
 }
 
 // ── Expenses ────────────────────────────────────────────────────────────────

@@ -13,7 +13,6 @@ import type {
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/reservations.ts and lib/db/student-portal.ts).
 import { finalisationDue } from "../assessments.ts";
-import { fullName, localName } from "../identity.ts";
 import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
@@ -32,6 +31,7 @@ import { BRANCH_ONLY } from "./center-kind.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { pendingYearPrompt, type YearPrompt } from "./school-year.ts";
 import { scopedWhere } from "./tenant-scope.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The in-app inbox (W1, D-W12). Three jobs, one module:
@@ -65,6 +65,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 const ACTIVE_ENROLLMENT: EnrollmentStatus = "ACTIVE";
 const CONFIRMED_BOOKING: SessionBookingStatus = "CONFIRMED";
 const WORKSPACE_INVITATION: NotificationKind = "WORKSPACE_INVITATION";
+const ACCOUNT_LINKED_BRANCH: NotificationKind = "ACCOUNT_LINKED_BRANCH";
 
 export type NotificationInput = {
   userId: string;
@@ -724,6 +725,12 @@ export type NotificationSubjects = {
   accounts: Map<string, { firstName: string; lastName: string }>;
   /** Y22: an announcement's text, both languages — the reader's is picked at render. */
   announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
+  /**
+   * Z13: a linked person as the notice's branch has them on file — keyed
+   * `<centerId>:<userId>`, the branch's own record's name (rule 4) in the
+   * reader's language; read through that branch's scope only.
+   */
+  linkedPeople: Map<string, string>;
 };
 
 /**
@@ -732,7 +739,12 @@ export type NotificationSubjects = {
  * local name), one scoped read per workspace. Only ever for workspaces the
  * reader holds an invitation from or a linked profile at.
  */
-export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]): Promise<Map<string, string>> {
+export async function workspaceTeacherNames(
+  db: Db,
+  centerIds: readonly string[],
+  /** Z12: the reader's page language — names are shown in it. */
+  locale: string,
+): Promise<Map<string, string>> {
   const unique = [...new Set(centerIds)];
   if (unique.length === 0) return new Map();
   const centers = await db.center.findMany({
@@ -745,9 +757,9 @@ export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]
       if (!ownerUserId) return null;
       const membership = await db.membership.findFirst({
         where: scopedWhere(center.id, { userId: ownerUserId, role: "TEACHER" as const }),
-        select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+        select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
       });
-      return membership ? ([center.id, fullName(localName(membership, membership.user))] as const) : null;
+      return membership ? ([center.id, localDisplayName(membership, membership.user, locale)] as const) : null;
     }),
   );
   return new Map(rows.filter((row): row is readonly [string, string] => row !== null));
@@ -765,16 +777,24 @@ export async function workspaceTeacherNames(db: Db, centerIds: readonly string[]
 export async function loadNotificationSubjects(
   db: Db,
   rows: readonly Pick<Notification, "kind" | "centerId" | "payload">[],
+  /** Z12: the reader's language — a person named in a notice is shown in it, at read time. */
+  locale: string = "en",
 ): Promise<NotificationSubjects> {
-  const byCenter = new Map<string, { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string> }>();
+  const byCenter = new Map<
+    string,
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string> }
+  >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
     const entry = byCenter.get(row.centerId) ?? {
       classIds: new Set<string>(),
       sessionIds: new Set<string>(),
       assessmentIds: new Set<string>(),
+      linkedUserIds: new Set<string>(),
     };
     const payload = row.payload;
+    // Z13: the person a branch's link notice names (its own record of them).
+    if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
     if (payload.assessmentId) entry.assessmentIds.add(payload.assessmentId);
     for (const key of ["sessionId", "newSessionId"] as const) {
@@ -804,7 +824,15 @@ export async function loadNotificationSubjects(
     ),
   ];
   const organizationIds = payloadIds("organizationId");
-  const accountIds = payloadIds("userId");
+  // Y21's premium-teacher name only — a Z13 link notice's person is named by the branch's record.
+  const accountIds = [
+    ...new Set(
+      rows
+        .filter((row) => row.kind !== ACCOUNT_LINKED_BRANCH && isIdsOnlyPayload(row.kind, row.payload))
+        .map((row) => (row.payload as Record<string, string>).userId)
+        .filter((value): value is string => typeof value === "string"),
+    ),
+  ];
   // Y22: an announcement notice names its announcement (KayEdu's own text).
   const announcementIds = payloadIds("announcementId");
   const [branches, perCenter, workspaceTeachers, educationSystems, organizations, accounts, announcements] = await Promise.all([
@@ -817,7 +845,8 @@ export async function loadNotificationSubjects(
     Promise.all(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
-        const [classes, sessions, assessments] = await Promise.all([
+        const linkedIds = [...wanted.linkedUserIds];
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
@@ -846,11 +875,28 @@ export async function loadNotificationSubjects(
                 },
               })
             : Promise.resolve([]),
+          // Z13: this branch's own record of a linked person — a student profile or a teacher membership.
+          linkedIds.length
+            ? db.studentProfile.findMany({
+                where: scopedWhere(centerId, { userId: { in: linkedIds } }),
+                select: { userId: true, ...LOCAL_NAME_SELECT },
+              })
+            : Promise.resolve([]),
+          linkedIds.length
+            ? db.membership.findMany({
+                where: scopedWhere(centerId, { userId: { in: linkedIds }, role: "TEACHER" as const }),
+                select: { userId: true, ...LOCAL_NAME_SELECT },
+              })
+            : Promise.resolve([]),
         ]);
-        return { classes, sessions, assessments };
+        const linked = new Map<string, string>();
+        for (const record of [...linkedMemberships, ...linkedProfiles]) {
+          linked.set(`${centerId}:${record.userId}`, localDisplayName(record, record.user, locale));
+        }
+        return { classes, sessions, assessments, linked };
       }),
     ),
-    workspaceTeacherNames(db, invitationCenterIds),
+    workspaceTeacherNames(db, invitationCenterIds, locale),
     systemIds.length
       ? db.catalogEducationSystem.findMany({ where: { id: { in: systemIds } }, select: { id: true, nameAr: true, nameEn: true } })
       : Promise.resolve([]),
@@ -858,7 +904,7 @@ export async function loadNotificationSubjects(
       ? db.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true, nameEn: true } })
       : Promise.resolve([]),
     accountIds.length
-      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true } })
+      ? db.user.findMany({ where: { id: { in: accountIds } }, select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } })
       : Promise.resolve([]),
     announcementIds.length
       ? db.platformAnnouncement.findMany({
@@ -881,7 +927,17 @@ export async function loadNotificationSubjects(
     workspaceTeachers,
     educationSystems: new Map(educationSystems.map((row) => [row.id, { nameAr: row.nameAr, nameEn: row.nameEn }])),
     organizations: new Map(organizations.map((row) => [row.id, { name: row.name, nameEn: row.nameEn }])),
-    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName }])),
+    accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
+    linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
   };
 }
+
+/** Z13: a local record's name pair, with the account's as the fallback (rule 4). */
+const LOCAL_NAME_SELECT = {
+  firstName: true,
+  lastName: true,
+  firstNameAr: true,
+  lastNameAr: true,
+  user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+} as const;

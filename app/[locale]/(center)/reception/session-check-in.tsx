@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -16,6 +15,7 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import {
   TypeAheadSearch,
@@ -23,6 +23,7 @@ import {
 } from "@/components/center/type-ahead-search";
 import { GradeChangedNote } from "@/components/center/grade-warning-step";
 import { FormMessage } from "@/components/shared/form-message";
+import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { Ltr } from "@/components/shared/ltr";
 import { RECEPTION_SEARCH_INPUT_ID } from "@/app/[locale]/(center)/reception/constants";
@@ -36,7 +37,15 @@ type Panel =
   | { kind: "ready"; ready: ReadyResolution }
   | { kind: "candidates"; students: { id: string; name: string; code: string }[] }
   | { kind: "notice"; tone: "info" | "warning" | "error"; message: string }
-  | { kind: "done"; message: string; gradeChanged?: GradeChanged; sold?: string | null; outOfStock?: string[] };
+  | {
+      kind: "done";
+      message: string;
+      gradeChanged?: GradeChanged;
+      sold?: string | null;
+      outOfStock?: string[];
+      /** Z7 — the codes just sold, shown once here. */
+      codes?: { title: string; codes: string[] }[];
+    };
 
 /**
  * Session mode (R7): the selected session is fixed, so a scan or a typed
@@ -243,7 +252,7 @@ export function SessionCheckIn({
       <div aria-live="polite" className="flex flex-col gap-3">
         {panel.kind === "busy" ? (
           <p className="flex items-center gap-2 text-sm text-text-muted">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
+            <Spinner />
             {t("sessionMode.looking")}
           </p>
         ) : null}
@@ -268,6 +277,8 @@ export function SessionCheckIn({
             ))
           : null}
         {panel.kind === "done" && panel.gradeChanged ? <GradeChangedNote changed={panel.gradeChanged} /> : null}
+        {/* Z7 (D-Z07 item 5) — each code sold with this check-in. */}
+        {panel.kind === "done" && panel.codes && panel.codes.length > 0 ? <SoldCodesList groups={panel.codes} /> : null}
 
         {panel.kind === "candidates" ? (
           <div className="flex flex-col gap-2">

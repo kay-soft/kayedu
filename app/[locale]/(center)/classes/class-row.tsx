@@ -183,15 +183,12 @@ export function ClassRow({
           <SlotConflictNotice
             idPrefix={`class-row-${classGroup.classGroupId}`}
             conflicts={conflicts.conflicts}
-            policy={conflicts.policy}
             confirmed={conflicts.confirmed}
             onConfirmedChange={conflicts.setConfirmed}
           />
-          {conflicts.policy === "WARN" ? (
-            <SubmitButton className="w-full sm:w-auto sm:self-end" disabled={conflicts.blocked}>
-              {t("activateAnyway")}
-            </SubmitButton>
-          ) : null}
+          <SubmitButton className="w-full sm:w-auto sm:self-end" disabled={conflicts.blocked}>
+            {t("activateAnyway")}
+          </SubmitButton>
         </form>
       ) : null}
 

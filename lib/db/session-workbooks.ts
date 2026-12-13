@@ -1,12 +1,20 @@
-import type { Prisma, PrismaClient, WorkbookSale } from "@prisma/client";
+import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind, WorkbookSale } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:workbooks` exercises this
 // module directly, outside the Next.js runtime (the lib/db/payments.ts rule).
 import { dateKey, zonedClock } from "../scheduling.ts";
+import { sessionDisplayName, sessionLabelSelect } from "../session-label.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
 import { ensureSessionOpenOrAutoClose, type SessionClosedReason } from "./session-lifecycle.ts";
-import { sellWorkbook, workbookFigures, type SellWorkbookError, type WorkbookBuyer } from "./workbooks.ts";
+import {
+  buyerRuleError,
+  classBuyerIds,
+  sellWorkbook,
+  workbookFigures,
+  type SellWorkbookError,
+  type WorkbookBuyer,
+} from "./workbooks.ts";
 import { MAX_SESSION_WORKBOOKS, type WorkbookPurchase } from "../validation/workbooks.ts";
 
 /**
@@ -33,6 +41,17 @@ import { MAX_SESSION_WORKBOOKS, type WorkbookPurchase } from "../validation/work
  * - **Separate records** (D-Y14 item 5): a sale is never tied to the payment;
  *   voiding the payment leaves the sale, and a sale is voided on its own
  *   (`voidWorkbookSale`).
+ * - **Z6 (D-Z06).** A class's workbook that ran out (inactive at 0) is still
+ *   offered, as **Out of stock**, and a ticked one is still skipped as out
+ *   of stock (`sellWorkbook` answers `notEnoughStock` before `inactive`).
+ *   A deleted workbook is never offered. Each offer carries its buyer rule
+ *   and who counts as the class's students, so the panels warn (or block)
+ *   before the confirm; `sellWorkbook` decides.
+ * - **Z7 (D-Z07 item 5).** A codes product is offered like a workbook (its
+ *   `kind` says which); a sale of one takes its codes inside `sellWorkbook`,
+ *   and the outcome carries them (`codes`, by sale) so the panel that sold
+ *   them shows them once in its confirmation — only to the seller, who holds
+ *   `workbook.sell` (every caller requires it).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -50,15 +69,26 @@ export type OfferedWorkbook = {
   /** `class`: linked to the session's class; `session`: attached to this session only. */
   source: "class" | "session";
   onHand: number;
+  /** Z6 — who may buy, and the workbook's own class (the warning names it). */
+  buyerRule: WorkbookBuyerRule;
+  classGroupId: string | null;
+  /** The workbook's class, as `sessionDisplayName` reads it (null: no class). */
+  classGroup: Parameters<typeof sessionDisplayName>[1]["classGroup"];
+  /** Z6 — the class's students (student profile ids) when the rule is not ANYONE; null otherwise. */
+  classBuyers: string[] | null;
+  /** Z7 — a workbook, or a codes product (one code per copy). */
+  kind: WorkbookKind;
 };
 
 // ── What a session offers ────────────────────────────────────────────────────
 
 /**
  * The workbooks a session offers, with their copies on hand, by title. The
- * class's own are its **active** ones; an attached one is listed even while
- * inactive (so staff can see and detach it), and `active` says whether it can
- * be sold.
+ * class's own are its **active** ones, plus (Z6) the ones that ran out — an
+ * out-of-stock workbook is inactive at 0 on hand and shows as **Out of
+ * stock**; an attached one is listed even while inactive (so staff can see
+ * and detach it), and `active` says whether it can be sold. A deleted
+ * workbook (Z6) is never offered.
  */
 export async function offeredWorkbooks(
   db: Db,
@@ -68,8 +98,9 @@ export async function offeredWorkbooks(
   const rows = await db.workbook.findMany({
     where: {
       centerId,
+      deletedAt: null,
       OR: [
-        ...(session.classGroupId ? [{ classGroupId: session.classGroupId, active: true }] : []),
+        ...(session.classGroupId ? [{ classGroupId: session.classGroupId }] : []),
         { sessionLinks: { some: { sessionId: session.id, centerId } } },
       ],
     },
@@ -80,28 +111,49 @@ export async function offeredWorkbooks(
       teacherId: true,
       active: true,
       classGroupId: true,
+      buyerRule: true,
+      kind: true,
+      classGroup: sessionLabelSelect(centerId).classGroup,
       sessionLinks: { where: { sessionId: session.id, centerId }, select: { id: true } },
     },
     orderBy: [{ title: "asc" }, { id: "asc" }],
   });
   const figures = await workbookFigures(db, centerId, rows.map((row) => row.id));
-  return rows.map((row) => ({
+  const onHandOf = (id: string) => figures.get(id)?.onHand ?? 0;
+  // A class's own workbook shows while active, or when it ran out (Out of stock).
+  const shown = rows.filter((row) => row.sessionLinks.length > 0 || row.active || onHandOf(row.id) < 1);
+  const buyers = await classBuyerIds(
+    db,
+    centerId,
+    shown.filter((row) => row.buyerRule !== "ANYONE"),
+  );
+  return shown.map((row) => ({
     id: row.id,
     title: row.title,
     price: row.price,
     teacherId: row.teacherId,
     active: row.active,
     source: row.sessionLinks.length > 0 ? "session" : "class",
-    onHand: figures.get(row.id)?.onHand ?? 0,
+    onHand: onHandOf(row.id),
+    buyerRule: row.buyerRule,
+    classGroupId: row.classGroupId,
+    classGroup: row.classGroup,
+    classBuyers: row.buyerRule === "ANYONE" ? null : [...(buyers.get(row.id) ?? [])],
+    kind: row.kind,
   }));
 }
 
-/** The ids a session can sell right now: active, linked to its class or attached to it. */
+/**
+ * The ids a session can sell from: linked to its class or attached to it,
+ * not deleted. Whether one can be sold right now (copies, active, the price,
+ * the buyer) is `sellWorkbook`'s answer under the workbook's lock — so a
+ * workbook that ran out is reported out of stock, not "no longer offered".
+ */
 async function sellableIds(tx: Tx, centerId: string, sessionId: string, classGroupId: string | null): Promise<Set<string>> {
   const rows = await tx.workbook.findMany({
     where: {
       centerId,
-      active: true,
+      deletedAt: null,
       OR: [
         ...(classGroupId ? [{ classGroupId }] : []),
         { sessionLinks: { some: { sessionId, centerId } } },
@@ -120,6 +172,7 @@ export type SessionWorkbookLinkError =
   | "inactive"
   | "alreadyOffered"
   | "notAttached"
+  | "buyerRuleNeedsClass"
   | SessionClosedReason;
 
 /** A session a link may still change on: not cancelled, moved or closed. */
@@ -148,7 +201,7 @@ export async function attachSessionWorkbook(
   const found = await linkableSession(tx, input.centerId, input.sessionId);
   if (!found.ok) return found;
   const workbook = await tx.workbook.findFirst({
-    where: { id: input.workbookId, centerId: input.centerId },
+    where: { id: input.workbookId, centerId: input.centerId, deletedAt: null },
     select: { id: true, active: true, classGroupId: true },
   });
   if (!workbook) return { ok: false, error: "notFound" };
@@ -185,6 +238,10 @@ export async function attachSessionWorkbook(
  * Detaches a workbook from one session. Only an attached one — a class's own
  * workbook is the class's (edit the workbook's class instead). Sales already
  * made keep their `sessionId`. Audited `session.workbook.detach`.
+ *
+ * Z6 (D-Z06 item 4): the last session of a workbook with no class and a
+ * buyer rule other than ANYONE is not detached (`buyerRuleNeedsClass`) —
+ * the rule would be left with no class to mean; set it to Anyone first.
  */
 export async function detachSessionWorkbook(
   tx: Tx,
@@ -197,6 +254,15 @@ export async function detachSessionWorkbook(
     select: { id: true },
   });
   if (!link) return { ok: false, error: "notAttached" };
+  const workbook = await tx.workbook.findFirst({
+    where: { id: input.workbookId, centerId: input.centerId },
+    select: { classGroupId: true, buyerRule: true },
+  });
+  if (workbook && workbook.buyerRule !== "ANYONE") {
+    const links = await tx.sessionWorkbook.count({ where: { centerId: input.centerId, workbookId: input.workbookId } });
+    const ruleError = buyerRuleError(workbook.buyerRule, workbook.classGroupId, links - 1);
+    if (ruleError) return { ok: false, error: ruleError };
+  }
   await tx.sessionWorkbook.deleteMany({ where: { id: link.id, centerId: input.centerId } });
   await writeAuditRow(tx, {
     centerId: input.centerId,
@@ -220,6 +286,8 @@ export type SessionSaleError =
 
 export type SessionSalesOutcome = {
   sales: WorkbookSale[];
+  /** Z7 — the codes each sale of a codes product handed out, by sale id (absent for a workbook). */
+  codes: Record<string, string[]>;
   /** Ticked workbooks with too few copies: nothing was written for them. */
   outOfStock: { workbookId: string; onHand: number }[];
 };
@@ -260,11 +328,13 @@ export async function sellSessionWorkbooksOrThrow(
     /** The roster row the sale belongs to (a check-in); null for a sale without attending. */
     sessionAttendeeId: string | null;
     actorUserId: string;
+    /** Z8 — an assistant selling in a workspace: the teacher it is for (D-W18), on every sale row. */
+    onBehalfOfUserId?: string | null;
     now?: Date;
     historicalBackfill?: true;
   },
 ): Promise<SessionSalesOutcome> {
-  const outcome: SessionSalesOutcome = { sales: [], outOfStock: [] };
+  const outcome: SessionSalesOutcome = { sales: [], codes: {}, outOfStock: [] };
   if (input.purchases.length === 0) return outcome;
   const byId = new Map<string, WorkbookPurchase>();
   for (const purchase of input.purchases) {
@@ -297,10 +367,13 @@ export async function sellSessionWorkbooksOrThrow(
       expectedUnitPrice: purchase.expectedUnitPrice,
       sessionId: input.sessionId,
       sessionAttendeeId: input.sessionAttendeeId,
+      outsideBuyerConfirmed: purchase.outsideConfirmed === true,
+      onBehalfOfUserId: input.onBehalfOfUserId ?? null,
       ...(input.now ? { now: input.now } : {}),
     });
     if (result.ok) {
       outcome.sales.push(result.sale);
+      if (result.codes.length > 0) outcome.codes[result.sale.id] = result.codes;
       continue;
     }
     if (result.error === "notEnoughStock") {
@@ -315,14 +388,16 @@ export async function sellSessionWorkbooksOrThrow(
 /**
  * What a check-in or payment answer says about its workbooks: the titles
  * sold (with copies) and the ones that had run out. Empty fields are absent,
- * so an answer with no workbook reads exactly as before Y14.
+ * so an answer with no workbook reads exactly as before Y14. Z7: a codes
+ * product's line carries the codes it handed out (`codes`) — the answer goes
+ * only to the seller (`workbook.sell`), who shows them once.
  */
 export async function describeSessionSales(
   db: Db,
   centerId: string,
   outcome: SessionSalesOutcome | null,
 ): Promise<{
-  workbooksSold?: { title: string; quantity: number }[];
+  workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
   workbooksOutOfStock?: { title: string; onHand: number }[];
 }> {
   if (!outcome || (outcome.sales.length === 0 && outcome.outOfStock.length === 0)) return {};
@@ -334,7 +409,13 @@ export async function describeSessionSales(
   );
   return {
     ...(outcome.sales.length > 0
-      ? { workbooksSold: outcome.sales.map((sale) => ({ title: titles.get(sale.workbookId) ?? "", quantity: sale.quantity })) }
+      ? {
+          workbooksSold: outcome.sales.map((sale) => ({
+            title: titles.get(sale.workbookId) ?? "",
+            quantity: sale.quantity,
+            ...(outcome.codes[sale.id] ? { codes: outcome.codes[sale.id] } : {}),
+          })),
+        }
       : {}),
     ...(outcome.outOfStock.length > 0
       ? { workbooksOutOfStock: outcome.outOfStock.map((row) => ({ title: titles.get(row.workbookId) ?? "", onHand: row.onHand })) }
@@ -351,6 +432,8 @@ export type SessionWorkbookSaleLine = {
   saleId: string;
   workbookId: string;
   title: string;
+  /** Z8 — a workbook, or a codes product (a void may write its codes off as used). */
+  kind: WorkbookKind;
   studentProfileId: string | null;
   sessionAttendeeId: string | null;
   /** The student's local name at this branch (`localName` is the caller's), or null for a walk-in. */
@@ -416,14 +499,15 @@ export async function sessionWorkbookSales(db: Db, centerId: string, sessionId: 
       voided: true,
       voidReason: true,
       voidedAt: true,
-      workbook: { select: { title: true } },
-      studentProfile: { select: { firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } } },
+      workbook: { select: { title: true, kind: true } },
+      studentProfile: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } } },
     },
   });
   return rows.map((row) => ({
     saleId: row.id,
     workbookId: row.workbookId,
     title: row.workbook.title,
+    kind: row.workbook.kind,
     studentProfileId: row.studentProfileId,
     sessionAttendeeId: row.sessionAttendeeId,
     student: row.studentProfile,
@@ -492,9 +576,25 @@ export async function offeredWorkbooksBySession(
   return result;
 }
 
-/** The "Bought" rows a payment form shows: the session's sellable workbooks only. */
-export function workbookOffers(offered: readonly OfferedWorkbook[] | undefined) {
+/**
+ * The "Bought" rows a payment form shows: the session's sellable workbooks,
+ * and (Z6) the ones that ran out, shown as Out of stock. Each carries its
+ * buyer rule (D-Z06 item 4): the class's name for the warning (in the
+ * page's locale), whether it is attached to this very session (everyone on
+ * its roster counts), and the class's students.
+ */
+export function workbookOffers(offered: readonly OfferedWorkbook[] | undefined, locale: string) {
   return (offered ?? [])
-    .filter((workbook) => workbook.active)
-    .map(({ id, title, price, onHand }) => ({ id, title, price, onHand }));
+    .filter((workbook) => workbook.active || workbook.onHand < 1)
+    .map(({ id, title, price, onHand, buyerRule, classGroup, classBuyers, source, kind }) => ({
+      id,
+      title,
+      price,
+      onHand,
+      buyerRule,
+      className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
+      thisSession: source === "session",
+      classBuyers,
+      kind,
+    }));
 }

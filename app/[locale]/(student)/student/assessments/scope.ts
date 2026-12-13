@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import type { TenantContext } from "@/lib/auth/tenant";
 import { getStudentScheduleContexts } from "@/lib/auth/tenant";
 import { resolveAssessmentStudent, type AssessmentStudent } from "@/lib/db/assessment-attempts";
@@ -35,5 +36,5 @@ export async function studentBranches(userId: string): Promise<StudentBranch[]> 
  */
 export async function privateTeacherNames(branches: StudentBranch[]): Promise<Map<string, string>> {
   const ids = branches.filter(({ ctx }) => ctx.center.kind === "PERSONAL").map(({ ctx }) => ctx.center.id);
-  return ids.length > 0 ? workspaceTeacherNames(prisma, ids) : new Map();
+  return ids.length > 0 ? workspaceTeacherNames(prisma, ids, await getLocale()) : new Map();
 }

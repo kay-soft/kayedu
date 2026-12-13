@@ -22,7 +22,9 @@ import {
   todayInTimezone,
   zonedClock,
 } from "../scheduling.ts";
+import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
  * Session lifecycle (R2, docs/00-master-product-spec.md §5.1 "Session
@@ -462,20 +464,21 @@ export async function ensureSessionOpenOrAutoClose(
 }
 
 /**
- * Every ACTIVE enrolled student with no roster row gets an ABSENT row
- * (`isDropIn: false`, `enrollmentId` set, `recordedBy: "system"`).
- * Idempotent: `createMany({ skipDuplicates: true })` against the
+ * Every student **expected** at the session (Z4, D-Z04: an ACTIVE enrolment
+ * whose `activeSince` ≤ the session's start — `lib/expected-at.ts`, the one
+ * rule) with no roster row gets an ABSENT row (`isDropIn: false`,
+ * `enrollmentId` set, `recordedBy: "system"`). Idempotent:
+ * `createMany({ skipDuplicates: true })` against the
  * `(sessionId, studentProfileId)` unique index, so closing twice — or two
- * closes racing — never duplicates a row. Only enrolments that existed
- * before the session's day ended count: a student who enrols next week is
- * not absent from a session that a late lazy close happens to touch.
+ * closes racing — never duplicates a row. A student who enrolled after the
+ * session started, or whose enrolment has ended, is not absent from it.
  * A student never enrolled and never checked in gets nothing — which is
  * everyone at a one-time session (R5): it has no class, so nobody is enrolled
  * and nobody is marked absent.
  */
 export async function materializeAbsences(
   tx: Db,
-  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date },
+  session: { id: string; centerId: string; classGroupId: string | null; kind: SessionKind; date: Date; startTime: string },
   recordedAt: Date,
   timeZone: string,
 ): Promise<number> {
@@ -487,8 +490,7 @@ export async function materializeAbsences(
     where: {
       centerId: session.centerId,
       classGroupId: session.classGroupId,
-      status: "ACTIVE",
-      enrolledAt: { lt: endOfSessionDay(session.date, timeZone) },
+      ...expectedEnrolmentWhere(sessionStartsAt(session, timeZone)),
     },
     select: { id: true, studentProfileId: true },
   });
@@ -709,7 +711,8 @@ export async function closeEndedSessions(
 
 // ── Receipt data (R2: closed time/mode + "Changes during session") ─────────
 
-type PersonName = { firstName: string; lastName: string };
+// Z12 (D-Z12): a name pair (English + Arabic), shown through `displayName`.
+type PersonName = PersonNameValues;
 
 export type SessionAttendanceChangeRow = {
   id: string;
@@ -732,11 +735,11 @@ async function staffNames(db: Db, centerId: string, userIds: string[]): Promise<
   const [users, memberships] = await Promise.all([
     db.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({
       where: { centerId, userId: { in: userIds } },
-      select: { userId: true, firstName: true, lastName: true },
+      select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   const membershipByUserId = new Map(memberships.map((m) => [m.userId, m]));
@@ -745,7 +748,7 @@ async function staffNames(db: Db, centerId: string, userIds: string[]): Promise<
       const membership = membershipByUserId.get(user.id);
       return [
         user.id,
-        { firstName: membership?.firstName ?? user.firstName, lastName: membership?.lastName ?? user.lastName },
+        localPersonName(membership, user),
       ];
     }),
   );
@@ -774,10 +777,7 @@ export async function listSessionAttendanceChanges(
   return rows.map((row) => ({
     id: row.id,
     studentProfileId: row.studentProfileId,
-    studentName: {
-      firstName: row.studentProfile.firstName ?? row.studentProfile.user.firstName,
-      lastName: row.studentProfile.lastName ?? row.studentProfile.user.lastName,
-    },
+    studentName: localPersonName(row.studentProfile, row.studentProfile.user),
     fromStatus: row.fromStatus,
     toStatus: row.toStatus,
     changedAt: row.changedAt,
@@ -1000,21 +1000,18 @@ export async function sessionClosure(
   const [user, membership] = await Promise.all([
     db.user.findUnique({
       where: { id: session.closedBy },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findFirst({
       where: { centerId, userId: session.closedBy },
-      select: { firstName: true, lastName: true },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   return {
     closedAt: session.closedAt,
     closeMode: session.closeMode,
     closedByName: user
-      ? {
-          firstName: membership?.firstName ?? user.firstName,
-          lastName: membership?.lastName ?? user.lastName,
-        }
+      ? localPersonName(membership, user)
       : null,
   };
 }

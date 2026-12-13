@@ -16,10 +16,10 @@ import { assistantWorkspaceClassRoster } from "@/lib/db/assistant-workspaces";
 import { prisma } from "@/lib/db/client";
 import { workspaceClass, workspaceSessions } from "@/lib/db/workspaces";
 import { formatDayRange, formatMoney } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Assistants.work.workspaces");
@@ -117,7 +117,7 @@ export default async function AssistantWorkspaceClassPage({
                 <ul className="flex flex-col divide-y divide-border">
                   {roster.map((student) => (
                     <li key={student.studentProfileId} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-2 text-sm">
-                      <span dir="auto" className="text-text-primary">{fullName(student)}</span>
+                      <span dir="auto" className="text-text-primary">{displayName(student, locale)}</span>
                       {student.phone ? (
                         <span className="text-xs text-text-secondary">
                           <Ltr>{formatPhone(student.phone)}</Ltr>

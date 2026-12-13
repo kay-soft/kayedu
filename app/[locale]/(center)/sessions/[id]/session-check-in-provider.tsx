@@ -10,9 +10,12 @@ import {
 } from "@/components/center/check-in-confirm-panel";
 import type { PaymentMethodOption } from "@/components/center/payment-method-selector";
 import type { PaymentDiscountSetup } from "@/components/center/payment-discount-control";
+import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
+import { DialogShell } from "@/components/shared/dialog-shell";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { notify } from "@/components/ui/toast";
+import { useGradeChangedText } from "@/components/center/grade-warning-step";
 import type { SessionActionState } from "@/lib/validation/sessions";
 
 /** Who the confirm panel is about — everything it shows, already on the page. */
@@ -82,7 +85,7 @@ export function SessionCheckInProvider({
 }) {
   const t = useTranslations("Reception");
   const tAttendance = useTranslations("Sessions.attendance");
-  const tGrade = useTranslations("Reception.gradeWarning");
+  const gradeChangedText = useGradeChangedText();
   const workbookText = useWorkbookOutcomeText();
 
   const [open, setOpen] = useState(false);
@@ -90,6 +93,9 @@ export function SessionCheckInProvider({
   const [target, setTarget] = useState<CheckInTarget | null>(null);
   const [generation, setGeneration] = useState(0);
   const [lastMethodId, setLastMethodId] = useState<string | null>(null);
+  // Z7 (D-Z07 item 5) — codes just sold stay on screen until closed (a toast would vanish).
+  const [soldCodes, setSoldCodes] = useState<{ title: string; codes: string[] }[] | null>(null);
+  const tCodes = useTranslations("Codes.sold");
 
   const requestCheckIn = useCallback<RequestCheckIn>((next) => {
     setTarget(next);
@@ -121,17 +127,11 @@ export function SessionCheckInProvider({
       );
       // Y14 — a ticked workbook that ran out was not sold; the rest was recorded.
       for (const line of workbooks.outOfStock) notify("info", line);
+      if (workbooks.codes.length > 0) setSoldCodes(workbooks.codes);
       // Y8 — after a grade change here: the account grade is the student's to change.
-      if (result.gradeChanged) {
-        notify(
-          "info",
-          result.gradeChanged.askAccount
-            ? tGrade("changedAskAccount", { name: result.gradeChanged.name })
-            : tGrade("changed", { name: result.gradeChanged.name }),
-        );
-      }
+      if (result.gradeChanged) notify("info", gradeChangedText(result.gradeChanged));
     },
-    [t, tAttendance, tGrade, workbookText],
+    [t, tAttendance, gradeChangedText, workbookText],
   );
 
   return (
@@ -169,6 +169,20 @@ export function SessionCheckInProvider({
           ) : null}
         </DialogContent>
       </Dialog>
+      {soldCodes ? (
+        <DialogShell
+          open
+          onOpenChange={(next) => {
+            if (!next) setSoldCodes(null);
+          }}
+          size="narrow"
+          title={tCodes("dialogTitle")}
+          description={tCodes("dialogHint")}
+          cancelLabel={tCodes("done")}
+        >
+          <SoldCodesList groups={soldCodes} />
+        </DialogShell>
+      ) : null}
     </CheckInContext.Provider>
   );
 }

@@ -32,7 +32,6 @@ import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { formatDay, formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
 import { MAX_COVER_BYTES, classImageSrc } from "@/lib/storage-paths";
@@ -43,6 +42,7 @@ import { classSeatLimit, effectiveRoomIds, isOverRoomCapacity } from "@/lib/room
 import { dateKey } from "@/lib/scheduling";
 import { Link } from "@/lib/i18n/navigation";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { displayName, localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 
 const MAX_CANDIDATES = 8;
 
@@ -128,9 +128,7 @@ export default async function ClassDetailPage({
     .map((enrollment) => ({
       enrollmentId: enrollment.id,
       studentProfileId: enrollment.studentProfileId,
-      name: fullName(
-        localName(enrollment.studentProfile, enrollment.studentProfile.user),
-      ),
+      name: displayName(localPersonName(enrollment.studentProfile, enrollment.studentProfile.user), locale),
       studentCode: enrollment.studentProfile.studentCode,
     }));
 
@@ -155,7 +153,7 @@ export default async function ClassDetailPage({
       blockId: block.id,
       studentProfileId: profile?.id ?? null,
       name: profile
-        ? fullName(localName(profile, profile.user))
+        ? localDisplayName(profile, profile.user, locale)
         : t("roster.unknownStudent"),
       studentCode: profile?.studentCode ?? null,
       reason: block.reason,
@@ -177,7 +175,7 @@ export default async function ClassDetailPage({
           })
         ).map((profile) => ({
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
         }))
       : [];
@@ -203,7 +201,8 @@ export default async function ClassDetailPage({
 
   const teacherOptions = teachers.map((row) => ({
     value: row.userId,
-    label: fullName(localName(row, row.user)),
+    label: localDisplayName(row, row.user, locale),
+    altLabel: otherLanguageName(localPersonName(row, row.user), locale),
     phone: row.phone,
   }));
   // A class whose teacher has since been deactivated still shows them as
@@ -211,7 +210,8 @@ export default async function ClassDetailPage({
   if (teacher && !teacherOptions.some((option) => option.value === classGroup.teacherId)) {
     teacherOptions.push({
       value: classGroup.teacherId,
-      label: `${fullName(localName(teacher, teacher.user))} · ${tCommon("inactive")}`,
+      label: `${localDisplayName(teacher, teacher.user, locale)} · ${tCommon("inactive")}`,
+      altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
       phone: teacher.phone,
     });
   }
@@ -234,7 +234,7 @@ export default async function ClassDetailPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={subjectGrade || t("columns.untitled")}
-        description={teacher ? fullName(localName(teacher, teacher.user)) : tCommon("none")}
+        description={teacher ? localDisplayName(teacher, teacher.user, locale) : tCommon("none")}
         back={{ href: ROUTES.centerClasses, label: t("backToList") }}
         meta={
           <>
@@ -330,7 +330,6 @@ export default async function ClassDetailPage({
       ) : null}
 
       <DetailLayout
-        stickySide
         split="xl"
         main={
           <>
@@ -350,23 +349,36 @@ export default async function ClassDetailPage({
               />
             </DetailCard>
 
-            <DetailCard title={t("roster.title")} description={t("roster.description")}>
-              <TypeAheadSearch
-                value={query}
-                label={t("roster.searchLabel")}
-                placeholder={t("roster.searchPlaceholder")}
-                submitLabel={t("roster.searchSubmit")}
-                search={searchEnrollCandidatesAction.bind(null, classGroup.id)}
+            <DetailCard title={t("cover.title")} description={t("cover.description")}>
+              <div className="@container">
+              <div className="grid gap-4 @lg:grid-cols-2 @lg:items-start">
+              <div className="flex min-w-0 flex-col gap-4">
+              <ImagePreview
+                src={classImageSrc(ctx.center.id, classGroup.id, {
+                  coverKey: classGroup.coverKey,
+                  teacherPhotoKey: teacher?.photoKey,
+                })}
+                emptyLabel={t("cover.none")}
               />
-              <ResultsRegion>
-                <ClassRoster
-                  classGroupId={classGroup.id}
-                  roster={roster}
-                  blocked={blocked}
-                  candidates={candidates}
-                  query={query}
-                />
-              </ResultsRegion>
+              <p className="text-xs text-text-muted">
+                {classGroup.coverKey ? t("cover.showingCover") : teacher?.photoKey ? t("cover.showingTeacher") : t("cover.showingGenerated")}
+              </p>
+              </div>
+              <div className="flex min-w-0 flex-col gap-3">
+              <ImageUploadForm
+                kind="classCover"
+                enabled={mediaUploadsEnabled()}
+                hasImage={Boolean(classGroup.coverKey)}
+                uploadAction={updateClassCoverAction}
+                removeAction={removeClassCoverAction}
+                fields={{ classGroupId: classGroup.id }}
+                fieldName="cover"
+                maxBytes={MAX_COVER_BYTES}
+                maxEdge={1280}
+              />
+              </div>
+              </div>
+              </div>
             </DetailCard>
           </>
         }
@@ -429,30 +441,6 @@ export default async function ClassDetailPage({
               ) : null}
             </DetailCard>
 
-            <DetailCard title={t("cover.title")} description={t("cover.description")}>
-              <ImagePreview
-                src={classImageSrc(ctx.center.id, classGroup.id, {
-                  coverKey: classGroup.coverKey,
-                  teacherPhotoKey: teacher?.photoKey,
-                })}
-                emptyLabel={t("cover.none")}
-              />
-              <p className="text-xs text-text-muted">
-                {classGroup.coverKey ? t("cover.showingCover") : teacher?.photoKey ? t("cover.showingTeacher") : t("cover.showingGenerated")}
-              </p>
-              <ImageUploadForm
-                kind="classCover"
-                enabled={mediaUploadsEnabled()}
-                hasImage={Boolean(classGroup.coverKey)}
-                uploadAction={updateClassCoverAction}
-                removeAction={removeClassCoverAction}
-                fields={{ classGroupId: classGroup.id }}
-                fieldName="cover"
-                maxBytes={MAX_COVER_BYTES}
-                maxEdge={1280}
-              />
-            </DetailCard>
-
             <DetailCard
               title={t("sessions.title")}
               description={t("sessions.description")}
@@ -467,7 +455,29 @@ export default async function ClassDetailPage({
                 <p className="pt-3 text-xs text-text-muted">{t("sessions.inactiveHint")}</p>
               ) : null}
             </DetailCard>
+
+
           </>
+        }
+        below={
+          <DetailCard title={t("roster.title")} description={t("roster.description")}>
+            <TypeAheadSearch
+              value={query}
+              label={t("roster.searchLabel")}
+              placeholder={t("roster.searchPlaceholder")}
+              submitLabel={t("roster.searchSubmit")}
+              search={searchEnrollCandidatesAction.bind(null, classGroup.id)}
+            />
+            <ResultsRegion>
+              <ClassRoster
+                classGroupId={classGroup.id}
+                roster={roster}
+                blocked={blocked}
+                candidates={candidates}
+                query={query}
+              />
+            </ResultsRegion>
+          </DetailCard>
         }
       />
     </div>

@@ -30,3 +30,24 @@ export const optionalPhone = z
     return normalized;
   });
 
+
+/**
+ * Z13 (D-Z13): a phone that must be given — the account's phone at sign-up.
+ * The same normalizer and messages as `optionalPhone`; empty is "required".
+ */
+export const requiredPhone = z
+  .string()
+  .trim()
+  .max(20, "tooLong")
+  .transform((value, ctx) => {
+    if (value.length === 0) {
+      ctx.addIssue({ code: "custom", message: "required" });
+      return z.NEVER;
+    }
+    const normalized = normalizePhone(value);
+    if (!normalized) {
+      ctx.addIssue({ code: "custom", message: "invalidPhone" });
+      return z.NEVER;
+    }
+    return normalized;
+  });

@@ -22,8 +22,12 @@ import {
 } from "../lib/db/payment-methods.ts";
 import {
   attendanceStatusCounts,
+  discountSessionLabels,
+  discountsBySession,
   discountsByStaff,
+  discountsByTeacher,
   discountTotals,
+  sessionWideDiscounts,
   expenseTotals,
   refundTotals,
   revenueByTeacher,
@@ -31,9 +35,19 @@ import {
   studentCounts,
   teacherCounts,
   workbookSalesTotals,
+  teacherWorkbookLine,
 } from "../lib/db/analytics.ts";
 import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
-import { createWorkbook, recordStockMovement, sellWorkbook, voidWorkbookSale } from "../lib/db/workbooks.ts";
+import { setSessionDiscount } from "../lib/db/discounts.ts";
+import {
+  addWorkbookCodes,
+  createWorkbook,
+  deleteWorkbook,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  voidWorkbookSale,
+} from "../lib/db/workbooks.ts";
 import { readSource } from "./lib/source.ts";
 import { join } from "node:path";
 import { can } from "../lib/auth/permissions.ts";
@@ -491,6 +505,138 @@ async function checkDiscountLine() {
   const centerA = await prisma.center.findFirstOrThrow({ where: { slug: SLUG_A } });
   const other = await discountTotals(prisma, centerA.id, { from: null, to: null });
   check("Another centre's Discounts line sees none of these", other.total === 0, JSON.stringify(other));
+
+  await checkDiscountsPage({ centerId: center.id, centerAId: centerA.id, classId: klass.id, teacherId: teacher.id, staff1Id: staff1.id, methodId, range });
+}
+
+// ── Z5 (D-Z05 item 2): the Discounts page reconciles from snapshots ──────────
+//
+// OLD → NEW (allowed by the Z5 prompt): the by-staff list left the main
+// Analytics page for /analytics/discounts — same figures, same reader
+// (`discountsByStaff`, asserted above unchanged). Added: a second session
+// with a session-wide percent split (20 %, the branch bears 25 % of it) and
+// one payment taking it; then every grouping on the page adds up to
+// `discountTotals` over the same range.
+async function checkDiscountsPage(fx: {
+  centerId: string;
+  centerAId: string;
+  classId: string;
+  teacherId: string;
+  staff1Id: string;
+  methodId: string;
+  range: { from: Date; to: Date };
+}) {
+  console.log("\nZ5 — the Discounts page");
+  const second = await makeSession(fx.centerId, fx.classId, fx.teacherId, PRICE, IN_RANGE_2);
+  const set = await setSessionDiscount(
+    prisma, fx.centerId, second.id,
+    { input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 }, reason: "Analytics check" },
+    fx.staff1Id, { historicalBackfill: true },
+  );
+  if (!set.ok) throw new Error(`setSessionDiscount failed: ${set.error}`);
+  const { profile } = await makeStudent(fx.centerId, "AC-Z5", BEFORE_RANGE);
+  const attendee = await createAttendance(prisma, {
+    centerId: fx.centerId, sessionId: second.id, studentProfileId: profile.id,
+    enrollmentId: null, isDropIn: true, recordedBy: fx.staff1Id,
+  }, { historicalBackfill: true, status: "PRESENT" });
+  const paid = await prisma.$transaction((tx) =>
+    recordPayment(tx, fx.centerId, attendee.id, fx.methodId, fx.staff1Id, { historicalBackfill: true }),
+  );
+  check(
+    "The session-wide percent split freezes D 24 = branch 6 + teacher 18 on the payment",
+    paid.ok && paid.payment.discountSource === "SESSION" && paid.payment.discountSnapshot === 2_400 &&
+      paid.payment.discountCenterPartSnapshot === 600 && paid.payment.discountTeacherPartSnapshot === 1_800 &&
+      paid.payment.discountSplitKind === "PERCENT" && paid.payment.discountSplitValue === 25,
+    JSON.stringify(paid),
+  );
+
+  const [totals, byStaff, byTeacher, bySession, sessionWide] = await Promise.all([
+    discountTotals(prisma, fx.centerId, fx.range),
+    discountsByStaff(prisma, fx.centerId, fx.range),
+    discountsByTeacher(prisma, fx.centerId, fx.range),
+    discountsBySession(prisma, fx.centerId, fx.range),
+    sessionWideDiscounts(prisma, fx.centerId, fx.range),
+  ]);
+  check(
+    "Totals: 4 discounted payments, 86 EGP = branch 28 + teachers 58",
+    totals.count === 4 && totals.total === 8_600 && totals.centerPart === 2_800 && totals.teacherPart === 5_800,
+    JSON.stringify(totals),
+  );
+  const sum = (rows: { total: number; centerPart: number; teacherPart: number; count: number }[]) =>
+    rows.reduce(
+      (acc, row) => ({
+        total: acc.total + row.total,
+        centerPart: acc.centerPart + row.centerPart,
+        teacherPart: acc.teacherPart + row.teacherPart,
+        count: acc.count + row.count,
+      }),
+      { total: 0, centerPart: 0, teacherPart: 0, count: 0 },
+    );
+  const reconciles = (rows: Parameters<typeof sum>[0]) => {
+    const s = sum(rows);
+    return s.total === totals.total && s.centerPart === totals.centerPart && s.teacherPart === totals.teacherPart && s.count === totals.count;
+  };
+  check("By who gave them: the rows add up to the totals (total, both parts, count)", reconciles(byStaff), JSON.stringify(byStaff));
+  check(
+    "By teacher: one teacher, the branch bore 28 and the teacher 58 on their sessions — the totals",
+    byTeacher.length === 1 && byTeacher[0]?.teacherId === fx.teacherId && reconciles(byTeacher),
+    JSON.stringify(byTeacher),
+  );
+  check(
+    "By session: two sessions, the larger first (62 then 24), adding up to the totals",
+    bySession.sessionCount === 2 && bySession.rows.length === 2 && bySession.rows[0]?.total === 6_200 &&
+      bySession.rows[1]?.sessionId === second.id && bySession.rows[1]?.total === 2_400 && reconciles(bySession.rows),
+    JSON.stringify(bySession),
+  );
+  const top = await discountsBySession(prisma, fx.centerId, fx.range, 1);
+  check("The session list is capped, and still says how many sessions had a discount", top.rows.length === 1 && top.sessionCount === 2, JSON.stringify(top));
+  check(
+    "Session-wide: the second session's discount, PERCENT split 25, set by who set it, one payment used it for 24 EGP",
+    sessionWide.length === 1 && sessionWide[0]?.sessionId === second.id && sessionWide[0].branchPercent === 25 &&
+      sessionWide[0].branchPart === null && sessionWide[0].setBy === fx.staff1Id && sessionWide[0].paymentCount === 1 &&
+      sessionWide[0].total === 2_400,
+    JSON.stringify(sessionWide),
+  );
+  const labels = await discountSessionLabels(prisma, fx.centerId, bySession.rows.map((row) => row.sessionId));
+  check("Each listed session resolves its label in this centre", labels.length === 2, JSON.stringify(labels.map((row) => row.id)));
+  const outside = await discountsBySession(prisma, fx.centerId, { from: AFTER_RANGE, to: AFTER_RANGE });
+  check("Outside the range: no session, no session-wide discount", outside.sessionCount === 0 && (await sessionWideDiscounts(prisma, fx.centerId, { from: AFTER_RANGE, to: AFTER_RANGE })).length === 0);
+  const [otherTeacher, otherSessions, otherWide, otherLabels] = await Promise.all([
+    discountsByTeacher(prisma, fx.centerAId, { from: null, to: null }),
+    discountsBySession(prisma, fx.centerAId, { from: null, to: null }),
+    sessionWideDiscounts(prisma, fx.centerAId, { from: null, to: null }),
+    discountSessionLabels(prisma, fx.centerAId, [second.id]),
+  ]);
+  check(
+    "Another centre sees none of these (by teacher, by session, session-wide, labels)",
+    !otherTeacher.some((row) => row.teacherId === fx.teacherId) &&
+      !otherSessions.rows.some((row) => row.sessionId === second.id) &&
+      !otherWide.some((row) => row.sessionId === second.id) && otherLabels.length === 0,
+  );
+
+  // Static: where the figures are shown, and under which rules.
+  const root = join(import.meta.dirname, "..");
+  const main = readSource(join(root, "app", "[locale]", "(center)", "analytics", "page.tsx"));
+  const page = readSource(join(root, "app", "[locale]", "(center)", "analytics", "discounts", "page.tsx"));
+  const scope = readSource(join(root, "app", "[locale]", "(center)", "analytics", "rollup-scope.ts"));
+  check(
+    "Analytics keeps one Discounts summary (discountTotals) with a link to the Discounts page, and no by-staff list (static)",
+    /discountTotals\(prisma, centerId, range, filters\.teacherId\)/.test(main) && !/discountsByStaff/.test(main) &&
+      /ROUTES\.centerAnalyticsDiscounts/.test(main),
+  );
+  check(
+    "The Discounts page: analytics.center.view, the centre window, the teacher window for by-teacher (static)",
+    /requirePermission\(ctx, "analytics\.center\.view"\)/.test(page) &&
+      /clampRangeToVisibility\(requested, visibilityWindowFloor\(ctx, now\)\)/.test(page) &&
+      /clampRangeToVisibility\(requested, teacherVisibilityWindowFloor\(ctx, now\)\)/.test(page) &&
+      /discountsByTeacher\(prisma, scope\.centerId, scope\.teacherRange\)/.test(page) &&
+      /discountsByStaff\(prisma, scope\.centerId, scope\.range\)/.test(page),
+  );
+  check(
+    "The Discounts page's roll-up reads each branch under its own permission and windows (static)",
+    /can\(role, "analytics\.center\.view", grants\)/.test(scope) &&
+      /visibilityWindowFloor\(scope, now\)/.test(scope) && /teacherVisibilityWindowFloor\(scope, now\)/.test(scope),
+  );
 }
 
 // ── Y13 (D-Y13 item 5): the Workbooks block reconciles from snapshots ────────
@@ -553,6 +699,85 @@ async function checkWorkbookBlock() {
   check(
     "The branch share counts as branch revenue: Net = sessions' centre share + workbook branch share − expenses (static)",
     /const net = revenue\.centerShare \+ workbooks\.branchShare - expenses\.total;/.test(page),
+  );
+
+  // Z6 (D-Z06 items 6–7) — a deleted workbook keeps counting. Settle the
+  // percent workbook (pay what is owed, return the rest), delete it, and
+  // read every figure again: nothing moves.
+  const owedNow = 3 * (7_000 - Math.round((7_000 * 15) / 100));
+  await prisma.$transaction((tx) =>
+    payWorkbookTeacher(tx, { centerId: center.id, workbookId: percent, kind: "PAYOUT", amount: owedNow, note: null, actorUserId: teacher.id }),
+  );
+  await prisma.$transaction((tx) =>
+    recordStockMovement(tx, { centerId: center.id, workbookId: percent, kind: "RETURNED", quantity: 47, note: null, actorUserId: teacher.id }),
+  );
+  const lineBefore = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  const removed = await prisma.$transaction((tx) => deleteWorkbook(tx, { centerId: center.id, workbookId: percent, actorUserId: teacher.id }));
+  const blockAfter = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo");
+  const otherAfter = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo", other.id);
+  const rollupAfter = await workbookSalesTotalsRollup(prisma, [{ id: center.id, timeZone: "Africa/Cairo" }], range);
+  const lineAfter = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  check(
+    "Z6: a deleted workbook keeps counting — the Workbooks block, its teacher filter and the roll-up are unchanged after the delete",
+    removed.ok &&
+      JSON.stringify(blockAfter) === JSON.stringify(block) &&
+      otherAfter.total === 21_000 && otherAfter.copies === 3 &&
+      rollupAfter.total === block.total && rollupAfter.branchShare === block.branchShare,
+    JSON.stringify([removed, blockAfter, otherAfter]),
+  );
+  check(
+    "Z6: the teacher's Workbooks line (Earnings, the teacher page) still counts the deleted workbook: 3 copies, earned = paid, owed 0",
+    JSON.stringify(lineAfter) === JSON.stringify(lineBefore) &&
+      lineAfter.any && lineAfter.copies === 3 && lineAfter.earned === owedNow && lineAfter.paid === owedNow && lineAfter.owed === 0,
+    JSON.stringify(lineAfter),
+  );
+
+  // Z7 (D-Z07 item 7) — "Workbooks and codes": each kind's line. Before any
+  // code sale the CODE line is empty and the WORKBOOK line is the whole
+  // block; then a codes product (EGP 150 a code, 20 %) sells 2 codes in the
+  // range and 1 after it — the block grows by exactly the CODE line.
+  check(
+    "Z7: before any code sale the CODE line is empty and the WORKBOOK line is the whole block",
+    block.byKind.CODE.sales === 0 && block.byKind.CODE.total === 0 &&
+      block.byKind.WORKBOOK.total === block.total && block.byKind.WORKBOOK.copies === block.copies,
+    JSON.stringify(block.byKind),
+  );
+  const codesProduct = await prisma.$transaction((tx) =>
+    createWorkbook(tx, { centerId: center.id, teacherId: other.id, classGroupId: null, title: "Analytics-Check codes", price: 15_000, centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: other.id }),
+  );
+  if (!codesProduct.ok) throw new Error(`createWorkbook CODE: ${codesProduct.error}`);
+  await prisma.$transaction((tx) =>
+    addWorkbookCodes(tx, { centerId: center.id, workbookId: codesProduct.workbookId, codes: ["AC-CODE-1", "AC-CODE-2", "AC-CODE-3", "AC-CODE-4"], note: null, actorUserId: other.id }),
+  );
+  await sell(codesProduct.workbookId, 2, midday(IN_RANGE_2)); // 300: branch 60, teacher 240
+  await sell(codesProduct.workbookId, 1, midday(AFTER_RANGE));
+  const withCodes = await workbookSalesTotals(prisma, center.id, range, "Africa/Cairo");
+  check(
+    "Z7: the CODE line is the 2 codes sold in the range (EGP 300 = branch 60 + teacher 240); the WORKBOOK line is unchanged",
+    withCodes.byKind.CODE.sales === 1 && withCodes.byKind.CODE.copies === 2 && withCodes.byKind.CODE.total === 30_000 &&
+      withCodes.byKind.CODE.branchShare === 6_000 && withCodes.byKind.CODE.teacherShare === 24_000 &&
+      JSON.stringify(withCodes.byKind.WORKBOOK) === JSON.stringify(block.byKind.WORKBOOK),
+    JSON.stringify(withCodes.byKind),
+  );
+  check(
+    "Z7: the block's totals are the two lines' sums (total, shares, copies and codes, sales)",
+    withCodes.total === block.total + 30_000 && withCodes.branchShare === block.branchShare + 6_000 &&
+      withCodes.teacherShare === block.teacherShare + 24_000 && withCodes.copies === block.copies + 2 && withCodes.sales === block.sales + 1,
+  );
+  const rollupCodes = await workbookSalesTotalsRollup(prisma, [{ id: center.id, timeZone: "Africa/Cairo" }], range);
+  check(
+    "Z7: the roll-up sums each kind's line as the branch reads it",
+    JSON.stringify(rollupCodes.byKind) === JSON.stringify(withCodes.byKind) && rollupCodes.total === withCodes.total,
+  );
+  const codeLine = await teacherWorkbookLine(prisma, center.id, other.id, { from: null, to: null }, "Africa/Cairo");
+  check(
+    "Z7: the teacher's line counts codes apart — 3 codes of 6 sold (copies include them); earned grows by their teacher share",
+    codeLine.codes === 3 && codeLine.copies === 6 && codeLine.earned === owedNow + 3 * 12_000 && codeLine.owed === 3 * 12_000,
+    JSON.stringify(codeLine),
+  );
+  check(
+    "Z7: Analytics titles the block \"Workbooks and codes\" and shows each kind's line (static)",
+    /workbooks\.byKind\[kind\]/.test(page) && /\(\["WORKBOOK", "CODE"\] as const\)/.test(page),
   );
 }
 

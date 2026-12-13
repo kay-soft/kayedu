@@ -58,7 +58,7 @@ export function TeachAtCenterCard({
       <CardHeader className="flex flex-row items-center gap-3">
         <BrandAvatar name={branch.name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="lg" />
         <div className="flex min-w-0 flex-col gap-1">
-          <CardTitle className="truncate text-base">{branch.name}</CardTitle>
+          <CardTitle className="text-base break-words">{branch.name}</CardTitle>
           {branch.member ? (
             <Badge variant="success" className="w-fit">
               {t("memberBadge")}

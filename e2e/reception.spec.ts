@@ -1,8 +1,9 @@
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, field, openDialog } from "./support/ui";
+import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -13,6 +14,11 @@ import { choose, field, openDialog } from "./support/ui";
  * enrolling a student of another grade stops at the grade warning step first.
  * Y14: a workbook attached to a one-off is bought at check-in in the same
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
+ * Z6: a workbook created with copies, restocked at a new price, sold out
+ * (Out of stock), settled, then deleted from its page.
+ * Z7: a codes product on /codes — Add codes by paste (a repeated line named
+ * first), masked until Show, a sale whose done screen shows its code, a void
+ * as "already used" (written off), and the rest returned to the teacher.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -45,12 +51,11 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
 
   // The receptionist registers a brand-new student (unique name and phone).
   const desk = await as("receptionist");
-  const last = uniqueTag("Lst");
+  const last = nameTag(uniqueTag("Lst"));
   await desk.goto(`/${appLocale}/students`);
   await desk.getByRole("button", { name: msg("Students.add"), exact: true }).click();
   const add = openDialog(desk);
-  await add.getByLabel(field(msg("People.fields.firstName"))).fill("Eetoo");
-  await add.getByLabel(field(msg("People.fields.lastName"))).fill(last);
+  await fillNamePair(add, { first: "Eetoo", last });
   await add.getByLabel(field(msg("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
   // Y8: Primary 4 — a grade Downtown offers but no Downtown class teaches, so
   // enrolling this student in any class below meets the grade warning.
@@ -65,7 +70,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await expect(desk.getByText(msg("Reception.sessionMode.attending")).first()).toBeVisible();
   const input = desk.getByPlaceholder(msg("Reception.sessionMode.placeholder"));
   await input.fill(last);
-  await desk.getByText(new RegExp(last)).first().click();
+  await desk.getByText(shownSurname(last)).first().click();
   // Y8: a one-time session has no class — the panel offers no "Enrol in the class".
   await expect(desk.getByRole("button", { name: msg("Reception.submit"), exact: true })).toBeVisible();
   await expect(desk.getByRole("button", { name: msg("Reception.joinChoice.enrol"), exact: true })).toHaveCount(0);
@@ -76,13 +81,15 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // A receptionist cannot correct attendance (no `attendance.correct` /
   // `payment.void` in the baseline, spec §3) — the roster's buttons are off.
   await desk.goto(sessionPath);
-  const deskRow = desk.getByRole("listitem").filter({ hasText: last }).first();
-  await expect(deskRow.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true })).toBeDisabled();
+  const deskRow = desk.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
+  // Z15: the roster row is a card; Present / Late / Absent are in its menu, and Absent stays disabled here.
+  await expect(await rosterMenuItem(desk, deskRow, appLocale, msg("Sessions.attendance.ABSENT"))).toBeDisabled();
+  await desk.keyboard.press("Escape");
 
   // The manager switches the paid student to Absent: the payment is voided, with a reason.
   await manager.goto(sessionPath);
-  const row = manager.getByRole("listitem").filter({ hasText: last }).first();
-  await row.getByRole("button", { name: msg("Sessions.attendance.ABSENT"), exact: true }).click();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
+  await (await rosterMenuItem(manager, row, appLocale, msg("Sessions.attendance.ABSENT"))).click();
   const voidDialog = openDialog(manager);
   await voidDialog.getByLabel(field(msg("Sessions.roster.voidDialog.reasonLabel"))).fill("e2e: checked in by mistake");
   await voidDialog.getByRole("button", { name: msg("Sessions.roster.voidDialog.confirm"), exact: true }).click();
@@ -104,7 +111,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   // Y8: the manager enrols the new student from their page — a class of another
   // grade stops at "Is this the right student?" before anything is written.
   await manager.goto(`/${appLocale}/students?q=${encodeURIComponent(last)}`);
-  await manager.getByRole("link", { name: new RegExp(last) }).first().click();
+  await manager.getByRole("link", { name: shownSurname(last) }).first().click();
   await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
   const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
   // A seeded class of another grade (Secondary 3), never "the first": a journey running at the same
@@ -116,7 +123,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await expect(warning.getByText(msg("Reception.gradeWarning.title"), { exact: true })).toBeVisible();
   await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
   // No class of Primary 4 holds them, so changing their grade here is offered.
-  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeVisible();
+  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeEnabled();
+  // Z4 (D-Z04): "Move them to …" is offered only while they hold classes of their grade here — none yet.
+  await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.move") })).toHaveCount(0);
   await warning.getByRole("button", { name: msg("Reception.gradeWarning.cancel"), exact: true }).click();
   await expect(warning).toBeHidden();
   // Cancel wrote nothing: still no enrolment.
@@ -149,8 +158,8 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
 
   // The receptionist checks a student in: the session's discount is pre-filled,
   // and without payment.discount it cannot be changed or removed.
-  const lastOne = uniqueTag("Dsa");
-  const lastTwo = uniqueTag("Dsb");
+  const lastOne = nameTag(uniqueTag("Dsa"));
+  const lastTwo = nameTag(uniqueTag("Dsb"));
   await registerStudent(manager, appLocale, lastOne);
   await registerStudent(manager, appLocale, lastTwo);
   const desk = await as("receptionist");
@@ -175,16 +184,43 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
   await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
 
-  // The roster: both paid rows carry the green Discount badge, the amount in its name.
+  // Z5 (D-Z05 item 1) — a third student: 20 %, split by percent (the default
+  // for a percent discount), the branch bears 25 % of it; the preview shows
+  // each part in money and in percent.
+  const lastThree = nameTag(uniqueTag("Dsc"));
+  await registerStudent(manager, appLocale, lastThree);
+  await openDeskPanel(manager, appLocale, title, lastThree);
+  await manager.getByRole("button", { name: msg("Discounts.control.change"), exact: true }).click();
+  const split = openDialog(manager);
+  await split.getByLabel(msg("Discounts.dialog.valuePercent")).fill("20");
+  await split.getByRole("button", { name: msg("Discounts.dialog.bearerSplit"), exact: true }).click();
+  await expect(split.getByRole("button", { name: msg("Discounts.dialog.splitPercent"), exact: true })).toHaveAttribute("aria-pressed", "true");
+  await split.getByLabel(msg("Discounts.dialog.branchPercent")).fill("25");
+  await split.getByLabel(msg("Discounts.dialog.reason")).fill("e2e: split by percent");
+  await expect(split.getByText(tPattern(appLocale, "Discounts.dialog.partWithPercent")).first()).toBeVisible();
+  await split.getByRole("button", { name: msg("Discounts.dialog.apply"), exact: true }).click();
+  await expect(split).toBeHidden();
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The roster: every paid row carries the green Discount badge, the amount in its name.
   await manager.goto(sessionPath);
-  for (const last of [lastOne, lastTwo]) {
-    const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+  for (const last of [lastOne, lastTwo, lastThree]) {
+    const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
     await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
   }
-  // The receipt: gross, then the discounts the teacher bore.
+  // Z5 (D-Z05 item 3) — the receipt reads at a glance: the summary block
+  // first (Collected, large; a Discounts figure), then the totals table with
+  // a bold Collected row — gross, the discounts each side bore.
+  await expect(manager.locator("[data-receipt-collected]").first()).toBeVisible();
+  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(msg("Sessions.receipt.summaryDiscounts"));
+  await expect(manager.locator("[data-receipt-total-row]").first()).toContainText(msg("Sessions.receipt.collected"));
   await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
-  await expect(manager.getByText(msg("Sessions.receipt.discountsTitle"), { exact: true })).toBeVisible();
+  await expect(manager.getByText(msg("Sessions.receipt.discountsBranch"), { exact: true })).toBeVisible();
+  await expect(manager.getByRole("heading", { name: msg("Sessions.receipt.discountsTitle"), exact: true })).toBeVisible();
+  // The split line: each part in money and in percent of the discount.
+  await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.discountBorneSplit")).first()).toBeVisible();
 });
 
 test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk, the roster's badge and the receipt's Workbooks section", async ({ as, appLocale, msg }) => {
@@ -205,7 +241,7 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   await expect(manager.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true }).first()).toBeVisible();
 
   // The receptionist checks a student in with "Bought" ticked: one confirm, one receipt.
-  const last = uniqueTag("Wbk");
+  const last = nameTag(uniqueTag("Wbk"));
   await registerStudent(manager, appLocale, last);
   const desk = await as("receptionist");
   await openDeskPanel(desk, appLocale, title, last);
@@ -216,7 +252,7 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
 
   // The roster: the book badge on the student's row, with the sale and its Void.
   await manager.goto(sessionPath);
-  const row = manager.getByRole("listitem").filter({ hasText: last }).first();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
   await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
   // exact: the payment's own "Void — recorded by mistake" sits on the same row.
   await expect(row.getByRole("button", { name: msg("Workbooks.void.button"), exact: true })).toBeVisible();
@@ -224,4 +260,117 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   // In the page itself: the sidebar's Workbooks item has the same words (a closed drawer below lg).
   await expect(manager.locator("main").getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
   await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
+});
+
+test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of stock), settle, then delete", async ({ as, appLocale, msg }) => {
+  // Z6 (D-Z06 items 1-3, 5-6) on the workbook pages; the buyer rules are
+  // check:workbooks' (section 11). A workbook of our own, so the run can sell
+  // it out and delete it.
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Z6 book`;
+
+  await manager.goto(`/${appLocale}/workbooks`);
+  await expectHealthy(manager, appLocale);
+  await manager.getByRole("button", { name: msg("Workbooks.add"), exact: true }).click();
+  const create = manager.getByRole("dialog");
+  await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
+  await create.getByLabel(field(msg("Workbooks.form.price"))).fill("10");
+  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  await create.getByLabel(field(msg("Workbooks.form.initialCopies"))).fill("2");
+  await create.getByRole("button", { name: msg("Workbooks.form.create"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.toasts.created"), { exact: true }).first()).toBeVisible();
+
+  // Its page: 2 on hand from the start; receive 1 more at a new price.
+  await manager.getByRole("link", { name: title }).first().click();
+  await expect(manager.getByRole("heading", { name: title })).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.stockDialog.button.RECEIVED"), exact: true }).click();
+  const receive = manager.getByRole("dialog");
+  await receive.getByLabel(field(msg("Workbooks.stockDialog.quantity"))).fill("1");
+  await receive.getByLabel(field(msg("Workbooks.form.price"))).fill("12");
+  await receive.getByRole("button", { name: msg("Workbooks.stockDialog.confirm.RECEIVED"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Workbooks.stock.atPrice")).first()).toBeVisible();
+
+  // Sell all three to a walk-in: the workbook reads Out of stock.
+  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
+  const sell = manager.getByRole("dialog");
+  await sell.getByLabel(field(msg("Workbooks.sell.quantity"))).fill("3");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.outOfStock"), { exact: true }).first()).toBeVisible();
+
+  // Settlement: pay what's owed (pre-filled), then Delete is offered.
+  await expect(manager.getByText(msg("Workbooks.settlement.title"), { exact: true }).first()).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.pay.buttonOwed"), exact: true }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.pay.confirm"), exact: true }).click();
+  await expect(manager.getByText(msg("Workbooks.position.settled"), { exact: true }).first()).toBeVisible();
+  await manager.getByRole("button", { name: msg("Workbooks.delete.button"), exact: true }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Workbooks.delete.confirm"), exact: true }).click();
+  await manager.waitForURL(new RegExp(`/${appLocale}/workbooks$`));
+  await expect(manager.getByRole("link", { name: title })).toHaveCount(0);
+});
+
+test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), sell one (its code shown), void as already used, return the rest", async ({ as, appLocale, msg }) => {
+  // Z7 (D-Z07) on the Codes pages; the race, the triggers and the audit
+  // rows are check:workbooks' (section 12). A product of our own, so the
+  // run can sell and void it.
+  const manager = await as("manager");
+  const tag = uniqueTag();
+  const title = `${tag} Z7 codes`;
+  const codes = [1, 2, 3].map((n) => `${tag}-CODE-${n}`);
+
+  await manager.goto(`/${appLocale}/codes`);
+  await expectHealthy(manager, appLocale);
+  await manager.getByRole("button", { name: msg("Codes.add"), exact: true }).click();
+  const create = manager.getByRole("dialog");
+  await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
+  await create.getByLabel(field(msg("Codes.form.price"))).fill("150");
+  await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
+  // A codes product takes no "copies received now".
+  await expect(create.getByLabel(field(msg("Workbooks.form.initialCopies")))).toHaveCount(0);
+  await create.getByRole("button", { name: msg("Codes.form.create"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.toasts.created"), { exact: true }).first()).toBeVisible();
+
+  // Its page under /codes: Add codes — a repeated line is named before posting.
+  await manager.getByRole("link", { name: title }).first().click();
+  await expect(manager).toHaveURL(new RegExp(`/${appLocale}/codes/`));
+  await manager.getByRole("button", { name: msg("Codes.addDialog.button"), exact: true }).click();
+  const add = manager.getByRole("dialog");
+  const box = add.getByLabel(field(msg("Codes.addDialog.codes")));
+  await box.fill([codes[0], codes[0]].join("\n"));
+  await expect(add.getByText(msg("Codes.errors.badLines.lead"), { exact: false })).toBeVisible();
+  await box.fill(codes.join("\n"));
+  await add.getByRole("button", { name: tPattern(appLocale, "Codes.addDialog.confirmCount") }).click();
+  await expect(manager.getByText(msg("Codes.inStock.title"), { exact: true }).first()).toBeVisible();
+  // Masked until Show (the manager holds workbook.manage).
+  await expect(manager.getByText(codes[0], { exact: true })).toHaveCount(0);
+  await manager.getByRole("button", { name: msg("Codes.inStock.show"), exact: true }).first().click();
+  await expect(manager.getByText(codes[0], { exact: true }).first()).toBeVisible();
+
+  // Sell one to a walk-in: the done screen shows the oldest code, copyable.
+  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
+  const sell = manager.getByRole("dialog");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
+  await expect(sell.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible(); // CP-B: the page behind lists it too
+  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+
+  // Void it as already used: written off, not back in stock (2 left).
+  await manager.getByRole("button", { name: msg("Workbooks.void.button"), exact: true }).first().click();
+  const voidDialog = manager.getByRole("dialog");
+  await voidDialog.getByLabel(field(msg("Workbooks.void.reason"))).fill("E2E used");
+  await voidDialog.getByText(msg("Codes.void.used"), { exact: true }).click();
+  await voidDialog.getByRole("button", { name: msg("Workbooks.void.confirm"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.toasts.voidedUsed"), { exact: true }).first()).toBeVisible();
+  await expect(manager.getByText(msg("Codes.stock.usedOnVoid"), { exact: true }).first()).toBeVisible();
+
+  // Return the two left to the teacher: nothing in stock.
+  await manager.getByText(msg("Codes.inStock.selectAll"), { exact: true }).click();
+  await manager.getByRole("button", { name: tPattern(appLocale, "Codes.remove.button.RETURNED") }).click();
+  await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
+  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true }).first()).toBeVisible(); // CP-B: the disabled Sell says the same
 });

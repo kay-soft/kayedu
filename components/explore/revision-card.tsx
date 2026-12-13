@@ -64,12 +64,12 @@ export async function RevisionCard({
   return (
     <article
       data-revision-card
-      className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition-ui hover:border-border-strong hover:shadow-card-hover motion-safe:hover:-translate-y-0.5"
+      className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-card transition-ui hover-lift hover:border-border-strong"
     >
       <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-subtle">
         <div
           aria-hidden
-          className="flex size-full flex-col items-center justify-center gap-1 text-white transition-transform duration-150 ease-out motion-safe:group-hover:scale-[1.03]"
+          className="flex size-full flex-col items-center justify-center gap-1 text-white transition-ui motion-safe:group-hover:scale-[1.03]"
           style={{ backgroundColor: accent }}
         >
           <span className="text-4xl font-bold tabular-nums">{formatDayOfMonth(date, locale)}</span>

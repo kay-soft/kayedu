@@ -18,36 +18,80 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatPercent } from "@/lib/format";
+import { piastresToInputValue } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { DISCOUNT_REASON_MAX, type DiscountPreviewState } from "@/lib/validation/discounts";
 
 export type DiscountKindValue = "PERCENT" | "FIXED";
 export type DiscountBearerValue = "BRANCH" | "TEACHER" | "SPLIT";
+/** Z5 (D-Z05 item 1) — how a split's branch part is typed. */
+export type DiscountSplitKindValue = "PERCENT" | "AMOUNT";
 
 /** The dialog's fields, as typed (strings: the server parses them). */
 export type DiscountDraft = {
   kind: DiscountKindValue;
   value: string;
   bearer: DiscountBearerValue;
-  /** EGP, SPLIT only. */
+  /** SPLIT only: the branch's part as a percent of the discount, or in EGP. */
+  splitKind: DiscountSplitKindValue;
+  /** SPLIT only: a whole percent 0–100 (`splitKind` PERCENT) or EGP (AMOUNT). */
   branchPart: string;
   reason: string;
 };
+
+/** A percent discount is split by percent, an amount by amount — until staff toggle it (D-Z05 item 1). */
+export function defaultSplitKind(kind: DiscountKindValue): DiscountSplitKindValue {
+  return kind === "PERCENT" ? "PERCENT" : "AMOUNT";
+}
 
 export const EMPTY_DISCOUNT_DRAFT: DiscountDraft = {
   kind: "PERCENT",
   value: "",
   bearer: "BRANCH",
+  splitKind: "PERCENT",
   branchPart: "",
   reason: "",
 };
 
 /**
+ * A stored discount (the session's, as the page passes it) → the dialog's
+ * draft. A split entered as a percent comes back as a percent; one entered
+ * as an amount — or set before Z5 — as EGP.
+ */
+export function draftFromDiscount(
+  discount: {
+    kind: DiscountKindValue;
+    value: number;
+    bearer: DiscountBearerValue;
+    branchPart: number | null;
+    branchPercent: number | null;
+  },
+  reason: string,
+): DiscountDraft {
+  const percentSplit = discount.bearer === "SPLIT" && discount.branchPercent !== null;
+  return {
+    kind: discount.kind,
+    value: discount.kind === "PERCENT" ? String(discount.value) : piastresToInputValue(discount.value),
+    bearer: discount.bearer,
+    splitKind: discount.bearer === "SPLIT" ? (percentSplit ? "PERCENT" : "AMOUNT") : defaultSplitKind(discount.kind),
+    branchPart: percentSplit
+      ? String(discount.branchPercent)
+      : discount.branchPart !== null
+        ? piastresToInputValue(discount.branchPart)
+        : "",
+    reason,
+  };
+}
+
+/**
  * The discount dialog (Y11, D-Y11 item 5; docs/04 §11.42): Percent or Amount,
- * the value, who bears it (Branch / Teacher / Split with the branch's part),
- * a required reason, and a **live preview** — price, discount, collected, what
- * each side bears and (for `center.profit.view`) the two shares. The preview
+ * the value, who bears it (Branch / Teacher / Split with the branch's part —
+ * Z5, D-Z05 item 1: typed as a percent of the discount or as an amount, a
+ * Percent / Amount toggle defaulting to the discount's own kind), a required
+ * reason, and a **live preview** — price, discount, collected, what each side
+ * bears in money and in percent of the discount, and (for
+ * `center.profit.view`) the two shares. The preview
  * comes from the server (`previewDiscountAction`, lib/money.ts
  * `discountedSplit`): no cut math runs in the browser (CLAUDE.md rule 3).
  *
@@ -142,7 +186,13 @@ function DiscountForm({
   // Nothing to price yet: no preview. An answer is shown only for the exact
   // values it was computed for, so Apply never pairs a stale amount with new input.
   const incomplete = draft.value.trim() === "" || (draft.bearer === "SPLIT" && draft.branchPart.trim() === "");
-  const key = [draft.kind, draft.value, draft.bearer, draft.bearer === "SPLIT" ? draft.branchPart : ""].join("|");
+  const key = [
+    draft.kind,
+    draft.value,
+    draft.bearer,
+    draft.bearer === "SPLIT" ? draft.splitKind : "",
+    draft.bearer === "SPLIT" ? draft.branchPart : "",
+  ].join("|");
   const preview = !incomplete && answer?.key === key ? answer.state : null;
   const [reasonMissing, setReasonMissing] = useState(false);
   const [, startTransition] = useTransition();
@@ -160,6 +210,7 @@ function DiscountForm({
             discountKind: draft.kind,
             discountValue: draft.value,
             discountBearer: draft.bearer,
+            discountSplitKind: draft.bearer === "SPLIT" ? draft.splitKind : undefined,
             discountBranchPart: draft.bearer === "SPLIT" ? draft.branchPart : undefined,
           });
           if (token === latest.current) setPreview({ key, state: result });
@@ -169,13 +220,14 @@ function DiscountForm({
       });
     }, 250);
     return () => clearTimeout(timer);
-  }, [draft.kind, draft.value, draft.bearer, draft.branchPart, incomplete, key, sessionId]);
+  }, [draft.kind, draft.value, draft.bearer, draft.splitKind, draft.branchPart, incomplete, key, sessionId]);
 
   const set = <K extends keyof DiscountDraft>(key: K, value: DiscountDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
   const valid = preview?.ok === true && draft.reason.trim().length > 0;
   const money = (piastres: number) => formatMoney(piastres, locale);
+  const percent = (value: number) => formatPercent(value, locale);
   const fieldError = (field: string) => {
     const key = serverErrors?.[field] ?? (preview && !preview.ok && preview.field === field ? preview.error : undefined);
     return key ? tErrors(key) : null;
@@ -210,6 +262,10 @@ function DiscountForm({
     { value: "PERCENT", label: t("dialog.percent"), icon: <Percent className="size-4 shrink-0" aria-hidden /> },
     { value: "FIXED", label: t("dialog.amount"), icon: <Wallet className="size-4 shrink-0" aria-hidden /> },
   ];
+  const splitKinds: { value: DiscountSplitKindValue; label: string; icon: React.ReactNode }[] = [
+    { value: "PERCENT", label: t("dialog.splitPercent"), icon: <Percent className="size-4 shrink-0" aria-hidden /> },
+    { value: "AMOUNT", label: t("dialog.splitAmount"), icon: <Wallet className="size-4 shrink-0" aria-hidden /> },
+  ];
   const bearers: { value: DiscountBearerValue; label: string; icon: React.ReactNode }[] = [
     { value: "BRANCH", label: t("dialog.bearerBranch"), icon: <Building2 className="size-4 shrink-0" aria-hidden /> },
     { value: "TEACHER", label: t("dialog.bearerTeacher"), icon: <GraduationCap className="size-4 shrink-0" aria-hidden /> },
@@ -227,6 +283,7 @@ function DiscountForm({
       {hiddenFields}
       <input type="hidden" name="discountKind" value={draft.kind} />
       <input type="hidden" name="discountBearer" value={draft.bearer} />
+      {draft.bearer === "SPLIT" ? <input type="hidden" name="discountSplitKind" value={draft.splitKind} /> : null}
       <DialogHeader className="shrink-0">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
@@ -236,7 +293,15 @@ function DiscountForm({
           label={t("dialog.kind")}
           options={kinds}
           value={draft.kind}
-          onChange={(value) => set("kind", value)}
+          onChange={(value) =>
+            // The split follows the discount's kind (a percent is split by
+            // percent); the part typed for the other unit no longer applies.
+            setDraft((current) =>
+              current.kind === value
+                ? current
+                : { ...current, kind: value, splitKind: defaultSplitKind(value), branchPart: "" },
+            )
+          }
         />
 
         <div className="flex flex-col gap-1.5">
@@ -270,24 +335,38 @@ function DiscountForm({
         />
 
         {draft.bearer === "SPLIT" ? (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-branch-part`}>{t("dialog.branchPart")}</Label>
-            <Input
-              id={`${id}-branch-part`}
-              name="discountBranchPart"
-              inputMode="decimal"
-              autoComplete="off"
-              value={draft.branchPart}
-              onChange={(event) => set("branchPart", event.target.value)}
-              aria-invalid={fieldError("discountBranchPart") ? true : undefined}
-              aria-describedby={`${id}-branch-part-hint`}
+          <div className="flex flex-col gap-3 rounded-lg border border-border-subtle p-3">
+            <Segmented
+              label={t("dialog.splitAs")}
+              options={splitKinds}
+              value={draft.splitKind}
+              onChange={(value) =>
+                setDraft((current) =>
+                  current.splitKind === value ? current : { ...current, splitKind: value, branchPart: "" },
+                )
+              }
             />
-            <p id={`${id}-branch-part-hint`} className="text-xs text-text-muted">
-              {t("dialog.branchPartHint")}
-            </p>
-            {fieldError("discountBranchPart") ? (
-              <FormMessage>{fieldError("discountBranchPart")}</FormMessage>
-            ) : null}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${id}-branch-part`}>
+                {draft.splitKind === "PERCENT" ? t("dialog.branchPercent") : t("dialog.branchPart")}
+              </Label>
+              <Input
+                id={`${id}-branch-part`}
+                name="discountBranchPart"
+                inputMode={draft.splitKind === "PERCENT" ? "numeric" : "decimal"}
+                autoComplete="off"
+                value={draft.branchPart}
+                onChange={(event) => set("branchPart", event.target.value)}
+                aria-invalid={fieldError("discountBranchPart") ? true : undefined}
+                aria-describedby={`${id}-branch-part-hint`}
+              />
+              <p id={`${id}-branch-part-hint`} className="text-xs text-text-muted">
+                {draft.splitKind === "PERCENT" ? t("dialog.branchPercentHint") : t("dialog.branchPartHint")}
+              </p>
+              {fieldError("discountBranchPart") ? (
+                <FormMessage>{fieldError("discountBranchPart")}</FormMessage>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
@@ -319,8 +398,20 @@ function DiscountForm({
               <PreviewRow label={t("dialog.discount")} value={money(-preview.discount)} tone="success" />
               <PreviewRow label={t("dialog.collected")} value={money(preview.collected)} strong />
               <div className="my-1 border-t border-border-subtle" />
-              <PreviewRow label={t("dialog.branchBears")} value={money(preview.centerPart)} />
-              <PreviewRow label={t("dialog.teacherBears")} value={money(preview.teacherPart)} />
+              <PreviewRow
+                label={t("dialog.branchBears")}
+                value={t("dialog.partWithPercent", {
+                  amount: money(preview.centerPart),
+                  percent: percent(preview.centerPartPercent),
+                })}
+              />
+              <PreviewRow
+                label={t("dialog.teacherBears")}
+                value={t("dialog.partWithPercent", {
+                  amount: money(preview.teacherPart),
+                  percent: percent(preview.teacherPartPercent),
+                })}
+              />
               {preview.centerShare !== null && preview.teacherShare !== null ? (
                 <>
                   <PreviewRow label={t("dialog.branchShare")} value={money(preview.centerShare)} />

@@ -2,9 +2,9 @@ import type { Prisma, PrismaClient, SettlementStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:settlements` exercises this
 // module directly, outside the Next.js runtime.
-import { localName } from "../identity.ts";
 import { sessionLabelSelect } from "../session-label.ts";
 import { moneyNumber } from "./money-sums.ts";
+import { localPersonName } from "../person-name.ts";
 
 /**
  * The settlements **day view** (Y12, D-Y12) — what a branch owes each
@@ -287,12 +287,12 @@ export async function settlementSlip(
     const [membership, user] = await Promise.all([
       db.membership.findFirst({
         where: { centerId, userId: payerId },
-        select: { firstName: true, lastName: true },
+        select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
         orderBy: { createdAt: "asc" },
       }),
-      db.user.findUnique({ where: { id: payerId }, select: { firstName: true, lastName: true } }),
+      db.user.findUnique({ where: { id: payerId }, select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } }),
     ]);
-    if (user) paidByName = localName(membership ?? { firstName: null, lastName: null }, user);
+    if (user) paidByName = localPersonName(membership ?? { firstName: null, lastName: null }, user);
   }
   return { row, settlement: row.settlement, paidByName };
 }

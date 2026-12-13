@@ -1,13 +1,13 @@
 import type { Page } from "@playwright/test";
 
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 
 import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
-import { E2E_PASSWORD, signUp, signUpProjectOnly } from "./support/signup";
-import { dayFromToday, field, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
+import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
+import { dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
  * Journey 2 — the owner (SYS Part A): an organization with two branches, the
@@ -72,11 +72,12 @@ test("a manager is refused the owner-only permissions matrix, by nav and by URL"
   await expect(page).not.toHaveURL(/\/settings\/permissions$/);
 });
 
-test("@write general settings save as they are (conflict policy, late threshold, both windows)", async ({ as, appLocale, msg }) => {
+test("@write general settings save as they are (late threshold, both windows; Z3: no conflict-policy control any more)", async ({ as, appLocale, msg }) => {
   const page = await as("owner");
   await selectBranch(page, appLocale);
   await page.goto(`/${appLocale}/settings`);
-  await expect(page.getByText(msg("Settings.general.schedulingTitle"), { exact: true })).toBeVisible();
+  // Z3 (D-Z03 item 4): conflicts always warn — the scheduling-conflicts card is gone from General.
+  await expect(page.locator(`input[name="scheduleConflictPolicy"]`)).toHaveCount(0);
   await expect(page.getByLabel(msg("Settings.general.lateThreshold"))).toBeVisible();
   // U6: two windows, each with its cap.
   await expect(page.getByLabel(msg("Settings.general.visibilityCenter.label"))).toHaveAttribute("max", "365");
@@ -183,8 +184,10 @@ test("@write invite journey: a guest registers from the link with no intent card
     await expect(emailField).toHaveValue(email);
     await expect(emailField).toHaveAttribute("readonly", "");
 
-    await guest.getByLabel(msg("Auth.fields.firstName"), { exact: true }).fill("Invited");
-    await guest.getByLabel(msg("Auth.fields.lastName"), { exact: true }).fill(`Receptionist ${e2eTag}`);
+    // Z12: both names (the English one letters only).
+    await fillNamePair(guest, { first: "Invited", last: `Receptionist ${nameTag(e2eTag)}` });
+    // Z13 (D-Z13): the account's phone is required on every sign-up.
+    await guest.getByLabel(msg("Auth.fields.phone"), { exact: true }).fill(e2ePhone());
     await guest.getByLabel(msg("Auth.fields.password"), { exact: true }).fill(E2E_PASSWORD);
     await guest.getByLabel(msg("Auth.fields.confirmPassword"), { exact: true }).fill(E2E_PASSWORD);
     const toast = guest
@@ -208,7 +211,7 @@ test("@write invite journey: an invitee already signed in with the invited email
   signUpProjectOnly(testInfo);
   assertSafeToWrite("e2e: invite journey (signed in)");
   const email = e2eEmail(e2eTag, "joiner");
-  await signUp(page, appLocale, { firstName: "Signed", lastName: `In ${e2eTag}`, email });
+  await signUp(page, appLocale, { firstName: "Signed", lastName: `In ${nameTag(e2eTag)}`, email });
 
   const owner = await as("owner");
   await selectBranch(owner, appLocale, SEED.downtown);

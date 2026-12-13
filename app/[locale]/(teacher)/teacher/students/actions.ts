@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { ctxCan } from "@/lib/auth/tenant";
@@ -9,7 +10,6 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { taughtByTeacherWhere, teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -19,6 +19,7 @@ import {
   type TeacherActionState,
 } from "@/lib/validation/teacher";
 import { parseActionArgs, searchArgs } from "@/lib/validation/action-args";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Teacher block-list (spec §4.2 items 2/3, reusing the `StudentBlock` scope
@@ -40,6 +41,7 @@ const NOT_FOUND: TeacherActionState = { error: "notFound" };
 export async function searchTaughtStudentsTypeAheadAction(
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await teacherActionScope();
   if (!scope) return [];
   const args = parseActionArgs(searchArgs, [query]);
@@ -64,7 +66,7 @@ export async function searchTaughtStudentsTypeAheadAction(
     .slice(0, 8)
     .map(({ row, branch }) => ({
       id: row.id,
-      primary: fullName(localName(row, row.user)),
+      primary: localDisplayName(row, row.user, locale),
       secondary: several ? `${row.studentCode} · ${branch.name}` : row.studentCode,
       href: ROUTES.teacherStudent(row.id),
     }));

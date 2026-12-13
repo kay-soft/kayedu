@@ -1,0 +1,174 @@
+// Relative imports on purpose: the gates (check:security, check:admin …)
+// exercise this module outside the Next.js runtime, where `@/` does not resolve.
+import { cache } from "react";
+
+import { prisma } from "./db/client.ts";
+import { logBestEffort } from "./log.ts";
+
+/**
+ * **The limits registry (Z11, D-Z11)** — every rate limit and count cap in
+ * the product, named once. Code reads a limit only through this module:
+ * `limitValue(key)` / `limitValues()` for the value in force, `LIMITS[key]`
+ * for what it counts and its default.
+ *
+ * - **Default** = the constant the code used before Z11 (D-18, D-08, F2, F3,
+ *   F6, W3a, W7a, W8b, W10, SEC-2a). A missing `PlatformLimit` row means the
+ *   default.
+ * - **Override** = a `PlatformLimit` row the platform admin wrote on
+ *   `/admin/limits` (`lib/db/platform-limits.ts`), always within
+ *   `[min, max]`. A stored value outside the range (the range changed in code
+ *   later) is clamped into it on read, never trusted as-is.
+ * - **What it counts** = per account, per client IP, per email or per branch,
+ *   in a fixed window (`windowMs`), or — a cap (`windowMs: null`) — how many
+ *   one account may hold at once. The window is not editable; only the count.
+ * - **Security floor (D-Z11 item 5):** the limits that protect sign-in, sign-up
+ *   and the confirmation email, identity lookups, the current-password check
+ *   and the one-time codes (family, assistant, workspace) are `floor: true`:
+ *   their max is 3× the default, so no override can switch them off. Every
+ *   other limit's max is 10× the default. Every min is 1 — a 0 would refuse
+ *   everyone (the database CHECK holds `value >= 0` whatever writes the row).
+ *
+ * Overrides are read **once per request** (React `cache`, the
+ * `lib/auth/session.ts` shape), never per check. Outside a request (the gates,
+ * a script) `cache` does not memoize, so each read is fresh. If the store
+ * cannot be read the defaults apply (logged) — the limiter itself still fails
+ * closed.
+ *
+ * Labels are messages (`AdminLimits.items.<key>` in messages/en.json and
+ * ar.json — CLAUDE.md rule 5), keyed by the registry key; `check:admin`
+ * asserts every key has both.
+ */
+
+export type LimitGroup = "signIn" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
+/** What one count is attached to. */
+export type LimitSubject = "account" | "ip" | "email" | "branch";
+
+export type LimitDefinition = {
+  group: LimitGroup;
+  per: LimitSubject;
+  /** The fixed window, in ms; `null` = a cap on what one account holds at once. */
+  windowMs: number | null;
+  default: number;
+  min: number;
+  max: number;
+  /** D-Z11 item 5: a protective limit whose max cannot switch it off. */
+  floor: boolean;
+};
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+type RateDefinition = LimitDefinition & { windowMs: number };
+type CapDefinition = LimitDefinition & { windowMs: null };
+
+/** A protective rate limit: 1 … 3× the default (D-Z11 item 5). */
+function guard(group: LimitGroup, per: LimitSubject, windowMs: number, value: number): RateDefinition {
+  return { group, per, windowMs, default: value, min: 1, max: value * 3, floor: true };
+}
+
+/** Any other rate limit: 1 … 10× the default. */
+function rate(group: LimitGroup, per: LimitSubject, windowMs: number, value: number): RateDefinition {
+  return { group, per, windowMs, default: value, min: 1, max: value * 10, floor: false };
+}
+
+/** A cap on what one account holds at once: 1 … 10× the default. */
+function cap(group: LimitGroup, value: number): CapDefinition {
+  return { group, per: "account", windowMs: null, default: value, min: 1, max: value * 10, floor: false };
+}
+
+export const LIMITS = {
+  // Sign-in, sign-up and the confirmation email — per email and per client IP (SEC-2a).
+  signInPerEmail: guard("signIn", "email", 10 * MINUTE, 10),
+  signInPerIp: guard("signIn", "ip", 10 * MINUTE, 50),
+  signUpPerEmail: guard("signIn", "email", HOUR, 5),
+  signUpPerIp: guard("signIn", "ip", HOUR, 10),
+  resendPerEmail: guard("signIn", "email", 10 * MINUTE, 3),
+  resendPerIp: guard("signIn", "ip", 10 * MINUTE, 10),
+  // D-08: every path that can reveal who owns a contact — per staff member and per branch.
+  identityLookupPerUser: guard("identity", "account", MINUTE, 20),
+  identityLookupPerCenter: guard("identity", "branch", MINUTE, 60),
+  // F2: Account settings changes that check the current password.
+  accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
+  accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),
+  // One-time codes: a parent code (F3), an assistant code (W7a), a workspace share code (W10).
+  familyJoinPerUser: guard("codes", "account", HOUR, 10),
+  familyJoinPerIp: guard("codes", "ip", HOUR, 10),
+  assistantJoinPerUser: guard("codes", "account", HOUR, 10),
+  assistantJoinPerIp: guard("codes", "ip", HOUR, 10),
+  workspaceJoinPerUser: guard("codes", "account", HOUR, 10),
+  workspaceJoinPerIp: guard("codes", "ip", HOUR, 60),
+  // D-18 (SEC-2c): the student portal's reserve / enrol / book. The IP limits
+  // are generous on purpose: a whole centre's Wi-Fi is one IP.
+  openReservations: cap("selfService", 30),
+  activeEnrollments: cap("selfService", 30),
+  openBookings: cap("selfService", 10),
+  selfServicePerUser: rate("selfService", "account", HOUR, 30),
+  selfServicePerIp: rate("selfService", "ip", HOUR, 300),
+  // D-18 / Y9: "Request to teach here" (a new class or a session at a branch).
+  teachRequestPerUser: rate("teachHere", "account", DAY, 10),
+  teachRequestPerIp: rate("teachHere", "ip", DAY, 30),
+  // W8b, W10, W5: a premium teacher's workspaces.
+  workspaceStudentAddPerUser: rate("workspaces", "account", HOUR, 60),
+  workspaceInvitePerUser: rate("workspaces", "account", DAY, 20),
+  workspaceShareCodePerUser: rate("workspaces", "account", DAY, 30),
+  workspaceActive: cap("workspaces", 100),
+  // W3a: autosave and start, per account only (a class shares one Wi-Fi address).
+  assessmentWritePerUser: rate("assessments", "account", MINUTE, 120),
+} as const satisfies Record<string, LimitDefinition>;
+
+export type LimitKey = keyof typeof LIMITS;
+export type LimitValues = Record<LimitKey, number>;
+
+/** The windowed limits — the only names the limiter accepts. */
+export type RateLimitKey = { [K in LimitKey]: (typeof LIMITS)[K] extends RateDefinition ? K : never }[LimitKey];
+
+export const LIMIT_KEYS = Object.keys(LIMITS) as LimitKey[];
+
+/** The order the console groups them in. */
+export const LIMIT_GROUPS: readonly LimitGroup[] = ["signIn", "identity", "account", "codes", "selfService", "teachHere", "workspaces", "assessments"];
+
+export function isLimitKey(key: string): key is LimitKey {
+  return Object.prototype.hasOwnProperty.call(LIMITS, key);
+}
+
+/** Every default — what a fresh install enforces. */
+export function limitDefaults(): LimitValues {
+  return Object.fromEntries(LIMIT_KEYS.map((key) => [key, LIMITS[key].default])) as LimitValues;
+}
+
+/** True when `value` is a whole number inside the limit's range. */
+export function isWithinRange(key: LimitKey, value: number): boolean {
+  const { min, max } = LIMITS[key];
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** A stored value forced into the current range (a range may tighten after a row was written). */
+export function clampLimit(key: LimitKey, value: number): number {
+  const { min, max } = LIMITS[key];
+  if (!Number.isFinite(value)) return LIMITS[key].default;
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+/** Defaults overlaid with stored rows (unknown keys ignored, values clamped). */
+export function resolveLimits(rows: readonly { key: string; value: number }[]): LimitValues {
+  const values = limitDefaults();
+  for (const row of rows) if (isLimitKey(row.key)) values[row.key] = clampLimit(row.key, row.value);
+  return values;
+}
+
+/** The values in force — one read of `PlatformLimit` per request. */
+export const limitValues = cache(async (): Promise<LimitValues> => {
+  try {
+    const rows = await prisma.platformLimit.findMany({ select: { key: true, value: true } });
+    return resolveLimits(rows);
+  } catch (error) {
+    logBestEffort("limits read")(error);
+    return limitDefaults();
+  }
+});
+
+/** One limit's value in force. */
+export async function limitValue(key: LimitKey): Promise<number> {
+  return (await limitValues())[key];
+}

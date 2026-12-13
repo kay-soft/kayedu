@@ -7,6 +7,7 @@ import { localeSchema } from "./auth.ts";
 import { normalizeEmail } from "../identity.ts";
 import { MAX_PROMOTION_STUDENTS } from "../promotion.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { parentNameFields, personNameFields, refineParentName } from "./person-name.ts";
 
 /**
  * Teacher & student schemas (M3, revised). Every Server Action parses its
@@ -25,14 +26,6 @@ const optionalRecordId = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : null));
 
-const personName = z.string().trim().min(1, "required").max(60, "tooLong");
-
-const optionalPersonName = z
-  .string()
-  .trim()
-  .max(60, "tooLong")
-  .optional()
-  .transform((value) => (value && value.length > 0 ? value : null));
 
 /** Optional email, normalized so the same address always matches the same way. */
 const optionalEmail = z
@@ -64,14 +57,14 @@ const linkUserId = optionalRecordId;
 // ── Teachers ───────────────────────────────────────────────────────────────
 
 /**
- * `firstName`/`lastName` are the person's **global** identity — applied only
- * when creating a brand-new person (docs/01 §6). `email`/`phone`/`altPhone`
+ * The name (Z12, D-Z12: English `firstName`/`lastName` + Arabic `…Ar`, both
+ * required) seeds the global `User` only when creating a brand-new person and
+ * is this centre's own local record after that (docs/01 §6). `email`/`phone`/`altPhone`
  * are this **center's own local contact record** for them — always editable
  * here, seeded onto the global `User` only at first creation.
  */
 const teacherFields = {
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
   altPhone: optionalPhone,
@@ -142,29 +135,32 @@ export const membershipActiveSchema = z.object({
  * one shared schema, not a second one that could quietly drift from it.
  */
 export const studentFields = {
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
   altPhone: optionalPhone,
   gradeId: optionalRecordId,
-  parentFirstName: optionalPersonName,
-  parentLastName: optionalPersonName,
+  // Z12: optional as a whole; all four once any is typed (`refineParentName`).
+  ...parentNameFields,
   parentPhone: optionalPhone,
   parentAltPhone: optionalPhone,
 };
 
-export const studentCreateSchema = z.object({
-  ...base,
-  ...studentFields,
-  linkUserId,
-});
+export const studentCreateSchema = z
+  .object({
+    ...base,
+    ...studentFields,
+    linkUserId,
+  })
+  .superRefine(refineParentName);
 
-export const studentUpdateSchema = z.object({
-  ...base,
-  ...studentFields,
-  studentProfileId: recordId,
-});
+export const studentUpdateSchema = z
+  .object({
+    ...base,
+    ...studentFields,
+    studentProfileId: recordId,
+  })
+  .superRefine(refineParentName);
 
 export const studentActionSchema = z.object({
   ...base,

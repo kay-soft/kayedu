@@ -346,7 +346,6 @@ export function RescheduleDialog({
         <SlotConflictNotice
           idPrefix="reschedule"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
@@ -422,7 +421,6 @@ function SessionRoomsDialog({
         <SlotConflictNotice
           idPrefix="session-rooms"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

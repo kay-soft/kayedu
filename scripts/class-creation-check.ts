@@ -459,7 +459,7 @@ function pureChecks() {
   check("…refuses overlapping rows as slotOverlap", !overlapping.success && overlapping.error.issues[0]?.message === "slotOverlap");
   const garbage = parseSlots("not json");
   check("…refuses garbage without throwing", !garbage.success);
-  const teacherSchema = teacherCreateSchema.safeParse({ locale: "en", firstName: "A", lastName: "B" });
+  const teacherSchema = teacherCreateSchema.safeParse({ locale: "en", firstName: "A", lastName: "B", firstNameAr: "أ", lastNameAr: "ب" });
   check("The new-teacher fields use the Add teacher schema: a name alone is refused (a phone or email is needed)", !teacherSchema.success);
 }
 
@@ -807,7 +807,7 @@ async function main() {
   check("None of them wrote anything", (await snapshot(A)) === beforePerm);
 
   // ── 8. Conflicts: DENY refuses, WARN needs the confirmation ───────────────
-  console.log("\n8. Conflicts keep R3/R4's contract — DENY refuses everything, WARN refuses until confirmed");
+  console.log("\n8. Conflicts keep R3/R4's contract — Z3 - a stray DENY row behaves as WARN; refused until confirmed");
   const clash: ClassSlot[] = [{ dayOfWeek: 1, startTime: "17:00", endTime: "19:00" }];
   const preview = await previewNewClassSessions(prisma, A, { teacherId: null, roomId: roomA1.id, extraRoomIds: [], startDate: START, endDate: END, slots: clash }, { now: NOW, locale: "en" });
   check("The live preview lists the clash with Room 1's Monday classes (new teacher: rooms only)", preview.conflicts.length > 0 && preview.conflicts.every((c) => c.type === "room"), `${preview.conflicts.length}`);
@@ -820,7 +820,7 @@ async function main() {
 
   // ── 8b. Y5: conflict lines link to what clashes; busy times for the picker ─
   console.log("\n8b. Y5 — conflict lines carry the clashing session/class; the picker's busy times");
-  const described = await describeConflicts(prisma, A, preview.conflicts);
+  const described = await describeConflicts(prisma, A, preview.conflicts, "en");
   const createdId = created.ok ? created.classGroupId : null;
   check(
     "Every described line carries the clashing session (in this centre) and its class — what the link opens",
@@ -833,7 +833,7 @@ async function main() {
   });
   check("…every linked session id is one of this centre's sessions", linkedSessions === new Set(described.map((line) => line.sessionId)).size);
   check("…and a room line names the other booking's teacher", described.every((line) => line.type !== "room" || line.bookedTeacherName !== null));
-  const describedInB = await describeConflicts(prisma, B, preview.conflicts);
+  const describedInB = await describeConflicts(prisma, B, preview.conflicts, "en");
   check(
     "Described from another centre, no session id resolves — a line never links out of its branch",
     describedInB.every((line) => line.sessionId === null && line.bookedTeacherName === null),
@@ -870,10 +870,12 @@ async function main() {
 
   await prisma.centerSettings.update({ where: { centerId: A }, data: { scheduleConflictPolicy: "DENY" } });
   const beforeDeny = await snapshot(A);
-  const denied = await createClassWithNewTeacher(prisma, A, newTeacherInput("deny", `${PHONE_PREFIX}3001`, roomA1.id, clash), withTeacherOptions(actor.id, true));
+  // Z3 (D-Z03 item 4): a DENY row is never read — it behaves as WARN, so the request is
+  // refused with the list until the double-booking is confirmed, and nothing is written.
+  const denied = await createClassWithNewTeacher(prisma, A, newTeacherInput("deny", `${PHONE_PREFIX}3001`, roomA1.id, clash), withTeacherOptions(actor.id, false));
   check(
-    "DENY refuses even a confirmed request, with the conflict list",
-    !denied.ok && denied.part === "class" && denied.error === "conflict" && "conflicts" in denied && denied.conflicts.length > 0,
+    "Z3: a DENY row behaves as WARN — an unconfirmed request is refused with the conflict list",
+    !denied.ok && denied.part === "class" && denied.error === "conflictsNeedConfirmation" && "conflicts" in denied && denied.conflicts.length > 0,
     JSON.stringify(denied).slice(0, 200),
   );
   check("…and NOTHING is written — no teacher, membership, user, class, session or audit row", (await snapshot(A)) === beforeDeny && (await prisma.user.count({ where: { phone: `${PHONE_PREFIX}3001` } })) === 0);

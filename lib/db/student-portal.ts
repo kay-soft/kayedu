@@ -11,7 +11,8 @@ import type {
 // lib/db/teacher-portal.ts and lib/db/discover.ts).
 import { EXCLUDE_DROP_IN_NO_SHOWS, attendanceDisplay } from "../attendance-rules.ts";
 import { CATALOG_OVERRIDE_SELECT, type CatalogNameOverride } from "../catalog.ts";
-import { DEFAULT_TIMEZONE, addDays, earliestTodayAnywhere, todayInTimezone } from "../scheduling.ts";
+import { DEFAULT_TIMEZONE, addDays, earliestTodayAnywhere, startOfUtcDay, todayInTimezone } from "../scheduling.ts";
+import { expectedAt } from "../expected-at.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
@@ -281,25 +282,49 @@ function studentUpcomingSessionInclude(centerId: string) {
  * U7: the calendar reads one month — `toDate` bounds it, and
  * `includeCancelled` keeps that month's cancelled sessions (shown struck
  * through). Every other rule is the schedule's own.
+ *
+ * Z4 (D-Z04): only the sessions the student is **expected** at
+ * (`expectedAt`, lib/expected-at.ts — the one rule): each enrolment from its
+ * own `activeSince` on, so a session of the class that started before they
+ * joined (or rejoined) is not theirs. The database narrows by day (one day of
+ * slack for the timezone), the rule decides to the minute.
  */
-export function studentUpcomingSessions(
+export async function studentUpcomingSessions(
   db: Db,
   centerId: string,
   studentProfileId: string,
   fromDate: Date,
   options: { toDate?: Date; includeCancelled?: boolean } = {},
 ) {
-  return db.session.findMany({
+  const [enrolments, settings] = await Promise.all([
+    db.enrollment.findMany({
+      where: scopedWhere(centerId, { studentProfileId, status: ACTIVE_ENROLLMENT, classGroup: { active: true } }),
+      select: { classGroupId: true, status: true, activeSince: true },
+    }),
+    db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
+  ]);
+  if (enrolments.length === 0) return [];
+  const byClass = new Map(enrolments.map((row) => [row.classGroupId, row]));
+  const rows = await db.session.findMany({
     where: scopedWhere(centerId, {
       date: options.toDate ? { gte: fromDate, lte: options.toDate } : { gte: fromDate },
       ...(options.includeCancelled ? {} : { status: { not: CANCELLED_STATUS } }),
       // U2 — a session rescheduled away is off the schedule; its replacement is on it.
       ...NOT_MOVED_SESSION,
-      classGroup: { active: true, enrollments: { some: { studentProfileId, status: ACTIVE_ENROLLMENT } } },
+      classGroup: { active: true },
+      OR: enrolments.map((row) => ({
+        classGroupId: row.classGroupId,
+        date: { gte: addDays(startOfUtcDay(row.activeSince), -1) },
+      })),
     }),
     include: studentUpcomingSessionInclude(centerId),
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
     take: 100,
+  });
+  const centreZone = settings?.timezone ?? DEFAULT_TIMEZONE;
+  return rows.filter((session) => {
+    const enrolment = session.classGroupId ? byClass.get(session.classGroupId) : undefined;
+    return enrolment !== undefined && expectedAt(enrolment, session, session.timezone ?? centreZone);
   });
 }
 

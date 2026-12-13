@@ -22,14 +22,14 @@ import { ctxCan, getTenantContext } from "@/lib/auth/tenant";
 import { attendanceStatusCounts, revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { deriveSessionDisplayStatus, expectedCountsForSessions } from "@/lib/db/sessions";
 import { sessionDisplayName } from "@/lib/session-label";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
+import { localDisplayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -92,11 +92,18 @@ export default async function CenterDashboardPage() {
   ]);
 
   const teacherNameByUserId = new Map(
-    teacherMemberships.map((teacher) => [teacher.userId, fullName(localName(teacher, teacher.user))]),
+    teacherMemberships.map((teacher) => [teacher.userId, localDisplayName(teacher, teacher.user, locale)]),
   );
   const withStatus = todaySessions
     .map((row) => ({ row, displayStatus: deriveSessionDisplayStatus(row, now, timeZone) }))
     .sort((a, b) => a.row.startTime.localeCompare(b.row.startTime));
+  // Z4 (D-Z04) — "checked in / expected": who is expected at each session.
+  const expectedBySession = await expectedCountsForSessions(
+    prisma,
+    ctx.center.id,
+    withStatus.slice(0, 8).map((entry) => entry.row),
+    timeZone,
+  );
 
   const liveCount = withStatus.filter((entry) => entry.displayStatus === "LIVE").length;
   const notStartedCount = withStatus.filter((entry) => entry.displayStatus === "SCHEDULED").length;
@@ -206,7 +213,7 @@ export default async function CenterDashboardPage() {
           ) : (
             <ul className="divide-y divide-border">
               {withStatus.slice(0, 8).map(({ row, displayStatus }) => {
-                const enrolled = row.classGroup?._count.enrollments ?? 0;
+                const enrolled = expectedBySession.get(row.id) ?? 0;
                 const name = sessionDisplayName(locale, row);
                 return (
                   // One column grid shared by every row from md (time · session

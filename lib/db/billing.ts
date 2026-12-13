@@ -538,6 +538,9 @@ export type TeacherBillingRow = {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name pair (null when none yet). */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   email: string | null;
   premiumUntil: Date | null;
   premium: PremiumBilling | null;
@@ -576,7 +579,7 @@ async function collectedInMonth(db: Db, month: string): Promise<BillingOverview[
 async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> {
   const users = await db.user.findMany({
     where: { OR: [{ premiumUntil: { not: null } }, { platformPayments: { some: {} } }] },
-    select: { id: true, firstName: true, lastName: true, email: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumUntil: true },
     orderBy: [{ premiumUntil: "asc" }, { id: "asc" }],
     take: LIST_CAP,
   });
@@ -591,6 +594,8 @@ async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> 
     userId: user.id,
     firstName: user.firstName,
     lastName: user.lastName,
+    firstNameAr: user.firstNameAr,
+    lastNameAr: user.lastNameAr,
     email: user.email,
     premiumUntil: user.premiumUntil,
     premium: premiumBilling(user.premiumUntil, today),
@@ -692,8 +697,8 @@ const PAYMENT_SELECT = {
   createdAt: true,
   voidedAt: true,
   voidReason: true,
-  recordedBy: { select: { firstName: true, lastName: true } },
-  voidedBy: { select: { firstName: true, lastName: true } },
+  recordedBy: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+  voidedBy: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
 } as const;
 
 function toPaymentRow(row: Prisma.PlatformPaymentGetPayload<{ select: typeof PAYMENT_SELECT }>): PlatformPaymentRow {
@@ -784,7 +789,7 @@ export async function teacherBillingDetail(
   const now = input.now ?? new Date();
   const user = await db.user.findUnique({
     where: { id: input.userId },
-    select: { id: true, firstName: true, lastName: true, email: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumUntil: true },
   });
   if (!user) return { ok: true, detail: null };
   const payments = await db.platformPayment.findMany({
@@ -801,6 +806,8 @@ export async function teacherBillingDetail(
         userId: user.id,
         firstName: user.firstName,
         lastName: user.lastName,
+        firstNameAr: user.firstNameAr,
+        lastNameAr: user.lastNameAr,
         email: user.email,
         premiumUntil: user.premiumUntil,
         premium: premiumBilling(user.premiumUntil, billingToday(now)),

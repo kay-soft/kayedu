@@ -10,7 +10,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { ClassPeriodFields } from "@/components/center/class-period-fields";
-import { SlotConflictNotice, useSlotConflicts } from "@/components/center/slot-conflict-notice";
+import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
@@ -87,7 +87,7 @@ function WorkspaceClassDialog({
     editing ? updateWorkspaceClassAction : createWorkspaceClassAction,
     IDLE_WORKSPACE_STATE,
   );
-  const conflicts = useSlotConflicts(null, state);
+  const conflicts = useRefusedSlotConflicts(state);
   const [price, setPrice] = useState(defaults?.price ?? "0.00");
   const errors = state.fieldErrors ?? {};
 
@@ -209,7 +209,6 @@ function WorkspaceClassDialog({
           workspaceId={workspaceId}
           idPrefix="ws-class"
           conflicts={conflicts.conflicts}
-          policy={conflicts.policy}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />

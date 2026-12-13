@@ -6,6 +6,7 @@ import { assessmentBranches, teacherWorkspaceOptions, type WorkspaceChoice } fro
 import { AssessmentList } from "@/components/teacher/assessment-list";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { Card, CardContent } from "@/components/ui/card";
@@ -94,11 +95,14 @@ export default async function TeacherAssessmentsPage({
       <PageHeader
         title={t("title")}
         description={t("subtitle")}
+        // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
         action={
-          <LinkButton variant="default" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
-            <Plus className="size-4" aria-hidden />
-            {t("newExam")}
-          </LinkButton>
+          <BottomActionBar>
+            <LinkButton variant="default" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
+              <Plus className="size-4" aria-hidden />
+              {t("newExam")}
+            </LinkButton>
+          </BottomActionBar>
         }
       />
       <Card>

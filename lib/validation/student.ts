@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { localeSchema } from "./auth";
 import { studentFields } from "./people";
+import { refineParentName } from "./person-name";
 
 /**
  * Student portal schemas (M8). Every Server Action under
@@ -60,12 +61,14 @@ export const cancelBookingSchema = z.object({
 // themselves the first time they reach the portal with an auto-seeded,
 // incomplete profile (`StudentProfile.profileCompletedAt === null`).
 
-export const completeStudentProfileSchema = z.object({
-  locale: localeSchema,
-  centerId: recordId,
-  studentProfileId: recordId,
-  ...studentFields,
-});
+export const completeStudentProfileSchema = z
+  .object({
+    locale: localeSchema,
+    centerId: recordId,
+    studentProfileId: recordId,
+    ...studentFields,
+  })
+  .superRefine(refineParentName);
 
 export type StudentActionState = {
   error?: string;

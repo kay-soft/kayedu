@@ -9,12 +9,11 @@ import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 
 /**
- * A login that has no app user yet (SEC-2a, D-01):
- * - its email belongs to a person a centre created — the claim waits for that
- *   centre to confirm, in person, that this is them;
+ * A login that has no app user yet (SEC-2a):
  * - its email is not confirmed yet (REQUIRE_EMAIL_CONFIRMATION);
  * - its email is held by another account.
- * Nothing here reveals whose record the email matched.
+ * Z13 (D-Z13): no claim waits here any more — a sign-up that matches a
+ * branch's record is linked at once. Nothing here reveals who holds the email.
  */
 export default async function AccountPendingPage() {
   const locale = await getLocale();

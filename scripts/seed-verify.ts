@@ -38,6 +38,21 @@
  *      locations, revisions, the clash, the year end, the banned account,
  *      support mode, billing, announcements and the note. Y4, Y5 and Y23
  *      seed nothing and print INFO.
+ *  11. (Z2) the placeholder images — only when storage is configured and
+ *      MEDIA_UPLOADS_ENABLED=true (else INFO): both Center 60 logos, four
+ *      teacher photos (teacher.shared at both branches), two Downtown covers,
+ *      two Downtown student photos — each key in its centre's folder, the
+ *      object present in the configured store (a read-only HEAD), audited.
+ *      Skipped on a local database, as the seed skips its uploads there.
+ *  12. (Z18) the Z-batch, one section per prompt (Z1 … Z17), hand-written:
+ *      conflicts always WARN (Z3); the late joiner and no Absent before an
+ *      enrolment began anywhere (Z4); the Discounts page's readers on
+ *      Downtown's six discounted payments (Z5); teacher.downtown's upcoming
+ *      and past sessions (Z9); every seeded audit action classified for
+ *      retention (Z10); no limit override (Z11, a WARN); both names for
+ *      everyone (Z12); the two phone-link targets (Z13). Z2, Z5's split, Z6,
+ *      Z7 and Z8 live in sections 11, 10 and 9 and are named there; Z1 and
+ *      Z14–Z17 seed nothing (INFO).
  *
  * X1 also counts a live assistant link as a relationship in section 4's
  * "no relationship at all" check: an assistant-only account (W7a) holds no
@@ -56,7 +71,8 @@ import { join } from "node:path";
 import { PrismaClient, type Role, type SessionBookingMode } from "@prisma/client";
 import { DEFAULT_ROLE_GRANTS, can, type PermissionGrants } from "../lib/auth/permissions.ts";
 import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations.ts";
-import { expenseTotals, revenueTotals } from "../lib/db/analytics.ts";
+import { discountTotals, discountsByStaff, discountsByTeacher, expenseTotals, revenueTotals } from "../lib/db/analytics.ts";
+import { isClassifiedAuditAction } from "../lib/audit-retention.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { revenueTotalsRollup } from "../lib/db/organizations.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
@@ -78,7 +94,11 @@ import { seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
 import { nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
+import { mediaUploadsEnabled } from "../lib/media.ts";
+import { storage, storageConfigured, storageDescription } from "../lib/storage/index.ts";
+import { AVATARS_BUCKET, LOGOS_BUCKET, isPathInCenter, type StorageBucket } from "../lib/storage-paths.ts";
 import { parseMapUrl } from "../lib/map-url.ts";
+import { normalizePhone } from "../lib/phone.ts";
 import { findStudentClashes } from "../lib/student-clashes.ts";
 import { currentYearKey } from "../lib/school-year.ts";
 import { gradeChangeBlockers, pendingYearPrompt } from "../lib/db/school-year.ts";
@@ -96,6 +116,7 @@ import {
   type StaffRole,
 } from "../prisma/seed-data/plan.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
+import { sessionStartsAt } from "../lib/expected-at.ts";
 import { isPremium } from "../lib/auth/premium.ts";
 import { ASSISTANT_PERMISSIONS, detectPreset, sortPermissions } from "../lib/assistant-catalog.ts";
 import { assistantNavItems } from "../lib/assistant-nav.ts";
@@ -410,6 +431,8 @@ async function main() {
       discountTeacherPartSnapshot: true,
       discountKind: true,
       discountValue: true,
+      discountSplitKind: true,
+      discountSplitValue: true,
       session: {
         select: {
           centerShareType: true,
@@ -425,20 +448,29 @@ async function main() {
     const value = payment.session.centerShareValue ?? payment.session.classGroup?.centerShareValue;
     if (!type || value === null || value === undefined) continue;
     // Y11 — a discounted payment is recomputed from its own frozen entry: the
-    // kind and value as entered, and the bearer read off its two parts.
+    // kind and value as entered, and the bearer read off its two parts. Z5 —
+    // a split entered as a percent is recomputed from that percent, so its
+    // one rounding is checked too.
     const discount: DiscountInput | null =
       payment.discountSnapshot > 0 && payment.discountKind && payment.discountValue !== null
-        ? {
-            kind: payment.discountKind,
-            value: payment.discountValue,
-            bearer:
-              payment.discountTeacherPartSnapshot === 0
-                ? "BRANCH"
-                : payment.discountCenterPartSnapshot === 0
-                  ? "TEACHER"
-                  : "SPLIT",
-            branchPart: payment.discountCenterPartSnapshot,
-          }
+        ? payment.discountSplitKind === "PERCENT" && payment.discountSplitValue !== null
+          ? {
+              kind: payment.discountKind,
+              value: payment.discountValue,
+              bearer: "SPLIT",
+              branchPercent: payment.discountSplitValue,
+            }
+          : {
+              kind: payment.discountKind,
+              value: payment.discountValue,
+              bearer:
+                payment.discountTeacherPartSnapshot === 0
+                  ? "BRANCH"
+                  : payment.discountCenterPartSnapshot === 0
+                    ? "TEACHER"
+                    : "SPLIT",
+              branchPart: payment.discountCenterPartSnapshot,
+            }
         : null;
     const result = discountedSplit(payment.priceSnapshot, type, value, discount);
     if (
@@ -560,9 +592,18 @@ async function main() {
          AND NOT EXISTS (SELECT 1 FROM "Reservation" r WHERE r."studentId" = u."id")
          AND NOT EXISTS (SELECT 1 FROM "ChangeRequest" q WHERE q."requestedBy" = u."id")
          AND NOT EXISTS (SELECT 1 FROM "TeacherAssistant" t WHERE t."assistantUserId" = u."id" AND t."revokedAt" IS NULL)
-         AND u."bannedAt" IS NULL`,
+         AND u."bannedAt" IS NULL${
+           localDatabase
+             ? `
+         AND NOT (u."authId" IS NULL AND u."email" = '${mail("student.workspace").replace(/'/g, "''")}')`
+             : ""
+         }`,
       // Y24: a banned account (user.banned, Y19) is a plain sign-up with no
       // branch by design — its ban by the platform admin is what holds it.
+      // Z18: on a local database (no Supabase Auth) student.workspace has no
+      // login, so the seed cannot invite it to the workspace ("not invited —
+      // the account has no login") and its only relation never forms; section
+      // 9 SKIPs that step. Staging and dev stay strict.
     ],
   ];
   for (const [name, rawSql] of orphanChecks) {
@@ -1048,6 +1089,8 @@ async function main() {
         [13_500, 1_500, 12_000, 1_500, "SESSION"],
         [13_500, 1_500, 12_000, 1_500, "SESSION"],
       ],
+      // Z5 — 20% off (EGP 30), the branch bears 25% of it (7.50), the teacher 22.50.
+      "Exam prep (percent split)": [[12_000, 2_250, 9_750, 3_000, "STUDENT"]],
     };
     const shape = (rows: [number, number, number, number, string][]) => rows.map((row) => row.join("/")).sort().join(" | ");
     for (const [title, rows] of Object.entries(expected)) {
@@ -1075,10 +1118,21 @@ async function main() {
         check("…the session-wide discount is 10% (PERCENT)", session?.discountKind === "PERCENT" && session.discountValue === 10, `${session?.discountKind} ${session?.discountValue}`);
       }
     }
+    // Z5 (D-Z05 item 1) — the percent split is frozen as entered, beside its parts.
+    const percentSplit = await prisma.payment.findFirst({
+      where: { voided: false, session: { title: "Exam prep (percent split)", classGroupId: null, center: { slug: Y_DOWNTOWN } } },
+      select: { discountSplitKind: true, discountSplitValue: true, discountCenterPartSnapshot: true, discountTeacherPartSnapshot: true },
+    });
+    check(
+      "…the percent split is frozen as PERCENT 25, parts EGP 7.50 / 22.50",
+      percentSplit?.discountSplitKind === "PERCENT" && percentSplit.discountSplitValue === 25 &&
+        percentSplit.discountCenterPartSnapshot === 750 && percentSplit.discountTeacherPartSnapshot === 2_250,
+      JSON.stringify(percentSplit),
+    );
     const discounted = await prisma.payment.findMany({ where: { voided: false, discountSnapshot: { gt: 0 }, ...seedCenterWhere }, select: { id: true, center: { select: { slug: true } } } });
     check(
-      "Exactly these 5 discounted payments in the seed world, all at Downtown",
-      discounted.length === 5 && discounted.every((p) => p.center.slug === Y_DOWNTOWN),
+      "Exactly these 6 discounted payments in the seed world, all at Downtown",
+      discounted.length === 6 && discounted.every((p) => p.center.slug === Y_DOWNTOWN),
       `${discounted.length}: ${[...new Set(discounted.map((p) => p.center.slug))].join(", ")}`,
     );
     const discountAudits = await prisma.auditLog.count({ where: { action: "payment.discount", entityId: { in: discounted.map((p) => p.id) } } });
@@ -1153,7 +1207,7 @@ async function main() {
   }
 
   // ── Y13/Y14 ───────────────────────────────────────────────────────────────
-  console.log("  Y13/Y14 — workbooks, and workbooks at check-in");
+  console.log("  Y13/Y14/Z6/Z7 — workbooks, workbooks at check-in, stock, buyers and delete, access codes");
   {
     // ── Y13 (D-Y13): Downtown's workbooks ─────────────────────────────────
     // Hand-written from prisma/seed.ts `seedWorkbooks`: Mona's FIXED-cut book
@@ -1161,7 +1215,10 @@ async function main() {
     // (26 on hand).
     const seededBooks = await prisma.workbook.findMany({
       where: { center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
-      select: { id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true, classGroupId: true },
+      select: {
+        id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true,
+        classGroupId: true, active: true, buyerRule: true, deletedAt: true, kind: true,
+      },
     });
     const bookTeacherMona = byEmail.get(mail("teacher.downtown"));
     const bookTeacherHesham = byEmail.get(mail("teacher.shared"));
@@ -1170,8 +1227,11 @@ async function main() {
       { title: "Algebra problem book", teacher: bookTeacherHesham, cut: "PERCENTAGE", cutValue: 25, price: 8_000, withClass: false, onHand: 26, sold: 4, position: -30_000 },
     ] as const;
     check(
-      "Three seeded workbooks, all at Downtown (the two above and the Exam-week booklet)",
-      seededBooks.length === 3 && (await prisma.workbook.count({ where: seedCenterWhere })) === 3,
+      // Z18 old → new: "eight in the seed world" counted Z8's two through
+      // seedCenterWhere, which leaves PERSONAL workspaces out (W8a), so it could
+      // never pass. Six in the branches; Z8's two are section 9's.
+      "Six seeded products of the workbook ledger at Downtown (the two above, the Exam-week booklet, Z6's class-only and sold-out ones, and Z7's codes product) and none at another branch; Z8's two in Premium Physics are checked in section 9",
+      seededBooks.length === 6 && (await prisma.workbook.count({ where: seedCenterWhere })) === 6,
       seededBooks.map((row) => row.title).join(", "),
     );
     for (const expected of expectedBooks) {
@@ -1301,6 +1361,148 @@ async function main() {
       const attachAudits = await prisma.auditLog.count({ where: { action: "session.workbook.attach", entityId: { in: links.map((link) => link.id) } } });
       check("Each seeded attach wrote its session.workbook.attach audit row", attachAudits === links.length, `${attachAudits}/${links.length}`);
     }
+
+    // ── Z6 (D-Z06): stock at creation, class only, sold out and settled ────
+    // Hand-written from prisma/seed.ts `seedZ6Workbooks`: Mona's "Physics past
+    // papers (class only)" (EGP 60, 20%, on her class, This class's students
+    // only): created with 15 copies, 2 sold to a student of that class, 13 on
+    // hand. Mona's "Chemistry summary sheets (sold out)" (EGP 30, FIXED EGP 5,
+    // no class): created with 4, 3 sold, 1 returned — 0 on hand, inactive —
+    // and a payout of EGP 75: settled, not deleted (Delete is offered).
+    const classOnly = seededBooks.find((row) => row.title === "Physics past papers (class only)");
+    if (!classOnly) {
+      check('Downtown: the workbook "Physics past papers (class only)" exists', false);
+    } else {
+      const figure = (await workbookFigures(prisma, classOnly.centerId, [classOnly.id])).get(classOnly.id);
+      const received = await prisma.workbookStockMovement.findMany({ where: { workbookId: classOnly.id, kind: "RECEIVED" }, select: { quantity: true, unitPrice: true } });
+      check(
+        'Downtown: "Physics past papers (class only)" — teacher.downtown\'s, on her class, EGP 60, a 20% cut, This class\'s students only, active',
+        classOnly.teacherId === bookTeacherMona?.id && classOnly.classGroupId !== null && classOnly.price === 6_000 &&
+          classOnly.centerShareType === "PERCENTAGE" && classOnly.centerShareValue === 20 && classOnly.buyerRule === "CLASS_ONLY" &&
+          classOnly.active && classOnly.deletedAt === null,
+      );
+      check(
+        'Downtown: "Physics past papers (class only)" — created with 15 copies (one RECEIVED at EGP 60), 2 sold, 13 on hand',
+        received.length === 1 && received[0].quantity === 15 && received[0].unitPrice === 6_000 && figure?.sold === 2 && figure?.onHand === 13,
+        JSON.stringify(figure),
+      );
+      check(
+        'Downtown: every sale of "Physics past papers (class only)" is to a student enrolled in its class',
+        (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookSale" w WHERE w."workbookId" = '${classOnly.id}' AND NOT w."voided"
+          AND (w."studentProfileId" IS NULL OR NOT EXISTS (SELECT 1 FROM "Enrollment" e WHERE e."studentProfileId" = w."studentProfileId"
+            AND e."classGroupId" = '${classOnly.classGroupId}' AND e."status" = 'ACTIVE'))`)) === 0,
+      );
+    }
+    const soldOut = seededBooks.find((row) => row.title === "Chemistry summary sheets (sold out)");
+    if (!soldOut) {
+      check('Downtown: the workbook "Chemistry summary sheets (sold out)" exists', false);
+    } else {
+      const figure = (await workbookFigures(prisma, soldOut.centerId, [soldOut.id])).get(soldOut.id);
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — teacher.downtown\'s, no class, EGP 30, a FIXED cut of EGP 5, Anyone',
+        soldOut.teacherId === bookTeacherMona?.id && soldOut.classGroupId === null && soldOut.price === 3_000 &&
+          soldOut.centerShareType === "FIXED" && soldOut.centerShareValue === 500 && soldOut.buyerRule === "ANYONE",
+      );
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — 4 received, 3 sold, 1 returned: 0 on hand and inactive (Out of stock), not deleted',
+        figure?.received === 4 && figure?.sold === 3 && figure?.returned === 1 && figure?.onHand === 0 && !soldOut.active && soldOut.deletedAt === null,
+        JSON.stringify(figure),
+      );
+      check(
+        'Downtown: "Chemistry summary sheets (sold out)" — one payout of EGP 75: the teacher is settled (position 0), so Delete is offered',
+        figure?.payouts === 7_500 && figure?.advances === 0 && figure?.position === 0,
+        JSON.stringify(figure),
+      );
+    }
+    check(
+      "Z6: every seeded RECEIVED movement records the price in force, and no other kind carries one",
+      (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookStockMovement" m WHERE ${seedCenter("m")}
+        AND (("kind" = 'RECEIVED' AND "unitPrice" IS NULL) OR ("kind" <> 'RECEIVED' AND "unitPrice" IS NOT NULL))`)) === 0,
+    );
+    check(
+      "Z6: no seeded workbook is deleted, and every workbook with copies on hand is active",
+      seededBooks.every((row) => row.deletedAt === null) &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND NOT b."active" AND
+          COALESCE((SELECT SUM(CASE WHEN m."kind" = 'RECEIVED' THEN m."quantity" ELSE -m."quantity" END) FROM "WorkbookStockMovement" m WHERE m."workbookId" = b."id"), 0)
+          - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0) > 0`)) === 0,
+    );
+
+    // ── Z7 (D-Z07): access codes ──────────────────────────────────────────
+    // Hand-written from prisma/seed.ts `seedZ7Codes`: Hesham's (teacher.shared)
+    // "Algebra online sessions (access codes)" — CODE, EGP 150 a code, 20%, no
+    // class; 20 codes added in one batch, an EGP 500 advance, 3 codes sold (a
+    // walk-in and a student at the page, one at a check-in on the closed
+    // "Online access day (codes at check-in)"): 17 in stock, EGP 450 (branch
+    // 90, teacher 360), paid ahead EGP 140.
+    const codesProduct = seededBooks.find((row) => row.title === "Algebra online sessions (access codes)");
+    if (!codesProduct) {
+      check('Downtown: the codes product "Algebra online sessions (access codes)" exists', false);
+    } else {
+      const figure = (await workbookFigures(prisma, codesProduct.centerId, [codesProduct.id])).get(codesProduct.id);
+      const [codeRows, received, codeSales] = await Promise.all([
+        prisma.workbookCode.findMany({ where: { workbookId: codesProduct.id }, select: { saleId: true, outMovementId: true } }),
+        prisma.workbookStockMovement.findMany({ where: { workbookId: codesProduct.id, kind: "RECEIVED" }, select: { quantity: true, unitPrice: true } }),
+        prisma.workbookSale.findMany({
+          where: { workbookId: codesProduct.id, voided: false },
+          select: { id: true, quantity: true, amount: true, sessionId: true, sessionAttendeeId: true, studentProfileId: true },
+        }),
+      ]);
+      check(
+        'Downtown: "Algebra online sessions (access codes)" — a CODE product, teacher.shared\'s, no class, EGP 150, a 20% cut, Anyone, active',
+        codesProduct.kind === "CODE" && codesProduct.teacherId === bookTeacherHesham?.id && codesProduct.classGroupId === null &&
+          codesProduct.price === 15_000 && codesProduct.centerShareType === "PERCENTAGE" && codesProduct.centerShareValue === 20 &&
+          codesProduct.buyerRule === "ANYONE" && codesProduct.active && codesProduct.deletedAt === null,
+      );
+      check(
+        'Downtown: the codes product — 20 codes added in one batch (one RECEIVED of 20 at EGP 150), 3 sold, 17 in stock',
+        received.length === 1 && received[0].quantity === 20 && received[0].unitPrice === 15_000 && codeRows.length === 20 &&
+          codeRows.filter((row) => row.saleId === null && row.outMovementId === null).length === 17 &&
+          figure?.sold === 3 && figure?.onHand === 17,
+        JSON.stringify(figure),
+      );
+      check(
+        "Downtown: the codes product — three one-code sales (EGP 450: branch 90, teacher 360), each holding exactly its one code",
+        codeSales.length === 3 && codeSales.every((sale) => sale.quantity === 1 && codeRows.filter((row) => row.saleId === sale.id).length === 1) &&
+          figure?.salesTotal === 45_000 && figure?.branchShare === 9_000 && figure?.teacherShare === 36_000,
+        JSON.stringify(figure),
+      );
+      const codesDay = await prisma.session.findFirst({
+        where: { title: "Online access day (codes at check-in)", center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
+        select: { id: true, closedAt: true },
+      });
+      const atCheckIn = codeSales.filter((sale) => sale.sessionId !== null);
+      check(
+        'Downtown: one code sold at a check-in on the closed "Online access day (codes at check-in)", on the buyer\'s roster row with a payment',
+        codesDay !== null && codesDay.closedAt !== null && atCheckIn.length === 1 && atCheckIn[0].sessionId === codesDay.id &&
+          atCheckIn[0].sessionAttendeeId !== null &&
+          (await prisma.payment.count({ where: { sessionAttendeeId: atCheckIn[0].sessionAttendeeId ?? "", voided: false } })) === 1,
+      );
+      check(
+        "Downtown: the codes product — one EGP 500 advance, no payout: Paid ahead EGP 140",
+        figure?.advances === 50_000 && figure?.payouts === 0 && figure?.position === -14_000,
+        `position ${figure?.position}`,
+      );
+    }
+    check(
+      "Z7: every seeded codes product's codes in stock equal its ledger's on hand, and a workbook holds no code",
+      (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND b."kind" = 'CODE' AND
+        (SELECT COUNT(*) FROM "WorkbookCode" c WHERE c."workbookId" = b."id" AND c."saleId" IS NULL AND c."outMovementId" IS NULL) <>
+        COALESCE((SELECT SUM(CASE WHEN m."kind" = 'RECEIVED' THEN m."quantity" ELSE -m."quantity" END) FROM "WorkbookStockMovement" m WHERE m."workbookId" = b."id"), 0)
+        - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0)`)) === 0 &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookCode" c JOIN "Workbook" b ON b."id" = c."workbookId"
+          WHERE ${seedCenter("c")} AND b."kind" <> 'CODE'`)) === 0,
+    );
+    {
+      const seededCodes = (await prisma.workbookCode.findMany({ where: seedCenterWhere, select: { code: true } })).map((row) => row.code);
+      const workbookAudits = JSON.stringify(
+        (await prisma.auditLog.findMany({ where: { action: { startsWith: "workbook." }, ...seedCenterWhere }, select: { before: true, after: true } })),
+      );
+      check(
+        "Z7: no audit row carries a seeded code",
+        seededCodes.length > 0 && !seededCodes.some((code) => workbookAudits.includes(code)),
+      );
+    }
+
     check(
       "Every session link and every session-linked sale stays on its own branch (SessionWorkbook, WorkbookSale.sessionId)",
       (await count(`SELECT COUNT(*)::int AS n FROM "SessionWorkbook" l
@@ -1719,6 +1921,304 @@ async function main() {
   console.log("  Y23 — the logo");
   console.log("    INFO  nothing seeded (brand files are code)");
 
+  // ── 11. Placeholder images (Z2) — only when storage and uploads are on ──────
+  console.log("");
+  console.log("11. Placeholder images (Z2)");
+  if (localDatabase) {
+    // Z18: the seed skips its images on a local database (it would write to the dev media folder), so this does too.
+    console.log("  INFO  skipped: local database — the seed uploads none then");
+  } else if (!storageConfigured() || !mediaUploadsEnabled()) {
+    console.log(`  INFO  skipped: ${storageConfigured() ? "MEDIA_UPLOADS_ENABLED is not true" : "no file storage configured"} — the seed uploads none then`);
+  } else {
+    console.log(`  storage: ${storageDescription()}`);
+    const stored = async (bucket: StorageBucket, centerId: string, key: string | null | undefined) =>
+      Boolean(key) && isPathInCenter(centerId, key!) && (await storage().lastModified(bucket, key!)) !== null;
+    const audited = async (action: string, entityId: string) => (await prisma.auditLog.count({ where: { action, entityId } })) >= 1;
+
+    for (const slug of [Y_DOWNTOWN, Y_NASR_CITY]) {
+      const center = await prisma.center.findUnique({ where: { slug }, select: { id: true, logoPath: true } });
+      check(
+        `${slug}: a logo, stored privately under the branch, written through center.logo.update`,
+        center !== null && (await stored(LOGOS_BUCKET, center.id, center.logoPath)) && (await audited("center.logo.update", center.id)),
+      );
+    }
+
+    const teacherPhoto = async (local: string, slug: string) => {
+      const user = await yUser(local);
+      const membership = user
+        ? await prisma.membership.findFirst({ where: { userId: user.id, role: "TEACHER", center: { slug } }, select: { id: true, centerId: true, photoKey: true } })
+        : null;
+      check(
+        `${local} has a photo at ${slug} (teacher.photo.update)`,
+        membership !== null && (await stored(AVATARS_BUCKET, membership.centerId, membership.photoKey)) && (await audited("teacher.photo.update", membership.id)),
+      );
+    };
+    await teacherPhoto("teacher.shared", Y_DOWNTOWN);
+    await teacherPhoto("teacher.shared", Y_NASR_CITY);
+    await teacherPhoto("teacher.downtown", Y_DOWNTOWN);
+    await teacherPhoto("teacher.premium", Y_DOWNTOWN);
+    const hesham = await yUser("teacher.shared");
+    const chosen = hesham
+      ? await prisma.teacherPublicProfile.findUnique({ where: { userId: hesham.id }, select: { photoMembership: { select: { photoKey: true, center: { select: { slug: true } } } } } })
+      : null;
+    check("…teacher.shared's chosen public photo (Y16, Downtown) now has a picture", chosen?.photoMembership?.center.slug === Y_DOWNTOWN && Boolean(chosen.photoMembership.photoKey));
+
+    const covers = await prisma.classGroup.findMany({
+      where: { center: { slug: Y_DOWNTOWN }, coverKey: { not: null } },
+      select: { id: true, centerId: true, coverKey: true, subject: { select: { nameEn: true } }, grade: { select: { nameEn: true } } },
+    });
+    const coverNames = covers.map((row) => `${row.subject?.nameEn ?? "?"} · ${row.grade?.nameEn ?? "?"}`).sort();
+    check(
+      "Downtown: two class covers — Mathematics · Secondary 2 and Physics · Secondary 3 (classGroup.cover.update)",
+      coverNames.join() === ["Mathematics · Secondary 2", "Physics · Secondary 3"].join() &&
+        (await Promise.all(covers.map(async (row) => (await stored(LOGOS_BUCKET, row.centerId, row.coverKey)) && (await audited("classGroup.cover.update", row.id))))).every(Boolean),
+      coverNames.join(", ") || "none",
+    );
+
+    const youssef = await yUser("student.downtown");
+    const photos = await prisma.studentProfile.findMany({
+      where: { center: { slug: Y_DOWNTOWN }, photoUrl: { not: null }, OR: [{ userId: youssef?.id ?? "" }, { firstName: "Yara", lastName: "Kamel" }] },
+      select: { id: true, centerId: true, photoUrl: true },
+    });
+    check(
+      "Downtown: student.downtown and Yara Kamel have photos, private, short-lived links only (student.photo.update)",
+      photos.length === 2 &&
+        (await Promise.all(photos.map(async (row) => (await stored(AVATARS_BUCKET, row.centerId, row.photoUrl)) && (await audited("student.photo.update", row.id))))).every(Boolean),
+      `${photos.length} found`,
+    );
+  }
+
+  // ── 12. The Z-batch, one section per feature (Z18) ──────────────────────
+  // Z18 (D-Z18): every Z prompt in order. A feature whose data lives inside an
+  // earlier section's fixture (the Y11 discounts, the Y13 workbook ledger, the
+  // X1 workspace, the Z2 images) is checked there and named here; the rest is
+  // checked here. Expected values are written out by hand, never read from
+  // prisma/seed.ts or prisma/seed-data/*.
+  console.log("\n12. The Z-batch — one section per feature (hand-written expectations)");
+  const zDowntown = await prisma.center.findUnique({ where: { slug: Y_DOWNTOWN }, select: { id: true } });
+
+  console.log("  Z1 — production builds and error logging");
+  console.log("    INFO  nothing seeded (a build and logging fix)");
+
+  console.log("  Z2 — every stored image in Cloudinary, private");
+  console.log("    INFO  checked in section 11 (only when storage and uploads are on, and never on a local database)");
+
+  // ── Z3 (D-Z03) ────────────────────────────────────────────────────────────
+  console.log("  Z3 — conflicts always warn");
+  {
+    const notWarn = await prisma.centerSettings.count({ where: { ...seedCenterWhere, scheduleConflictPolicy: { not: "WARN" } } });
+    check("Every seeded branch's conflict policy is WARN (the Warn / Block control is gone)", notWarn === 0, `${notWarn} not WARN`);
+  }
+
+  // ── Z4 (D-Z04) ────────────────────────────────────────────────────────────
+  console.log("  Z4 — expected only while enrolled (the late joiner, and the rule over the whole seed world)");
+  {
+    // Hand-written: Downtown's English · Primary 6 has one student who joined
+    // 14 days into the 35-day history (prisma/seed-data/plan.ts is the seed's side).
+    const classRow = await prisma.classGroup.findFirst({
+      where: { center: { slug: Y_DOWNTOWN }, subject: { nameEn: "English" }, grade: { nameEn: "Primary 6" } },
+      select: { id: true },
+    });
+    const enrolments = classRow
+      ? await prisma.enrollment.findMany({ where: { classGroupId: classRow.id, status: "ACTIVE" }, orderBy: { activeSince: "asc" } })
+      : [];
+    const earliest = enrolments[0]?.activeSince.getTime() ?? 0;
+    // Enrolments some later fixture made through a real writer start at seed time (now); the joiner's is weeks back.
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const late = enrolments.filter((row) => row.activeSince.getTime() > earliest && row.activeSince.getTime() < weekAgo);
+    const joiner = late[0];
+    const closed = classRow && joiner
+      ? await prisma.session.findMany({
+          where: { classGroupId: classRow.id, closedAt: { not: null }, status: "COMPLETED" },
+          select: { id: true, date: true, startTime: true, timezone: true },
+        })
+      : [];
+    const startOf = (session: (typeof closed)[number]) => sessionStartsAt(session, session.timezone ?? "Africa/Cairo");
+    const before = joiner ? closed.filter((session) => startOf(session).getTime() < joiner.activeSince.getTime()) : [];
+    const after = joiner ? closed.filter((session) => startOf(session).getTime() >= joiner.activeSince.getTime()) : [];
+    const rowsBefore = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: before.map((s) => s.id) } } })
+      : -1;
+    const rowsAfter = joiner
+      ? await prisma.sessionAttendee.count({ where: { studentProfileId: joiner.studentProfileId, sessionId: { in: after.map((s) => s.id) } } })
+      : -1;
+    const joinedDay = joiner ? Math.round((joiner.activeSince.getTime() - (Date.now() - 35 * 24 * 60 * 60 * 1000)) / (24 * 60 * 60 * 1000)) : -1;
+    check(
+      "Downtown English · Primary 6: exactly one student joined 14 days into the history (activeSince after the class's first closed sessions)",
+      late.length === 1 && before.length > 0 && after.length > 0 && Math.abs(joinedDay - 14) <= 1,
+      JSON.stringify({ late: late.length, before: before.length, after: after.length, joinedDay }),
+    );
+    check(
+      "…no roster row (no Absent, no check-in) on the sessions before they joined; one on every closed session after",
+      rowsBefore === 0 && rowsAfter === after.length,
+      JSON.stringify({ rowsBefore, rowsAfter, after: after.length }),
+    );
+    // The rule itself, everywhere in the seed world: no enrolled student is
+    // marked Absent at a class session that started before their enrolment's
+    // period did (a drop-in is never an enrolled row).
+    const absentBeforeJoining = await count(`SELECT COUNT(*)::int AS n FROM "SessionAttendee" a
+      JOIN "Session" s ON s."id" = a."sessionId"
+      JOIN "Enrollment" e ON e."studentProfileId" = a."studentProfileId" AND e."classGroupId" = s."classGroupId"
+      WHERE ${seedCenter("a")} AND a."attendanceStatus" = 'ABSENT' AND NOT a."isDropIn" AND e."status" = 'ACTIVE'
+        AND e."activeSince" > (((s."date"::date + s."startTime"::time) AT TIME ZONE COALESCE(s."timezone", 'Africa/Cairo')) AT TIME ZONE 'UTC')`);
+    check("No seeded Absent row for a student at a session that started before they enrolled", absentBeforeJoining === 0, `${absentBeforeJoining} rows`);
+  }
+
+  // ── Z5 (D-Z05) ────────────────────────────────────────────────────────────
+  console.log("  Z5 — split by percent; the Discounts page; the receipt");
+  console.log("    INFO  the percent-split payment (\"Exam prep (percent split)\", PERCENT 25, parts 7.50 / 22.50) is checked in section 10, Y11");
+  {
+    // Hand-written: Downtown's six discounted payments (section 10, Y11) total
+    // EGP 125 — the branch bore 62.50 (15 + 10 + 15 + 15 + 7.50), the teacher
+    // 62.50 (20 + 20 + 22.50) — all Mr. Yasser's. The Discounts page reads
+    // them through the same readers.
+    const range = { from: null, to: null };
+    const totals = zDowntown ? await discountTotals(prisma, zDowntown.id, range) : null;
+    check(
+      "Downtown's Discounts page (all time): 6 discounted payments, EGP 125 — branch 62.50, teachers 62.50",
+      totals !== null && totals.count === 6 && totals.total === 12_500 && totals.centerPart === 6_250 && totals.teacherPart === 6_250,
+      JSON.stringify(totals),
+    );
+    const byTeacher = zDowntown ? await discountsByTeacher(prisma, zDowntown.id, range) : [];
+    check(
+      "…By teacher: one teacher bore all six, and the section adds up to the totals",
+      byTeacher.length === 1 && byTeacher[0].count === 6 && byTeacher[0].total === 12_500 && byTeacher[0].teacherPart === 6_250,
+      JSON.stringify(byTeacher),
+    );
+    const byStaff = zDowntown ? await discountsByStaff(prisma, zDowntown.id, range) : [];
+    check(
+      "…By who gave them adds up to the totals",
+      byStaff.reduce((sum, row) => sum + row.total, 0) === 12_500 && byStaff.reduce((sum, row) => sum + row.count, 0) === 6,
+      JSON.stringify(byStaff),
+    );
+  }
+
+  console.log("  Z6 / Z7 — workbooks: stock, who can buy, settle and delete; access codes");
+  console.log("    INFO  checked in section 10, Y13/Y14/Z6/Z7 (the class-only and sold-out workbooks, the codes product and its check-in sale)");
+
+  console.log("  Z8 — workbooks and codes in a premium teacher's workspace");
+  console.log("    INFO  checked in section 9 (Premium Physics: the revision booklet and the codes product, at a 0 cut)");
+
+  // ── Z9 (D-Z09) ────────────────────────────────────────────────────────────
+  console.log("  Z9 — the teacher's Sessions page");
+  {
+    const mona = await yUser("teacher.downtown");
+    const where = { teacherId: mona?.id ?? "", center: { slug: Y_DOWNTOWN } };
+    const [upcoming, past] = await Promise.all([
+      prisma.session.count({ where: { ...where, date: { gte: yToday }, status: { in: ["SCHEDULED", "LIVE"] } } }),
+      prisma.session.count({ where: { ...where, closedAt: { not: null } } }),
+    ]);
+    check("teacher.downtown has upcoming and past (closed) sessions at Downtown — both lists of Sessions show rows", upcoming > 0 && past > 0, JSON.stringify({ upcoming, past }));
+  }
+
+  // ── Z10 (D-Z10) ───────────────────────────────────────────────────────────
+  console.log("  Z10 — the audit trail: filters and retention");
+  {
+    const actions = (await prisma.auditLog.findMany({ where: seedCenterWhere, distinct: ["action"], select: { action: true } })).map((row) => row.action);
+    const unclassified = actions.filter((action) => !isClassifiedAuditAction(action));
+    check(
+      "Every audit action the seed wrote is on the retention list (lib/audit-retention.ts)",
+      actions.length > 0 && unclassified.length === 0,
+      unclassified.join(", "),
+    );
+  }
+
+  // ── Z11 (D-Z11) ───────────────────────────────────────────────────────────
+  console.log("  Z11 — every limit changed from the console");
+  {
+    const overrides = await prisma.platformLimit.findMany({ select: { key: true } });
+    if (overrides.length === 0) console.log("  PASS  No limit is changed: every limit is at its default (the seed sets none)");
+    else {
+      warnings += 1;
+      console.log(`  WARN  ${overrides.length} limit(s) changed from the console (${overrides.map((row) => row.key).join(", ")}) — the seed sets none; Reset them on /admin/limits before the gates`);
+    }
+  }
+
+  // ── Z12 / Z13: moved here from section 10 by Z18 ─────────────────────────
+  // ── Z12 (D-Z12) ───────────────────────────────────────────────────────────
+  console.log("  Z12 — every seeded person has a name in English and in Arabic");
+  {
+    const LATIN = /^[\p{Script=Latin}\p{M}\s'’-]+$/u;
+    const ARABIC = /^[\p{Script=Arabic}\p{M}\s]+$/u;
+    const users = await prisma.user.findMany({
+      where: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } },
+      select: { email: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
+    });
+    const badUsers = users.filter(
+      (row) => !LATIN.test(`${row.firstName} ${row.lastName}`) || !ARABIC.test(`${row.firstNameAr ?? ""} ${row.lastNameAr ?? ""}`) || !row.firstNameAr || !row.lastNameAr,
+    );
+    check(
+      "Every account on the seed domain has an English (Latin) and an Arabic name",
+      users.length > 0 && badUsers.length === 0,
+      `${badUsers.length} of ${users.length} lack one, e.g. ${badUsers[0]?.email ?? ""}`,
+    );
+    const seedCenters = { center: { kind: "BRANCH" as const, slug: { in: centers.map((center) => center.slug) } } };
+    const localsMissing =
+      (await prisma.studentProfile.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } })) +
+      (await prisma.membership.count({ where: { ...seedCenters, firstName: { not: null }, OR: [{ firstNameAr: null }, { lastNameAr: null }] } }));
+    check("Every branch record (student and staff) carries both names", localsMissing === 0, `${localsMissing} records lack the Arabic name`);
+    const parentsMissing = await prisma.studentProfile.count({
+      where: { ...seedCenters, parentFirstName: { not: null }, OR: [{ parentFirstNameAr: null }, { parentLastNameAr: null }] },
+    });
+    check("Every seeded parent contact name is in both languages", parentsMissing === 0, `${parentsMissing} lack the Arabic parent name`);
+    const workspaceMissing = await prisma.studentProfile.count({
+      where: {
+        center: { kind: "PERSONAL", organization: { owner: { email: { endsWith: `@${SEED_EMAIL_DOMAIN}` } } } },
+        user: { email: null },
+        OR: [{ firstNameAr: null }, { lastNameAr: null }],
+      },
+    });
+    check("Every workspace student the seed typed has both names", workspaceMissing === 0, `${workspaceMissing} lack the Arabic name`);
+  }
+
+  // ── Z13 (D-Z13) ───────────────────────────────────────────────────────────
+  console.log("  Z13 — a student and a teacher a branch registered, for a sign-up to be linked to by phone");
+  {
+    // Hand-written (Z18): docs/dev-accounts.md prints the same two phones.
+    const student = { branch: "Downtown", first: "Salma", last: "Fathy", phone: "01000001301" };
+    const teacher = { branch: "Nasr City", first: "Sherif", last: "Hamdy", phone: "01000001302" };
+    const studentCenter = centers.find((row) => row.slug === Y_DOWNTOWN);
+    const teacherCenter = centers.find((row) => row.slug === Y_NASR_CITY);
+    const profile = studentCenter
+      ? await prisma.studentProfile.findFirst({
+          where: { centerId: studentCenter.id, phone: normalizePhone(student.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+        })
+      : null;
+    check(
+      `${student.branch}: ${student.first} ${student.last} is a branch student with phone ${student.phone} and a class`,
+      profile !== null && profile.firstName === student.first && profile._count.enrollments >= 1,
+    );
+    // Before anyone signs up: no login and no email (a tester's sign-up links it — then both are set).
+    check(
+      `${student.first} ${student.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      profile !== null && (profile.user.authId === null ? profile.user.email === null : profile.user.phone === normalizePhone(student.phone)),
+    );
+    const membership = teacherCenter
+      ? await prisma.membership.findFirst({
+          where: { centerId: teacherCenter.id, role: "TEACHER", phone: normalizePhone(teacher.phone) ?? "" },
+          select: { firstName: true, user: { select: { authId: true, email: true, phone: true } } },
+        })
+      : null;
+    check(
+      `${teacher.branch}: ${teacher.first} ${teacher.last} is a branch teacher with phone ${teacher.phone}`,
+      membership !== null && membership.firstName === teacher.first,
+    );
+    check(
+      `${teacher.first} ${teacher.last}: unlinked (no login, no email), or linked by a sign-up with that phone`,
+      membership !== null && (membership.user.authId === null ? membership.user.email === null : membership.user.phone === normalizePhone(teacher.phone)),
+    );
+    check(
+      "No account claim waits anywhere (Z13: claims are gone)",
+      (await prisma.accountClaim.count({ where: { status: "PENDING" } })) === 0,
+    );
+  }
+
+  for (const id of ["Z14 — What is KayEdu? (a static page)", "Z15 — pages that did not fit", "Z16 — motion, the UX laws and phones", "Z17 — the page sweep"]) {
+    console.log(`  ${id}`);
+    console.log("    INFO  nothing seeded (no data)");
+  }
+
   console.log(
     failures === 0
       ? `\nAll seed checks passed.${warnings > 0 ? ` (${warnings} warning(s))` : ""}`
@@ -1917,6 +2417,46 @@ async function verifyWWorld(input: {
       earnings !== null && earnings.teacherShare === gross && earnings.refunds === refunds && earnings.net === gross - refunds,
       earnings ? `Earnings read ${earnings.teacherShare} − ${earnings.refunds} = ${earnings.net}` : "no source",
     );
+    // Z8 (D-Z08): the teacher's own workbook and codes product. Hand-written
+    // (Z18) — the seed's side is prisma/seed-data/plan.ts Z8_WORKSPACE_PRODUCTS.
+    {
+      const plan = {
+        workbook: { title: "Physics S3 revision booklet", copies: 20 },
+        codes: { title: "Physics online sessions (access codes)", codes: { length: 5 } },
+      };
+      const products = await prisma.workbook.findMany({ where: { centerId: ws.id, deletedAt: null } });
+      const book = products.find((row) => row.title === plan.workbook.title);
+      const codesProduct = products.find((row) => row.title === plan.codes.title);
+      check(
+        "Z8: Premium Physics keeps its own workbook and codes product, the owner as teacher, PERCENTAGE 0",
+        products.length === 2 && book !== undefined && codesProduct !== undefined && book.kind === "WORKBOOK" && codesProduct.kind === "CODE" &&
+          products.every((row) => row.teacherId === premium.id && row.centerShareType === "PERCENTAGE" && row.centerShareValue === 0),
+        products.map((row) => row.title).join(", "),
+      );
+      if (book && codesProduct) {
+        const figures = await workbookFigures(prisma, ws.id, [book.id, codesProduct.id]);
+        const bookSales = await prisma.workbookSale.findMany({ where: { centerId: ws.id, workbookId: book.id, voided: false } });
+        const atCheckIn = bookSales.filter((sale) => sale.sessionAttendeeId !== null);
+        check(
+          `Z8: the workbook — ${plan.workbook.copies} received, 2 sold (one at a check-in with that roster row's payment), ${plan.workbook.copies - 2} on hand`,
+          figures.get(book.id)?.received === plan.workbook.copies && bookSales.length === 2 && figures.get(book.id)?.onHand === plan.workbook.copies - 2 &&
+            atCheckIn.length === 1 &&
+            (await prisma.payment.count({ where: { sessionAttendeeId: atCheckIn[0]?.sessionAttendeeId ?? "", voided: false } })) === 1,
+        );
+        const codesInStock = await prisma.workbookCode.count({ where: { workbookId: codesProduct.id, saleId: null, outMovementId: null } });
+        check(
+          `Z8: the codes product — ${plan.codes.codes.length} codes, 1 sold, ${plan.codes.codes.length - 1} in stock (= the ledger's on hand)`,
+          (await prisma.workbookCode.count({ where: { workbookId: codesProduct.id } })) === plan.codes.codes.length &&
+            codesInStock === plan.codes.codes.length - 1 && figures.get(codesProduct.id)?.onHand === codesInStock,
+        );
+        const allSales = await prisma.workbookSale.findMany({ where: { centerId: ws.id } });
+        check(
+          "Z8: every workspace sale keeps 100% — centre share 0, in Cash; no teacher payment in the workspace",
+          allSales.length === 3 && allSales.every((sale) => sale.centerShareSnapshot === 0 && sale.teacherShareSnapshot === sale.amount && sale.paymentMethodId === methods[0]?.id) &&
+            (await prisma.workbookTeacherPayment.count({ where: { centerId: ws.id } })) === 0,
+        );
+      }
+    }
     const live = await prisma.session.findFirst({ where: { centerId: ws.id, date: to, isManual: true }, include: { _count: { select: { attendees: true } } } });
     console.log(live ? `  INFO  today's live workspace session ${live.startTime}–${live.endTime}: ${live._count.attendees} checked in, ${live.closedAt ? "ended" : "open"}` : "  INFO  no live workspace session today (the seed skips it before 00:40 Cairo)");
 

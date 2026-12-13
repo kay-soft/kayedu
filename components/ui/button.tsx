@@ -8,8 +8,10 @@ const buttonVariants = cva(
   // (docs/04-design-system.md §5 "Button & link button"): hover and active on
   // each variant below, the one keyboard-only focus ring (§4 — a 2px `--ring`
   // outline 2px off the edge, DES), and a disabled treatment that also kills
-  // pointer events so a pending submit cannot be double-fired.
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-ui outline-2 outline-offset-2 outline-transparent select-none focus-visible:outline-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  // pointer events so a pending submit cannot be double-fired. Z16 (docs/04
+  // §17.2): `pressable` squeezes it to 0.96 while pressed and springs it back
+  // (not on a popup trigger; nothing under reduced motion).
+  "group/button pressable inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-ui outline-2 outline-offset-2 outline-transparent select-none focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -35,12 +37,12 @@ const buttonVariants = cva(
         // been 32px, and most call sites leaned on it. `sm` (36px) is for a
         // secondary verb in a dense desktop row only.
         default: "h-11 gap-2 px-4 md:dense:h-10",
-        // 36px, with a 40px hit area (an invisible 2px pad above and below) for a
-        // row action in a dense table (docs/04 §15).
-        sm: "relative h-9 gap-1.5 px-3 after:absolute after:inset-x-0 after:-inset-y-0.5",
+        // 36px, with an invisible pad: a 44px hit area below md (Fitts — Z16,
+        // docs/04 §17.5), 40px from md, for a row action in a dense table (§15).
+        sm: "relative h-9 gap-1.5 px-3 after:absolute after:inset-x-0 after:-inset-y-1 md:after:-inset-y-0.5",
         lg: "h-12 gap-2 px-5 text-base",
         icon: "size-11 md:dense:size-10",
-        "icon-sm": "relative size-9 after:absolute after:-inset-0.5",
+        "icon-sm": "relative size-9 after:absolute after:-inset-1 md:after:-inset-0.5",
       },
     },
     defaultVariants: {

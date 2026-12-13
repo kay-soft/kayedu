@@ -6,6 +6,7 @@ import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { teacherRatingAverages } from "./ratings.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
+import { displayName, localPersonName } from "../person-name.ts";
 
 /**
  * Y9 (D-Y09) — **who may send a branch a class or session request**, the
@@ -203,7 +204,12 @@ export type TeacherRequestBlockRow = {
 };
 
 /** This branch's blocks, newest first, with the account's own name and email. */
-export async function listTeacherRequestBlocks(db: Db, centerId: string): Promise<TeacherRequestBlockRow[]> {
+export async function listTeacherRequestBlocks(
+  db: Db,
+  centerId: string,
+  /** Z12: the reader's page language. */
+  locale: string,
+): Promise<TeacherRequestBlockRow[]> {
   const rows = await db.teacherRequestBlock.findMany({
     where: scopedWhere(centerId),
     orderBy: { createdAt: "desc" },
@@ -212,7 +218,7 @@ export async function listTeacherRequestBlocks(db: Db, centerId: string): Promis
   if (rows.length === 0) return [];
   const users = await db.user.findMany({
     where: { id: { in: rows.map((row) => row.userId) } },
-    select: { id: true, firstName: true, lastName: true, email: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true },
   });
   const byId = new Map(users.map((user) => [user.id, user]));
   return rows.map((row) => {
@@ -220,7 +226,7 @@ export async function listTeacherRequestBlocks(db: Db, centerId: string): Promis
     return {
       id: row.id,
       userId: row.userId,
-      name: user ? `${user.firstName} ${user.lastName}`.trim() : "",
+      name: user ? displayName(user, locale) : "",
       email: user?.email ?? null,
       createdAt: row.createdAt,
     };
@@ -233,6 +239,9 @@ export type RequesterProfile = {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name ("" when none). */
+  firstNameAr: string;
+  lastNameAr: string;
   /** A member's local email here; else the account's own. */
   email: string | null;
   /** A member's local phone here; a non-member's is the one their request gave. */
@@ -261,11 +270,11 @@ export async function requesterProfiles(
   const [users, memberships, classCounts, ratings] = await Promise.all([
     db.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, firstName: true, lastName: true, email: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true },
     }),
     db.membership.findMany({
       where: scopedWhere(centerId, { userId: { in: ids }, role: TEACHER }),
-      select: { userId: true, active: true, isTrustedTeacher: true, firstName: true, lastName: true, email: true, phone: true },
+      select: { userId: true, active: true, isTrustedTeacher: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, phone: true },
     }),
     db.classGroup.groupBy({
       by: ["teacherId"],
@@ -282,8 +291,8 @@ export async function requesterProfiles(
     const member = Boolean(membership?.active);
     profiles.set(user.id, {
       userId: user.id,
-      firstName: membership?.firstName ?? user.firstName,
-      lastName: membership?.lastName ?? user.lastName,
+      // Z12: the branch's name pair over the account's, as a pair.
+      ...localPersonName(membership, user),
       email: membership?.email ?? user.email,
       phone: member ? (membership?.phone ?? null) : null,
       member,

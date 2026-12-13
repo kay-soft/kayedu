@@ -10,6 +10,7 @@ import { ClassFilters } from "@/app/[locale]/(center)/classes/class-filters";
 import { HolidaysDialog } from "@/app/[locale]/(center)/classes/holidays-dialog";
 import { ListHeader } from "@/components/shared/list-header";
 import { Pagination } from "@/components/center/pagination";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -30,13 +31,13 @@ import { prisma } from "@/lib/db/client";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { formatDayRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { dateKey } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 
 /**
  * Classes (spec §4.1 item 3) — a filterable dashboard first, exactly like
@@ -102,7 +103,7 @@ export default async function ClassesPage({
   const teacherByUserId = new Map(
     teachers.map((teacher) => [
       teacher.userId,
-      fullName(localName(teacher, teacher.user)),
+      localDisplayName(teacher, teacher.user, locale),
     ]),
   );
 
@@ -126,7 +127,8 @@ export default async function ClassesPage({
 
   const teacherOptions = teachers.map((teacher) => ({
     value: teacher.userId,
-    label: fullName(localName(teacher, teacher.user)),
+    label: localDisplayName(teacher, teacher.user, locale),
+    altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
   }));
@@ -172,6 +174,8 @@ export default async function ClassesPage({
             }))}
             todayIso={dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date()))}
           />
+          {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
+          <BottomActionBar>
           <AddClassDialog
             teachers={teacherOptions}
             catalog={pickerCatalog}
@@ -191,6 +195,7 @@ export default async function ClassesPage({
               lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
             }}
           />
+          </BottomActionBar>
           </div>
         }
       />
@@ -209,6 +214,7 @@ export default async function ClassesPage({
             subjects={filterCatalog.subjects}
             grades={filterCatalog.grades}
             allLabel={t("filters.all")}
+            resetHref={ROUTES.centerClasses}
           />
 
           <ResultsRegion className="flex flex-col gap-4">

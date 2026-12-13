@@ -18,6 +18,7 @@ import {
   adjustUnpaidSettlementsForReversal,
   type AdjustedSettlement,
 } from "./settlements.ts";
+import { localPersonName, type PersonNameValues } from "../person-name.ts";
 
 /**
  * The financial ledger's write path (M5, docs/01-data-model.md §3 — read that
@@ -82,13 +83,28 @@ export type SessionDiscountRow = {
   discountValue: number | null;
   discountBearer: "BRANCH" | "TEACHER" | "SPLIT" | null;
   discountBranchPart: number | null;
+  /** Z5 (D-Z05 item 1) — a SPLIT as entered; null on a SPLIT set before Z5 (reads as AMOUNT). */
+  discountSplitKind: "PERCENT" | "AMOUNT" | null;
+  discountSplitValue: number | null;
   discountReason: string | null;
   discountSetAt: Date | null;
 };
 
-/** The session's discount as a `DiscountInput`, or null when none is set. */
+/**
+ * The session's discount as a `DiscountInput`, or null when none is set. A
+ * SPLIT entered as a percent (Z5) carries `branchPercent`; one entered as an
+ * amount — or set before Z5, with no split kind — carries its stored part.
+ */
 export function sessionDiscountInput(row: SessionDiscountRow): DiscountInput | null {
   if (!row.discountKind || row.discountValue === null || !row.discountBearer) return null;
+  if (row.discountBearer === "SPLIT" && row.discountSplitKind === "PERCENT") {
+    return {
+      kind: row.discountKind,
+      value: row.discountValue,
+      bearer: row.discountBearer,
+      branchPercent: row.discountSplitValue,
+    };
+  }
   return {
     kind: row.discountKind,
     value: row.discountValue,
@@ -240,7 +256,8 @@ export async function recordPayment(
     discount = { input: choice.input, reason: choice.reason.trim(), source: "STUDENT" };
   } else if (choice.mode === "session") {
     const rows = await tx.$queryRaw<SessionDiscountRow[]>`
-      SELECT "discountKind", "discountValue", "discountBearer", "discountBranchPart", "discountReason", "discountSetAt"
+      SELECT "discountKind", "discountValue", "discountBearer", "discountBranchPart",
+             "discountSplitKind", "discountSplitValue", "discountReason", "discountSetAt"
       FROM "Session" WHERE "id" = ${session.id} AND "centerId" = ${centerId}`;
     const row = rows[0];
     if (!row) return { ok: false, error: "notFound" };
@@ -264,6 +281,7 @@ export async function recordPayment(
        "centerShareSnapshot", "teacherShareSnapshot",
        "discountSnapshot", "discountCenterPartSnapshot", "discountTeacherPartSnapshot",
        "discountKind", "discountValue", "discountSource", "discountReason",
+       "discountSplitKind", "discountSplitValue",
        "recordedBy", "recordedAt", "createdAt", "updatedAt")
     VALUES
       (gen_random_uuid()::text, ${centerId}, ${session.id}, ${session.teacherId}, ${attendeeId},
@@ -272,6 +290,7 @@ export async function recordPayment(
        ${split.discount}, ${split.centerPart}, ${split.teacherPart},
        ${discount ? discount.input.kind : null}::"DiscountKind", ${discount ? discount.input.value : null}::int,
        ${discount ? discount.source : null}::"DiscountSource", ${discount ? discount.reason : null},
+       ${split.splitKind}::"DiscountSplitKind", ${split.splitValue}::int,
        ${recordedBy}, now(), now(), now())
     ON CONFLICT ("sessionAttendeeId") WHERE "voided" = false AND "refunded" = false DO NOTHING
     RETURNING *`;
@@ -494,6 +513,9 @@ export async function writePaymentRecordAudit(
         discountKind: payment.discountKind,
         discountValue: payment.discountValue,
         discountSource: payment.discountSource,
+        // Z5 (D-Z05 item 4) — a SPLIT as entered (null for Branch / Teacher).
+        discountSplitKind: payment.discountSplitKind,
+        discountSplitValue: payment.discountSplitValue,
       },
     });
   }
@@ -644,7 +666,8 @@ export async function sessionReceiptTotals(
   };
 }
 
-type PersonName = { firstName: string; lastName: string };
+// Z12 (D-Z12): a name pair (English + Arabic), shown through `displayName`.
+type PersonName = PersonNameValues;
 
 export type ReceiptVoidLine = {
   paymentId: string;
@@ -678,6 +701,9 @@ export type ReceiptDiscountLine = {
   discount: number;
   centerPart: number;
   teacherPart: number;
+  /** Z5 — a SPLIT as entered (null for Branch / Teacher, and a split before Z5). */
+  splitKind: "PERCENT" | "AMOUNT" | null;
+  splitValue: number | null;
   /** What was collected: price − discount. */
   amount: number;
   /** Given back since (the discount stays on the line; the refund is listed under Refunds). */
@@ -706,7 +732,9 @@ export async function sessionReceiptLines(
   const studentSelect = {
     firstName: true,
     lastName: true,
-    user: { select: { firstName: true, lastName: true } },
+    firstNameAr: true,
+    lastNameAr: true,
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
   } as const;
   const [voided, refunds, unpaid, discounted] = await Promise.all([
     db.payment.findMany({
@@ -754,6 +782,8 @@ export async function sessionReceiptLines(
         discountSnapshot: true,
         discountCenterPartSnapshot: true,
         discountTeacherPartSnapshot: true,
+        discountSplitKind: true,
+        discountSplitValue: true,
         amount: true,
         refunded: true,
         studentProfile: { select: studentSelect },
@@ -768,10 +798,9 @@ export async function sessionReceiptLines(
     ]),
   ];
   const names = await actorNames(db, centerId, actorIds);
-  const student = (profile: { firstName: string | null; lastName: string | null; user: PersonName } | null): PersonName => ({
-    firstName: profile?.firstName ?? profile?.user.firstName ?? "",
-    lastName: profile?.lastName ?? profile?.user.lastName ?? "",
-  });
+  const student = (
+    profile: (Parameters<typeof localPersonName>[0] & { user: Parameters<typeof localPersonName>[1] }) | null,
+  ): PersonName => localPersonName(profile, profile?.user);
 
   return {
     voids: voided.map((row) => ({
@@ -802,6 +831,8 @@ export async function sessionReceiptLines(
       discount: row.discountSnapshot,
       centerPart: row.discountCenterPartSnapshot,
       teacherPart: row.discountTeacherPartSnapshot,
+      splitKind: row.discountSplitKind,
+      splitValue: row.discountSplitValue,
       amount: row.amount,
       refunded: row.refunded,
     })),
@@ -818,11 +849,11 @@ export async function actorNames(
   const [users, memberships] = await Promise.all([
     db.user.findMany({
       where: { id: { in: userIds } },
-      select: { id: true, firstName: true, lastName: true },
+      select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
     db.membership.findMany({
       where: { centerId, userId: { in: userIds } },
-      select: { userId: true, firstName: true, lastName: true },
+      select: { userId: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
     }),
   ]);
   const local = new Map(memberships.map((m) => [m.userId, m]));
@@ -831,10 +862,7 @@ export async function actorNames(
       const membership = local.get(user.id);
       return [
         user.id,
-        {
-          firstName: membership?.firstName ?? user.firstName,
-          lastName: membership?.lastName ?? user.lastName,
-        },
+        localPersonName(membership, user),
       ];
     }),
   );

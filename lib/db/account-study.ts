@@ -66,6 +66,9 @@ export async function setAccountGrade(
 export type DeclaredParent = {
   firstName: string | null;
   lastName: string | null;
+  /** Z12 (D-Z12): the parent's name in Arabic, as the student declared it. */
+  firstNameAr: string | null;
+  lastNameAr: string | null;
   /** Already normalized by `lib/phone.ts` when the invitation was issued. */
   phone: string;
 };
@@ -86,12 +89,14 @@ export async function latestDeclaredParent(db: Db, studentUserId: string): Promi
       declaredParentPhone: { not: null },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { declaredParentFirstName: true, declaredParentLastName: true, declaredParentPhone: true },
+    select: { declaredParentFirstName: true, declaredParentLastName: true, declaredParentFirstNameAr: true, declaredParentLastNameAr: true, declaredParentPhone: true },
   });
   if (!row?.declaredParentPhone) return null;
   return {
     firstName: row.declaredParentFirstName,
     lastName: row.declaredParentLastName,
+    firstNameAr: row.declaredParentFirstNameAr,
+    lastNameAr: row.declaredParentLastNameAr,
     phone: row.declaredParentPhone,
   };
 }
@@ -112,6 +117,8 @@ export async function seedFromAccount(
   gradeId: string | null;
   parentFirstName: string | null;
   parentLastName: string | null;
+  parentFirstNameAr: string | null;
+  parentLastNameAr: string | null;
   parentPhone: string | null;
   profileCompletedAt: Date | null;
 }> {
@@ -124,6 +131,8 @@ export async function seedFromAccount(
     gradeId,
     parentFirstName: parent?.firstName ?? null,
     parentLastName: parent?.lastName ?? null,
+    parentFirstNameAr: parent?.firstNameAr ?? null,
+    parentLastNameAr: parent?.lastNameAr ?? null,
     parentPhone: parent?.phone ?? null,
     profileCompletedAt: gradeId && parent?.phone ? new Date() : null,
   };

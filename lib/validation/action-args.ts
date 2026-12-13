@@ -28,6 +28,12 @@ export const paramsSearchArgs = z.tuple([z.string().max(500), searchQuery]);
 export const phoneLookupArgs = z.tuple([z.string().max(40)]);
 /** `(phone, branchId?)` — F1: the Add teacher lookup, at the branch the form targets. */
 export const branchPhoneLookupArgs = z.tuple([z.string().max(40), recordId.optional()]);
+/** `(workbookId, studentProfileId)` — Z6: the Sell dialog's "is this one of the class's students?". */
+export const workbookBuyerArgs = z.tuple([recordId, recordId]);
+/** `(workspaceId, workbookId, studentProfileId)` — Z8: the same question in a PERSONAL workspace. */
+export const workspaceWorkbookBuyerArgs = z.tuple([recordId, recordId, recordId]);
+/** `(workspaceId, query)` — Z8: the workspace Sell dialog's buyer search. */
+export const workspaceSearchArgs = z.tuple([recordId, searchQuery]);
 /** `(sessionId, typedOrScanned, locale)` — reception session mode. */
 export const receptionInputArgs = z.tuple([recordId, z.string().max(200), locale]);
 /** `(sessionId, studentProfileId, locale)` — reception session mode. */

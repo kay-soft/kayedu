@@ -609,19 +609,29 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
       create: (data: Omit<Prisma.EnrollmentUncheckedCreateInput, "centerId">) =>
         prisma.enrollment.create({ data: scopedData(centerId, data) }),
 
-      reactivate: (id: string) =>
-        prisma.enrollment.updateMany({
+      reactivate: (id: string) => {
+        const now = new Date();
+        return prisma.enrollment.updateMany({
           where: scopedWhere(centerId, { id }),
-          data: { status: ACTIVE_ENROLLMENT, enrolledAt: new Date(), leftByStudentAt: null },
-        }),
+          data: { status: ACTIVE_ENROLLMENT, enrolledAt: now, activeSince: now, leftByStudentAt: null },
+        });
+      },
 
       // `leftByStudentAt` (U8) describes a student-ended REMOVED row only, so
       // any other status clears it; a staff removal of a live row leaves it null.
+      // Z4 (D-Z04): ending (REMOVED, BLOCKED) expects them at nothing from now
+      // on; becoming ACTIVE again (an unblock) starts a new period — only for a
+      // row that was not already ACTIVE, so a live period is never moved.
       setStatus: (id: string, status: Prisma.EnrollmentUncheckedUpdateManyInput["status"]) =>
-        prisma.enrollment.updateMany({
-          where: scopedWhere(centerId, { id }),
-          data: status === "REMOVED" ? { status } : { status, leftByStudentAt: null },
-        }),
+        status === ACTIVE_ENROLLMENT
+          ? prisma.enrollment.updateMany({
+              where: scopedWhere(centerId, { id, status: { not: ACTIVE_ENROLLMENT } }),
+              data: { status: ACTIVE_ENROLLMENT, activeSince: new Date(), leftByStudentAt: null },
+            })
+          : prisma.enrollment.updateMany({
+              where: scopedWhere(centerId, { id }),
+              data: status === "REMOVED" ? { status } : { status, leftByStudentAt: null },
+            }),
     },
 
     attendees: {
@@ -892,23 +902,27 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
      * window (rule 9): stock movements by `recordedAt`, sales by `soldAt`.
      * Teacher payments are payout records and share the settlement
      * carve-out (docs/01 §7), so they are never windowed.
+     *
+     * Z6 (D-Z06 item 6): a soft-deleted workbook leaves every list, picker
+     * and page here (`deletedAt: null`); its sales, movements and payments
+     * are still read by their own helpers and by analytics.
      */
     workbooks: {
       list: (where?: Prisma.WorkbookWhereInput) =>
         prisma.workbook.findMany({
-          where: scopedWhere(centerId, where),
+          where: scopedWhere(centerId, { ...where, deletedAt: null }),
           orderBy: [{ active: "desc" }, { title: "asc" }, { id: "asc" }],
           include: { classGroup: sessionLabelSelect(centerId).classGroup },
         }),
 
       findById: (id: string) =>
         prisma.workbook.findFirst({
-          where: scopedWhere(centerId, { id }),
+          where: scopedWhere(centerId, { id, deletedAt: null }),
           include: { classGroup: sessionLabelSelect(centerId).classGroup },
         }),
 
       count: (where?: Prisma.WorkbookWhereInput) =>
-        prisma.workbook.count({ where: scopedWhere(centerId, where) }),
+        prisma.workbook.count({ where: scopedWhere(centerId, { ...where, deletedAt: null }) }),
     },
 
     workbookStockMovements: {
@@ -934,7 +948,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           take,
           include: {
             studentProfile: {
-              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+              select: { id: true, studentCode: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
             },
           },
         }),
@@ -947,9 +961,9 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             ...(visibilityFloor ? { soldAt: { gte: visibilityFloor } } : {}),
           }),
           include: {
-            workbook: { select: { id: true, title: true, teacherId: true } },
+            workbook: { select: { id: true, title: true, teacherId: true, kind: true } },
             studentProfile: {
-              select: { id: true, studentCode: true, firstName: true, lastName: true, user: { select: { firstName: true, lastName: true } } },
+              select: { id: true, studentCode: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
             },
           },
         }),
@@ -1171,6 +1185,24 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           select: { ...sessionListSelect(centerId), ...SESSION_MOVE_LINKS_SELECT },
           take: 1000,
         }),
+
+      /**
+       * Z9 (D-Z09 item 1): the same rows newest first, at most `take` (capped
+       * at 1000) — the teacher's Past tab, which merges each branch's first
+       * `page × size` rows in memory and pages the union. Moved-away sessions
+       * are left out, as in `search`.
+       */
+      searchLatest: (args: { where?: Prisma.SessionWhereInput; take: number }) =>
+        prisma.session.findMany({
+          where: scopedWhere(centerId, sessionInWindow({ ...args.where, ...NOT_MOVED_SESSION })),
+          orderBy: [{ date: "desc" }, { startTime: "desc" }],
+          select: { ...sessionListSelect(centerId), ...SESSION_MOVE_LINKS_SELECT },
+          take: Math.min(Math.max(args.take, 1), 1000),
+        }),
+
+      /** Z9: how many rows `search`/`searchLatest` would see (moved-away sessions left out). */
+      countListed: (where?: Prisma.SessionWhereInput) =>
+        prisma.session.count({ where: scopedWhere(centerId, sessionInWindow({ ...where, ...NOT_MOVED_SESSION })) }),
 
       findById: (id: string) =>
         prisma.session.findFirst({ where: scopedWhere(centerId, sessionInWindow({ id })) }),
@@ -1446,7 +1478,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             // SEC-72: the requester's name only — never a whole `User` row
             // (authId, isPlatformAdmin, contacts) in a server component.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             classGroup: {
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
@@ -1472,7 +1504,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           include: {
             // SEC-72: the requester's name only — never a whole `User` row
             // (authId, isPlatformAdmin, contacts) in a server component.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             classGroup: {
               include: {
                 subject: { include: { selections: { where: { centerId } } } },
@@ -1522,7 +1554,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
             id: true,
             requestedAt: true,
             // SEC-72: the requester's name only — never a whole `User` row.
-            student: { select: { id: true, firstName: true, lastName: true } },
+            student: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
             session: {
               select: {
                 id: true,

@@ -1,5 +1,6 @@
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
-import type { StorageProvider } from "@/lib/storage/provider";
+// Relative imports (Z2): the seed and `media:to-cloudinary` use this adapter outside Next.
+import { createSupabaseAdminClient } from "../supabase/admin.ts";
+import type { StorageProvider } from "./provider.ts";
 
 /**
  * The Supabase Storage adapter (SYS) — the only module that calls the

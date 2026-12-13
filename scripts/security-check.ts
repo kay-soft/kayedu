@@ -52,11 +52,7 @@ import {
   type Permission,
 } from "../lib/auth/permissions.ts";
 import { resolveCenterRelations, roleForExperience } from "../lib/auth/relations.ts";
-import {
-  approveAccountClaim,
-  pendingClaimsForCenter,
-  rejectAccountClaim,
-} from "../lib/db/account-claims.ts";
+import { linkAccountByHand, parseAccountLookup, unlinkAccount } from "../lib/db/account-link.ts";
 import {
   countOtherCenterRelations,
   createPerson,
@@ -73,7 +69,9 @@ import {
 } from "../lib/db/parents.ts";
 import { loadPermissionGrants } from "../lib/db/permissions.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
-import { reserveOrEnroll, SELF_SERVICE_CAPS } from "../lib/db/reservations.ts";
+import { reserveOrEnroll } from "../lib/db/reservations.ts";
+import { LIMIT_KEYS, LIMITS, limitValue, resolveLimits } from "../lib/limits.ts";
+import { PLATFORM_LIMIT_AUDIT_ACTION, setPlatformLimit } from "../lib/db/platform-limits.ts";
 import { addTeacherMembership } from "../lib/db/teacher-membership.ts";
 import { acceptInvitationFor, issueStaffInvitation } from "../lib/db/staff-membership.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
@@ -86,6 +84,8 @@ import { productionTargetReason } from "../prisma/seed-data/production-refs.ts";
 import { auditRls, rlsProblems } from "./lib/rls-audit.ts";
 import { loadAuditFeed, loadUnpaidCheckIns } from "../lib/db/audit-feed.ts";
 import { AuditPayloadError, FORBIDDEN_AUDIT_KEYS, forbiddenAuditKey, writeAuditRow } from "../lib/db/audit-row.ts";
+import { auditPruneDue, pruneAuditLog } from "../lib/db/audit-prune.ts";
+import { auditRetentionTier } from "../lib/audit-retention.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { changeAttendanceStatus, createAttendance, recheckInAttendee, SessionClosedError } from "../lib/db/attendance.ts";
@@ -303,66 +303,112 @@ async function main() {
 
   // ── AuthN & accounts ────────────────────────────────────────────────────
 
-  await assertSec("SEC-01", "a sign-up never takes over a staff-created person (auto-confirm simulated ON)", async () => {
-    const victimEmail = EMAIL("victim");
-    const victim = await createPerson(
-      { firstName: "Victim", lastName: "Child", email: victimEmail, phone: null, altPhone: null, locale: "ar" },
-      prisma,
-    );
-    await makeStudent(orgCenter.id, victim, { email: victimEmail });
-    const attackerAuthId = randomUUID();
-    // Auto-confirm ON: Supabase stamps email_confirmed_at on every sign-up.
-    const autoConfirmed = {
-      id: attackerAuthId,
-      email: victimEmail.toUpperCase(),
-      email_confirmed_at: new Date().toISOString(),
-      user_metadata: { first_name: "Attacker", last_name: "X" },
-    };
+  // Z13 (D-Z13, the founder's decision — OLD -> NEW): SEC-01 used to assert
+  // "a sign-up never claims a staff-created person by itself" (a PENDING claim
+  // staff approved). It now asserts the automatic link and its limits: phone
+  // first, then email; ambiguous → nobody; never a relink of a person with a
+  // login; never by parentPhone or a staff membership. The confirmation and
+  // production-guard steps are unchanged.
+  await assertSec("SEC-01", "a sign-up links an unlinked staff-created person by phone, then email — never a relink (auto-confirm simulated ON)", async () => {
     const devEnv = { REQUIRE_EMAIL_CONFIRMATION: "false" };
-    const first = await resolveAppIdentity(prisma, autoConfirmed, devEnv);
+    const confirmedNow = () => new Date().toISOString();
+    /** A first sign-in of a fresh login; its link-lookup budget key is cleaned up. */
+    const signUp = (identity: { id: string; email: string; user_metadata?: Record<string, unknown> }) => {
+      rateLimitKeys.add(`identityLookupPerUser:signup-link:${identity.id}`);
+      return resolveAppIdentity(prisma, { ...identity, email_confirmed_at: confirmedNow() }, devEnv);
+    };
+    const person = async (tag: string, contact: { email?: string | null; phone?: string | null }) => {
+      const user = await createPerson(
+        { firstName: "Staff", lastName: tag, email: contact.email ?? null, phone: contact.phone ?? null, altPhone: null, locale: "ar" },
+        prisma,
+      );
+      createdUserIds.add(user.id);
+      return user;
+    };
+
+    // 1. Email: a person a branch created with this email (no phone) is linked at once.
+    const victimEmail = EMAIL("victim");
+    const victim = await person("Email", { email: victimEmail });
+    await makeStudent(orgCenter.id, victim, { email: victimEmail });
+    const authByEmail = { id: randomUUID(), email: victimEmail.toUpperCase(), user_metadata: { first_name: "Self", last_name: "X" } };
+    const byEmail = await signUp(authByEmail);
     const victimAfter = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
-    const attackerUser = await prisma.user.findUnique({ where: { authId: attackerAuthId } });
+    const emailAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: victim.id, centerId: orgCenter.id } });
+    const personNotice = await prisma.notification.count({ where: { userId: victim.id, kind: "ACCOUNT_LINKED", centerId: orgCenter.id } });
+    const branchNotice = await prisma.notification.findFirst({ where: { userId: manager.id, kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
+
+    // 2. Never a relink: another login with the same email, or the same phone.
+    const again = await signUp({ id: randomUUID(), email: victimEmail });
+
+    // 3. Phone first: P holds the phone (a teacher here); Q holds the sign-up's email.
+    const phoneP = await freePhone();
+    const p = await person("PhoneP", { phone: phoneP });
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: p.id, role: "TEACHER" as const, phone: phoneP }) });
+    const q = await person("EmailQ", { email: EMAIL("emailq") });
+    await makeStudent(orgCenter.id, q, { email: EMAIL("emailq") });
+    const byPhone = await signUp({ id: randomUUID(), email: EMAIL("emailq"), user_metadata: { phone: phoneP } });
+    const pAfter = await prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+    const qAfter = await prisma.user.findUniqueOrThrow({ where: { id: q.id } });
+    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: p.id } });
+    const reusedPhone = await signUp({ id: randomUUID(), email: EMAIL("phone-again"), user_metadata: { phone: phoneP } });
+
+    // 4. Several people, none holding it as their own phone → nobody, and no fall-through to email.
+    const phoneY = await freePhone();
+    const r1 = await person("R1", {});
+    const r2 = await person("R2", {});
+    await makeStudent(orgCenter.id, r1, { phone: phoneY });
+    await makeStudent(otherCenter.id, r2, { phone: phoneY });
+    const r3 = await person("R3", { email: EMAIL("r3") });
+    await makeStudent(orgCenter.id, r3, { email: EMAIL("r3") });
+    const ambiguous = await signUp({ id: randomUUID(), email: EMAIL("r3"), user_metadata: { phone: phoneY } });
+    const rAfter = await prisma.user.findMany({ where: { id: { in: [r1.id, r2.id, r3.id] } }, select: { authId: true } });
+
+    // 5. Several people, one holding it as `User.phone` → that one.
+    const phoneT = await freePhone();
+    const t1 = await person("T1", { phone: phoneT });
+    await makeStudent(siblingCenter.id, t1);
+    const t2 = await person("T2", {});
+    await makeStudent(orgCenter.id, t2, { phone: phoneT });
+    const tieBreak = await signUp({ id: randomUUID(), email: EMAIL("tie"), user_metadata: { phone: phoneT } });
+
+    // 6. Never by parentPhone, never by a staff membership, never with no branch record.
+    const phoneZ = await freePhone();
+    const child = await person("Child", {});
+    await makeStudent(orgCenter.id, child, { parentPhone: phoneZ });
+    const byParentPhone = await signUp({ id: randomUUID(), email: EMAIL("parent-z"), user_metadata: { phone: phoneZ } });
+    const phoneS = await freePhone();
+    const staffOnly = await person("StaffOnly", {});
+    await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: staffOnly.id, role: "RECEPTIONIST" as const, phone: phoneS }) });
+    const byStaffPhone = await signUp({ id: randomUUID(), email: EMAIL("staff-s"), user_metadata: { phone: phoneS } });
+    const unlinkedAfter = await prisma.user.findMany({ where: { id: { in: [child.id, staffOnly.id] } }, select: { authId: true } });
+
+    // 7. Staff fix it by hand: Unlink (the login keeps working as a blank
+    //    account, the record stays), refused from a centre that doesn't hold
+    //    the record; then Link to an account by its exact email.
+    const foreignUnlink = await unlinkAccount(prisma, { centerId: otherCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student" });
+    const unlinked = await unlinkAccount(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student" });
+    const blank = await prisma.user.findUnique({ where: { authId: authByEmail.id } });
+    if (blank) createdUserIds.add(blank.id);
+    const victimUnlinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
+    const lookup = parseAccountLookup(victimEmail);
+    const inUse = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: r1.id, relation: "student", lookup: { kind: "email", value: EMAIL("emailq") } }) : null;
+    const relinked = lookup ? await linkAccountByHand(prisma, { centerId: orgCenter.id, actorUserId: manager.id, userId: victim.id, relation: "student", lookup }) : null;
+    const victimRelinked = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
 
     const unconfirmed = await resolveAppIdentity(
       prisma,
-      { id: randomUUID(), email: victimEmail, email_confirmed_at: null },
+      { id: randomUUID(), email: EMAIL("unconfirmed"), email_confirmed_at: null },
       { REQUIRE_EMAIL_CONFIRMATION: "true" },
     );
     let productionRefused = false;
     try {
-      await resolveAppIdentity(prisma, autoConfirmed, { VERCEL_ENV: "production" });
+      await resolveAppIdentity(prisma, { id: randomUUID(), email: EMAIL("prod"), email_confirmed_at: confirmedNow() }, { VERCEL_ENV: "production" });
     } catch (error) {
       productionRefused = error instanceof AuthMisconfiguredError;
     }
     const prodEnv = { VERCEL_ENV: "production", REQUIRE_EMAIL_CONFIRMATION: "true" };
-
-    const claimId = first.kind === "claimPending" ? first.claimId : "";
-    const unrelatedSees = (await pendingClaimsForCenter(prisma, otherCenter.id)).some((c) => c.id === claimId);
-    const unrelatedApprove = await approveAccountClaim(prisma, {
-      claimId,
-      centerId: otherCenter.id,
-      actorUserId: manager.id,
-    });
-    const ownSees = (await pendingClaimsForCenter(prisma, orgCenter.id)).some((c) => c.id === claimId);
-    const approved = await approveAccountClaim(prisma, { claimId, centerId: orgCenter.id, actorUserId: manager.id });
-    const afterApproval = await resolveAppIdentity(prisma, autoConfirmed, devEnv);
-
-    // Reject path: the claimant becomes a new person of their own.
-    const other = await createPerson(
-      { firstName: "Other", lastName: "Kid", email: EMAIL("victim2"), phone: null, altPhone: null, locale: "ar" },
-      prisma,
-    );
-    // Rejection detaches its email, so cleanup must know it by id.
-    createdUserIds.add(other.id);
-    await makeStudent(orgCenter.id, other);
-    const parentAuth = { id: randomUUID(), email: EMAIL("victim2"), email_confirmed_at: new Date().toISOString() };
-    const parentClaim = await resolveAppIdentity(prisma, parentAuth, devEnv);
-    const rejected =
-      parentClaim.kind === "claimPending"
-        ? await rejectAccountClaim(prisma, { claimId: parentClaim.claimId, centerId: orgCenter.id, actorUserId: manager.id })
-        : null;
-    const parentAfter = await resolveAppIdentity(prisma, parentAuth, devEnv);
-    if (parentAfter.kind === "user") createdUserIds.add(parentAfter.user.id);
+    const linkSource = read("lib/db/account-link.ts");
+    const identitySource = read("lib/auth/identity-link.ts");
 
     // Y3: accepting is one writer (`acceptInvitationFor`) — the invite page's
     // accept and a sign-up from the link both call it; creating is one writer
@@ -374,9 +420,24 @@ async function main() {
       exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction"),
     ];
     return [
-      ["sign-up with a staff-created person's email opens a PENDING claim", first.kind === "claimPending"],
-      ["the person's record stays unlinked (authId null)", victimAfter.authId === null],
-      ["the login gets no app user at all while the claim waits", attackerUser === null],
+      ["email: the sign-up becomes the staff-created person at once", byEmail.kind === "user" && byEmail.user.id === victim.id && victimAfter.authId === authByEmail.id],
+      ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
+      ["the person is told, and the branch's MANAGER is told with the person's id only", personNotice === 1 && (branchNotice?.payload as { userId?: string } | null)?.userId === victim.id],
+      ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
+      ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
+      ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],
+      ["phone: audited with matchedOn phone", (phoneAudit?.after as { matchedOn?: string } | null)?.matchedOn === "phone"],
+      ["never a relink: the same phone again makes a new account, without the phone", reusedPhone.kind === "user" && reusedPhone.user.id !== p.id && reusedPhone.user.phone === null],
+      ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
+      ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
+      ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
+      ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
+      ["a spent lookup budget makes a normal account, never an error", /mayLook \? await findLinkTarget/.test(identitySource) && /identityLookupPerUser/.test(identitySource)],
+      ["no AccountClaim is ever written", !/accountClaim\.(create|upsert|update)/.test(identitySource + linkSource)],
+      ["unlink: refused from a centre that doesn't hold the record", !foreignUnlink.ok && foreignUnlink.error === "notFound"],
+      ["unlink: the login is a blank account, the record has no login, audited", unlinked.ok && blank !== null && blank.id !== victim.id && victimUnlinked.authId === null && (await prisma.auditLog.count({ where: { action: "account.unlink", entityId: victim.id } })) === 1],
+      ["link by hand: refused for an account that already is someone", inUse !== null && !inUse.ok && inUse.error === "accountInUse"],
+      ["link by hand: the blank account's login moves onto the person", Boolean(relinked?.ok) && victimRelinked.authId === authByEmail.id],
       ["REQUIRE_EMAIL_CONFIRMATION=true + unconfirmed email → no user, no link", unconfirmed.kind === "unconfirmed"],
       ["production without REQUIRE_EMAIL_CONFIRMATION refuses to resolve anyone", productionRefused],
       ["production guard flags an auto-confirming project", productionAuthProblems(prodEnv, { mailer_autoconfirm: true }).length > 0],
@@ -387,18 +448,17 @@ async function main() {
       ["demo override: ALLOW_AUTO_CONFIRM_DEMO=yes lifts the guard only when REQUIRE_EMAIL_CONFIRMATION is not true", productionAuthProblems({ VERCEL_ENV: "production", ALLOW_AUTO_CONFIRM_DEMO: "yes" }, { mailer_autoconfirm: true }).length === 0],
       ["demo override: never applies when REQUIRE_EMAIL_CONFIRMATION=true (auto-confirm still refused)", productionAuthProblems({ ...prodEnv, ALLOW_AUTO_CONFIRM_DEMO: "yes" }, { mailer_autoconfirm: true }).length > 0],
       ["demo override: the start-up guard still throws without it", await enforceProductionAuthSettings({ VERCEL_ENV: "production" }).then(() => false, (error) => error instanceof AuthMisconfiguredError)],
-      ["a centre that does not know the person never sees or approves the claim", !unrelatedSees && !unrelatedApprove.ok],
-      ["the centre that knows the person sees the claim", ownSees],
-      ["approval in person links exactly that login", approved.ok && afterApproval.kind === "user" && afterApproval.user.id === victim.id],
-      ["approval is audited", (await prisma.auditLog.count({ where: { action: "account.claim.approve", entityId: claimId } })) === 1],
-      ["rejection detaches the email; the claimant becomes a new person", Boolean(rejected?.ok) && parentAfter.kind === "user" && parentAfter.user.id !== other.id],
       ["invitations: email-bound, role from the row, single-use, expiring", /user\.email\.toLowerCase\(\) !== invitation\.email\.toLowerCase\(\)/.test(invite) && /role: invitation\.role/.test(invite) && /status: "PENDING", expiresAt: \{ gt: now \}/.test(invite) && /randomBytes\(32\)/.test(inviteCreate)],
       ["invitations also need a confirmed email under REQUIRE_EMAIL_CONFIRMATION", /options\.requireEmailConfirmation && !user\.emailVerifiedAt/.test(invite) &&
         inviteCallers.every((body) => /acceptInvitationFor\([\s\S]*requireEmailConfirmation: requireEmailConfirmation\(\)/.test(body))],
     ];
   });
 
-  await assertSec("SEC-02", "an unverified phone is never an identity key (student and teacher paths)", async () => {
+  // Z13 (D-Z13 — OLD -> NEW): "a phone is never an identity key" now holds for
+  // staff matching only (unchanged below); a sign-up's phone links an unlinked
+  // branch person (SEC-01) and is the account's own phone, refused when an
+  // account holds it — never taken off a login, never linking to one.
+  await assertSec("SEC-02", "staff matching never links by phone; a sign-up never takes or links a phone an account holds", async () => {
     const phone = await freePhone();
     // Exactly what the pre-SEC-2a sign-up stored: a login holding a typed phone.
     const attacker = await makeUser("attacker2", { authId: randomUUID(), phone });
@@ -424,9 +484,11 @@ async function main() {
     );
     if (created.ok) createdUserIds.add(created.userId);
     const newPerson = created.ok ? await prisma.user.findUnique({ where: { id: created.userId } }) : null;
+    const metaAuthId = randomUUID();
+    rateLimitKeys.add(`identityLookupPerUser:signup-link:${metaAuthId}`);
     const viaSignUp = await resolveAppIdentity(
       prisma,
-      { id: randomUUID(), email: EMAIL("phone-meta"), email_confirmed_at: new Date().toISOString(), user_metadata: { phone } },
+      { id: metaAuthId, email: EMAIL("phone-meta"), email_confirmed_at: new Date().toISOString(), user_metadata: { phone } },
       { REQUIRE_EMAIL_CONFIRMATION: "false" },
     );
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
@@ -435,8 +497,8 @@ async function main() {
       ["'Use this person' by phone is refused (matchGone)", !linkAttempt.ok && linkAttempt.error === "matchGone"],
       ["the teacher is created as a new person, not the phone's holder", created.ok && created.userId !== attacker.id],
       ["the new person does not take the held phone globally (no squatting either way)", newPerson?.phone === null],
-      ["sign-up metadata never puts a phone on the global User", viaSignUp.kind === "user" && viaSignUp.user.phone === null],
-      ["sign-up writes no phone and answers no 'phone in use'", !/prisma\.user\.update/.test(signUp) && !/phoneInUse/.test(signUp)],
+      ["a sign-up with a login's phone is a new person, never that login, and does not take the phone", viaSignUp.kind === "user" && viaSignUp.user.id !== attacker.id && viaSignUp.user.phone === null],
+      ["sign-up refuses a phone an account holds ('sign in instead')", /phoneHeldByAccount\(prisma, phone\)/.test(signUp) && /phoneHasAccount/.test(signUp)],
     ];
   });
 
@@ -536,15 +598,21 @@ async function main() {
     const secondAfter = await prisma.user.findUniqueOrThrow({ where: { id: second.id } });
 
     // Renaming the account never touches a branch record (rule 4).
+    // Z13 (D-Z13): the phone field is the account's phone (User.phone), unique.
+    const ownPhone = await freePhone();
     const parsed = accountProfileSchema.parse({
       firstName: "Renamed",
       lastName: "Person",
-      contactPhone: "+20 101 234 5678",
+      firstNameAr: "معدل",
+      lastNameAr: "شخص",
+      phone: `0${ownPhone.slice(3)}`,
       preferredLocale: "en",
       locale: "en",
     });
     await updateAccountProfile(prisma, self.id, { ...parsed, locale: parsed.preferredLocale });
     const renamed = await prisma.user.findUniqueOrThrow({ where: { id: self.id } });
+    const phoneAudit = await prisma.auditLog.findFirst({ where: { action: "account.phone.change", entityId: self.id } });
+    const clash = await updateAccountProfile(prisma, second.id, { ...parsed, locale: parsed.preferredLocale });
     const membershipAfter = await prisma.membership.findUniqueOrThrow({ where: { id: membership.id } });
     const profileAfter = await prisma.studentProfile.findUniqueOrThrow({ where: { id: profile.id } });
 
@@ -590,7 +658,8 @@ async function main() {
           profileAfter.firstName === profile.firstName &&
           profileAfter.lastName === profile.lastName,
       ],
-      ["contactPhone is normalized by lib/phone.ts and User.phone is untouched", renamed.contactPhone === "+201012345678" && renamed.phone === self.phone],
+      ["Z13: the account's phone is normalized by lib/phone.ts and written to User.phone, audited without the number", renamed.phone === ownPhone && phoneAudit !== null && !JSON.stringify(phoneAudit.after).includes(ownPhone.slice(3))],
+      ["Z13: a phone another person holds is refused on Account settings", !clash.ok && clash.fieldErrors.phone === "phoneInUse"],
     ];
   });
 
@@ -1031,10 +1100,10 @@ async function main() {
       { centerId: orgCenter.id, actorUserId: null, adding: "student" },
       { email: minorEmail, phone: null },
     );
-    const described = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }) : null;
+    const described = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }, "en") : null;
     // The same person, known at a sibling branch of the viewer's own organisation.
     await makeStudent(siblingCenter.id, minor);
-    const describedInOrg = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }) : null;
+    const describedInOrg = byEmail.kind === "matched" ? await describeMatch(orgCenter.id, byEmail.match, { email: minorEmail }, "en") : null;
 
     // The per-staff budget, on the real resolver.
     const actor = await makeUser("lookup-actor");
@@ -1296,7 +1365,11 @@ async function main() {
     ];
   });
 
-  await assertSec("SEC-40", "registration never says whether a phone or email is taken", () => {
+  // Z13 (D-Z13 item 1, the founder's decision): sign-up now refuses a phone an
+  // ACCOUNT already holds ("sign in instead" — SEC-02 asserts it); the email
+  // half of SEC-40 is unchanged. The steps below are unchanged too: the refusal
+  // key is phoneHasAccount, and no email answer exists.
+  await assertSec("SEC-40", "registration never says whether an email is taken (a phone an account holds is refused — D-Z13)", () => {
     const signUp = exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction");
     return [
       ["no phoneInUse / emailInUse answer", !/phoneInUse|emailInUse/.test(signUp)],
@@ -1414,12 +1487,24 @@ async function main() {
     return [[`client import closures reaching server-only modules: ${leaks.length === 0 ? "none" : leaks.slice(0, 5).join("; ")}`, leaks.length === 0]];
   });
 
-  await assertSec("SYS-STORAGE", "one storage seam: only the adapter talks to the provider, every file stays private (SYS)", () => {
+  await assertSec("SYS-STORAGE", "one storage seam: only the selected adapter talks to its provider, every file stays private (SYS, Z2)", () => {
     const files = [...walk("app"), ...walk("components"), ...walk("lib")];
+    // Z2: imports are resolved (the `@/` alias and relative paths alike), so a
+    // relative import cannot slip past a check that used to match the alias only.
+    const importsOf = (file: string): string[] =>
+      [...read(file).matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/g)].map(([, spec]) => {
+        const path = spec.startsWith("@/")
+          ? spec.slice(2)
+          : spec.startsWith(".")
+            ? join(dirname(file), spec).split("\\").join("/")
+            : `pkg:${spec}`;
+        return path.replace(/\.(ts|tsx|js)$/, "").replace(/\/index$/, "");
+      });
+    const importers = (target: string, among = files) => among.filter((file) => importsOf(file).includes(target)).sort();
     const callsStorageApi = files.filter((file) => /\.storage\s*\.\s*from\(/.test(read(file)));
-    const importsAdmin = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin["']/.test(read(file)));
-    const importsAdapter = files.filter((file) => /from\s+["']@\/lib\/storage\/supabase["']/.test(read(file)));
+    const importsAdmin = importers("lib/supabase/admin");
     const facade = read("lib/db/storage.ts");
+    const facadeCode = facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     // G2 (OD-14): the one extra importer. F2's ALLOW_UNVERIFIED_EMAIL_CHANGE path
     // sets an email through the admin API; remove it together with the flag in M20.
     const extraAdminImporter = "app/[locale]/account/actions.ts";
@@ -1432,7 +1517,16 @@ async function main() {
     const unexpectedAdminImporters = importsAdmin.filter(
       (file) => file !== "lib/storage/supabase.ts" && file !== extraAdminImporter && file !== adminAuthWrapper,
     );
-    const wrapperImporters = files.filter((file) => /from\s+["']@\/lib\/supabase\/admin-auth["']/.test(read(file)));
+    const wrapperImporters = importers("lib/supabase/admin-auth");
+    // Z2 (D-Z02): Cloudinary is the second adapter. Nothing but it may import the
+    // SDK or read its secret — in the app, the scripts or the seed.
+    const everywhere = [...files, ...walk("scripts"), ...walk("prisma"), "proxy.ts", "instrumentation.ts", "next.config.ts", "prisma.config.ts"].filter(
+      (file) => file !== "scripts/security-check.ts",
+    );
+    const sdkImporters = importers("pkg:cloudinary", everywhere);
+    const code = (file: string) => read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`])\/\/.*$/gm, "$1");
+    const secretReaders = everywhere.filter((file) => /CLOUDINARY_API_SECRET/.test(code(file))).sort();
+    const cloudinaryAdapter = read("lib/storage/cloudinary.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     return [
       [`only lib/storage/supabase.ts calls the Storage API (${callsStorageApi.join(", ") || "none"})`, callsStorageApi.length === 1 && callsStorageApi[0] === "lib/storage/supabase.ts"],
       [
@@ -1443,8 +1537,26 @@ async function main() {
         `${adminAuthWrapper} is imported only by the platform-admin console, app/[locale]/(admin)/ (${wrapperImporters.join(", ") || "none"})`,
         wrapperImporters.every((file) => file.startsWith("app/[locale]/(admin)/")) && !/\.storage\s*\./.test(read(adminAuthWrapper)),
       ],
-      ["only lib/storage/index.ts picks the adapter", importsAdapter.length === 1 && importsAdapter[0] === "lib/storage/index.ts"],
-      ["the tenant-scoped API reaches the provider only through storage()", /from "@\/lib\/storage"/.test(facade) && !/supabase/i.test(facade.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""))],
+      [
+        `each adapter (Supabase, Cloudinary) is imported only by lib/storage/index.ts, the one switch (${[...importers("lib/storage/supabase"), ...importers("lib/storage/cloudinary")].join(", ") || "none"})`,
+        importers("lib/storage/supabase").join() === "lib/storage/index.ts" && importers("lib/storage/cloudinary").join() === "lib/storage/index.ts",
+      ],
+      [`only lib/storage/cloudinary.ts imports the cloudinary SDK (${sdkImporters.join(", ") || "none"})`, sdkImporters.join() === "lib/storage/cloudinary.ts"],
+      [`only lib/storage/cloudinary.ts reads CLOUDINARY_API_SECRET, and nothing names a NEXT_PUBLIC_ Cloudinary variable (${secretReaders.join(", ") || "none"})`, secretReaders.join() === "lib/storage/cloudinary.ts" && !everywhere.some((file) => /NEXT_PUBLIC_CLOUDINARY/.test(read(file)))],
+      [
+        "the tenant-scoped API reaches the provider only through storage() and names no provider",
+        importsOf("lib/db/storage.ts").includes("lib/storage") && /\bstorage\(\)\./.test(facadeCode) && !/supabase|cloudinary/i.test(facadeCode),
+      ],
+      [
+        "Cloudinary objects are private: uploaded type \"private\", never public delivery, an upload preset or a delivery-URL builder",
+        /type:\s*"private"/.test(cloudinaryAdapter) &&
+          !/type:\s*"(upload|authenticated)"/.test(cloudinaryAdapter) &&
+          !/upload_preset|unsigned_upload|\.url\(|secure_url|getPublicUrl/.test(cloudinaryAdapter),
+      ],
+      [
+        "a Cloudinary link is a private download URL with an expiry, from the caller's TTL",
+        /private_download_url\(/.test(cloudinaryAdapter) && /expires_at:\s*Math\.floor\(Date\.now\(\) \/ 1000\) \+ ttlSeconds/.test(cloudinaryAdapter) && /signedUrl\(bucket, key, ttlSeconds\)/.test(cloudinaryAdapter),
+      ],
       ["a browser gets a file only as a short-lived signed URL", /SIGNED_URL_TTL_SECONDS = 60 \* 10/.test(facade) && !/getPublicUrl/.test(files.map(read).join("\n"))],
     ];
   });
@@ -1486,7 +1598,10 @@ async function main() {
         signupIntent: "STUDENT",
         firstName: "A",
         lastName: "B",
+        firstNameAr: "أ",
+        lastNameAr: "ب",
         email: "u1@kayedu.test",
+        phone: "01012345678", // Z13: the account's phone is required at sign-up
         password,
         confirmPassword: password,
         locale: "en",
@@ -2226,11 +2341,57 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
     const inTx = (body: string) => /writeAuditLog\(\s*\{[\s\S]*?\},\s*tx,\s*\)|writePaymentRecordAudit\(tx,/.test(body);
     return [
       ["UPDATE of an audit row is refused", updateRefused],
-      ["DELETE of an audit row is refused outside a maintenance transaction", deleteRefused],
+      // Z10 OLD -> NEW (label only): "…outside a maintenance transaction" → "…outside test maintenance and the retention prune".
+      ["DELETE of an audit row is refused outside test maintenance and the retention prune (both the opted-in maintenance transaction)", deleteRefused],
       ["an audit failure rolls the payment back with it", rolledBack],
       ["record/void/refund write their audit row on the money transaction", ["recordPaymentAction", "voidPaymentAction", "refundPaymentAction"].every((name) => inTx(exportedBody("app/[locale]/(center)/sessions/actions.ts", name))) && /writePaymentRecordAudit\(tx,/.test(sessions)],
       ["the reception check-in payment too", /writePaymentRecordAudit\(tx,/.test(reception)],
       ["every settlement transition too", ["createSessionSettlementAction", "createPeriodSettlementAction", "approveSettlementAction", "paySettlementAction", "cancelSettlementAction"].every((name) => inTx(exportedBody("app/[locale]/(center)/settlements/actions.ts", name))) && settlements.length > 0],
+    ];
+  });
+
+  // Z10 (D-Z10 items 2–3): the retention prune deletes only 30-day-tier rows
+  // older than 30 days and 5-year-tier rows older than 5 years — through the
+  // same maintenance transaction, scoped to this gate's fixture centre.
+  await assertSec("Z10", "the audit retention prune deletes only rows past their tier", async () => {
+    const at = (ms: number) => new Date(now.getTime() - ms);
+    const DAY = 24 * 60 * 60 * 1000;
+    const row = (action: string, createdAt: Date) =>
+      prisma.auditLog.create({ data: { centerId, actorUserId: managerA.id, action, entityType: "Center", entityId: centerId, createdAt } });
+    const fiveYearsAgo = new Date(now);
+    fiveYearsAgo.setUTCFullYear(fiveYearsAgo.getUTCFullYear() - 5);
+    const routineOld = await row("room.update", at(40 * DAY));
+    const routineRecent = await row("room.update", at(10 * DAY));
+    const keptForty = await row("payment.void", at(40 * DAY));
+    const correctionForty = await row("attendance.correct", at(40 * DAY));
+    const unlistedForty = await row("seccheck.unlisted", at(40 * DAY));
+    const keptAncient = await row("payment.void", new Date(fiveYearsAgo.getTime() - 2 * DAY));
+    const keptAlmost = await row("payment.void", new Date(fiveYearsAgo.getTime() + 2 * DAY));
+    const counts = await pruneAuditLog(prisma, { now, scope: { centerId } });
+    const alive = async (id: string) => (await prisma.auditLog.count({ where: { id } })) === 1;
+    let stillRefused = false;
+    try {
+      await prisma.auditLog.delete({ where: { id: routineRecent.id } });
+    } catch {
+      stillRefused = true;
+    }
+    const hour = 60 * 60 * 1000;
+    return [
+      ["a 30-day-tier row (room.update) of 40 days is deleted", !(await alive(routineOld.id))],
+      ["a 30-day-tier row of 10 days is kept", await alive(routineRecent.id)],
+      ["a 5-year row (payment.void) of 40 days is kept", await alive(keptForty.id)],
+      ["an attendance correction of 40 days is kept", await alive(correctionForty.id)],
+      ["an action on neither list, 40 days old, is kept (5 years by default)", await alive(unlistedForty.id)],
+      ["a 5-year row just past 5 years is deleted", !(await alive(keptAncient.id))],
+      ["a 5-year row just short of 5 years is kept", await alive(keptAlmost.id)],
+      ["the counts are per tier (1 routine, 1 kept 5 years), and the run finished", counts.thirtyDay === 1 && counts.fiveYear === 1 && counts.complete],
+      ["a support-mode row is kept 5 years whatever its action", auditRetentionTier("room.update", "PLATFORM_SUPPORT") === "FIVE_YEARS"],
+      ["a plain DELETE is still refused after a prune (the trigger is unchanged)", stillRefused],
+      ["due: never pruned", auditPruneDue({ lastStartedAt: null, lastFinishedAt: null }, now)],
+      ["not due: finished 23 hours ago", !auditPruneDue({ lastStartedAt: at(23 * hour), lastFinishedAt: at(23 * hour) }, now)],
+      ["due: finished 25 hours ago", auditPruneDue({ lastStartedAt: at(25 * hour), lastFinishedAt: at(25 * hour) }, now)],
+      ["not due: another run started 5 minutes ago (its lease)", !auditPruneDue({ lastStartedAt: at(5 * 60 * 1000), lastFinishedAt: at(25 * hour) }, now)],
+      ["due again: a run started 20 minutes ago never finished", auditPruneDue({ lastStartedAt: at(20 * 60 * 1000), lastFinishedAt: at(25 * hour) }, now)],
     ];
   });
 
@@ -2268,7 +2429,8 @@ async function sec2cAssertions() {
       // Y9 (D-Y09), OLD -> NEW: "teach-here refused to anyone who already teaches" -> allowed.
       // What still holds: the branch's own rule (open, not blocked, a member uses their own forms).
       ["a teacher who teaches elsewhere may ask (no alreadyTeaching); the branch's rule is applied on the server", !/alreadyTeaching/.test(action) && /requestRefusal\(/.test(action) && /teacherRequestStanding\(/.test(action)],
-      ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in RATE_LIMITS && "teachRequestPerIp" in RATE_LIMITS],
+      // Z11 (D-Z11) OLD -> NEW: the limits are read from the registry (lib/limits.ts), not RATE_LIMITS's literals.
+      ["per-account and per-IP limits in the shared store", /teachRequestPerUser/.test(action) && /teachRequestPerIp/.test(action) && "teachRequestPerUser" in LIMITS && "teachRequestPerIp" in LIMITS],
       ["one PENDING request per (requester, centre), serialized per pair (alreadyRequested)", /pg_advisory_xact_lock/.test(action) && /status: "PENDING"/.test(action) && /alreadyRequested/.test(action)],
       [
         // Y10 (D-Y10), OLD -> NEW: two change-request lists -> three (the Schedule changes tab), each still capped.
@@ -2346,7 +2508,8 @@ async function sec2cAssertions() {
       const action = exportedBody("app/[locale]/(student)/student/discover/actions.ts", "reserveClassAction");
       return [
         [`the 29th alone, then two in parallel at 29 open: two ok, one reservationLimit (got ok=${okCount} refused=${refused})`, okCount === 2 && refused === 1],
-        [`never more than ${SELF_SERVICE_CAPS.openReservations} open (got ${open})`, open === SELF_SERVICE_CAPS.openReservations],
+        // Z11 (D-Z11) OLD -> NEW: SELF_SERVICE_CAPS's literal -> the registry's default (the same 30).
+        [`never more than ${LIMITS.openReservations.default} open (got ${open})`, open === LIMITS.openReservations.default],
         ["the 31st active self-enrolment is refused (enrollmentLimit), no seat taken", !instant.ok && instant.error === "enrollmentLimit" && seats === 0],
         ["the action is limited per account and per IP", /selfServicePerUser/.test(action) && /selfServicePerIp/.test(action)],
       ];
@@ -2476,6 +2639,162 @@ async function sec2cAssertions() {
       ["the gate client sets lock_timeout and statement_timeout on every transaction", gateDb.includes("set_config('lock_timeout'") && gateDb.includes("set_config('statement_timeout'")],
     ];
   });
+
+  await z11Limits();
+}
+
+// ── Z11: platform limits (D-Z11) ───────────────────────────────────────────
+//
+// The registry (lib/limits.ts) is the only source of a limit; a PlatformLimit
+// row overrides it within its range. Restores whatever row the key had on
+// staging before the run.
+
+/** A platform.limits.update payload, compared field by field (jsonb reorders keys). */
+function sameLimitAudit(payload: unknown, expected: { key: string; value: number; isDefault: boolean }): boolean {
+  const row = payload as { key?: unknown; value?: unknown; isDefault?: unknown } | null | undefined;
+  return row?.key === expected.key && row.value === expected.value && row.isDefault === expected.isDefault;
+}
+
+async function z11Limits() {
+  console.log("\ncheck:security — Z11 (platform limits)\n");
+  const KEY = "teachRequestPerUser" as const;
+  const before = await prisma.platformLimit.findUnique({ where: { key: KEY } });
+  const admin = await makeUser("limits-admin");
+  await prisma.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true } });
+  const outsider = await makeUser("limits-outsider");
+  const auditRows = () =>
+    prisma.auditLog.findMany({ where: { actorUserId: admin.id, action: PLATFORM_LIMIT_AUDIT_ACTION }, orderBy: { createdAt: "asc" } });
+  try {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+
+    await assertSec("Z11", "a missing PlatformLimit row is the registry's default", async () => [
+      ["every registry default is today's constant (D-18 caps 30/30, bookings 10; sign-in 10/50; identity 20/60)", LIMITS.openReservations.default === 30 && LIMITS.activeEnrollments.default === 30 && LIMITS.openBookings.default === 10 && LIMITS.signInPerEmail.default === 10 && LIMITS.signInPerIp.default === 50 && LIMITS.identityLookupPerUser.default === 20 && LIMITS.identityLookupPerCenter.default === 60],
+      ["no rows: every value is its default", LIMIT_KEYS.every((key) => resolveLimits([])[key] === LIMITS[key].default)],
+      ["an unknown stored key is ignored", resolveLimits([{ key: "noSuchLimit", value: 5 }])[KEY] === LIMITS[KEY].default],
+      [`no row for ${KEY}: limitValue is the default (${LIMITS[KEY].default})`, (await limitValue(KEY)) === LIMITS[KEY].default],
+    ]);
+
+    await assertSec("Z11", "an out-of-range or unauthorised change is refused and writes nothing", async () => {
+      const { max } = LIMITS[KEY];
+      const tooHigh = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: max + 1 });
+      const zero = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 0 });
+      const fraction = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 2.5 });
+      const unknown = await setPlatformLimit(prisma, { actorUserId: admin.id, key: "noSuchLimit", value: 5 });
+      const floorOff = await setPlatformLimit(prisma, { actorUserId: admin.id, key: "signInPerEmail", value: 1_000 });
+      const outsiderTry = await setPlatformLimit(prisma, { actorUserId: outsider.id, key: KEY, value: 3 });
+      let checkRefused = false;
+      try {
+        await prisma.platformLimit.create({ data: { key: `${PREFIX}negative`, value: -1, updatedById: admin.id } });
+      } catch {
+        checkRefused = true;
+      }
+      await prisma.platformLimit.deleteMany({ where: { key: `${PREFIX}negative` } });
+      const floors = LIMIT_KEYS.filter((key) => LIMITS[key].floor);
+      return [
+        ["max + 1 is outOfRange", !tooHigh.ok && tooHigh.error === "outOfRange"],
+        ["0 is outOfRange (every min is 1)", !zero.ok && zero.error === "outOfRange"],
+        ["2.5 is outOfRange (whole numbers only)", !fraction.ok && fraction.error === "outOfRange"],
+        ["an unknown key is unknownLimit", !unknown.ok && unknown.error === "unknownLimit"],
+        ["a security-floor limit cannot be raised past its max (sign-in 1,000)", !floorOff.ok && floorOff.error === "outOfRange"],
+        ["a non-admin is forbidden", !outsiderTry.ok && outsiderTry.error === "forbidden"],
+        ["nothing was stored and nothing audited", (await prisma.platformLimit.count({ where: { key: KEY } })) === 0 && (await auditRows()).length === 0],
+        ["the database refuses a negative value (CHECK value >= 0)", checkRefused],
+        [
+          "the security floor covers sign-in, sign-up, resend, identity lookups, account verify and the codes; each max is 3× its default, min 1",
+          ["signInPerEmail", "signInPerIp", "identityLookupPerUser", "identityLookupPerCenter", "accountVerifyPerUser", "accountVerifyPerIp"].every((key) => floors.includes(key as never)) &&
+            floors.every((key) => LIMITS[key].max === LIMITS[key].default * 3 && LIMITS[key].min === 1),
+        ],
+        ["every limit has 1 <= min <= default <= max", LIMIT_KEYS.every((key) => LIMITS[key].min >= 1 && LIMITS[key].min <= LIMITS[key].default && LIMITS[key].default <= LIMITS[key].max)],
+      ];
+    });
+
+    await assertSec("Z11", "an override takes effect at the next check, is audited, and Reset puts the default back", async () => {
+      const set = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 3 });
+      const stored = await prisma.platformLimit.findUnique({ where: { key: KEY } });
+      const inForce = await limitValue(KEY);
+      // The limiter reads the value in force: 3 allowed, the 4th refused.
+      const subject = `${PREFIX}z11-${randomUUID()}`;
+      rateLimitKeys.add(`${KEY}:${subject}`);
+      await awayFromWindowEdge(LIMITS[KEY].windowMs);
+      let allowed = 0;
+      for (let i = 0; i < 4; i++) if (await checkRateLimits([{ name: KEY, key: subject }])) allowed++;
+      const again = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 3 });
+      const afterSet = await auditRows();
+      const reset = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: null });
+      const resetAgain = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: null });
+      const afterReset = await auditRows();
+      // An edit TO the default removes the row too.
+      await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: 7 });
+      const toDefault = await setPlatformLimit(prisma, { actorUserId: admin.id, key: KEY, value: LIMITS[KEY].default });
+      // A stored value outside today's range is clamped on read, never trusted.
+      await prisma.platformLimit.upsert({
+        where: { key: KEY },
+        create: { key: KEY, value: 9_999, updatedById: admin.id },
+        update: { value: 9_999, updatedById: admin.id },
+      });
+      const clamped = await limitValue(KEY);
+      await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+      const first = afterSet[0];
+      const resetRow = afterReset[1];
+      return [
+        ["the admin's edit is stored", set.ok && set.changed && stored?.value === 3 && stored.updatedById === admin.id],
+        ["limitValue reads it at once", inForce === 3],
+        [`the limiter uses it: 3 of 4 calls allowed (got ${allowed})`, allowed === 3],
+        ["the same value again changes nothing and writes no audit row", again.ok && !again.changed && afterSet.length === 1],
+        [
+          "platform.limits.update: no centre, the admin, the key, before 10 (default) → after 3",
+          first?.centerId === null &&
+            first.entityType === "PlatformLimit" &&
+            first.entityId === KEY &&
+            sameLimitAudit(first.before, { key: KEY, value: 10, isDefault: true }) &&
+            sameLimitAudit(first.after, { key: KEY, value: 3, isDefault: false }),
+        ],
+        ["Reset deletes the row and audits 3 → 10 (default)", reset.ok && reset.changed && reset.after === LIMITS[KEY].default && sameLimitAudit(resetRow?.after, { key: KEY, value: 10, isDefault: true })],
+        ["Reset of a default changes nothing (no second row)", resetAgain.ok && !resetAgain.changed && afterReset.length === 2],
+        ["an edit to the default value removes the row", toDefault.ok && toDefault.changed && toDefault.after === LIMITS[KEY].default],
+        [`a stored 9,999 reads as the max (${LIMITS[KEY].max})`, clamped === LIMITS[KEY].max],
+        ["the audit action is kept 5 years", auditRetentionTier(PLATFORM_LIMIT_AUDIT_ACTION, "USER") === "FIVE_YEARS"],
+      ];
+    });
+
+    await assertSec("Z11", "code reads limits only through the registry, once per request", () => {
+      const limiter = read("lib/rate-limit.ts");
+      const checkBody = limiter.slice(limiter.indexOf("export async function checkRateLimits("));
+      const registry = read("lib/limits.ts");
+      const reservations = read("lib/db/reservations.ts");
+      const bookings = read("lib/db/session-bookings.ts");
+      const workspaces = read("lib/db/workspaces.ts");
+      return [
+        ["checkRateLimits reads limitValues() once, before its loop", /const values = await limitValues\(\);\s*for \(/.test(checkBody) && !/RATE_LIMITS\[/.test(checkBody)],
+        ["the overrides are read through React cache (once per request)", /export const limitValues = cache\(/.test(registry) && /platformLimit\.findMany/.test(registry)],
+        ["the reservation and enrolment caps read the value in force", /limitValue\("openReservations"\)/.test(reservations) && /limitValue\("activeEnrollments"\)/.test(reservations) && !/>= SELF_SERVICE_CAPS\./.test(reservations)],
+        ["the booking cap reads the value in force", /limitValue\("openBookings"\)/.test(bookings) && !/>= BOOKING_CAPS\./.test(bookings)],
+        ["the workspace cap reads the value in force", /limitValue\("workspaceActive"\)/.test(workspaces) && !/>= WORKSPACE_ACTIVE_CAP/.test(workspaces)],
+        ["RATE_LIMITS is derived from the registry (no literal limit in lib/rate-limit.ts)", !/limit: \d/.test(limiter) && /LIMITS\[key\]\.default/.test(limiter)],
+      ];
+    });
+
+    // Z12 (D-Z12): a person's two names are display data — never an identity key.
+    await assertSec("Z12", "names never match, link or refuse anyone: the sign-up link and duplicate matching are unchanged", () => {
+      const identity = read("lib/identity.ts");
+      const matchBody = identity.slice(identity.indexOf("export function contactMatchWhere("), identity.indexOf("// Z12 (D-Z12)"));
+      const dbIdentity = read("lib/db/identity.ts");
+      const resolveBody = dbIdentity.slice(dbIdentity.indexOf("export async function resolveContact("), dbIdentity.indexOf("export function seedLocalName("));
+      const linkBody = read("lib/auth/identity-link.ts");
+      // Z13: the claim module is gone; the sign-up link's matching lives in account-link.ts.
+      const accountLinkBody = read("lib/db/account-link.ts");
+      const auditKeys = read("lib/db/audit-row.ts");
+      return [
+        ["the contact matcher builds its where from email and phone only", !/Name/.test(matchBody) && /email/.test(matchBody) && /phone/.test(matchBody)],
+        ["resolveContact (duplicate matching) never reads a name", !/firstName|lastName|NameAr/.test(resolveBody)],
+        ["the sign-up link keys on phone and email, never a name", !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(linkBody) && !/where:\s*\{[^}]*(firstName|lastName|NameAr)/.test(accountLinkBody)],
+        ["an audit row may never carry the Arabic name or a parent's name", ["firstNameAr", "lastNameAr", "parentFirstName", "parentFirstNameAr"].every((key) => auditKeys.includes(`"${key}"`))],
+      ];
+    });
+  } finally {
+    await prisma.platformLimit.deleteMany({ where: { key: KEY } });
+    if (before) await prisma.platformLimit.create({ data: { key: before.key, value: before.value, updatedById: before.updatedById } });
+  }
 }
 
 main()

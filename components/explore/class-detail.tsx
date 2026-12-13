@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ClassCardBadge } from "@/components/explore/class-card";
 import { formatDate, formatMoney, formatRating, formatTimeRange } from "@/lib/format";
+import { cn } from "@/lib/utils";
 
 export type ClassDetailProps = {
   /** U9 — the class cover, else the teacher's photo at this branch (signing-route path), else null. */
@@ -70,8 +71,10 @@ export async function ClassDetail({
           <CardTitle>{t("detailsTitle")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="grid gap-4 sm:grid-cols-2">
-            <Fact icon={<Building2 className="size-4" aria-hidden />} label={t("branch")}>
+          {/* Z17 (D-Z17): two facts a row even on a phone, so Join (and Enroll) comes into the
+              first screen; three from xl, where the card is two thirds of a wide page. */}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 sm:gap-4 xl:grid-cols-3">
+            <Fact icon={<Building2 className="size-4" aria-hidden />} label={t("branch")} wide="phone">
               <span className="flex items-center gap-2">
                 <BrandAvatar name={branch.name} logoUrl={branch.logoUrl} themeColor={branch.themeColor} size="sm" />
                 {branch.href ? (
@@ -174,11 +177,12 @@ function Fact({
 }: {
   icon: ReactNode;
   label: string;
-  wide?: boolean;
+  /** true: the whole row; "phone": the whole row below sm only (a long branch name). */
+  wide?: boolean | "phone";
   children: ReactNode;
 }) {
   return (
-    <div className={wide ? "flex flex-col gap-1 sm:col-span-2" : "flex flex-col gap-1"}>
+    <div className={cn("flex min-w-0 flex-col gap-1", wide === true && "col-span-full", wide === "phone" && "col-span-full sm:col-span-1")}>
       <dt className="flex items-center gap-1.5 text-xs font-medium text-text-muted">
         {icon}
         {label}

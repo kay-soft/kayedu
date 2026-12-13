@@ -138,7 +138,7 @@
 
 **Why deferred.** Supabase Auth owns credentials and email/password is what Phase 1 wires (`02-architecture.md` §3). SMS OTP has a real per-message cost and needs a provider contract — the same one the deferred notification layer needs — and MFA is a hardening step that belongs after there is production data worth protecting.
 
-**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
+**Depends on.** An SMS provider (M20 provisions the account; the *feature* is this entry). **Z13 note (D-Z13):** a sign-up's phone now links it to an unlinked branch person automatically; verifying that phone by a WhatsApp code **before the link** is not this entry — it is an M20 checklist item (`00-master-product-spec.md` §2.1 A), due before real centres. **F3 note:** parent access no longer keys on a phone (OD-6 decided — a one-time code from the student or the branch, `00-master-product-spec.md` §5.1 "Parent role & portal"). An OTP to the parent phone the student declared stays a possible **extra factor** on accepting a code — it would narrow the residual risk recorded there (a student handing a code to a non-student adult) — and needs OD-2's answer on minors' data before it is built.
 
 ---
 
@@ -342,7 +342,7 @@
 
 **Why deferred.** It deletes minors' records and money history, so what may be erased, after how long, and with what export first is exactly the retention question **OD-2** (legal review for minors' data, D-20's retention half) is open on. Building an eraser before that answer would either erase what the law requires us to keep or keep what it requires us to erase. A soft delete is reversible and harmless meanwhile.
 
-**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows.
+**Depends on.** OD-2 answered (retention and erasure rules); OD-4 (data export scope — a centre may be owed an export before its data goes); a tested backup/restore (M20). The audit log is append-only by trigger, so a purge also needs a decided answer for the branch's own audit rows. *(Z10, D-Z10: the audit log now has a retention prune — routine rows go after 30 days, money and security rows after 5 years, through the trigger's maintenance path. A deleted branch's rows age out on those clocks like any other; deleting them sooner, with the branch, is still this entry's open question.)*
 
 ---
 
@@ -528,7 +528,7 @@
 
 **What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms — and, since Y5, the time picker's **busy times** those branch forms mark (`checkBusyTimesAction`). The workspace forms' refusal list already links each clash to the workspace's class or session page (Y5).
 
-**Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
+**Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`; since Z-FIX2 `useRefusedSlotConflicts(state)` from `components/shared/slot-conflicts.tsx`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
 
 **Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts` — and of the busy-times read (`loadBusySessions` with the workspace's `centerId`, teacher only).
 
@@ -760,13 +760,13 @@
 
 ---
 
-## 78. Workbooks in a PERSONAL workspace
+## 78. Drop the deprecated `AccountClaim` table after the pilot
 
-**What it is.** The Y13 workbooks — stock received, sales at a set price, a receipt — for a teacher's own workspace: their own workbooks sold to their workspace students.
+**What it is.** A migration that drops `AccountClaim` and its enum `AccountClaimStatus` (SEC-2a's claim queue), with the `User.accountClaims` back-relation.
 
-**Why deferred.** Out of scope for Y13 by decision (D-Y13 item 7). The Y13 model is a branch keeping a teacher's copies and owing the teacher their share: in a workspace the teacher *is* the seller, so there is no branch cut, no position and no advance — only stock and sales, which is a different screen. `createWorkbook` refuses a PERSONAL centre (`workspaceNotAllowed`).
+**Why deferred.** Z13 (D-Z13) removed account claims — a sign-up links itself to an unlinked branch person by phone, then email — and its migration resolved every PENDING row; nothing writes or reads the table since. The batch is additive by rule, so the table stays until no build that still knows it can be running. Two gate fixtures still touch it on purpose (`check:approvals` writes one legacy PENDING row to prove it is counted nowhere; `scripts/lib/gate-db.ts` filters on it) and go with it.
 
-**Depends on.** A workspace authorisation for it (`workspaceCan`, a fixed owner capability, and an assistant catalogue entry if assistants may sell — W-C3 / D-W17), the workspace payment method (W8c's hidden Cash), the workspace roster as the buyer list, and the teacher's Earnings showing workbook sales.
+**Depends on.** The pilot (M20 → first centre live) on the Z13 build; a backup taken before the drop (M20's tested restore). Remove, in the same change: the model, the enum and the relation in `prisma/schema.prisma`, the two gate references above, the `AccountClaim` line in `check:security`'s RLS table list, and the deprecated entry in `docs/01-data-model.md`.
 
 ---
 

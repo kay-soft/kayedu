@@ -24,7 +24,6 @@ import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { heldByTeacher, settlementBoardRows, type BoardRow } from "@/lib/db/settlement-board";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sumMoney } from "@/lib/db/money-sums";
@@ -33,6 +32,7 @@ import {
   settlementFilterValue,
   settlementViewRange,
 } from "@/lib/validation/settlements";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * **Settlements — the day view (Y12, D-Y12; spec §4.1 item 11, docs/04
@@ -72,7 +72,7 @@ export default async function SettlementsPage({
 
   const teachers = await db.teachers.list();
   const teacherOptions = teachers
-    .map((membership) => ({ value: membership.userId, label: fullName(localName(membership, membership.user)) }))
+    .map((membership) => ({ value: membership.userId, label: localDisplayName(membership, membership.user, locale) }))
     .sort((a, b) => a.label.localeCompare(b.label, locale));
   const teacherNames = new Map(teacherOptions.map((option) => [option.value, option.label]));
   // Only a teacher of this branch filters the list; anything else reads as "All".
@@ -104,7 +104,7 @@ export default async function SettlementsPage({
   const payerNames = new Map<string, string>();
   for (const membership of payers) {
     const user = (membership as typeof membership & { user: { firstName: string; lastName: string } }).user;
-    if (!payerNames.has(membership.userId)) payerNames.set(membership.userId, fullName(localName(membership, user)));
+    if (!payerNames.has(membership.userId)) payerNames.set(membership.userId, localDisplayName(membership, user, locale));
   }
 
   const showBranchShare = ctxCan(ctx, "center.profit.view");

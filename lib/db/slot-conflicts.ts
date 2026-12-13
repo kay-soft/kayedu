@@ -2,7 +2,6 @@ import type { Prisma, PrismaClient, Role, SessionStatus } from "@prisma/client";
 
 // Relative imports on purpose — `npm run check:rooms` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
-import { fullName, localName } from "../identity.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import { sessionDisplayName } from "../session-label.ts";
 import {
@@ -13,6 +12,7 @@ import {
 } from "../scheduling.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The conflict universe and its presentation (R3, docs/02 §11). Every
@@ -158,6 +158,8 @@ export async function describeConflicts(
   db: Db,
   centerId: string,
   conflicts: readonly ScheduleConflict[],
+  /** Z12: the reader's page language — teachers' names are shown in it. */
+  locale: string,
 ): Promise<SlotConflictInfo[]> {
   if (conflicts.length === 0) return [];
 
@@ -199,14 +201,16 @@ export async function describeConflicts(
             userId: true,
             firstName: true,
             lastName: true,
-            user: { select: { firstName: true, lastName: true } },
+            firstNameAr: true,
+            lastNameAr: true,
+            user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
           },
         })
       : [],
   ]);
   const roomName = new Map(rooms.map((room) => [room.id, room.name]));
   const teacherName = new Map(
-    memberships.map((row) => [row.userId, fullName(localName(row, row.user))]),
+    memberships.map((row) => [row.userId, localDisplayName(row, row.user, locale)]),
   );
 
   const seen = new Set<string>();

@@ -53,6 +53,11 @@ export const ROUTES = {
    */
   workspaceJoin: "/workspace-join",
   invite: (token: string) => `/invite/${token}`,
+  /**
+   * Z14 (D-Z14): "What is KayEdu?" — the one public page about the product, for
+   * an ad or a shared link. Static, no data read (`(landing)` route group).
+   */
+  kayedu: "/kayedu",
   // F5: the public Explore pages — guests, no sign-in (`(public)` route group).
   explore: "/explore",
   exploreBranch: (slug: string) => `/explore/${encodeURIComponent(slug)}`,
@@ -85,6 +90,8 @@ export const ROUTES = {
   centerReception: "/reception",
   // Analytics & expenses (M6).
   centerAnalytics: "/analytics",
+  // Z5 (D-Z05 item 2) — the Discounts page: who gave, who bore, by teacher and session.
+  centerAnalyticsDiscounts: "/analytics/discounts",
   centerExpenses: "/expenses",
   centerApprovals: "/approvals",
   centerRefunds: "/refunds",
@@ -95,6 +102,10 @@ export const ROUTES = {
   centerWorkbooks: "/workbooks",
   centerWorkbook: (id: string) => `/workbooks/${id}`,
   centerWorkbookReceipt: (id: string, saleId: string) => `/workbooks/${id}/sales/${saleId}/receipt`,
+  // Z7 (D-Z07 item 5): codes products — the same ledger, their own list and page
+  // (a sale's receipt is the workbook receipt route).
+  centerCodes: "/codes",
+  centerCode: (id: string) => `/codes/${id}`,
   // SEC-2b (D-06): the centre audit trail — voids, absent switches, refunds,
   // settlement transitions, price/cut changes, unpaid check-ins.
   centerAudit: "/audit",
@@ -134,6 +145,8 @@ export const ROUTES = {
   teacherSettlements: "/teacher/settlements",
   // Y13 (D-Y13 item 6): the teacher's own workbooks per branch, read-only.
   teacherWorkbooks: "/teacher/workbooks",
+  // Z7 (D-Z07): the teacher's own codes products per branch, read-only.
+  teacherCodes: "/teacher/codes",
   // W8d (D-W29, D-W41): every branch and workspace, each class, over a period.
   teacherEarnings: "/teacher/earnings",
   // U9: the teacher's photo (per branch) and their classes' cover images.
@@ -149,6 +162,13 @@ export const ROUTES = {
   teacherWorkspaceSession: (id: string, sessionId: string) => `/teacher/workspaces/${id}/sessions/${sessionId}`,
   teacherWorkspaceStudents: (id: string) => `/teacher/workspaces/${id}/students`,
   teacherWorkspaceSettings: (id: string) => `/teacher/workspaces/${id}/settings`,
+  // Z8 (D-Z08 item 2): the owner's own workbooks and codes products in a workspace, and a sale's receipt (print group).
+  teacherWorkspaceWorkbooks: (id: string) => `/teacher/workspaces/${id}/workbooks`,
+  teacherWorkspaceWorkbook: (id: string, bookId: string) => `/teacher/workspaces/${id}/workbooks/${bookId}`,
+  teacherWorkspaceCodes: (id: string) => `/teacher/workspaces/${id}/codes`,
+  teacherWorkspaceCode: (id: string, bookId: string) => `/teacher/workspaces/${id}/codes/${bookId}`,
+  teacherWorkspaceWorkbookReceipt: (id: string, bookId: string, saleId: string) =>
+    `/teacher/workspaces/${id}/workbooks/${bookId}/sales/${saleId}/receipt`,
   // W7a: the assistant experience, one per teacher the account assists.
   assistantHome: (teacherUserId: string) => `/assistant/${encodeURIComponent(teacherUserId)}`,
   // W7b (D-W37): the assistant's working pages, under the teacher they assist.
@@ -223,6 +243,8 @@ export const ROUTES = {
   adminBillingTeacher: (id: string) => `/admin/billing/teachers/${encodeURIComponent(id)}`,
   // Y22 (D-Y22): KayEdu's announcements to the platform's people.
   adminAnnouncements: "/admin/announcements",
+  // Z11 (D-Z11): every limit in lib/limits.ts — value, default, range, Edit, Reset.
+  adminLimits: "/admin/limits",
 } as const;
 
 /**

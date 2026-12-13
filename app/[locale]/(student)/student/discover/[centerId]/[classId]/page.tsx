@@ -53,7 +53,7 @@ export default async function StudentDiscoverClassPage({
     studentBlockedRefsByCenter(prisma, session.user.id),
     studentReservationStatusByClass(prisma, session.user.id),
     studentActiveEnrollmentClassIds(prisma, session.user.id),
-    teacherDisplayNames(prisma, center.id, [row.teacherId]),
+    teacherDisplayNames(prisma, center.id, [row.teacherId], await getLocale()),
     teacherPhotoKeys(prisma, center.id, [row.teacherId]),
     teacherRatingAverage(prisma, row.teacherId),
     // F6 — the next sessions still open for booking, seats as a status.

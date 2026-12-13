@@ -59,52 +59,24 @@ const base = { locale: localeSchema };
  */
 const branchRef = { centerId: recordId };
 
-// ── Sessions: list filters, description edit ────────────────────────────────
-
-export const teacherSessionRangeSchema = z.enum(["day", "week", "month"]);
+// ── Sessions: the list's tabs (Z9), description edit ────────────────────────
 
 /**
- * A filter dropdown's "All" option submits an **empty string**, not nothing —
- * so an optional enum has to read `""` as "no filter" rather than as an
- * invalid value. Without this the whole filter object failed to parse the
- * moment Status sat on "All" (its default), and the page's `safeParse`
- * fallback then discarded *every* filter alongside it — including a date
- * range the user had just picked, which is what made the Sessions tab snap
- * back to today.
+ * Z9 (D-Z09 item 1): the teacher's Sessions page opens on their sessions with
+ * nothing to set — Today, then Upcoming (the next `TEACHER_UPCOMING_DAYS`
+ * days, today excluded), then Past (newest first, under the U6 history
+ * preference). The tab is in the URL (`?tab=`); an unknown value reads as
+ * Today rather than failing the page. The old date, range, status, grade and
+ * student-search filters are gone from this page.
  */
-const optionalSessionStatus = z
-  .preprocess(
-    (value) => (value === "" ? undefined : value),
-    z.enum(["SCHEDULED", "LIVE", "COMPLETED", "CANCELLED"]).optional(),
-  )
-  .transform((value) => value ?? null);
+export const TEACHER_SESSION_TABS = ["today", "upcoming", "past"] as const;
+export type TeacherSessionTab = (typeof TEACHER_SESSION_TABS)[number];
 
-/**
- * Just the date half of the teacher's session filters, so the page can parse
- * it on its own and a rejected sibling filter never resets the day the
- * teacher is looking at.
- */
-export const teacherSessionDateSchema = z.object({
-  range: teacherSessionRangeSchema.default("week"),
-  date: z
-    .string()
-    .trim()
-    .max(10)
-    .optional()
-    .transform((value) =>
-      value && !Number.isNaN(Date.parse(value)) ? value.slice(0, 10) : null,
-    ),
-});
+/** Upcoming = tomorrow through today + 14, each branch's own "today" (R7b). */
+export const TEACHER_UPCOMING_DAYS = 14;
 
-export const teacherSessionListFilterSchema = teacherSessionDateSchema.extend({
-  gradeId: optionalRef,
-  status: optionalSessionStatus,
-  q: z
-    .string()
-    .trim()
-    .max(80)
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
+export const teacherSessionTabSchema = z.object({
+  tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),
 });
 
 /**

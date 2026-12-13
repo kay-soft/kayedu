@@ -7,7 +7,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { TenantContext } from "@/lib/auth/tenant";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
-import { listTeacherAssessments, resolveAssessmentTeacher } from "@/lib/db/assessments";
+import { findOwnClassForExam, listTeacherAssessments, resolveAssessmentTeacher } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { ROUTES } from "@/lib/routes";
@@ -15,15 +15,20 @@ import { centreTimeZone } from "@/lib/scheduling";
 
 /**
  * A class page's or a session page's own exams and homework (W2), with its
- * create button: "New exam" on a class, "Add homework" on a session. Renders
- * nothing where this branch does not let the teacher manage assessments
- * (`resolveAssessmentTeacher` — the Owner's switch, an active TEACHER
- * membership). A one-time session says why it takes no homework (D-W03).
+ * create buttons: "New exam" on a class; "Add homework" and — Z9 (D-Z09 item
+ * 2) — "Add exam for this session" on a session. Renders nothing where this
+ * branch (or workspace) does not let the teacher manage assessments
+ * (`resolveAssessmentTeacher` — `assessment.manage.own` at a branch,
+ * `workspace.assessments.manage` in a workspace, an active TEACHER
+ * membership). A one-time session says why it takes neither (D-W03: no
+ * enrolment). The exam entry shows only when the session's class is the
+ * teacher's own active class — the builder's own rule (`findOwnClassForExam`),
+ * so a per-session cover sees homework only.
  */
 export async function LinkedAssessments(
   props: { ctx: TenantContext } & (
     | { kind: "class"; classGroupId: string; canCreate: boolean }
-    | { kind: "session"; sessionId: string; hasClass: boolean; canCreate: boolean }
+    | { kind: "session"; sessionId: string; classGroupId: string | null; canCreate: boolean }
   ),
 ) {
   const teacher = await resolveAssessmentTeacher(prisma, props.ctx);
@@ -40,11 +45,29 @@ export async function LinkedAssessments(
       : await listTeacherAssessments(prisma, teacher, { sessionId: props.sessionId, history });
   const progress = await assessmentResultProgress(prisma, { userId: props.ctx.user.id }, teacher, rows.map((row) => row.id), now);
   const branch = `branch=${encodeURIComponent(props.ctx.center.id)}`;
-  const createHref =
-    props.kind === "class"
-      ? `${ROUTES.teacherAssessmentNew}?type=EXAM&${branch}&class=${encodeURIComponent(props.classGroupId)}`
-      : `${ROUTES.teacherAssessmentNew}?type=HOMEWORK&${branch}&session=${encodeURIComponent(props.sessionId)}`;
-  const oneOff = props.kind === "session" && !props.hasClass;
+  const oneOff = props.kind === "session" && props.classGroupId === null;
+
+  const creates: { href: string; label: string }[] = [];
+  if (props.canCreate && !oneOff) {
+    if (props.kind === "class") {
+      creates.push({
+        href: `${ROUTES.teacherAssessmentNew}?type=EXAM&${branch}&class=${encodeURIComponent(props.classGroupId)}`,
+        label: t("newExam"),
+      });
+    } else {
+      creates.push({
+        href: `${ROUTES.teacherAssessmentNew}?type=HOMEWORK&${branch}&session=${encodeURIComponent(props.sessionId)}`,
+        label: t("addHomework"),
+      });
+      const ownClass = props.classGroupId ? await findOwnClassForExam(prisma, teacher, props.classGroupId) : null;
+      if (ownClass) {
+        creates.push({
+          href: `${ROUTES.teacherAssessmentNew}?type=EXAM&${branch}&class=${encodeURIComponent(ownClass.id)}&session=${encodeURIComponent(props.sessionId)}`,
+          label: t("addSessionExam"),
+        });
+      }
+    }
+  }
 
   return (
     <Card>
@@ -62,11 +85,15 @@ export async function LinkedAssessments(
             showClass={props.kind === "session"}
           />
         )}
-        {props.canCreate && !oneOff ? (
-          <LinkButton href={createHref} className="self-start">
-            <Plus className="size-4" aria-hidden />
-            {props.kind === "class" ? t("newExam") : t("addHomework")}
-          </LinkButton>
+        {creates.length > 0 ? (
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            {creates.map((entry) => (
+              <LinkButton key={entry.href} href={entry.href} className="w-full sm:w-fit">
+                <Plus className="size-4" aria-hidden />
+                {entry.label}
+              </LinkButton>
+            ))}
+          </div>
         ) : null}
       </CardContent>
     </Card>

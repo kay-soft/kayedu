@@ -23,6 +23,7 @@ import {
   type ScheduleConflict,
 } from "../scheduling.ts";
 import { centerCutError } from "../money.ts";
+import { expectedAt } from "../expected-at.ts";
 import { effectiveRoomIds } from "../rooms.ts";
 import {
   centerTimeZone,
@@ -401,7 +402,6 @@ export async function rescheduleSession(
   }));
 
   const decision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
-  if (decision === "denied") return { ok: false, error: "conflict", conflicts };
   if (decision === "needsConfirmation") {
     return { ok: false, error: "conflictsNeedConfirmation", conflicts };
   }
@@ -552,7 +552,6 @@ export async function updateSessionRooms(
   ).map((conflict) => ({ ...conflict, date: dateKey(session.date) }));
 
   const decision = decideConflicts(conflicts.length, conflictPolicy, options.confirmConflicts);
-  if (decision === "denied") return { ok: false, error: "conflict", conflicts };
   if (decision === "needsConfirmation") {
     return { ok: false, error: "conflictsNeedConfirmation", conflicts };
   }
@@ -596,6 +595,41 @@ export async function updateSessionRooms(
 
 const CANCELLED_STATUS: SessionStatus = "CANCELLED";
 const ACTIVE_ENROLLMENT_STATUS = "ACTIVE" as const;
+
+/**
+ * Z4 (D-Z04) — each listed session's **expected** count (the "/ 12" after
+ * "checked in" on the sessions list and the dashboard): its class's
+ * enrolments that are expected at it (`expectedAt`, lib/expected-at.ts — the
+ * one rule), so a session before a student joined does not count them, and
+ * one after they left does not either. One query for the whole list: the
+ * classes' ACTIVE enrolments' `activeSince`, counted per session in memory.
+ * A one-time session (no class) expects nobody. Keyed by session id.
+ */
+export async function expectedCountsForSessions(
+  db: SessionDb,
+  centerId: string,
+  sessions: readonly { id: string; classGroupId: string | null; date: Date; startTime: string; timezone: string | null }[],
+  centreZone: string,
+): Promise<Map<string, number>> {
+  const classIds = [...new Set(sessions.flatMap((session) => (session.classGroupId ? [session.classGroupId] : [])))];
+  const counts = new Map<string, number>();
+  if (classIds.length === 0) return counts;
+  const enrolments = await db.enrollment.findMany({
+    where: { centerId, classGroupId: { in: classIds }, status: ACTIVE_ENROLLMENT_STATUS },
+    select: { classGroupId: true, status: true, activeSince: true },
+  });
+  const byClass = new Map<string, typeof enrolments>();
+  for (const row of enrolments) byClass.set(row.classGroupId, [...(byClass.get(row.classGroupId) ?? []), row]);
+  for (const session of sessions) {
+    if (!session.classGroupId) continue;
+    const zone = sessionTimeZone(session, centreZone);
+    counts.set(
+      session.id,
+      (byClass.get(session.classGroupId) ?? []).filter((row) => expectedAt(row, session, zone)).length,
+    );
+  }
+  return counts;
+}
 
 /**
  * Fields a Today's Sessions dashboard row renders — never a full include.
@@ -653,7 +687,6 @@ export function sessionListSelect(centerId: string) {
             selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
           },
         },
-        _count: { select: { enrollments: { where: { status: ACTIVE_ENROLLMENT_STATUS } } } },
       },
     },
     room: { select: { id: true, name: true, capacity: true } },

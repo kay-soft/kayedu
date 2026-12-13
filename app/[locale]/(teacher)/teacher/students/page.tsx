@@ -19,12 +19,12 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
 import { teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
-import { fullName, localName } from "@/lib/identity";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Every student this teacher has ever taught (spec §4.2 item 3) — never a
@@ -150,7 +150,7 @@ export default async function TeacherStudentsPage({
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-text-primary">
-                          {fullName(localName(row, row.user))}
+                          {localDisplayName(row, row.user, locale)}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                           {withBranch ? <span className="font-medium text-text-secondary">{branch.name}</span> : null}

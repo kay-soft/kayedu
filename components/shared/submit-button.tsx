@@ -1,9 +1,9 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 export function SubmitButton({
@@ -13,6 +13,9 @@ export function SubmitButton({
   disabled,
   pendingLabel,
   pending: pendingProp,
+  name,
+  value,
+  onClick,
 }: {
   children: React.ReactNode;
   /** Shown instead of the label while the form submits ("Signing in…"). */
@@ -27,6 +30,10 @@ export function SubmitButton({
    * it: that form passes its action's pending flag here.
    */
   pending?: boolean;
+  /** A form with two submit buttons (Z3: Publish / Save as draft) tells the action which was pressed. */
+  name?: string;
+  value?: string;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
 }) {
   const status = useFormStatus();
   const pending = pendingProp ?? status.pending;
@@ -34,12 +41,15 @@ export function SubmitButton({
   return (
     <Button
       type="submit"
+      name={name}
+      value={value}
+      onClick={onClick}
       variant={variant}
       disabled={pending || disabled}
       aria-busy={pending || undefined}
       className={cn("h-11 px-4 md:dense:h-10", className)}
     >
-      {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+      {pending ? <Spinner /> : null}
       {pending && pendingLabel ? pendingLabel : children}
     </Button>
   );

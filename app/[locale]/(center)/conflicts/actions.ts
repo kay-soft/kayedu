@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { z } from "zod";
 
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -20,6 +21,7 @@ import {
   findSessionConflicts,
   MAX_CLASS_PERIOD_DAYS,
   todayInTimezone,
+  CONFLICT_POLICY,
   type BusyInterval,
   isValidTime,
   isValidTimeRange,
@@ -119,7 +121,7 @@ export type SlotConflictCheckInput = z.input<typeof inputSchema>;
 
 export type SlotConflictCheckResult = {
   conflicts: SlotConflictInfo[];
-  policy: "WARN" | "DENY";
+  policy: "WARN";
   /** R5 (`newSession` only): the date is on the centre's holiday calendar — a notice, never a block. */
   holiday?: boolean;
 };
@@ -140,7 +142,7 @@ export async function checkSlotConflictsAction(
 
   const centerId = ctx.center.id;
   const locale = value.locale;
-  const policy = ctx.settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   let conflicts: ScheduleConflict[] = [];
 
   if (value.kind === "newClass") {
@@ -158,7 +160,7 @@ export async function checkSlotConflictsAction(
       { locale },
     );
     return {
-      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       policy,
     };
   } else if (value.kind === "newSession") {
@@ -178,7 +180,7 @@ export async function checkSlotConflictsAction(
       { locale },
     );
     return {
-      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       policy,
       holiday: preview.holiday,
     };
@@ -243,7 +245,7 @@ export async function checkSlotConflictsAction(
   }
 
   return {
-    conflicts: await describeConflicts(prisma, centerId, conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+    conflicts: await describeConflicts(prisma, centerId, conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
     policy,
   };
 }

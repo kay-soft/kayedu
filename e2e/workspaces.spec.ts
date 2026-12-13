@@ -12,14 +12,14 @@ import { addDays, dateKey, todayInTimezone, zonedClock } from "@/lib/scheduling"
 
 import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
 import { assertSafeToWrite } from "../scripts/lib/env";
-import { e2eEmail, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { arabicTag, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
 import { E2E_ASSESSMENT_PREFIX, removeE2eAssessments } from "../scripts/lib/e2e-assessments";
 
 import { fillBuilderQuestions } from "./support/assessment-fixtures";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, field, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * PERSONAL workspaces (W8a, D-W38): a platform admin gives a tagged fixture
@@ -66,6 +66,10 @@ import { choose, dayFromToday, field, openDialog, pickDate, submitConfirmingConf
  * invalid message; the teacher reads "Linked" with no Share code and never the
  * account's name or email. The same `removeE2eUsers` teardown (the codes go
  * with the workspace); the run asserts nothing of it, codes included, is left.
+ *
+ * Z8 (D-Z08), the workbooks test (its own comment below): a workspace
+ * workbook created on the Workbooks tab, attached to a private session and
+ * sold with the check-in's payment, 100 % the teacher's, then on Earnings.
  */
 
 function escapeRegExp(text: string): string {
@@ -278,7 +282,9 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
   const teacher = { email: e2eEmail(e2eTag, "ws-teacher"), first: "Wst", last: `Teacher ${e2eTag}` };
   const pupil = { email: e2eEmail(e2eTag, "ws-student"), first: "Wss", last: `Student ${e2eTag}` };
   // The name the teacher types: the profile's own local record (it carries the tag for the teardown).
-  const typed = { first: "Typed", last: `Pupil ${e2eTag}` };
+  // Z12 (D-Z12): typed in English (letters only — `nameTag`) and in Arabic; each page shows its own.
+  const typed = { first: "Typed", last: `Pupil ${nameTag(e2eTag)}`, firstAr: "مكتوب", lastAr: `تلميذ ${arabicTag(e2eTag)}` };
+  const typedShown = appLocale === "ar" ? `${typed.firstAr} ${typed.lastAr}` : `${typed.first} ${typed.last}`;
   const national = `011${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
   const userIds: string[] = [];
   const centerIds: string[] = [];
@@ -342,21 +348,20 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     await expectHealthy(page, locale);
     await page.getByRole("button", { name: msg("WorkspaceStudents.add.button"), exact: true }).first().click();
     const dialog = openDialog(page);
-    await dialog.getByLabel(field(msg("People.fields.firstName"))).fill(typed.first);
-    await dialog.getByLabel(field(msg("People.fields.lastName"))).fill(typed.last);
+    await fillNamePair(dialog, typed);
     await dialog.getByLabel(field(msg("People.fields.phone"))).fill(national);
     await dialog.getByRole("button", { name: msg("WorkspaceStudents.add.submit"), exact: true }).click();
     await expect(dialog).toBeHidden();
-    const card = page.getByRole("listitem").filter({ hasText: typed.last });
+    const card = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(card).toBeVisible();
     await expect(card.getByText(msg("WorkspaceStudents.row.notLinked"), { exact: true })).toBeVisible();
 
     // …and enrols them in the class.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/classes/${classId}`);
     await expectHealthy(page, locale);
-    await choose(page, msg("WorkspaceStudents.roster.student"), `${typed.first} ${typed.last}`);
+    await choose(page, msg("WorkspaceStudents.roster.student"), typedShown);
     await page.getByRole("button", { name: msg("WorkspaceStudents.roster.enrol"), exact: true }).click();
-    await expect(page.getByRole("listitem").filter({ hasText: typed.last })).toBeVisible();
+    await expect(page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) })).toBeVisible();
 
     // The student finds the invitation on the hub, with the teacher's and the workspace's names, and confirms.
     await studentPage.goto(`/${locale}/select-center`);
@@ -377,7 +382,7 @@ test("@write workspace students: add by phone, enrol, the student confirms on th
     // The teacher now reads "Linked" — and still the typed record, never the account's own name.
     await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/students`);
     await expectHealthy(page, locale);
-    const linkedCard = page.getByRole("listitem").filter({ hasText: typed.last });
+    const linkedCard = page.getByRole("listitem").filter({ hasText: eitherName(typed.last, typed.lastAr) });
     await expect(linkedCard.getByText(msg("WorkspaceStudents.row.linked"), { exact: true })).toBeVisible();
     await expect(page.getByText(pupil.last)).toHaveCount(0);
   } finally {
@@ -665,6 +670,9 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     const accepted = await acceptWorkspaceInvitation(db, pupilRow.id, invitation.id);
     if (!accepted.ok) throw new Error(`e2e workspace money: ${accepted.error}`);
     await enrolWorkspaceStudent(db, teacherRow.id, workspaceId, klass.classGroupId, added.studentProfileId);
+    // Z4 (CP-B): expected only while enrolled — the enrolment is made now, for a
+    // session that started 20 minutes ago, so it is backdated an hour.
+    await db.enrollment.updateMany({ where: { centerId: workspaceId, studentProfileId: added.studentProfileId }, data: { activeSince: new Date(Date.now() - 60 * 60_000) } });
     const start = Math.floor((clock.minutes - 20) / 5) * 5;
     const session = await createWorkspaceSession(
       db,
@@ -710,7 +718,8 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     await page.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true }).click();
     await openDialog(page).getByRole("button", { name: msg("Sessions.endSession.confirm"), exact: true }).click();
     await expect(page.getByText(msg("Sessions.closure.locked"))).toBeVisible();
-    const receipt = page.locator("dl").filter({ hasText: msg("Sessions.receipt.collected") }).first();
+    // Z5 (D-Z05 item 3, layout only): the figures are in the receipt's summary block.
+    const receipt = page.locator("[data-receipt-summary]").first();
     const line = (label: string) => receipt.locator("div").filter({ hasText: label }).first();
     await expect(line(msg("Sessions.receipt.collected"))).toContainText(formatMoney(price, locale));
     await expect(line(msg("Sessions.receipt.teacherShare"))).toContainText(formatMoney(price, locale));
@@ -746,6 +755,156 @@ test("@write workspace money: check in, record a payment, void it, check in agai
     await moneyLeftovers(db, e2eTag, [teacher.email, pupil.email], userIds, centerIds),
     "the teardown leaves nothing of this run behind",
   ).toEqual({ users: 0, centers: 0, sessions: 0, attendees: 0, payments: 0, methods: 0, changes: 0, audit: 0 });
+  await db.$disconnect();
+});
+
+/**
+ * Z8 (D-Z08), the workbooks test: a premium teacher (premium, a workspace, a
+ * class, one typed enrolled student and a session 20 minutes in, set up
+ * directly, staging-guarded) opens the workspace's **Workbooks** tab, creates
+ * a workbook with 5 copies — no cut and no teacher field on the form — opens
+ * the session, **Attaches** it, checks the student in and records the payment
+ * with "Bought …" ticked: one payment and one sale, both 100 % the teacher's
+ * (centre share 0), the sale on the student's roster row. **Earnings** then
+ * shows the workspace's "Your workbooks and codes" line. The same
+ * `removeE2eUsers` teardown (its sales first); nothing is left.
+ */
+test("@write workspace workbooks: the teacher creates a workbook, attaches it to a private session and sells it with the payment; 100% theirs, on Earnings", async ({
+  page,
+  appLocale,
+  msg,
+  e2eTag,
+}) => {
+  assertSafeToWrite("e2e: workspace workbook fixtures");
+  const clock = zonedClock(new Date(), "Africa/Cairo");
+  test.skip(clock.minutes < 40 || clock.minutes > 22 * 60 + 30, "needs a session that started today and is not over (Cairo time)");
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("e2e workspace workbooks: NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set");
+  const supabase = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  const db = new PrismaClient();
+  const locale: AppLocale = appLocale;
+  const teacher = { email: e2eEmail(e2eTag, "wsb-teacher"), first: "Wbt", last: `Teacher ${e2eTag}` };
+  const typed = { firstName: "Typed", lastName: `Reader ${e2eTag}` };
+  const userIds: string[] = [];
+  const centerIds: string[] = [];
+  const authIds: string[] = [];
+  const price = 12_000;
+  const bookPrice = 4_000;
+  const title = `Notes ${e2eTag}`;
+
+  try {
+    const { data, error } = await supabase.auth.admin.createUser({
+      email: teacher.email,
+      password: E2E_PASSWORD,
+      email_confirm: true,
+      user_metadata: { first_name: teacher.first, last_name: teacher.last, locale },
+    });
+    if (error || !data.user) throw error ?? new Error("e2e workspace workbooks: could not create a login");
+    authIds.push(data.user.id);
+    await signInWith(page, locale, teacher.email);
+    const teacherRow = await db.user.findUniqueOrThrow({ where: { email: teacher.email } });
+    userIds.push(teacherRow.id);
+
+    // Staging-guarded setup: premium, a workspace, a class, a typed enrolled student, a session 20 minutes in.
+    await db.user.update({ where: { id: teacherRow.id }, data: { premiumUntil: new Date(Date.now() + 30 * 86_400_000) } });
+    const created = await createWorkspace(db, teacherRow.id, { name: `Biology ${e2eTag}` });
+    if (!created.ok) throw new Error(`e2e workspace workbooks: ${created.error}`);
+    const workspaceId = created.workspaceId;
+    centerIds.push(workspaceId);
+    const today = todayInTimezone("Africa/Cairo");
+    const klass = await createWorkspaceClass(
+      db,
+      teacherRow.id,
+      workspaceId,
+      {
+        educationSystemId: null,
+        gradeId: null,
+        subjectId: null,
+        price,
+        lateThresholdMinutes: 10,
+        startDate: today,
+        endDate: addDays(today, 21),
+        slots: [{ dayOfWeek: addDays(today, 1).getUTCDay(), startTime: "17:00", endTime: "18:00" }],
+      },
+      { confirmConflicts: true, locale },
+    );
+    if (!klass.ok) throw new Error(`e2e workspace workbooks: ${klass.error}`);
+    const phone = `+2011${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+    const added = await addWorkspaceStudent(db, teacherRow.id, workspaceId, { ...typed, phone, gradeId: null });
+    if (!added.ok) throw new Error(`e2e workspace workbooks: ${added.error}`);
+    await enrolWorkspaceStudent(db, teacherRow.id, workspaceId, klass.classGroupId, added.studentProfileId);
+    // Z4 (CP-B): expected only while enrolled — the enrolment is made now, for a
+    // session that started 20 minutes ago, so it is backdated an hour.
+    await db.enrollment.updateMany({ where: { centerId: workspaceId, studentProfileId: added.studentProfileId }, data: { activeSince: new Date(Date.now() - 60 * 60_000) } });
+    const start = Math.floor((clock.minutes - 20) / 5) * 5;
+    const session = await createWorkspaceSession(
+      db,
+      teacherRow.id,
+      workspaceId,
+      { kind: "extra", classGroupId: klass.classGroupId, date: today, startTime: hhmm(start), endTime: hhmm(Math.min(start + 120, 23 * 60 + 55)) },
+      { confirmConflicts: true, locale },
+    );
+    if (!session.ok) throw new Error(`e2e workspace workbooks: ${"error" in session ? session.error : "session"}`);
+    const sessionId = session.sessionId;
+
+    // The Workbooks tab: New workbook — no cut, no teacher.
+    await page.goto(`/${locale}/teacher/workspaces/${workspaceId}`);
+    await expectHealthy(page, locale);
+    await page.getByRole("link", { name: msg("Workspaces.tabs.workbooks"), exact: true }).click();
+    await page.waitForURL(new RegExp(`/${locale}/teacher/workspaces/${workspaceId}/workbooks$`));
+    await expectHealthy(page, locale);
+    await page.getByRole("button", { name: msg("Workbooks.add"), exact: true }).click();
+    const dialog = openDialog(page);
+    await expect(dialog.getByLabel(field(msg("Workbooks.form.cutPercent")))).toHaveCount(0);
+    await expect(dialog.getByLabel(field(msg("Workbooks.form.teacher")))).toHaveCount(0);
+    await dialog.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
+    await dialog.getByLabel(field(msg("Workbooks.form.price"))).fill(String(bookPrice / 100));
+    await dialog.getByLabel(field(msg("Workbooks.form.initialCopies"))).fill("5");
+    await dialog.getByRole("button", { name: msg("Workbooks.form.create"), exact: true }).click();
+    await expect(page.getByRole("link", { name: title })).toBeVisible();
+
+    // The session page: Attach it, check the student in, record the payment with "Bought …" ticked.
+    await page.goto(`/${locale}/teacher/workspaces/${workspaceId}/sessions/${sessionId}`);
+    await expectHealthy(page, locale);
+    await page.getByRole("button", { name: msg("Workbooks.sessionCard.attach"), exact: true }).click();
+    await expect(page.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true })).toBeVisible();
+    const row = page.getByRole("listitem").filter({ hasText: typed.lastName });
+    await row.getByRole("button", { name: msg("Sessions.roster.checkIn"), exact: true }).click();
+    await expect(row.getByText(msg("Sessions.attendance.LATE"), { exact: true }).first()).toBeVisible();
+    // CP-B: by role — the label also names Base UI's hidden (aria-hidden) input.
+    await row.getByRole("checkbox", { name: msg("Workbooks.checkIn.bought", { title, price: formatMoney(bookPrice, locale) }) }).check();
+    await row.getByRole("button", { name: msg("Sessions.roster.recordPayment"), exact: true }).click();
+    await expect(row.getByText(msg("Sessions.roster.paid", { amount: formatMoney(price, locale), method: "Cash" }))).toBeVisible();
+
+    const sales = await db.workbookSale.findMany({ where: { centerId: workspaceId } });
+    const payments = await db.payment.findMany({ where: { centerId: workspaceId } });
+    expect(
+      [sales.map((sale) => [sale.amount, sale.centerShareSnapshot, sale.teacherShareSnapshot, sale.sessionId, sale.studentProfileId]), payments.map((payment) => payment.centerShareSnapshot)],
+      "one sale and one payment, both 100% the teacher's, the sale at this session to this student",
+    ).toEqual([[[bookPrice, 0, bookPrice, sessionId, added.studentProfileId]], [0]]);
+
+    // Earnings: the workspace card's own workbook line.
+    await page.goto(`/${locale}/teacher/earnings`);
+    await expectHealthy(page, locale);
+    await expect(page.getByText(msg("Earnings.workbooks.workspaceTitle"), { exact: true })).toBeVisible();
+  } finally {
+    await removeE2eUsers(db, e2eTag);
+    for (const authId of authIds) {
+      if ((await db.user.count({ where: { authId } })) === 0) await supabase.auth.admin.deleteUser(authId).catch(() => undefined);
+    }
+  }
+
+  expect(
+    {
+      users: await db.user.count({ where: { OR: [{ email: teacher.email }, { lastName: { contains: ` ${e2eTag}` } }] } }),
+      centers: await db.center.count({ where: { id: { in: centerIds } } }),
+      workbooks: await db.workbook.count({ where: { centerId: { in: centerIds } } }),
+      sales: await db.workbookSale.count({ where: { centerId: { in: centerIds } } }),
+      audit: await db.auditLog.count({ where: { OR: [{ actorUserId: { in: userIds } }, { centerId: { in: centerIds } }] } }),
+    },
+    "the teardown leaves nothing of this run behind",
+  ).toEqual({ users: 0, centers: 0, workbooks: 0, sales: 0, audit: 0 });
   await db.$disconnect();
 });
 
@@ -1021,14 +1180,11 @@ test("@write workspace assessments: the owner builds and publishes an exam for a
     await page.locator("#windowEnd-time").fill("23:00");
     await page.locator("#windowEnd-time").press("Tab");
     await fillBuilderQuestions(page, msg, ["First question", "Second question"]);
-    await page.getByRole("button", { name: msg("TeacherAssessments.builder.save"), exact: true }).click();
+    // Z3 (D-Z03 item 5): the builder's primary button validates, saves and publishes in one action.
+    await page.getByRole("button", { name: msg("TeacherAssessments.builder.publish"), exact: true }).click();
     await page.waitForURL(/\/teacher\/assessments\/[0-9a-f-]{36}/);
     const assessmentId = /assessments\/([0-9a-f-]{36})/.exec(page.url())![1];
     await expect(page.getByText(msg("TeacherAssessments.privateTag"), { exact: true }).first()).toBeVisible();
-    const publish = page.getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true });
-    await expect(publish).toBeEnabled();
-    await publish.click();
-    await openDialog(page).getByRole("button", { name: msg("TeacherAssessments.publish.label"), exact: true }).click();
     await expect(page.getByRole("button", { name: msg("TeacherAssessments.unpublish.label"), exact: true })).toBeVisible();
     const stored = await db.assessment.findUniqueOrThrow({ where: { id: assessmentId } });
     expect(stored.centerId, "the exam lives in the workspace").toBe(workspaceId);

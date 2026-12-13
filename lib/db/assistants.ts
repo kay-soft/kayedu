@@ -18,12 +18,12 @@ import {
 } from "../assistant-catalog.ts";
 import { requireEmailConfirmation } from "../auth/auth-config.ts";
 import { isPremium, requirePremium } from "../auth/premium.ts";
-import { fullName } from "../identity.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { ownedWorkspaceWhere } from "./workspaces.ts";
+import { displayName } from "../person-name.ts";
 
 /**
  * Teacher assistants (W7a — D-W16, D-W17, D-W36; docs/01-data-model.md
@@ -370,7 +370,8 @@ export type InvitePreview = {
   permissions: AssistantPermission[];
 };
 
-type RedeemContext = { userId: string; code: unknown; ip: string; now?: Date };
+/** Z12: `locale` is the reader's page language — the preview names the teacher in it. */
+type RedeemContext = { userId: string; code: unknown; ip: string; now?: Date; locale?: string };
 
 /** The account checks and the rate limit, before any code is looked up. */
 async function redeemerGate(db: Db, input: RedeemContext): Promise<AssistantError | null> {
@@ -392,7 +393,7 @@ async function usableInvite(db: Db, code: unknown, now: Date) {
   if (!normalized) return null;
   const invite = await db.assistantInvite.findUnique({
     where: { codeHash: hashAssistantCode(normalized) },
-    include: { teacher: { select: { id: true, firstName: true, lastName: true } } },
+    include: { teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   });
   return invite && isInviteUsable(invite, now) ? invite : null;
 }
@@ -418,7 +419,7 @@ export async function previewAssistantCode(db: PrismaClient, input: RedeemContex
   return {
     ok: true,
     teacherUserId: invite.teacherUserId,
-    teacherName: fullName(invite.teacher),
+    teacherName: displayName(invite.teacher, input.locale ?? "en"),
     preset: invite.preset,
     permissions: [...PRESET_PERMISSIONS[invite.preset]],
   };
@@ -518,18 +519,18 @@ export type EffectiveAssistantLink = {
 };
 
 const LINK_INCLUDE = {
-  teacher: { select: { id: true, firstName: true, lastName: true, premiumUntil: true } },
+  teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, premiumUntil: true } },
   grants: { select: { permission: true } },
 } as const;
 
 type LinkRow = Prisma.TeacherAssistantGetPayload<{ include: typeof LINK_INCLUDE }>;
 
-function toEffective(row: LinkRow): EffectiveAssistantLink {
+function toEffective(row: LinkRow, locale: string): EffectiveAssistantLink {
   const permissions = grantNames(row.grants);
   return {
     linkId: row.id,
     teacherUserId: row.teacherUserId,
-    teacherName: fullName(row.teacher),
+    teacherName: displayName(row.teacher, locale),
     permissions,
     preset: detectPreset(permissions),
     since: row.createdAt,
@@ -546,13 +547,15 @@ export async function effectiveAssistantLinks(
   db: Db,
   assistantUserId: string,
   now: Date = new Date(),
+  /** Z12: the reader's page language — the teacher's name is shown in it. */
+  locale: string = "en",
 ): Promise<EffectiveAssistantLink[]> {
   const rows = await db.teacherAssistant.findMany({
     where: { assistantUserId, revokedAt: null },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     include: LINK_INCLUDE,
   });
-  return rows.filter((row) => isPremium(row.teacher, now)).map(toEffective);
+  return rows.filter((row) => isPremium(row.teacher, now)).map((row) => toEffective(row, locale));
 }
 
 /**
@@ -563,14 +566,15 @@ export async function effectiveAssistantLinks(
  */
 export async function findEffectiveAssistantLink(
   db: Db,
-  input: { assistantUserId: string; teacherUserId: string; now?: Date },
+  /** Z12: `locale` is the reader's page language (the teacher's name). */
+  input: { assistantUserId: string; teacherUserId: string; now?: Date; locale?: string },
 ): Promise<EffectiveAssistantLink | null> {
   const row = await db.teacherAssistant.findFirst({
     where: { assistantUserId: input.assistantUserId, teacherUserId: input.teacherUserId, revokedAt: null },
     include: LINK_INCLUDE,
   });
   if (!row || !isPremium(row.teacher, input.now ?? new Date())) return null;
-  return toEffective(row);
+  return toEffective(row, input.locale ?? "en");
 }
 
 export type TeacherAssistantsOverview = {
@@ -590,12 +594,14 @@ export async function teacherAssistantsOverview(
   db: Db,
   teacherUserId: string,
   now: Date = new Date(),
+  /** Z12: the reader's page language — the assistants' names are shown in it. */
+  locale: string = "en",
 ): Promise<TeacherAssistantsOverview> {
   const [links, invites] = await Promise.all([
     db.teacherAssistant.findMany({
       where: { teacherUserId, revokedAt: null },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: { assistant: { select: { firstName: true, lastName: true } }, grants: { select: { permission: true } } },
+      include: { assistant: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } }, grants: { select: { permission: true } } },
     }),
     db.assistantInvite.findMany({
       where: pendingWhere(teacherUserId, now),
@@ -608,7 +614,7 @@ export async function teacherAssistantsOverview(
       const permissions = grantNames(link.grants);
       return {
         linkId: link.id,
-        assistantName: fullName(link.assistant),
+        assistantName: displayName(link.assistant, locale),
         permissions,
         preset: detectPreset(permissions),
         since: link.createdAt,

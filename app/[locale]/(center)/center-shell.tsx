@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 
 import {
@@ -85,7 +86,7 @@ export async function centerShell(): Promise<ShellFrame> {
       disabledHrefs: rollupGroup
         ? nav.filter((item) => item.href !== ROUTES.centerAnalytics).map((item) => item.href)
         : undefined,
-      user: shellUser(ctx.user, ctx.role),
+      user: shellUser(ctx.user, ctx.role, await getLocale()),
       scope: shellScope(relations, orgGroups, ctx.rollupOrganizationId ?? ctx.center.id),
       experiences,
       defaultCollapsed,

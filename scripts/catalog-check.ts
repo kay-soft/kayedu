@@ -1683,7 +1683,23 @@ async function main() {
   const suggestionFnHits = grepCode(/\b(suggestCatalogEntry\w*|createCatalogSuggestion|approveCatalogSuggestion|rejectCatalogSuggestion|listPendingCatalogSuggestions|catalogSuggestionSchema|catalogSuggestionIdSchema)\b/);
   check("No suggestion action, query or schema exists", suggestionFnHits.length === 0, suggestionFnHits.join(", "));
 
-  const displayNameHits = grepCode(/\bdisplayName\b/);
+  // Z12 (D-Z12) added a *function* of the same name — lib/person-name.ts's
+  // `displayName(person, locale)`, imported and called on every name display.
+  // The dropped column can only be reached as a field: `.displayName`,
+  // `displayName:` (select / data / where / a type), a quoted identifier
+  // (`"displayName"` in raw SQL or JSON) or a destructured `{ …, displayName }`.
+  // Those are what this flags, after removing imports from person-name.
+  const columnShaped =
+    /\.displayName\b|\bdisplayName\s*\??:|["'`]displayName["'`]|[{,]\s*displayName\s*[,}]/;
+  const withoutResolverImports = (source: string) =>
+    source.replace(/import\s*(?:type\s*)?\{[^}]*\}\s*from\s*["'][^"']*person-name(?:\.ts)?["'];?/g, "");
+  const displayNameHits = scannable
+    .filter((file) => {
+      const source = readSource(file);
+      const code = file.endsWith(".json") || file.endsWith(".sql") ? source : withoutResolverImports(stripComments(source));
+      return columnShaped.test(code);
+    })
+    .map(rel);
   check(
     "Nothing reads or writes the dropped CenterCatalogSelection.displayName (comments aside)",
     displayNameHits.length === 0,

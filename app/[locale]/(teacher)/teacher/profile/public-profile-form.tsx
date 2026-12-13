@@ -99,7 +99,7 @@ export function PublicProfileForm({
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-primary">{t("photo")}</legend>
         <p className="text-xs text-text-muted">{photos.length > 0 ? t("photoHint") : t("photoNone")}</p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-2">
           {options.map((option) => {
             const id = `public-profile-photo-${option.membershipId || "latest"}`;
             const checked = photo === option.membershipId;

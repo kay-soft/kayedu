@@ -22,10 +22,10 @@ import { pendingYearPrompt } from "@/lib/db/school-year";
 import { YEAR_PROMPT_LATER_COOKIE, YEAR_PROMPT_NO_SESSION } from "@/lib/ui/year-prompt-cookie";
 import { yearPromptView } from "@/lib/year-prompt-view";
 import { formatDate } from "@/lib/format";
-import { localName } from "@/lib/identity";
 import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
 import { centerNamesByIds } from "@/lib/db/platform";
 import { catalogSubjectsWithSelections } from "@/lib/db/catalog";
+import { localPersonName } from "@/lib/person-name";
 
 /**
  * The M17 login pop-up's read side: sessions this student attended in the
@@ -58,7 +58,7 @@ async function pendingRatingViews(
         const teacherIds = [
           ...new Set(pending.filter((row) => row.centerId === centerId).map((row) => row.teacherId)),
         ];
-        return [centerId, await teacherDisplayNames(prisma, centerId, teacherIds)] as const;
+        return [centerId, await teacherDisplayNames(prisma, centerId, teacherIds, locale)] as const;
       }),
     ).then((entries) => new Map(entries)),
   ]);
@@ -143,7 +143,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
         experience: "student",
         nav: navForExperience("student", "STUDENT"),
         brand: PLATFORM_BRAND,
-        user: shellUser(session.user, "STUDENT"),
+        user: shellUser(session.user, "STUDENT", await getLocale()),
         experiences,
         defaultCollapsed,
         unreadNotifications,
@@ -153,7 +153,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
           centerId={incomplete.center.id}
           studentProfileId={profile.id}
           centerName={incomplete.center.name}
-          name={localName(profile, session.user)}
+          name={localPersonName(profile, session.user)}
           contact={{
             email: profile.email ?? "",
             phone: profile.phone ?? "",
@@ -163,6 +163,8 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
             gradeId: profile.gradeId ?? "",
             parentFirstName: profile.parentFirstName ?? "",
             parentLastName: profile.parentLastName ?? "",
+            parentFirstNameAr: profile.parentFirstNameAr ?? "",
+            parentLastNameAr: profile.parentLastNameAr ?? "",
             parentPhone: profile.parentPhone ?? "",
             parentAltPhone: profile.parentAltPhone ?? "",
           }}
@@ -187,7 +189,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
       // — no branch switcher and no branch in the shell; each class, session
       // and booking names its own branch.
       brand: PLATFORM_BRAND,
-      user: shellUser(session.user, "STUDENT"),
+      user: shellUser(session.user, "STUDENT", await getLocale()),
         experiences,
       defaultCollapsed,
       unreadNotifications,

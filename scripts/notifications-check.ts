@@ -113,6 +113,7 @@ import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON,
   NOTIFICATION_KIND_LIST,
+  NOTIFICATION_KINDS,
   assessmentSoonNotice,
   dedupeKeys,
   isIdsOnlyPayload,
@@ -1761,6 +1762,54 @@ async function main() {
   await checkYearEnd();
   await checkBillingReminders();
   await checkAnnouncements();
+  checkAccountLinkNotices();
+}
+
+/**
+ * Z13 (D-Z13): the two link notices — the person's ("Your account is linked
+ * to <branch>'s record", the branch as the row's centerId, an empty payload)
+ * and the branch's OWNERs' and MANAGERs' ("<name> signed up…", the person's
+ * User id only; the name is the branch's own record's, read at render).
+ * Their writer is `lib/db/account-link.ts`; `check:security` SEC-01 proves
+ * they are written on a link. Database-free.
+ */
+function checkAccountLinkNotices(): void {
+  console.log("\nZ13. Account link notices");
+  const someone = "11111111-2222-4333-8444-555555555555";
+  check(
+    "ACCOUNT_LINKED carries no payload ids and is the reader's own (self)",
+    NOTIFICATION_KINDS.ACCOUNT_LINKED.audience === "self" &&
+      isIdsOnlyPayload("ACCOUNT_LINKED", {}) &&
+      !isIdsOnlyPayload("ACCOUNT_LINKED", { name: "Mona" }),
+  );
+  check(
+    "ACCOUNT_LINKED_BRANCH carries the person's id only and is seen while the reader reaches the branch (relation)",
+    NOTIFICATION_KINDS.ACCOUNT_LINKED_BRANCH.audience === "relation" &&
+      isIdsOnlyPayload("ACCOUNT_LINKED_BRANCH", { userId: someone }) &&
+      !isIdsOnlyPayload("ACCOUNT_LINKED_BRANCH", { userId: someone, phone: "+201012345678" }),
+  );
+  check(
+    "Each link is its own notice (a relink after an unlink is new)",
+    dedupeKeys.accountLinked(someone, new Date(1)) !== dedupeKeys.accountLinked(someone, new Date(2)) &&
+      dedupeKeys.accountLinkedBranch(someone, new Date(1)) !== dedupeKeys.accountLinkedBranch(someone, new Date(2)),
+  );
+  for (const locale of ["en", "ar"]) {
+    const kinds = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { kinds: Record<string, string> } }).Notifications.kinds;
+    let person = "";
+    let branch = "";
+    try {
+      person = String(new IntlMessageFormat(kinds.ACCOUNT_LINKED, locale).format({ branch: "BRANCH" }));
+      branch = String(new IntlMessageFormat(kinds.ACCOUNT_LINKED_BRANCH, locale).format({ name: "NAME", branch: "BRANCH" }));
+    } catch (error) {
+      person = `ERROR ${String(error)}`;
+    }
+    check(`${locale} ACCOUNT_LINKED names the branch; ACCOUNT_LINKED_BRANCH names the person and the branch`, person.includes("BRANCH") && branch.includes("NAME") && branch.includes("BRANCH"), `${person} | ${branch}`);
+  }
+  const writer = readSource(`${ROOT}/lib/db/account-link.ts`);
+  check(
+    "The link notices are written by the link's own transaction (notify(tx, …)), to OWNERs and MANAGERs only",
+    /await notify\(tx, inputs\)/.test(writer) && /role: "OWNER"/.test(writer) && /role: "MANAGER"/.test(writer) && !/role: "RECEPTIONIST"/.test(writer),
+  );
 }
 
 main()

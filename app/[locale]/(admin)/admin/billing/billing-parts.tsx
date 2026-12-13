@@ -6,9 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import type { BillingStanding, BillingStatus } from "@/lib/billing";
 import type { PlatformPaymentRow } from "@/lib/db/billing";
 import { formatDateTime, formatDay, formatMoney } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { DEFAULT_TIMEZONE, dayMarker } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
+import { displayName } from "@/lib/person-name";
 
 /**
  * Shared pieces of the billing pages (Y21, D-Y21). The status colours follow
@@ -81,7 +81,7 @@ export function PaymentHistory({ payments, premium }: { payments: PlatformPaymen
                   <Badge variant="danger">{t("voided")}</Badge>
                   <span className="text-xs text-text-secondary">
                     {t("voidedBy", {
-                      name: payment.voidedBy ? fullName(payment.voidedBy) : "—",
+                      name: payment.voidedBy ? displayName(payment.voidedBy, locale) : "—",
                       date: formatDateTime(payment.voidedAt!, locale, DEFAULT_TIMEZONE),
                     })}
                   </span>
@@ -107,7 +107,7 @@ export function PaymentHistory({ payments, premium }: { payments: PlatformPaymen
             <div className="flex min-w-0 flex-col md:flex-1">
               <span className="text-xs text-text-secondary md:sr-only">{t("recorded")}</span>
               <span className="text-sm text-text-secondary">{t("paidOn", { date: billingDayLabel(payment.paidAt, locale) })}</span>
-              <span className="text-xs text-text-muted">{t("recordedBy", { name: fullName(payment.recordedBy) })}</span>
+              <span className="text-xs text-text-muted">{t("recordedBy", { name: displayName(payment.recordedBy, locale) })}</span>
             </div>
             <div className="md:flex md:w-28 md:shrink-0 md:justify-end">
               {voided ? null : <VoidPaymentButton paymentId={payment.id} amount={payment.amount} premium={premium} />}

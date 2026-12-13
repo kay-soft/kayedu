@@ -4,7 +4,9 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 // directly, outside the Next.js runtime (the same reasoning as
 // lib/db/assistants.ts and lib/db/platform.ts). The client is injected.
 import { requirePremium } from "../auth/premium.ts";
+import { LIMITS, limitValue } from "../limits.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
+import { CONFLICT_POLICY } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isWorkspacePairOffered } from "./catalog.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
@@ -56,8 +58,12 @@ type Tx = Prisma.TransactionClient;
 
 const TEACHER: Role = "TEACHER";
 
-/** D-W21: at most this many ACTIVE (not archived) workspaces per teacher. */
-export const WORKSPACE_ACTIVE_CAP = 100;
+/**
+ * D-W21: at most this many ACTIVE (not archived) workspaces per teacher — the
+ * **default** (Z11, D-Z11: registry key `workspaceActive` in `lib/limits.ts`;
+ * the writers and pages read the value in force). Kept for the gates.
+ */
+export const WORKSPACE_ACTIVE_CAP = LIMITS.workspaceActive.default;
 
 /** A workspace name's length, trimmed. */
 export const WORKSPACE_NAME_MAX = 80; // = WORKSPACE_NAME_MAX_LENGTH (lib/validation/workspaces.ts)
@@ -86,6 +92,11 @@ export const WORKSPACE_OWNER_CAPABILITIES = [
   // deleting exams and homework, and reading their results
   // (`lib/db/assessments.ts`, `lib/db/assessment-results.ts`).
   "workspace.assessments.manage",
+  // Z8 (D-Z08 items 2–4): creating and editing the owner's own workbooks and
+  // codes products, their stock and codes, deleting them, and attaching them
+  // to a session (`lib/db/workspace-workbooks.ts`). Selling and voiding a sale
+  // are money taken, so they are `workspace.payments.manage`.
+  "workspace.workbooks.manage",
 ] as const;
 
 export type WorkspaceCapability = (typeof WORKSPACE_OWNER_CAPABILITIES)[number];
@@ -210,8 +221,16 @@ export async function authorizeWrite(
 /** Locks the teacher's `User` row — the cap's serialisation point (D-W21, like D-W36's assistant slots). */
 async function lockTeacher(tx: Tx, userId: string) {
   const rows = await tx.$queryRaw<
-    { id: string; firstName: string; lastName: string; email: string | null; phone: string | null }[]
-  >`SELECT "id", "firstName", "lastName", "email", "phone" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    {
+      id: string;
+      firstName: string;
+      lastName: string;
+      firstNameAr: string | null;
+      lastNameAr: string | null;
+      email: string | null;
+      phone: string | null;
+    }[]
+  >`SELECT "id", "firstName", "lastName", "firstNameAr", "lastNameAr", "email", "phone" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   return rows[0] ?? null;
 }
 
@@ -258,7 +277,7 @@ export async function createWorkspace(
     if (!owner) return { ok: false, error: "notFound" };
     if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
     const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= WORKSPACE_ACTIVE_CAP) return { ok: false, error: "workspaceCapReached", active };
+    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     const rows = await createPersonalWorkspace(tx, { owner, name });
     await writeAuditRow(tx, {
       centerId: rows.center.id,
@@ -386,7 +405,7 @@ export async function unarchiveWorkspace(
     if (!(await requirePremium(tx, actorUserId, now)).ok) return { ok: false, error: "premiumRequired" };
     if (!access.archivedAt) return { ok: false, error: "notArchived" };
     const active = await countActiveWorkspaces(tx, actorUserId);
-    if (active >= WORKSPACE_ACTIVE_CAP) return { ok: false, error: "workspaceCapReached", active };
+    if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     await tx.center.update({ where: { id: access.centerId }, data: { archivedAt: null, archivedByUserId: null } });
     await writeAuditRow(tx, {
       centerId: access.centerId,
@@ -716,12 +735,12 @@ export async function rescheduleWorkspaceSession(
   const gate = await authorizeWrite(db, actorUserId, workspaceId, "workspace.sessions.manage", now);
   if (!gate.ok) return gate;
   const centerId = gate.access.centerId;
-  const [before, settings] = await Promise.all([
-    db.session.findFirst({ where: { id: sessionId, centerId }, select: { date: true, startTime: true, endTime: true, roomId: true } }),
-    db.centerSettings.findUnique({ where: { centerId }, select: { scheduleConflictPolicy: true } }),
-  ]);
+  const before = await db.session.findFirst({
+    where: { id: sessionId, centerId },
+    select: { date: true, startTime: true, endTime: true, roomId: true },
+  });
   if (!before) return { ok: false as const, error: "notFound" as const };
-  const policy = settings?.scheduleConflictPolicy ?? "WARN";
+  const policy = CONFLICT_POLICY; // Z3 (D-Z03 item 4): every branch warns
   const result = await rescheduleSession(db, centerId, sessionId, next, policy, options.locale ?? "en", {
     confirmConflicts: options.confirmConflicts,
     actorUserId,

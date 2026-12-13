@@ -28,7 +28,7 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
   const branches = await assessmentBranches(scope.inView);
   await requireAssessmentSources(scope, branches);
   const reads = await Promise.all(
-    branches.map((branch) => readAttemptResult(prisma, { userId: scope.user.id }, branch.teacher, id, attemptId, now)),
+    branches.map((branch) => readAttemptResult(prisma, { userId: scope.user.id }, branch.teacher, id, attemptId, now, locale)),
   );
   if (reads.some((read) => !read.ok && read.error === "draft")) {
     return redirect({ href: ROUTES.teacherAssessment(id), locale });

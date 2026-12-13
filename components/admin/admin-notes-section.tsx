@@ -7,8 +7,8 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { Card, CardContent } from "@/components/ui/card";
 import type { AdminNoteRow } from "@/lib/db/admin-notes";
 import { formatDateTime } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 /**
  * **Internal notes** (Y22, D-Y22) on an organization's or a person's admin
@@ -33,7 +33,7 @@ export async function AdminNotesSection({
         <CardContent className="flex flex-col gap-4">
           <AdminNoteForm subject={subject} subjectId={subjectId} />
           {rows.length === 0 ? (
-            <EmptyState icon={<StickyNote />} tone="info" title={t("empty")} />
+            <EmptyState compact icon={<StickyNote />} tone="info" title={t("empty")} />
           ) : (
             <ul className="flex flex-col divide-y divide-border border-t border-border">
               {rows.map((note) => (
@@ -42,7 +42,7 @@ export async function AdminNotesSection({
                     {note.body}
                   </p>
                   <p className="text-xs text-text-muted">
-                    {t("byline", { author: fullName(note.author), when: formatDateTime(note.createdAt, locale, DEFAULT_TIMEZONE) })}
+                    {t("byline", { author: displayName(note.author, locale), when: formatDateTime(note.createdAt, locale, DEFAULT_TIMEZONE) })}
                   </p>
                 </li>
               ))}

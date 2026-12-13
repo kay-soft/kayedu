@@ -501,7 +501,23 @@ export const DEV_Y_GRADE_WARNING = {
   holdingClassKey: "dt-arabic-s1",
 } as const;
 
-export const DEV_Y_OVER_CAPACITY = { branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
+/**
+ * Z4 (D-Z04): a Downtown student who joined a running class two weeks into the
+ * seeded history — the highest-numbered generated Primary 6 student, whose
+ * English · Primary 6 enrolment (`activeSince` and `enrolledAt`) begins
+ * `joinedAfterDays` after the history's first day. The class's sessions
+ * before that day show nothing for them (no Absent, no check-in, not in the
+ * expected count); the ones after do. Their other classes are unchanged.
+ */
+export const DEV_Z_LATE_JOINER = {
+  branch: "downtown" as BranchKey,
+  system: "EG",
+  grade: "Primary 6",
+  classKey: "dt-english-p6",
+  joinedAfterDays: 14,
+} as const;
+
+export const DEV_Y_OVER_CAPACITY ={ branch: "downtown" as BranchKey, classKey: "dt-arabic-s1", room: "Studio", roomCapacity: 20, maxStudents: 30 } as const;
 
 /**
  * Y17 (D-Y17): a Downtown class that clashes with student.downtown's own
@@ -689,6 +705,35 @@ export const PREMIUM_WORKSPACE = {
   ] satisfies WorkspaceStudentDef[],
 };
 
+/**
+ * Z8 (D-Z08) — teacher.premium's own products in Premium Physics, through
+ * the real workspace writers (`lib/db/workspace-workbooks.ts`): a workbook
+ * of the Secondary 3 class with 20 copies and two sales (one at a check-in on
+ * a closed session two days back, one from its page), and a codes product
+ * with five codes and one sale. The cut is the workspace's forced 0.
+ */
+export const Z8_WORKSPACE_PRODUCTS = {
+  workbook: { title: "Physics S3 revision booklet", price: 5_000, copies: 20, classKey: "ws-physics-s3" },
+  /** The closed extra session the check-in sale was made at: two days back, 16:00–17:00. */
+  checkInSession: { daysAgo: 2, start: "16:00", end: "17:00" },
+  /** Who bought: at the check-in, from the page, the code. */
+  buyers: { checkIn: "ws:01", page: "ws:02", code: "ws:student" },
+  codes: { title: "Physics online sessions (access codes)", price: 8_000, codes: ["PP-PHY-0001", "PP-PHY-0002", "PP-PHY-0003", "PP-PHY-0004", "PP-PHY-0005"] },
+};
+
+/**
+ * Z13 (D-Z13): two people a branch registered who have never signed in — no
+ * email, a fixed phone (docs/dev-accounts.md prints both). A sign-up with
+ * either phone is linked to that record at once: the student lands in the
+ * student portal with their Downtown class and history, the teacher in the
+ * teacher portal with their Nasr City record, and the branch's Owner and
+ * Managers get the link notice.
+ */
+export const DEV_Z_LINK_TARGETS = {
+  student: { branch: "downtown" as BranchKey, key: "z13-student", first: "Salma", last: "Fathy", phone: "01000001301" },
+  teacher: { branch: "nasrcity" as BranchKey, key: "z13-teacher", first: "Sherif", last: "Hamdy", phone: "01000001302" },
+} as const;
+
 /** teacher.expired's workspace: one class with one past session, one student. */
 export const EXPIRED_WORKSPACE = {
   name: "Chemistry Circle",
@@ -776,3 +821,33 @@ export function seedAccounts(): SeedAccount[] {
   add(BANNED_USER, "Banned account (sign-in shows only “Your account is suspended”)", "—");
   return out;
 }
+
+/**
+ * Z2 (D-Z02): the seed's placeholder images, so testers see pictures. Flat
+ * initials and geometric art in `prisma/seed-data/media/` — never a photo of
+ * anyone. Uploaded through the real upload path (`lib/db/storage.ts`, so
+ * Cloudinary or Supabase, whichever `storage()` picks) only when storage is
+ * configured and `MEDIA_UPLOADS_ENABLED=true`; each one is skipped when its
+ * row already has a key (resumable). teacher.shared gets a photo at both
+ * branches, which also gives Y16's chosen Downtown photo a picture.
+ */
+export const DEV_Z_MEDIA = {
+  logos: [
+    { branch: "downtown", file: "logo-downtown.png" },
+    { branch: "nasrcity", file: "logo-nasrcity.png" },
+  ],
+  teacherPhotos: [
+    { branch: "downtown", teacher: { key: "hesham" }, file: "teacher-hesham.png" },
+    { branch: "nasrcity", teacher: { key: "hesham" }, file: "teacher-hesham.png" },
+    { branch: "downtown", teacher: { key: "mona" }, file: "teacher-mona.png" },
+    { branch: "downtown", teacher: { email: W_PEOPLE.premium.email }, file: "teacher-amira.png" },
+  ],
+  covers: [
+    { branch: "downtown", classKey: "dt-math-s2", file: "cover-math.png" },
+    { branch: "downtown", classKey: "dt-physics-s3", file: "cover-physics.png" },
+  ],
+  studentPhotos: [
+    { branch: "downtown", studentKey: "dt-youssef", file: "student-youssef.png" },
+    { branch: "downtown", studentKey: "dt-yara", file: "student-yara.png" },
+  ],
+} as const;

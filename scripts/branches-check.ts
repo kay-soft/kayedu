@@ -499,7 +499,6 @@ async function checkAdminAddBranch() {
       defaultShareType: "FIXED",
       defaultShareValue: 2_500,
       defaultLateThreshold: 5,
-      scheduleConflictPolicy: "DENY",
       dataVisibilityDays: 45,
       centerDataVisibilityDays: 120,
       teacherDataVisibilityDays: 12,
@@ -615,11 +614,10 @@ async function checkAdminAddBranch() {
       hasFullBaseline(await centerBaselineGaps(prisma, created.center.id)),
   );
   check(
-    "General settings are copied (cut, late threshold, conflict policy, window, edit deadline)",
+    "General settings are copied (cut, late threshold, window, edit deadline)",
     settings?.defaultShareType === "FIXED" &&
       settings.defaultShareValue === 2_500 &&
       settings.defaultLateThreshold === 5 &&
-      settings.scheduleConflictPolicy === "DENY" &&
       settings.dataVisibilityDays === 45 &&
       settings.teacherEditDeadlineHours === 12,
     JSON.stringify(settings),

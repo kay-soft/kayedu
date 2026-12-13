@@ -32,7 +32,7 @@ type RoleCase = {
   entry?: string;
 };
 
-// Y13: the centre roles' lists are the shared oracle (+ "workbooks").
+// Y13: the centre roles' lists are the shared oracle (+ "workbooks"). Z7: + "codes" (centre and teacher, same oracle).
 const STAFF_FULL = EXPECTED_CENTER_NAV.OWNER;
 
 const ROLES: RoleCase[] = [
@@ -60,6 +60,7 @@ const ROLES: RoleCase[] = [
   { account: "studentDowntown", nav: EXPECTED_STUDENT_NAV, home: "/student/schedule" },
   { account: "parentFamily", nav: EXPECTED_PARENT_NAV, home: "/parent" },
   // W6 (D-W35): + "premium" (Teachers). Y19 (D-Y19): the shared oracle (+ Users, Owners, Watch).
+  // Z11 (D-Z11): + Limits (/admin/limits), through the same shared constant.
   { account: "admin", nav: EXPECTED_ADMIN_NAV, home: "/admin/centers" },
   // X1: an assistant-only account has one experience and lands in its shell,
   // under the teacher's id (`/assistant/<teacherUserId>`).
@@ -105,6 +106,10 @@ for (const role of ROLES) {
     );
     const names = items.map((item) => item.name).filter(Boolean);
     expect(names, "the sidebar lists exactly the role's items").toEqual(role.nav.map((key) => t(appLocale, `Nav.${key}`)));
+    // Z9 (D-Z09 item 3) old -> new: the teacher's "Profile" reads "Centers profile" / "ملف المراكز" (same route).
+    if (role.nav.includes("profile")) {
+      expect(names, "the teacher's profile item is Centers profile").toContain(appLocale === "ar" ? "ملف المراكز" : "Centers profile");
+    }
     // A badge, when present, is a number (Arabic-Indic digits in Arabic) or the capped "9+".
     const digits = appLocale === "ar" ? "[٠-٩]+" : "[0-9]+";
     const capped = t(appLocale, "Shell.pendingCapped", { max: appLocale === "ar" ? "٩" : "9" });

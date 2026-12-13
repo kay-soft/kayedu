@@ -2,13 +2,14 @@
 
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, ScanLine, Search, X } from "lucide-react";
+import { ScanLine, Search, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Ltr } from "@/components/shared/ltr";
 import { useUrlFilters } from "@/components/shared/url-filters";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
 
@@ -429,13 +430,7 @@ export function TypeAheadSearch({
             )}
           />
           {loading && !queryTooShort ? (
-            <Loader2
-              className={cn(
-                "pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 animate-spin text-text-muted",
-                onClear ? "end-12" : "end-3",
-              )}
-              aria-hidden
-            />
+            <Spinner className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-text-muted", onClear ? "end-12" : "end-3")} />
           ) : null}
           {onClear ? (
             <button

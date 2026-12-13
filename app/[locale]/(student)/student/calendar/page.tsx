@@ -84,7 +84,7 @@ export default async function StudentCalendarPage({
         );
         const isPrivate = ctx.center.kind === "PERSONAL";
         const teachers = isPrivate
-          ? await teacherDisplayNames(prisma, ctx.center.id, [...new Set(entries.map((row) => row.teacherId))])
+          ? await teacherDisplayNames(prisma, ctx.center.id, [...new Set(entries.map((row) => row.teacherId))], await getLocale())
           : null;
         return { branch: ctx.center.name, entries, teachers };
       }),

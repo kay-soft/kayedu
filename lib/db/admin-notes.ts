@@ -29,6 +29,15 @@ const NOTES_CAP = 100;
 
 export type AdminNoteSubject = { organizationId: string } | { userId: string };
 
+/**
+ * How many of KayEdu's notes name this account — a count only, never a note
+ * (CP-B: the one place notes are read stays this module). Z13's account link
+ * keeps an emptied account row while a note still refers to it.
+ */
+export function countAdminNotesOnUser(db: Prisma.TransactionClient | PrismaClient, userId: string): Promise<number> {
+  return db.adminNote.count({ where: { userId } });
+}
+
 export type AdminNoteError = "forbidden" | "subjectNotFound" | "invalidNote";
 
 export type AdminNoteRow = {
@@ -82,7 +91,7 @@ export async function listAdminNotes(
     where: subjectWhere(input.subject),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: NOTES_CAP,
-    select: { id: true, body: true, createdAt: true, author: { select: { id: true, firstName: true, lastName: true } } },
+    select: { id: true, body: true, createdAt: true, author: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } } },
   });
   return { ok: true, rows };
 }

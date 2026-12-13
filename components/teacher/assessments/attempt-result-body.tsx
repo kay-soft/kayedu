@@ -2,6 +2,7 @@ import { Check, X } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { elapsedFormatter } from "@/app/[locale]/(teacher)/teacher/assessments/[id]/results/elapsed";
+import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ANSWER_OUTCOME_BADGE } from "@/lib/assessment-results";
@@ -22,8 +23,6 @@ export async function AttemptResultBody({ attempt }: { attempt: AttemptResult })
 
   const facts: [string, string][] = attempt.answers
     ? [
-        [r("columns.score"), attempt.score !== null && attempt.maxScore !== null ? r("score", { score: n(attempt.score), max: n(attempt.maxScore) }) : r("none")],
-        [r("columns.percentage"), attempt.percentage !== null ? r("percent", { value: n(attempt.percentage) }) : r("none")],
         [r("columns.timeTaken"), attempt.timeTakenMs !== null ? elapsed(attempt.timeTakenMs) : r("none")],
         [r("columns.ended"), attempt.finalisedBy ? r(`ended.${attempt.finalisedBy}`) : r("none")],
         [r("columns.startedAt"), formatDateTime(attempt.startedAt, locale, attempt.zone)],
@@ -37,7 +36,11 @@ export async function AttemptResultBody({ attempt }: { attempt: AttemptResult })
   return (
     <>
       <Card>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
+          {/* Z3 (D-Z03 item 7): the final score — the percentage first and large. */}
+          {attempt.answers && attempt.score !== null && attempt.maxScore !== null ? (
+            <ScoreDisplay score={attempt.score} maxScore={attempt.maxScore} />
+          ) : null}
           <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {facts.map(([label, value]) => (
               <div key={label} className="min-w-0">

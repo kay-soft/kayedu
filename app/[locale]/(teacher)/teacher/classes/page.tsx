@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { BookOpen, ChevronRight, ClipboardList } from "lucide-react";
 
-import { ClassRequestForm, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
+import { ClassRequestDialog, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
@@ -163,12 +163,12 @@ export default async function TeacherClassesPage({
         {classes.length === 0 ? (
           <EmptyState icon={<BookOpen />} title={t("classesEmpty")} description={t("classesEmptyHint")} />
         ) : (
-          <ul className="flex flex-col gap-3">
+          <ul className="stagger-in flex flex-col gap-3">
             {classes.map(({ row, ctx, status }) => (
               <li key={row.id}>
                 <Link
                   href={ROUTES.teacherClass(row.id)}
-                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:bg-surface-muted focus-ring md:flex-row md:items-center md:gap-6"
+                  className="group flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 transition-ui hover:bg-surface-muted focus-ring md:flex-row md:items-center md:gap-6"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-2">
@@ -291,30 +291,31 @@ export default async function TeacherClassesPage({
       })),
     )),
   ];
-  const contact = others.length > 0 ? await requestContactFor(scope.user.id) : undefined;
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
   const requests = perBranch
     .flatMap((entry) => entry.requests.map((request) => ({ request, entry })))
     .sort((a, b) => b.request.createdAt.getTime() - a.request.createdAt.getTime());
 
   return (
     <div className="flex flex-col gap-6">
+      {/* Z3 (D-Z03 item 6): the request form opens in a dialog from the header. */}
       <PageHeader
         title={t("title")}
         description={withBranch ? t("subtitleAll") : t("subtitle", { center: scope.inView[0].center.name })}
+        action={
+          requestBranches.length > 0 ? (
+            <ClassRequestDialog
+              label={t("request.button")}
+              title={t("request.title")}
+              description={t("request.description")}
+              cancelLabel={tCommon("cancel")}
+              branches={requestBranches}
+              contact={contact}
+            />
+          ) : undefined
+        }
       />
       {tabs}
-
-      {requestBranches.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("request.title")}</CardTitle>
-            <CardDescription>{t("request.description")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ClassRequestForm branches={requestBranches} contact={contact} />
-          </CardContent>
-        </Card>
-      ) : null}
 
       <Card>
         <CardHeader>

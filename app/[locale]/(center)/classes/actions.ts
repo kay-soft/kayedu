@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
@@ -21,14 +22,14 @@ import {
   type SessionSyncReport,
 } from "@/lib/db/class-sessions";
 import { addHoliday, previewHolidayAdd, previewHolidayRemoval, removeHoliday } from "@/lib/db/holidays";
-import { enrolStudent } from "@/lib/db/staff-add";
-import { runGradeStep } from "@/lib/staff-add-step";
+import { enrolStudent, moveThenAdd } from "@/lib/db/staff-add";
+import type { GradeChanged } from "@/lib/grade-warning";
+import { movedNote, runGradeStep } from "@/lib/staff-add-step";
 import type { RoomSetError } from "@/lib/db/room-sets";
 import type { ClassSeatSettingsError } from "@/lib/rooms";
 import { scoped, type ScopedDb } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { studentSearchWhere } from "@/lib/db/students";
-import { fullName, localName } from "@/lib/identity";
 import {
   type ClassPeriodError,
   type ScheduleConflict,
@@ -63,6 +64,7 @@ import {
 } from "@/lib/validation/classes";
 import { boundSearchArgs, parseActionArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Classes, schedules, enrollment and the holiday calendar (M4). Every action
@@ -128,13 +130,14 @@ async function conflictRefusal(
   refusal: ConflictRefusal,
 ): Promise<ClassActionState> {
   return {
-    error: refusal.error === "conflict" ? "scheduleConflict" : "conflictsNeedConfirmation",
+    error: "conflictsNeedConfirmation",
     conflicts: await describeConflicts(
       prisma,
       ctx.center.id,
       refusal.conflicts.slice(0, MAX_SHOWN_CONFLICTS),
+      await getLocale(),
     ),
-    conflictPolicy: refusal.error === "conflict" ? "DENY" : "WARN",
+    conflictPolicy: "WARN",
   };
 }
 
@@ -163,7 +166,7 @@ async function sessionsOutcome(
     },
     conflicts:
       report.conflicts.length > 0
-        ? await describeConflicts(prisma, ctx.center.id, shownConflicts(report.conflicts))
+        ? await describeConflicts(prisma, ctx.center.id, shownConflicts(report.conflicts), await getLocale())
         : undefined,
   };
 }
@@ -185,6 +188,7 @@ export async function searchEnrollCandidatesAction(
   classGroupId: string,
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await classScope();
   if (isPickBranch(scope)) return [];
   if (!scope) return [];
@@ -213,7 +217,7 @@ export async function searchEnrollCandidatesAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerClass(classGroupId)}?q=${encodeURIComponent(row.studentCode)}`,
   }));
@@ -432,12 +436,12 @@ export async function createClassWithNewTeacherAction(
   });
   if (!refs.ok) return { fieldErrors: refs.fieldErrors };
 
-  const { firstName, lastName, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
+  const { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, linkUserId, isTrustedTeacher } = parsedTeacher.data;
   const result = await createClassWithNewTeacher(
     prisma,
     scope.ctx.center.id,
     {
-      teacher: { firstName, lastName, email, phone, altPhone, locale: classData.locale },
+      teacher: { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale: classData.locale },
       linkUserId,
       isTrustedTeacher,
       class: {
@@ -782,7 +786,7 @@ export async function enrollStudentAction(
   const parsed = enrollmentCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return NOT_FOUND;
 
-  const { locale, classGroupId, studentProfileId, gradeDecision, source } = parsed.data;
+  const { locale, classGroupId, studentProfileId, gradeDecision, moveClassIds, source } = parsed.data;
 
   const classGroup = await scope.db.classGroups.findById(classGroupId);
   if (!classGroup) return NOT_FOUND;
@@ -814,10 +818,11 @@ export async function enrollStudentAction(
     targetGradeId: classGroup.gradeId,
     targetKind: "class",
     decision: gradeDecision,
+    moveClassIds,
     locale,
   });
   if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
-  const changed = step.changed ? { gradeChanged: step.changed } : {};
+  let changed: { gradeChanged?: GradeChanged } = step.changed ? { gradeChanged: step.changed } : {};
 
   // Hard-capped by the class's seat limit (M15, revised R3 and Y6, spec §5.1
   // "Seats — the rule") — staff cannot manually add past it. Enrolments
@@ -825,15 +830,28 @@ export async function enrollStudentAction(
   // class's row lock, in a transaction, through the one staff enrolment
   // (`enrolStudent` → `claimClassSeat`, reactivating this pair's removed row,
   // if any), audited `enrollment.create` with where it was pressed (Y8).
-  const seat = await runInTransaction(prisma, (tx) =>
-    enrolStudent(tx, {
-      centerId: scope.ctx.center.id,
-      classGroupId,
-      studentProfileId,
-      actorUserId: scope.ctx.user.id,
-      source,
-    }),
-  );
+  const enrolInput = { centerId: scope.ctx.center.id, classGroupId, studentProfileId, actorUserId: scope.ctx.user.id, source };
+  let seat: Awaited<ReturnType<typeof enrolStudent>>;
+  if (step.move) {
+    // Z4 (D-Z04) — "Move them up": leave the old grade's classes, change the
+    // grade, then enrol — one transaction; a refused enrolment moves nothing.
+    const moved = await moveThenAdd(
+      prisma,
+      { centerId: scope.ctx.center.id, studentProfileId, actorUserId: scope.ctx.user.id, plan: step.move.plan },
+      (tx) => enrolStudent(tx, enrolInput),
+    );
+    if (!moved.ok && moved.refused === "move") return { error: moved.error };
+    seat = moved.result;
+    if (moved.ok) {
+      changed = { gradeChanged: movedNote(step.move, moved.move) };
+      for (const leftId of step.move.plan.classGroupIds) revalidateClassDetail(locale, leftId);
+    }
+  } else {
+    // SEC-13 pins this exact shape: the seat claim in its own transaction.
+    seat = await runInTransaction(prisma, (tx) =>
+      enrolStudent(tx, enrolInput),
+    );
+  }
   revalidateStudentDetail(locale, studentProfileId);
   if (!seat.ok) {
     if (seat.error === "sessionFull") {
@@ -1030,7 +1048,7 @@ export async function removeHolidayAction(formData: FormData): Promise<HolidayRe
     if (result.error === "notFound") return { error: "notFound" };
     return {
       error: "conflictsNeedConfirmation",
-      conflicts: await describeConflicts(prisma, scope.ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS)),
+      conflicts: await describeConflicts(prisma, scope.ctx.center.id, result.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),
       conflictPolicy: "WARN",
     };
   }

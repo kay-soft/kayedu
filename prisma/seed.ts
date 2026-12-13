@@ -78,7 +78,14 @@ import {
 } from "../lib/db/parents.ts";
 import { transitionCenterLifecycle } from "../lib/db/platform.ts";
 import { recordPayment, writePaymentRecordAudit, type PaymentDiscountChoice } from "../lib/db/payments.ts";
-import { createWorkbook, payWorkbookTeacher, recordStockMovement, sellWorkbook } from "../lib/db/workbooks.ts";
+import {
+  addWorkbookCodes,
+  createWorkbook,
+  payWorkbookTeacher,
+  recordStockMovement,
+  sellWorkbook,
+  workbookFiguresFor,
+} from "../lib/db/workbooks.ts";
 import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/session-workbooks.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import type { DiscountInput } from "../lib/money.ts";
@@ -127,16 +134,18 @@ import {
   zonedClock,
   zonedDateTimeToUtc,
 } from "../lib/scheduling.ts";
+import { expectedAt } from "../lib/expected-at.ts";
 import { cardLayoutDocumentSchema } from "../lib/validation/settings.ts";
 import { ADDRESS_MAX, parseMapUrl } from "../lib/map-url.ts";
 import { MAX_TEACHER_VISIBILITY_DAYS } from "../lib/db/visibility.ts";
+import { seedMedia } from "./seed-data/z-media.ts";
 
 import { SeedAuth, offlineAuth, projectRefOf, runAuthPreflight, type AuthPort } from "./seed-data/auth.ts";
 import { productionTargetReason } from "./seed-data/production-refs.ts";
 import { SEED_EMAIL_DOMAIN, mail } from "./seed-data/domain.ts";
 import { ensureCatalog, type Catalog, type SystemKey } from "./seed-data/catalog.ts";
 import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./seed-data/helpers.ts";
-import { generatePerson, parentFirstName } from "./seed-data/names.ts";
+import { arabicNameFor, bilingualName, generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
 import { classRequestPayload, sessionRequestPayload } from "../lib/teacher-requests.ts";
 import { fileScheduleRequest } from "../lib/db/schedule-requests.ts";
@@ -151,6 +160,9 @@ import {
   DEV_Y_NOTE,
   DEV_Y_CLASH,
   DEV_Y_GRADE_WARNING,
+  DEV_Y_OVER_CAPACITY,
+  DEV_Z_LATE_JOINER,
+  DEV_Z_LINK_TARGETS,
   DEV_Y_YEAR_END,
   DEV_Y_HOLIDAY,
   DEV_Y_OWNER_INVITE,
@@ -297,8 +309,7 @@ async function linkAuth(user: User, def: PersonDef, isPlatformAdmin = false): Pr
   if (!def.email || !auth.has(def.email)) return user;
   const authId = await auth.ensure({
     email: def.email,
-    firstName: def.first,
-    lastName: def.last,
+    ...bilingualName(def.first, def.last),
     locale: def.locale ?? "en",
     // D-21 (a): the platform admin signs in with SEED_ADMIN_PASSWORD.
     admin: isPlatformAdmin,
@@ -325,8 +336,8 @@ async function ensurePerson(
   if (!user) {
     user = await createPerson(
       {
-        firstName: def.first,
-        lastName: def.last,
+        // Z12 (D-Z12): both names, English and Arabic.
+        ...bilingualName(def.first, def.last),
         email: def.email ?? null,
         phone: phone?.raw ?? null,
         altPhone: null,
@@ -550,8 +561,7 @@ async function seedCentre(
     const user = await ensurePerson(staff);
     staffIds[staff.key] = user.id;
     const local = {
-      firstName: staff.first,
-      lastName: staff.last,
+      ...bilingualName(staff.first, staff.last),
       email: staff.email ?? null,
       phone: phones.forKey(staff.key).canonical,
     };
@@ -646,8 +656,7 @@ async function orgOwnerId(): Promise<string> {
 async function addTeacher(centerId: string, def: PersonDef, actorUserId: string): Promise<string> {
   const phone = phones.forKey(def.key);
   const input = {
-    firstName: def.first,
-    lastName: def.last,
+    ...bilingualName(def.first, def.last),
     email: def.email ?? null,
     phone: phone.raw,
     altPhone: null,
@@ -735,7 +744,7 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
 
   for (const special of branch.specials) {
     const parent = parentOf(special);
-    const fallbackParent = parentFirstName(rng, false);
+    const fallbackParent = parentFirstName(rng);
     specs.push({
       key: special.key,
       first: special.first,
@@ -761,9 +770,9 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
   for (const slice of branch.mix) {
     const need = slice.count - (have.get(`${slice.system}:${slice.grade}`) ?? 0);
     for (let n = 0; n < need; n += 1) {
-      // Every tenth student is written in Arabic script (~10%).
-      const person = generatePerson(rng, taken, { arabic: index % 10 === 4 });
-      const parent = parentFirstName(rng, person.arabicScript, person.firstName);
+      // Z12 (D-Z12): every generated student has both names (English + Arabic).
+      const person = generatePerson(rng, taken);
+      const parent = parentFirstName(rng, person.firstName);
       const nn = String(index).padStart(2, "0");
       const key = `${branch.key}:student:${nn}`;
       specs.push({
@@ -778,7 +787,7 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
         parentPhoneKey: `${key}:parent`,
         // Older students carry their own number; younger ones do not.
         hasPhone: slice.grade.startsWith("Secondary") || slice.grade.startsWith("Grade") || slice.grade.startsWith("Year"),
-        locale: "en", // Y1 (D-Y01): every seeded account is English (names may still be Arabic script)
+        locale: "en", // Y1 (D-Y01): every seeded account is English (Z12: and has both names)
       });
       index += 1;
     }
@@ -808,8 +817,7 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
         existingUser ??
         (await createPerson(
           {
-            firstName: spec.first,
-            lastName: spec.last,
+            ...bilingualName(spec.first, spec.last),
             email: spec.email,
             phone: phone?.raw ?? null,
             altPhone: null,
@@ -824,12 +832,13 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
           centerId,
           studentCode: code,
           gradeId: spec.gradeId,
-          firstName: spec.first,
-          lastName: spec.last,
+          ...bilingualName(spec.first, spec.last),
           email: spec.email.toLowerCase(),
           phone: phone?.canonical ?? null,
           parentFirstName: spec.parentFirst,
           parentLastName: spec.parentLast,
+          parentFirstNameAr: arabicNameFor(spec.parentFirst),
+          parentLastNameAr: arabicNameFor(spec.parentLast),
           parentPhone: parentPhone.canonical,
           // A receptionist-entered profile is already whole (M18).
           profileCompletedAt: new Date(),
@@ -917,24 +926,50 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
   line(`  classes: ${ctx.classes.length}`);
 
   // Enrolments: every student joins each class of their own grade. Backdated
-  // to when the class began so a closed session counts them as enrolled.
+  // to when the class began so a closed session counts them as enrolled —
+  // Z4 (D-Z04): `activeSince` too, the start of the period a session's roster
+  // reads (lib/expected-at.ts).
   const enrolledAt = addDays(today, -60);
+  // Z4 — the late joiner: their English · Primary 6 period starts two weeks
+  // into the history, so the sessions before it expect nothing of them.
+  const lateJoiner = lateJoinerOf(ctx, catalog);
+  const lateJoinedAt = addDays(historyStart, DEV_Z_LATE_JOINER.joinedAfterDays);
   let enrolled = 0;
   for (const row of ctx.classes) {
     const roster = ctx.students.filter((student) => student.gradeId === row.group.gradeId);
     const result = await prisma.enrollment.createMany({
-      data: roster.map((student) => ({
-        centerId,
-        studentProfileId: student.profileId,
-        classGroupId: row.group.id,
-        status: "ACTIVE" as const,
-        enrolledAt,
-      })),
+      data: roster.map((student) => {
+        const late = lateJoiner?.profileId === student.profileId && row.def.key === DEV_Z_LATE_JOINER.classKey;
+        return {
+          centerId,
+          studentProfileId: student.profileId,
+          classGroupId: row.group.id,
+          status: "ACTIVE" as const,
+          enrolledAt: late ? lateJoinedAt : enrolledAt,
+          activeSince: late ? lateJoinedAt : enrolledAt,
+        };
+      }),
       skipDuplicates: true,
     });
     enrolled += result.count;
   }
   line(`  enrolments: ${enrolled} new`);
+  if (lateJoiner) line(`  late joiner: ${lateJoiner.key} in ${DEV_Z_LATE_JOINER.classKey} from ${dateKey(lateJoinedAt)}`);
+}
+
+/**
+ * Z4 (D-Z04): the highest-numbered generated Primary 6 student at Downtown
+ * (`DEV_Z_LATE_JOINER`) — null elsewhere, or when there is none.
+ */
+function lateJoinerOf(ctx: Centre, catalog: Catalog) {
+  if (ctx.branch.key !== DEV_Z_LATE_JOINER.branch) return null;
+  const gradeId = catalog.grade(DEV_Z_LATE_JOINER.system, DEV_Z_LATE_JOINER.grade).id;
+  return (
+    ctx.students
+      .filter((row) => row.gradeId === gradeId && row.key.startsWith(`${ctx.branch.key}:student:`))
+      .sort((a, b) => a.key.localeCompare(b.key))
+      .at(-1) ?? null
+  );
 }
 
 // ── History: the last five weeks, closed ─────────────────────────────────────
@@ -1028,11 +1063,14 @@ async function seedHistory(ctx: Centre, today: Date, historyStart: Date, holiday
       const rng = makeRng(hashString(`${row.group.id}:${dayKey}`));
       const checkInAt = new Date(startAt.getTime() + 5 * 60_000);
       const paymentAudit: Prisma.AuditLogCreateManyInput[] = [];
+      // Z4 (D-Z04): only the students expected at this session (enrolled by
+      // its start) come — the late joiner is not on the earlier rosters.
+      const expected = roster.filter((enrollment) => expectedAt(enrollment, { date, startTime: slot.start }, tz));
 
       // Every roll is drawn up front, in roster order, so a run is reproducible
       // however the check-ins below interleave.
-      const rolls = roster.map(() => ({ attend: rng.next(), method: rng.next(), mistake: rng.next() }));
-      await pool(roster, 5, async (enrollment, position) => {
+      const rolls = expected.map(() => ({ attend: rng.next(), method: rng.next(), mistake: rng.next() }));
+      await pool(expected, 5, async (enrollment, position) => {
         const { attend: roll, method: methodRoll, mistake } = rolls[position];
         // ~10% never come (the close writes their ABSENT), ~10% are late, the rest on time.
         if (roll < 0.1) return;
@@ -1416,7 +1454,10 @@ async function seedSpecialSessions(ctx: Centre, catalog: Catalog, today: Date) {
  * - "Revision clinic (discounts)": one discount per bearer — the branch bears
  *   10 %, the teacher bears 20 EGP, and a 30 EGP split (branch 10, teacher 20);
  * - "Mock exam (session discount)": a session-wide 10 % the branch bears, two
- *   students paying with it (source SESSION).
+ *   students paying with it (source SESSION);
+ * - Z5 (D-Z05 item 1) "Exam prep (percent split)": one student, 20 % off
+ *   (EGP 30) split by percent — the branch bears 25 % of it (7.50), the
+ *   teacher the rest (22.50); frozen with its split kind and value.
  * Both are closed at the end of their slot. RESUMABLE: a closed session is
  * finished; an open one is picked up (existing payments are kept).
  */
@@ -1451,6 +1492,20 @@ async function seedDiscounts(ctx: Centre, today: Date) {
       daysAgo: 8,
       sessionDiscount: { input: { kind: "PERCENT", value: 10, bearer: "BRANCH" }, reason: "Mock exam week" },
       payers: [{ profileId: students[3].profileId }, { profileId: students[4].profileId }],
+    },
+    {
+      title: "Exam prep (percent split)",
+      daysAgo: 10,
+      payers: [
+        {
+          profileId: students[0].profileId,
+          discount: {
+            mode: "custom",
+            input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 },
+            reason: "Scholarship — branch bears a quarter",
+          },
+        },
+      ],
     },
   ];
 
@@ -1665,6 +1720,249 @@ async function seedWorkbooks(ctx: Centre, today: Date) {
     }
     line(`  workbooks: "${plan.title}" (${wrote} step(s) written)`);
   }
+}
+
+/**
+ * Z6 (D-Z06): two more Downtown workbooks of Mona El-Sayed's
+ * (teacher.downtown), through the real writers with a back-dated `now`:
+ * 1. **"Physics past papers (class only)"** — on her class (the one the
+ *    Physics revision workbook is on), EGP 60 a copy, a 20% cut, **Who can
+ *    buy: This class's students only**; created with 15 copies received
+ *    (`initialCopies`), two sold to a student enrolled in that class.
+ * 2. **"Chemistry summary sheets (sold out)"** — no class, EGP 30 a copy, a
+ *    FIXED cut of EGP 5; created with 4 copies; three sold (a walk-in, a
+ *    student), the last copy returned to the teacher — 0 on hand, so it went
+ *    inactive (Out of stock) — and a payout of everything owed (EGP 75): the
+ *    teacher is settled, so its page offers **Delete**.
+ * RESUMABLE: found by title (a deleted one too — it stays deleted); each step
+ * is skipped once its row exists.
+ */
+async function seedZ6Workbooks(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.mona;
+  const method = ctx.methods[0];
+  if (!teacherId || !method) return;
+  const at = (daysAgo: number) => zonedDateTimeToUtc(dateKey(addDays(today, -daysAgo)), toMinutes("17:45"), ctx.tz);
+  const run = <T,>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(fn, WRITE_TRANSACTION_OPTIONS);
+  const ensure = async (input: {
+    title: string;
+    classGroupId: string | null;
+    price: number;
+    centerShareType: "FIXED" | "PERCENTAGE";
+    centerShareValue: number;
+    buyerRule: "ANYONE" | "CLASS_ONLY";
+    initialCopies: number;
+    daysAgo: number;
+  }) => {
+    const found = await prisma.workbook.findFirst({ where: { centerId, title: input.title } });
+    if (found) return found.id;
+    const { daysAgo, ...config } = input;
+    const created = await run((tx) => createWorkbook(tx, { ...config, centerId, teacherId, actorUserId: manager, now: at(daysAgo) }));
+    if (!created.ok) throw new Error(`Workbook ${input.title}: ${created.error}`);
+    return created.workbookId;
+  };
+
+  // 1. Class only.
+  const klass = ctx.classes.find((row) => row.group.teacherId === teacherId)?.group.id ?? null;
+  if (klass) {
+    const onlyId = await ensure({
+      title: "Physics past papers (class only)", classGroupId: klass, price: 6_000,
+      centerShareType: "PERCENTAGE", centerShareValue: 20, buyerRule: "CLASS_ONLY", initialCopies: 15, daysAgo: 5,
+    });
+    const member = await prisma.enrollment.findFirst({
+      where: { centerId, classGroupId: klass, status: "ACTIVE" },
+      orderBy: [{ enrolledAt: "asc" }, { id: "asc" }],
+      select: { studentProfileId: true },
+    });
+    if (member && (await prisma.workbookSale.count({ where: { centerId, workbookId: onlyId } })) === 0) {
+      const sold = await run((tx) =>
+        sellWorkbook(tx, {
+          centerId, workbookId: onlyId, quantity: 2, paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: member.studentProfileId }, actorUserId: receptionist, now: at(3),
+        }),
+      );
+      if (!sold.ok) throw new Error(`Sell class-only workbook: ${sold.error}`);
+    }
+    line(`  workbooks: "Physics past papers (class only)" (class only, 15 received)`);
+  }
+
+  // 2. Sold out and settled.
+  const outId = await ensure({
+    title: "Chemistry summary sheets (sold out)", classGroupId: null, price: 3_000,
+    centerShareType: "FIXED", centerShareValue: 500, buyerRule: "ANYONE", initialCopies: 4, daysAgo: 6,
+  });
+  const student = ctx.students.find((row) => !row.login);
+  const sales: { quantity: number; studentProfileId: string | null; daysAgo: number }[] = [
+    { quantity: 2, studentProfileId: null, daysAgo: 5 },
+    { quantity: 1, studentProfileId: student?.profileId ?? null, daysAgo: 4 },
+  ];
+  const saleCount = await prisma.workbookSale.count({ where: { centerId, workbookId: outId } });
+  for (const [index, sale] of sales.entries()) {
+    if (index < saleCount) continue;
+    const sold = await run((tx) =>
+      sellWorkbook(tx, {
+        centerId, workbookId: outId, quantity: sale.quantity, paymentMethodId: method.id,
+        buyer: sale.studentProfileId ? { kind: "student", studentProfileId: sale.studentProfileId } : { kind: "walkIn", name: null },
+        actorUserId: receptionist, now: at(sale.daysAgo),
+      }),
+    );
+    if (!sold.ok) throw new Error(`Sell sold-out workbook: ${sold.error}`);
+  }
+  if ((await prisma.workbookStockMovement.count({ where: { centerId, workbookId: outId, kind: "RETURNED" } })) === 0) {
+    const returned = await run((tx) =>
+      recordStockMovement(tx, { centerId, workbookId: outId, kind: "RETURNED", quantity: 1, note: null, actorUserId: manager, now: at(3) }),
+    );
+    if (!returned.ok) throw new Error(`Return sold-out workbook: ${returned.error}`);
+  }
+  if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: outId } })) === 0) {
+    const owed = (await workbookFiguresFor(prisma, centerId, outId)).position;
+    if (owed > 0) {
+      const paid = await run((tx) =>
+        payWorkbookTeacher(tx, { centerId, workbookId: outId, kind: "PAYOUT", amount: owed, note: null, actorUserId: manager, now: at(2) }),
+      );
+      if (!paid.ok) throw new Error(`Pay sold-out workbook: ${paid.error}`);
+    }
+  }
+  line(`  workbooks: "Chemistry summary sheets (sold out)" (0 on hand, settled)`);
+}
+
+/** Z7 — the seeded codes product's title, and its check-in session's. */
+const Z7_CODES_TITLE = "Algebra online sessions (access codes)";
+const Z7_CODES_SESSION_TITLE = "Online access day (codes at check-in)";
+
+/**
+ * Z7 (D-Z07): a codes product of Hesham Mansour's (teacher.shared) at
+ * Downtown, through the real writers with a back-dated `now`:
+ * **"Algebra online sessions (access codes)"** — EGP 150 a code, a 20% cut,
+ * no class; **20 codes** added five days back (`addWorkbookCodes`, one
+ * batch — `HM-ALG-0001…`), an **EGP 500 advance**, then three codes sold
+ * (oldest first): one to a walk-in and one to a student at the Codes page
+ * (`sellWorkbook`), and **one at a check-in** — a closed one-time session two
+ * days back, **"Online access day (codes at check-in)"** (Hesham, EGP 100,
+ * 20% cut, the product attached), where one student checked in, paid, and
+ * bought a code on the same transaction (`recordPayment` +
+ * `writePaymentRecordAudit` + `sellSessionWorkbooksOrThrow`,
+ * `historicalBackfill`), then `closeSession`. Ends with **17 codes in
+ * stock**, 3 sold for EGP 450 (branch 90, teacher 360), **Paid ahead EGP
+ * 140**. RESUMABLE: the product and the session are found by title; the
+ * codes, the advance, each sale and a check-in with its payment are skipped
+ * once their rows exist.
+ */
+async function seedZ7Codes(ctx: Centre, today: Date) {
+  if (ctx.branch.key !== "downtown") return;
+  const centerId = ctx.center.id;
+  const manager = ctx.managerId ?? ctx.actorId;
+  const receptionist = ctx.receptionistId ?? ctx.actorId;
+  const teacherId = ctx.teacherIds.hesham;
+  const method = ctx.methods[0];
+  const [deskBuyer, checkInBuyer] = ctx.students.filter((student) => !student.login).slice(7, 9);
+  if (!teacherId || !method || !deskBuyer || !checkInBuyer) return;
+  const at = (daysAgo: number, time = "17:50") => zonedDateTimeToUtc(dateKey(addDays(today, -daysAgo)), toMinutes(time), ctx.tz);
+  const run = <T,>(fn: (tx: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(fn, WRITE_TRANSACTION_OPTIONS);
+
+  let product = await prisma.workbook.findFirst({ where: { centerId, title: Z7_CODES_TITLE } });
+  if (!product) {
+    const created = await run((tx) =>
+      createWorkbook(tx, {
+        centerId, teacherId, classGroupId: null, title: Z7_CODES_TITLE, price: 15_000,
+        centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: manager, now: at(5, "12:00"),
+      }),
+    );
+    if (!created.ok) throw new Error(`Codes product: ${created.error}`);
+    product = await prisma.workbook.findFirstOrThrow({ where: { centerId, id: created.workbookId } });
+  }
+  const productId = product.id;
+  if ((await prisma.workbookCode.count({ where: { centerId, workbookId: productId } })) === 0) {
+    const codes = Array.from({ length: 20 }, (_, index) => `HM-ALG-${String(index + 1).padStart(4, "0")}`);
+    const added = await run((tx) =>
+      addWorkbookCodes(tx, { centerId, workbookId: productId, codes, note: null, actorUserId: manager, now: at(5, "12:05") }),
+    );
+    if (!added.ok) throw new Error(`Add codes: ${added.error}`);
+  }
+  if ((await prisma.workbookTeacherPayment.count({ where: { centerId, workbookId: productId, kind: "ADVANCE" } })) === 0) {
+    const paid = await run((tx) =>
+      payWorkbookTeacher(tx, { centerId, workbookId: productId, kind: "ADVANCE", amount: 50_000, note: null, actorUserId: manager, now: at(5, "12:10") }),
+    );
+    if (!paid.ok) throw new Error(`Codes advance: ${paid.error}`);
+  }
+
+  // Two codes sold at the Codes page (a walk-in, then a student).
+  const deskSales: { studentProfileId: string | null; daysAgo: number }[] = [
+    { studentProfileId: null, daysAgo: 4 },
+    { studentProfileId: deskBuyer.profileId, daysAgo: 3 },
+  ];
+  const pageSales = await prisma.workbookSale.count({ where: { centerId, workbookId: productId, sessionId: null } });
+  for (const [index, sale] of deskSales.entries()) {
+    if (index < pageSales) continue;
+    const sold = await run((tx) =>
+      sellWorkbook(tx, {
+        centerId, workbookId: productId, quantity: 1, paymentMethodId: method.id, expectedUnitPrice: 15_000,
+        buyer: sale.studentProfileId ? { kind: "student", studentProfileId: sale.studentProfileId } : { kind: "walkIn", name: null },
+        actorUserId: receptionist, now: at(sale.daysAgo),
+      }),
+    );
+    if (!sold.ok) throw new Error(`Sell a code: ${sold.error}`);
+  }
+
+  // One code bought with a check-in, on a closed one-time session.
+  const date = skipFriday(addDays(today, -2));
+  const dayKey = dateKey(date);
+  let session = await prisma.session.findFirst({ where: { centerId, classGroupId: null, title: Z7_CODES_SESSION_TITLE } });
+  if (!session) {
+    session = await prisma.session.create({
+      data: {
+        centerId, classGroupId: null, title: Z7_CODES_SESSION_TITLE, isManual: true, teacherId, roomId: null, date,
+        startTime: "19:00", endTime: "20:00", priceSnapshot: 10_000, centerShareType: "PERCENTAGE", centerShareValue: 20,
+      },
+    });
+  }
+  if (!session.closedAt) {
+    const sessionId = session.id;
+    if (!(await prisma.sessionWorkbook.findFirst({ where: { centerId, sessionId, workbookId: productId } }))) {
+      const linked = await run((tx) => attachSessionWorkbook(tx, { centerId, sessionId, workbookId: productId, actorUserId: manager }));
+      if (!linked.ok) throw new Error(`Attach codes: ${linked.error}`);
+    }
+    const checkInAt = zonedDateTimeToUtc(dayKey, toMinutes("19:04"), ctx.tz);
+    let attendee = await prisma.sessionAttendee.findFirst({ where: { centerId, sessionId, studentProfileId: checkInBuyer.profileId } });
+    if (!attendee) {
+      attendee = await createAttendance(
+        prisma,
+        { centerId, sessionId, studentProfileId: checkInBuyer.profileId, enrollmentId: null, isDropIn: true, recordedBy: receptionist },
+        { historicalBackfill: true, status: "PRESENT", now: checkInAt },
+      );
+    }
+    const attendeeId = attendee.id;
+    if ((await prisma.payment.count({ where: { centerId, sessionAttendeeId: attendeeId } })) === 0) {
+      await prisma.$transaction(async (tx) => {
+        const recorded = await recordPayment(tx, centerId, attendeeId, method.id, receptionist, { historicalBackfill: true, now: checkInAt });
+        if (!recorded.ok) throw new Error(`Check-in payment in ${Z7_CODES_SESSION_TITLE}: ${recorded.error}`);
+        await writePaymentRecordAudit(tx, centerId, receptionist, recorded.payment);
+        // The same transaction: the code the student bought at the desk.
+        const sold = await sellSessionWorkbooksOrThrow(tx, {
+          centerId,
+          sessionId,
+          purchases: [{ workbookId: productId, quantity: 1, expectedUnitPrice: 15_000 }],
+          paymentMethodId: method.id,
+          buyer: { kind: "student", studentProfileId: checkInBuyer.profileId },
+          sessionAttendeeId: attendeeId,
+          actorUserId: receptionist,
+          now: checkInAt,
+          historicalBackfill: true,
+        });
+        if (sold.outOfStock.length > 0) throw new Error(`${Z7_CODES_TITLE}: out of codes`);
+        await tx.payment.updateMany({ where: { id: recorded.payment.id, centerId }, data: { recordedAt: checkInAt } });
+      }, WRITE_TRANSACTION_OPTIONS);
+    }
+    const closed = await closeSession(prisma, centerId, sessionId, {
+      closedBy: receptionist,
+      now: zonedDateTimeToUtc(dayKey, toMinutes("20:05"), ctx.tz),
+    });
+    if (!closed.ok) throw new Error(`Close ${Z7_CODES_SESSION_TITLE}: ${closed.error}`);
+  }
+  line(`  codes: "${Z7_CODES_TITLE}" (20 added, 3 sold — one at "${Z7_CODES_SESSION_TITLE}" on ${dayKey})`);
 }
 
 /**
@@ -2605,6 +2903,8 @@ async function seedParents(centres: Centre[]) {
             studentUserId: row.userId,
             declaredParentFirstName: PARENTS.family.first,
             declaredParentLastName: PARENTS.family.last,
+            declaredParentFirstNameAr: arabicNameFor(PARENTS.family.first),
+            declaredParentLastNameAr: arabicNameFor(PARENTS.family.last),
             declaredParentPhone: phones.forKey(PARENTS.family.key).canonical,
           })
         : await issueBranchCode(prisma, { centerId: centre.center.id, studentProfileId: row.profileId, actorUserId: centre.actorId });
@@ -2633,6 +2933,8 @@ async function seedParents(centres: Centre[]) {
         createdBy: farida.userId,
         declaredParentFirstName: "Nadia",
         declaredParentLastName: "Salah",
+        declaredParentFirstNameAr: arabicNameFor("Nadia"),
+        declaredParentLastNameAr: arabicNameFor("Salah"),
         declaredParentPhone: phones.forKey("nk-farida:second-parent").canonical,
       },
       label: "Farida's invitation for a second parent",
@@ -2678,6 +2980,97 @@ async function seedParents(centres: Centre[]) {
  * fresh 7-day expiry (its `expiresAt` only); an accepted, revoked or expired
  * one is left as it is.
  */
+/**
+ * Z13 (D-Z13): the two people a sign-up can be linked to by phone — a
+ * Downtown student (enrolled in a class there, so the portal has something to
+ * show) and a Nasr City teacher, both with no email and no login. Through the
+ * real writers (`createPerson` + the student code + the profile, as
+ * `ensureStudents`; `createTeacherMembership` for the teacher) and the
+ * seat-claiming enrolment; idempotent — found by their phone, so a re-run (or
+ * a tester who already signed up and was linked) changes nothing.
+ */
+async function seedLinkTargets(centres: Centre[]) {
+  const { student, teacher } = DEV_Z_LINK_TARGETS;
+  const studentCtx = centres.find((item) => item.branch.key === student.branch);
+  const teacherCtx = centres.find((item) => item.branch.key === teacher.branch);
+  if (!studentCtx || !teacherCtx) throw new Error("Downtown and Nasr City must exist before the Z13 link targets");
+  line("\n■ Sign-up link targets (Z13)");
+  const studentPhone = normalizePhone(student.phone)!;
+  const teacherPhone = normalizePhone(teacher.phone)!;
+
+  const existingStudent = await prisma.studentProfile.findFirst({ where: { centerId: studentCtx.center.id, phone: studentPhone } });
+  if (existingStudent) {
+    line(`  student ${student.first} ${student.last} (${student.phone}) at ${studentCtx.branch.name}: already there`);
+  } else {
+    const template = studentCtx.students[0];
+    if (!template) throw new Error("Downtown needs a seeded student before the Z13 student");
+    const created = await prisma.$transaction(async (tx) => {
+      const user = await createPerson(
+        { ...bilingualName(student.first, student.last), email: null, phone: student.phone, altPhone: null, locale: "ar" },
+        tx,
+      );
+      const code = await claimStudentCode(tx, studentCtx.center.id);
+      const profile = await tx.studentProfile.create({
+        data: {
+          userId: user.id,
+          centerId: studentCtx.center.id,
+          studentCode: code,
+          gradeId: template.gradeId,
+          ...bilingualName(student.first, student.last),
+          email: null,
+          phone: studentPhone,
+          profileCompletedAt: new Date(),
+        },
+      });
+      return { user, profile };
+    }, WRITE_TRANSACTION_OPTIONS);
+    await audit(studentCtx.center.id, studentCtx.actorId, "student.create", "StudentProfile", created.profile.id, {
+      userId: created.user.id,
+      studentCode: created.profile.studentCode,
+      via: "seed",
+    });
+    // One class of their grade, enrolled from today (as ensureClasses enrols,
+    // but not backdated: no closed session's roster changes, so every seeded
+    // attendance and money figure stays as seed:verify expects it). Never a
+    // bookable class or a Y/Z fixture class, and only one with a free seat in
+    // its room, so the capacity and booking expectations stay as they were.
+    const fixtureClasses = new Set<string>([DEV_Y_GRADE_WARNING.classKey, DEV_Y_GRADE_WARNING.holdingClassKey, DEV_Y_OVER_CAPACITY.classKey, DEV_Z_LATE_JOINER.classKey]);
+    let classRow: ClassRow | undefined;
+    for (const row of studentCtx.classes) {
+      if (row.group.gradeId !== template.gradeId || row.def.deactivate || fixtureClasses.has(row.def.key)) continue;
+      const group = await prisma.classGroup.findUniqueOrThrow({
+        where: { id: row.group.id },
+        select: { sessionBookingMode: true, room: { select: { capacity: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
+      });
+      if (group.sessionBookingMode !== "OFF" || !group.room || group._count.enrollments + 1 > group.room.capacity) continue;
+      classRow = row;
+      break;
+    }
+    if (classRow) {
+      const now = new Date();
+      await prisma.enrollment.createMany({
+        data: [{ centerId: studentCtx.center.id, studentProfileId: created.profile.id, classGroupId: classRow.group.id, status: "ACTIVE" as const, enrolledAt: now, activeSince: now }],
+        skipDuplicates: true,
+      });
+    }
+    line(`  + student ${student.first} ${student.last} (${student.phone}) at ${studentCtx.branch.name}, no login${classRow ? `, enrolled in ${classRow.def.key}` : ""}`);
+  }
+
+  const existingTeacher = await prisma.membership.findFirst({ where: { centerId: teacherCtx.center.id, role: "TEACHER", phone: teacherPhone } });
+  if (existingTeacher) {
+    line(`  teacher ${teacher.first} ${teacher.last} (${teacher.phone}) at ${teacherCtx.branch.name}: already there`);
+    return;
+  }
+  const result = await createTeacherMembership(
+    prisma,
+    teacherCtx.center.id,
+    { ...bilingualName(teacher.first, teacher.last), email: null, phone: teacher.phone, altPhone: null, locale: "ar" },
+    { actorUserId: teacherCtx.actorId, linkUserId: null, via: "teacher.add", refusePrivileged: false },
+  );
+  if (!result.ok) throw new Error(`Z13 teacher ${teacher.first} ${teacher.last}: ${result.error}`);
+  line(`  + teacher ${teacher.first} ${teacher.last} (${teacher.phone}) at ${teacherCtx.branch.name}, no login`);
+}
+
 async function seedOwnerInvite(centres: Centre[], adminId: string) {
   const ctx = centres.find((item) => item.branch.key === DEV_Y_OWNER_INVITE.branch);
   if (!ctx) throw new Error(`The ${DEV_Y_OWNER_INVITE.branch} branch must exist before its Owner invitation`);
@@ -2772,6 +3165,10 @@ async function main() {
     await seedWorkbooks(ctx, today);
     // Y14 — workbooks bought at check-in, and one attached to an upcoming session.
     await seedWorkbookCheckIns(ctx, today);
+    // Z6 — a class-only workbook, and one sold out and settled (Delete can be tried).
+    await seedZ6Workbooks(ctx, today);
+    // Z7 — a codes product: 20 codes, an advance, three sold (one at a check-in).
+    await seedZ7Codes(ctx, today);
     await seedExpenses(ctx, today);
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);
@@ -2792,6 +3189,9 @@ async function main() {
 
   // Y3: the waiting Owner invitation at the onboarding branch.
   await seedOwnerInvite(centres, admin.id);
+
+  // Z13: a student and a teacher a branch registered, with no login — sign up with their phone.
+  await seedLinkTargets(centres);
 
   // Y21 — KayEdu billing: the premium price and three organizations' plans and
   // payments, before the W world grants teacher.premium by a premium payment.
@@ -2814,6 +3214,22 @@ async function main() {
     today,
     fullYearEnd: terms.FULL.endDate,
     local: mode === "local",
+  });
+
+  // Z2 — placeholder images (logos, teacher photos, covers, student photos)
+  // once every account and class exists; skipped unless storage and uploads are on.
+  await seedMedia({
+    prisma,
+    line,
+    local: mode === "local",
+    branches: centres.map((ctx) => ({
+      key: ctx.branch.key,
+      centerId: ctx.center.id,
+      actorId: ctx.actorId,
+      teacherIds: ctx.teacherIds,
+      classes: ctx.classes.map((row) => ({ key: row.def.key, id: row.group.id })),
+      students: ctx.students.map((row) => ({ key: row.key, profileId: row.profileId })),
+    })),
   });
 
   // The deactivation of a class comes last: its history stays, its future goes.

@@ -6,13 +6,13 @@ import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/not
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
 import { billingToday } from "@/lib/billing";
-import { fullName } from "@/lib/identity";
 import { dayMarker } from "@/lib/scheduling";
 import { ACCESS_CHANGE_VALUES, isIdsOnlyPayload } from "@/lib/notifications/kinds";
 import { announcementTextFor } from "@/lib/announcements";
 import { catalogLabel } from "@/lib/catalog";
 import { schoolYearLabel } from "@/lib/school-year";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName } from "@/lib/person-name";
 
 /** One notice as the bell's panel and the inbox page show it — already in the reader's language. */
 export type PresentedNotification = {
@@ -56,7 +56,7 @@ export async function presentNotifications(
     // The locale is explicit: the bell's panel renders this from a Server Action.
     getTranslations({ locale, namespace: "Notifications" }),
     getTranslations({ locale, namespace: "Roles" }),
-    loadNotificationSubjects(prisma, rows),
+    loadNotificationSubjects(prisma, rows, locale),
   ]);
   const fallback = t("fallback");
   const today = billingToday(now);
@@ -174,7 +174,7 @@ export async function presentNotifications(
       case "BILLING_PREMIUM_OVERDUE": {
         const account = payload.userId ? subjects.accounts.get(payload.userId) : undefined;
         text = t(`kinds.${row.kind}`, {
-          teacher: account ? isolate(fullName(account)) : fallback,
+          teacher: account ? isolate(displayName(account, locale)) : fallback,
           date: billingDate(payload.day),
           when: payload.day && payload.day < today ? "past" : "future",
         });
@@ -183,6 +183,18 @@ export async function presentNotifications(
       case "PREMIUM_ENDING_SOON":
       case "PREMIUM_ENDED": {
         text = t(`kinds.${row.kind}`, { date: billingDate(payload.day) });
+        break;
+      }
+      // Z13 (D-Z13): "Your account is linked to <branch>'s record" (the
+      // person), and "<name> signed up and was linked to their record at
+      // <branch>" (the branch's OWNERs and MANAGERs — its own record's name).
+      case "ACCOUNT_LINKED": {
+        text = t("kinds.ACCOUNT_LINKED", { branch });
+        break;
+      }
+      case "ACCOUNT_LINKED_BRANCH": {
+        const name = row.centerId && payload.userId ? subjects.linkedPeople.get(`${row.centerId}:${payload.userId}`) : undefined;
+        text = t("kinds.ACCOUNT_LINKED_BRANCH", { name: name ? isolate(name) : fallback, branch });
         break;
       }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's

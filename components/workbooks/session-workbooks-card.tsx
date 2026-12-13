@@ -4,17 +4,16 @@ import { useState } from "react";
 import { BookOpen, Plus, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { sessionWorkbookLinkAction } from "@/app/[locale]/(center)/workbooks/actions";
-import { SessionSellButton, type Option } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
+import { SessionSellButton, type Option } from "@/components/workbooks/workbook-dialogs";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Select } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKBOOK_STATE } from "@/lib/validation/workbooks";
+import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
 
 export type SessionWorkbookRow = {
   id: string;
@@ -24,7 +23,15 @@ export type SessionWorkbookRow = {
   active: boolean;
   /** `class`: the class's own; `session`: attached to this session only. */
   source: "class" | "session";
+  /** Z6 — who may buy, and the class the Sell dialog's warning names. */
+  buyerRule: WorkbookBuyerRuleValue;
+  className: string | null;
+  /** Z7 — a workbook, or a codes product (its page is under Codes). */
+  kind: WorkbookKindValue;
 };
+
+/** A product the session could attach, with its kind (Z7: a codes product reads "· Codes"). */
+type AttachOption = Option & { kind: WorkbookKindValue };
 
 /**
  * The session page's **Workbooks** card (Y14, D-Y14 items 1 and 3; docs/04
@@ -36,6 +43,13 @@ export type SessionWorkbookRow = {
  * to the session. Every action re-checks its permission and the session on
  * the server; while the session is closed, cancelled or moved the card is a
  * read-only list.
+ *
+ * Z6 (D-Z06): a workbook that ran out shows **Out of stock** (it went
+ * inactive at 0), and one limited to its class shows the rule.
+ *
+ * Z7 (D-Z07 item 5): a codes product is listed, attached and sold here like a
+ * workbook, badged **Codes**; its title opens its page under Codes, and the
+ * Sell dialog's done screen shows the codes the sale handed out.
  */
 export function SessionWorkbooksCard({
   sessionId,
@@ -48,8 +62,8 @@ export function SessionWorkbooksCard({
 }: {
   sessionId: string;
   offered: SessionWorkbookRow[];
-  /** The branch's active workbooks this session doesn't offer yet. */
-  attachable: Option[];
+  /** The branch's active workbooks (and codes products) this session doesn't offer yet. */
+  attachable: AttachOption[];
   methods: Option[];
   canManage: boolean;
   canSell: boolean;
@@ -58,9 +72,19 @@ export function SessionWorkbooksCard({
 }) {
   const t = useTranslations("Workbooks.sessionCard");
   const locale = useLocale();
+  // Z8 (D-Z08 item 3): a branch’s routes and actions, or a workspace’s (the scope).
+  const { productHref } = useWorkbookScope();
   const choices = offered
     .filter((workbook) => workbook.active && workbook.onHand > 0)
-    .map((workbook) => ({ id: workbook.id, title: workbook.title, unitPrice: workbook.price, onHand: workbook.onHand }));
+    .map((workbook) => ({
+      id: workbook.id,
+      title: workbook.title,
+      unitPrice: workbook.price,
+      onHand: workbook.onHand,
+      buyerRule: workbook.buyerRule,
+      className: workbook.className,
+      kind: workbook.kind,
+    }));
 
   return (
     <div className="flex flex-col gap-3">
@@ -77,9 +101,9 @@ export function SessionWorkbooksCard({
                 <BookOpen className="mt-0.5 size-4 shrink-0 text-text-muted" aria-hidden />
                 <div className="min-w-0">
                   <p className="text-sm font-medium break-words text-text-primary">
-                    {canView ? (
+                    {canView && productHref ? (
                       <Link
-                        href={ROUTES.centerWorkbook(workbook.id)}
+                        href={productHref(workbook.kind, workbook.id)}
                         className="rounded-sm text-brand focus-ring hover:underline"
                       >
                         {workbook.title}
@@ -89,13 +113,26 @@ export function SessionWorkbooksCard({
                     )}
                   </p>
                   <p className="text-xs text-text-secondary">
-                    {t("meta", { price: formatMoney(workbook.price, locale), onHand: formatNumber(workbook.onHand, locale) })}
+                    {t(workbook.kind === "CODE" ? "metaCodes" : "meta", {
+                      price: formatMoney(workbook.price, locale),
+                      onHand: formatNumber(workbook.onHand, locale),
+                    })}
                   </p>
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {workbook.kind === "CODE" ? <Badge variant="neutral">{t("codes")}</Badge> : null}
                 <Badge variant="neutral">{workbook.source === "class" ? t("fromClass") : t("thisSession")}</Badge>
-                {!workbook.active ? <Badge variant="neutral">{t("inactive")}</Badge> : null}
+                {workbook.buyerRule !== "ANYONE" ? (
+                  <Badge variant="neutral">{t(`rule.${workbook.buyerRule}`)}</Badge>
+                ) : null}
+                {!workbook.active ? (
+                  workbook.onHand < 1 ? (
+                    <Badge variant="danger">{t("outOfStock")}</Badge>
+                  ) : (
+                    <Badge variant="neutral">{t("inactive")}</Badge>
+                  )
+                ) : null}
                 {canManage && workbook.source === "session" ? (
                   <DetachButton sessionId={sessionId} workbookId={workbook.id} title={workbook.title} />
                 ) : null}
@@ -117,17 +154,18 @@ export function SessionWorkbooksCard({
   );
 }
 
-function AttachForm({ sessionId, options }: { sessionId: string; options: Option[] }) {
+function AttachForm({ sessionId, options }: { sessionId: string; options: AttachOption[] }) {
   const t = useTranslations("Workbooks.sessionCard");
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
   const [workbookId, setWorkbookId] = useState(options[0]?.value ?? "");
-  const [state, formAction] = useGuardedActionState(sessionWorkbookLinkAction, IDLE_WORKBOOK_STATE);
+  const [state, formAction] = useGuardedActionState(useWorkbookScope().link, IDLE_WORKBOOK_STATE);
   useActionFeedback(state, { success: t("attached") });
 
   return (
     <form action={formAction} className="flex flex-col gap-2 border-t border-border-subtle pt-3">
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="intent" value="attach" />
       <label htmlFor="session-attach-workbook" className="text-xs font-medium text-text-secondary">
@@ -139,7 +177,10 @@ function AttachForm({ sessionId, options }: { sessionId: string; options: Option
           name="workbookId"
           value={workbookId}
           onValueChange={setWorkbookId}
-          options={options}
+          options={options.map((option) => ({
+            value: option.value,
+            label: option.kind === "CODE" ? t("attachCodesOption", { title: option.label }) : option.label,
+          }))}
         />
         <SubmitButton variant="outline" className="w-full sm:w-auto">
           <Plus className="size-4" aria-hidden />
@@ -156,7 +197,7 @@ function DetachButton({ sessionId, workbookId, title }: { sessionId: string; wor
   const t = useTranslations("Workbooks.sessionCard");
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
-  const [state, formAction] = useGuardedActionState(sessionWorkbookLinkAction, IDLE_WORKBOOK_STATE);
+  const [state, formAction] = useGuardedActionState(useWorkbookScope().link, IDLE_WORKBOOK_STATE);
   useActionFeedback(state, {
     success: t("detached"),
     error: (key) => (tErrors.has(key) ? tErrors(key) : tErrors("failed")),
@@ -165,6 +206,7 @@ function DetachButton({ sessionId, workbookId, title }: { sessionId: string; wor
   return (
     <form action={formAction}>
       <input type="hidden" name="locale" value={locale} />
+      <WorkbookScopeFields />
       <input type="hidden" name="sessionId" value={sessionId} />
       <input type="hidden" name="workbookId" value={workbookId} />
       <input type="hidden" name="intent" value="detach" />

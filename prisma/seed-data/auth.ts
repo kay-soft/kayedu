@@ -33,6 +33,9 @@ export type AuthAccount = {
   email: string;
   firstName: string;
   lastName: string;
+  /** Z12 (D-Z12): the Arabic name, in the metadata beside the English one (as sign-up does). */
+  firstNameAr?: string;
+  lastNameAr?: string;
   locale: "ar" | "en";
   /** The platform admin — signs in with SEED_ADMIN_PASSWORD (D-21). */
   admin?: boolean;
@@ -181,7 +184,12 @@ export class SeedAuth implements AuthPort {
     if (!this.seedEmails.has(email)) {
       throw new Error(`${email} is not in the seed's fixed account list; refusing to touch it.`);
     }
-    const metadata = { first_name: account.firstName, last_name: account.lastName, locale: account.locale };
+    const metadata = {
+      first_name: account.firstName,
+      last_name: account.lastName,
+      ...(account.firstNameAr ? { first_name_ar: account.firstNameAr, last_name_ar: account.lastNameAr } : {}),
+      locale: account.locale,
+    };
     const password = account.admin ? this.adminPassword : this.password;
 
     const known = this.existing.get(email);

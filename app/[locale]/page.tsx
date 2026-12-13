@@ -21,8 +21,8 @@ export default async function HomePage() {
   const identity = await getAppIdentity();
 
   if (!identity) redirect({ href: ROUTES.explore, locale });
-  // A login with no app user yet (a pending claim, an unconfirmed email —
-  // SEC-2a) is told why, rather than bounced back to the sign-in form.
+  // A login with no app user yet (an unconfirmed email, an email another
+  // account holds — SEC-2a) is told why, rather than bounced back to the sign-in form.
   if (identity!.kind !== "user") redirect({ href: ROUTES.accountPending, locale });
   const user = identity!.kind === "user" ? identity!.user : null;
 

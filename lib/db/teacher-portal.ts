@@ -196,10 +196,15 @@ export function teacherSessionListWhere(filters: {
     const studentMatch: Prisma.StudentProfileWhereInput = query === "" ? { id: { in: [] } } : {
       OR: [
         { studentCode: contains },
+        // Z12 (D-Z12): either of the person's names.
         { firstName: contains },
         { lastName: contains },
+        { firstNameAr: contains },
+        { lastNameAr: contains },
         { user: { firstName: contains } },
         { user: { lastName: contains } },
+        { user: { firstNameAr: contains } },
+        { user: { lastNameAr: contains } },
       ],
     };
     where.OR = [

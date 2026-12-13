@@ -13,6 +13,8 @@ import {
   Crown,
   Eye,
   FileQuestion,
+  Gauge,
+  KeyRound,
   GraduationCap,
   HandCoins,
   LayoutDashboard,
@@ -59,11 +61,13 @@ const ICONS: Record<ShellIconName, ComponentType<{ className?: string; "aria-hid
   workspaces: BriefcaseBusiness,
   earnings: Coins,
   workbooks: NotebookText,
+  codes: KeyRound,
   users: UsersRound,
   owners: Crown,
   watch: Eye,
   billing: ReceiptText,
   announcements: Megaphone,
+  limits: Gauge,
 };
 
 export function ShellIcon({

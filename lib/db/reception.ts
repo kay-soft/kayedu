@@ -4,7 +4,6 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
 // The Prisma client is injected for the same reason.
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
-import { fullName, localName } from "../identity.ts";
 import { dateKey, todayInTimezone, zonedClock } from "../scheduling.ts";
 import { effectiveCapacity } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
@@ -24,6 +23,7 @@ import {
 } from "./discounts.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The reception desk's reads (R7) — **the one query behind both the page's
@@ -136,7 +136,7 @@ export async function loadReceptionSessions(
   ]);
   const checkedInBySession = new Map(counts.map((row) => [row.sessionId, row._count._all]));
   const teacherNameByUserId = new Map(
-    memberships.map((membership) => [membership.userId, fullName(localName(membership, membership.user))]),
+    memberships.map((membership) => [membership.userId, localDisplayName(membership, membership.user, locale)]),
   );
 
   const cards = rows.map((row): ReceptionSessionCard => {
@@ -310,11 +310,11 @@ const studentInclude = { user: true } as const;
 
 type StudentRow = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
 
-function toReceptionStudent(row: StudentRow): ReceptionStudent {
+function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
   return {
     id: row.id,
     userId: row.userId,
-    name: fullName(localName(row, row.user)),
+    name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
     photoPath: row.photoUrl,
     active: row.active,
@@ -331,7 +331,8 @@ function toReceptionStudent(row: StudentRow): ReceptionStudent {
  */
 export async function resolveStudentInput(
   db: Db,
-  params: { centerId: string; raw: string },
+  /** Z12: `locale` is the desk's page language — names are shown in it. */
+  params: { centerId: string; raw: string; locale: string },
 ): Promise<ResolveStudentResult> {
   const { centerId, raw } = params;
   const parsed = parseScannedStudentInput(raw);
@@ -340,7 +341,7 @@ export async function resolveStudentInput(
     db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentInclude });
 
   const one = (row: StudentRow): ResolveStudentResult => {
-    const student = toReceptionStudent(row);
+    const student = toReceptionStudent(row, params.locale);
     return student.active ? { kind: "student", student } : { kind: "inactive", student };
   };
 
@@ -353,7 +354,7 @@ export async function resolveStudentInput(
     });
     if (rows.length === 0) return { kind: "notFound" };
     if (rows.length === 1) return one(rows[0]);
-    return { kind: "candidates", students: rows.map(toReceptionStudent) };
+    return { kind: "candidates", students: rows.map((row) => toReceptionStudent(row, params.locale)) };
   };
 
   switch (parsed.kind) {
@@ -483,7 +484,8 @@ export const RECENT_CHECK_INS = 8;
 
 export async function recentCheckIns(
   db: Db,
-  params: { centerId: string; sessionId: string },
+  /** Z12: `locale` is the desk's page language. */
+  params: { centerId: string; sessionId: string; locale: string },
 ): Promise<RecentCheckIn[]> {
   const rows = await db.sessionAttendee.findMany({
     where: {
@@ -504,7 +506,7 @@ export async function recentCheckIns(
       ? [
           {
             id: row.id,
-            studentName: fullName(localName(row.studentProfile, row.studentProfile.user)),
+            studentName: localDisplayName(row.studentProfile, row.studentProfile.user, params.locale),
             studentCode: row.studentProfile.studentCode,
             photoPath: row.studentProfile.photoUrl,
             status: row.attendanceStatus,

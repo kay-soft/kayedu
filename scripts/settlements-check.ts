@@ -587,6 +587,7 @@ async function main() {
   check("Center B has zero Refund rows despite Center A's activity", refundsInB.length === 0);
 
   await checkDiscountedClaims(centerA.id, classFixed.id, teacherA.id, actorId);
+  await checkPercentSplitClaims(centerA.id, classFixed.id, teacherA.id, actorId);
   await checkOneStepPay(centerA.id, centerB.id, classFixed.id, teacherA.id, teacherOther.id, actorId);
 }
 
@@ -631,6 +632,51 @@ async function checkDiscountedClaims(centerId: string, classGroupId: string, tea
       claimOf(teacherBore.id) === teacherBore.teacherShareSnapshot &&
       claimOf(branchBore.id) === branchBore.teacherShareSnapshot &&
       settled.settlement.totalAmount === teacherBore.teacherShareSnapshot + branchBore.teacherShareSnapshot,
+    JSON.stringify({ settled, claims }),
+  );
+}
+
+// ── Z5 (D-Z05 item 1): a percent split is still a net teacher share ──────────
+//
+// Added by Z5. 120 EGP with a FIXED 15 EGP cut (teacher base 105); 20 % off
+// = 24 EGP, the branch bears 25 % of it (6), the teacher 18. The frozen
+// teacher share is 105 − 18 = 87, and the settlement claims exactly that.
+async function checkPercentSplitClaims(centerId: string, classGroupId: string, teacherId: string, actorId: string) {
+  console.log("");
+  console.log("Z5 — a percent-split discount is claimed net, once");
+  const session = await makeSession(centerId, classGroupId, teacherId, new Date("2026-05-25T00:00:00Z"));
+  const methodId = await fixtureMethodId(centerId);
+  const { profile } = await makeStudent(centerId, "SCZ5");
+  const attendee = await createAttendance(prisma, {
+    centerId, sessionId: session.id, studentProfileId: profile.id,
+    enrollmentId: null, isDropIn: true, recordedBy: actorId,
+  }, { historicalBackfill: true, status: "PRESENT" });
+  const result = await prisma.$transaction((tx) =>
+    recordPayment(tx, centerId, attendee.id, methodId, actorId, {
+      historicalBackfill: true,
+      discount: {
+        mode: "custom",
+        input: { kind: "PERCENT", value: 20, bearer: "SPLIT", branchPercent: 25 },
+        reason: "Settlements check",
+      },
+    }),
+  );
+  if (!result.ok) throw new Error(`recordPayment failed: ${result.error}`);
+  const payment = result.payment;
+  check(
+    "The percent split freezes the teacher's net share: 105 − 18 = 87 EGP, the branch's 15 − 6 = 9 EGP",
+    payment.discountTeacherPartSnapshot === 1_800 && payment.discountCenterPartSnapshot === 600 &&
+      payment.teacherShareSnapshot === PRICE - FIXED_CUT - 1_800 && payment.centerShareSnapshot === FIXED_CUT - 600,
+    JSON.stringify(payment),
+  );
+  const settled = await prisma.$transaction((tx) => payTeacherForSession(tx, centerId, session.id, actorId));
+  const claims = settled.ok
+    ? await prisma.settlementClaim.findMany({ where: { centerId, settlementId: settled.settlement.id } })
+    : [];
+  check(
+    "Pay teacher claims the frozen net share (87 EGP) — the teacher's part of the discount is never subtracted again",
+    settled.ok && claims.length === 1 && claims[0]?.teacherShare === payment.teacherShareSnapshot &&
+      settled.settlement.totalAmount === payment.teacherShareSnapshot,
     JSON.stringify({ settled, claims }),
   );
 }

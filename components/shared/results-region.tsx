@@ -27,7 +27,7 @@ export function ResultsRegion({
     <div
       aria-busy={pending}
       className={cn(
-        "transition-opacity duration-(--motion-fast)",
+        "transition-opacity duration-(--motion-quick)",
         pending && "opacity-60",
         className,
       )}

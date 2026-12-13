@@ -2,7 +2,6 @@ import type { CatalogGrade, StudentProfile, User } from "@prisma/client";
 
 import type { TenantContext } from "@/lib/auth/tenant";
 import { objectAsDataUri } from "@/lib/db/storage";
-import { fullName, localName } from "@/lib/identity";
 import {
   renderIdCardSvg,
   resolveCardLayout,
@@ -11,6 +10,7 @@ import {
 import { AVATARS_BUCKET, LOGOS_BUCKET } from "@/lib/storage-paths";
 import { catalogLabelWithSelection, type CatalogNameOverride } from "@/lib/catalog";
 import { logBestEffort } from "@/lib/log";
+import { localDisplayName } from "@/lib/person-name";
 
 export type CardStudent = StudentProfile & {
   user: User;
@@ -55,7 +55,8 @@ export async function studentCardSvg(
     brandColor: ctx.center.themeColor,
     logoDataUri,
     photoDataUri,
-    studentName: fullName(localName(student, student.user)),
+    // Z12 (D-Z12): the name in the card's own language.
+    studentName: localDisplayName(student, student.user, options.dir === "rtl" ? "ar" : "en"),
     gradeName: catalogLabelWithSelection(options.dir === "rtl" ? "ar" : "en", student.grade),
     studentCode: student.studentCode,
     qrPayload: studentQrPayload(centerId, student.studentCode),

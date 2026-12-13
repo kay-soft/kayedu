@@ -41,6 +41,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 /**
  * A center's support view (spec §4.4 "controlled privileged support access").
@@ -175,8 +176,8 @@ export default async function AdminCenterDetailPage({
         <>
           {/* Y23 (D-Y23): six short forms are a grid of cards, two across from xl,
               not one stack of full-width rows with the right half blank. */}
-          <div className="dense grid items-start gap-6 xl:grid-cols-2">
-            <section className="flex min-w-0 flex-col gap-3">
+          <div className="dense xl:columns-2 xl:gap-6">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               <SectionHeader title={tBranches("edit.title")} description={tBranches("edit.description")} />
               <Card>
                 <CardContent>
@@ -189,7 +190,7 @@ export default async function AdminCenterDetailPage({
                 </CardContent>
               </Card>
             </section>
-            <section className="flex min-w-0 flex-col gap-3">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               <SectionHeader title={tBranches("pause.title")} description={tBranches("pause.description")} />
               <Card>
                 <CardContent>
@@ -210,7 +211,7 @@ export default async function AdminCenterDetailPage({
                 </CardContent>
               </Card>
             </section>
-            <section className="flex min-w-0 flex-col gap-3">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               <SectionHeader
                 title={t("detail.lifecycleTitle")}
                 description={t("detail.lifecycleDescription")}
@@ -224,7 +225,7 @@ export default async function AdminCenterDetailPage({
                 </CardContent>
               </Card>
             </section>
-            <section className="flex min-w-0 flex-col gap-3">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               <SectionHeader
                 title={t("detail.visibilityTitle")}
                 description={t("detail.visibilityDescription")}
@@ -239,7 +240,7 @@ export default async function AdminCenterDetailPage({
                 </CardContent>
               </Card>
             </section>
-            <section className="flex min-w-0 flex-col gap-3">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               {/* Y5 (D-Y05): branch settings only a platform admin changes. */}
               <SectionHeader title={t("detail.settingsTitle")} description={t("detail.settingsDescription")} />
               <Card>
@@ -251,7 +252,7 @@ export default async function AdminCenterDetailPage({
                 </CardContent>
               </Card>
             </section>
-            <section className="flex min-w-0 flex-col gap-3">
+            <section className="mb-6 flex min-w-0 break-inside-avoid flex-col gap-3">
               <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
               <Card>
                 <CardContent>
@@ -297,7 +298,7 @@ export default async function AdminCenterDetailPage({
                     ) : null}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
-                    {entry.actor ? `${entry.actor.firstName} ${entry.actor.lastName}`.trim() : t("detail.unknownActor")}
+                    {entry.actor ? displayName(entry.actor, locale) : t("detail.unknownActor")}
                   </span>
                 </li>
               ))}

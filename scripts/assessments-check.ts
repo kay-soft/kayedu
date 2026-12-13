@@ -80,6 +80,7 @@ import {
   draftErrors,
   isReady,
   newDraftQuestion,
+  publishBlocker,
   readiness,
   sessionInstant,
   toStudentAssessment,
@@ -429,6 +430,19 @@ function checkLimits() {
       codes("EXAM", examDraft({ windowStart: start, windowEnd: new Date(start.getTime() + 30 * MINUTE), durationMinutes: 30 })).length === 0,
   );
   check("An exam draft without a window is savable", codes("EXAM", examDraft({ windowStart: null, windowEnd: null })).length === 0);
+  // Z3 (D-Z03 item 5): "Publish" saves and publishes in one action — the same rules, checked before any write.
+  const publishNow = new Date();
+  check("Z3: publishBlocker clears a ready exam", publishBlocker("EXAM", examDraft(), publishNow) === null);
+  const blockedNoWindow = publishBlocker("EXAM", examDraft({ windowStart: null, windowEnd: null }), publishNow);
+  check("Z3: …refuses an exam with no window as notReady (the publish rule)", blockedNoWindow?.error === "notReady");
+  const blockedNoCorrect = publishBlocker("EXAM", examDraft({ questions: [question(4, -1)] }), publishNow);
+  check("Z3: …and a question with no correct option as notReady", blockedNoCorrect?.error === "notReady");
+  const blockedTitle = publishBlocker("EXAM", examDraft({ title: "" }), publishNow);
+  check("Z3: …and a draft that breaks a limit as invalid, with the draft errors", blockedTitle?.error === "invalid" && blockedTitle.errors.some((e) => e.code === "titleRequired"));
+  check(
+    "Z3: …and a homework whose deadline has passed as notReady",
+    publishBlocker("HOMEWORK", homeworkDraft(new Date(Date.now() - DAY)), publishNow)?.error === "notReady",
+  );
   check("A homework without a deadline is refused", codes("HOMEWORK", homeworkDraft(new Date(), { deadline: null })).includes("deadlineRequired"));
   check(
     "A homework with a window or one sitting, or an exam with a deadline, is refused",
@@ -578,6 +592,35 @@ async function checkWhoCan(ids: {
   check("A session moved away takes no homework (its replacement does)", !hwMoved.ok && hwMoved.error === "notFound");
   const hwCross = await createAssessment(prisma, { userId: ids.teacherB.userId }, asB, { type: "HOMEWORK", sessionId: own.id, draft: homeworkDraft(deadline) });
   check("A teacher at another branch cannot set homework on this branch's session", !hwCross.ok && hwCross.error === "notFound");
+
+  // Z9 (D-Z09 item 2): "Add exam for this session" — an exam stays the class's
+  // (D-W02), linked to one of that class's live sessions; the ownership rules
+  // are the exam's, unchanged.
+  const examForSession = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: own.id, draft: examDraft() });
+  const examForSessionRow = examForSession.ok ? await prisma.assessment.findUniqueOrThrow({ where: { id: examForSession.id } }) : null;
+  check(
+    "Z9: the class's teacher links an exam to one of the class's sessions (class kept, session stored, still an EXAM draft)",
+    examForSessionRow !== null && examForSessionRow.type === "EXAM" && examForSessionRow.classGroupId === classA.id &&
+      examForSessionRow.sessionId === own.id && examForSessionRow.status === "DRAFT",
+  );
+  const coverExam = await createAssessment(prisma, { userId: ids.teacherA2.userId }, asA2, { type: "EXAM", classGroupId: classA.id, sessionId: covered.id, draft: examDraft() });
+  check("Z9: a teacher covering one session cannot set an exam on it (the class is not theirs)", !coverExam.ok && coverExam.error === "notFound");
+  const otherClass = await makeClass(centerA, ids.teacherA.userId);
+  const otherClassSession = await makeSession(centerA, otherClass.id, ids.teacherA.userId, 9, "15:00");
+  const examWrongClass = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: otherClassSession.id, draft: examDraft() });
+  check("Z9: an exam cannot be linked to another class's session (even the same teacher's)", !examWrongClass.ok && examWrongClass.error === "notFound");
+  const examCancelled = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: cancelled.id, draft: examDraft() });
+  const examMoved = await createAssessment(prisma, actorA, asA, { type: "EXAM", classGroupId: classA.id, sessionId: movedAway.id, draft: examDraft() });
+  check("Z9: an exam is not linked to a cancelled or moved-away session", !examCancelled.ok && !examMoved.ok);
+  const examCross = await createAssessment(prisma, { userId: ids.teacherB.userId }, asB, { type: "EXAM", classGroupId: classA.id, sessionId: own.id, draft: examDraft() });
+  check("Z9: a teacher at another branch cannot link an exam to this branch's session", !examCross.ok && examCross.error === "notFound");
+  const examAudit = examForSession.ok
+    ? await prisma.auditLog.findFirst({ where: { centerId: centerA, action: "assessment.create", entityId: examForSession.id } })
+    : null;
+  check(
+    "Z9: the linked exam's assessment.create audit row names the session (ids only)",
+    examAudit !== null && (examAudit.after as { sessionId?: string } | null)?.sessionId === own.id,
+  );
 
   // After creation: the owning membership is the authority.
   if (!exam.ok) return null;
@@ -868,12 +911,26 @@ function checkStatics() {
   );
   check("No builder action reads a teacher id from the form", !/formData\.get\("teacher|teacherMembershipId:\s*parsed/.test(actions));
 
+  // Z3 (D-Z03 item 5): the builder's Publish — the checks run before any write, then publishAssessment unchanged.
+  const saveBody = bodies.find((fn) => fn.name === "saveAssessmentAction")?.body ?? "";
+  const assistantSaveBody =
+    functionBodies(readSource(join(ROOT, "app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"))).find((fn) => fn.name === "assistantSaveAssessmentAction")?.body ?? "";
+  check(
+    "Z3: the teacher's and the assistant's save action run publishBlocker before saveAssessmentDraft/createAssessment, then publishAssessment",
+    [saveBody, assistantSaveBody].every(
+      (body) =>
+        body.indexOf("publishBlocker(") > -1 &&
+        body.indexOf("publishBlocker(") < body.indexOf("saveAssessmentDraft(") &&
+        body.indexOf("publishBlocker(") < body.indexOf("createAssessment(") &&
+        body.indexOf("publishAssessment(") > body.indexOf("saveAssessmentDraft("),
+    ),
+  );
   // W9 (D-W42 items 1, 5): workspaces join through the owner's own context and the fixed capability.
   const publishSource = readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"));
   check(
     "W9: every teacher action falls back from the branch to the actor's own workspace only (teacherBranchContext ?? getWorkspaceContext)",
     (actions.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2 &&
-      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 3,
+      (publishSource.match(/\(await teacherBranchContext\(centerId\)\) \?\? \(await getWorkspaceContext\(centerId\)\)/g) ?? []).length === 2, // Z3 (D-Z03 item 5): publishing is the builder's own action — unpublish and extend are left here
   );
   const dataSource = readSource(join(ROOT, "lib/db/assessments.ts"));
   check(
@@ -1562,7 +1619,7 @@ async function checkAttemptTablesAndStatics() {
   const publishActions = functionBodies(readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/publish-actions.ts"))).filter((fn) => /Action$/.test(fn.name));
   check(
     `Every publish action re-resolves the branch, then the owning teacher (${publishActions.map((fn) => fn.name).join(", ")})`,
-    publishActions.length === 3 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
+    publishActions.length === 2 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
   );
 
   const groups = ["(center)", "(parent)", "(admin)"];

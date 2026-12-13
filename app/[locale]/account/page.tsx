@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import {
   AccountEmailForm,
@@ -25,16 +25,15 @@ import { PageSection } from "@/components/shared/page-section";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { emailChangeMode } from "@/lib/auth/auth-config";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
-import { resolveAccountExperience } from "@/lib/auth/tenant";
+import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
-import { fullName, localName } from "@/lib/identity";
-import { personInitials } from "@/lib/initials";
 import { formatPhone } from "@/lib/phone";
 import { HubShell } from "@/components/shell/hub-shell";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import type { ShellUser } from "@/components/shell/app-shell";
 import { ACCOUNT_HUB_HINT } from "@/lib/routes";
+import { displayInitials, displayName, localDisplayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Account");
@@ -48,6 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * each branch's record of them is shown read-only (rule 4).
  */
 export default async function AccountPage({ searchParams }: PageProps<"/[locale]/account">) {
+  const locale = await getLocale();
   const { from } = await searchParams;
   const experience = await resolveAccountExperience(typeof from === "string" ? from : undefined);
   const [frame, user, authUser] = await Promise.all([
@@ -58,13 +58,15 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // resolveAccountExperience already redirected a signed-out visitor.
   if (!user) return null;
 
-  const [t, tOnFile, tRoles, records, experiences] = await Promise.all([
+  const [t, tOnFile, tRoles, records, experiences, joinsPrivateClass] = await Promise.all([
     getTranslations("Account"),
     getTranslations("Account.onFile"),
     getTranslations("Roles"),
     recordsOnFile(prisma, user.id),
     // Y3 (D-Y03): the switcher's own list — present only with two or more experiences.
     shellExperiences(user.id, null),
+    // Z3 (D-Z03 item 1): who is offered "Join a private class".
+    offersPrivateClassJoinTo(user),
   ]);
   const defaultRow = experiences?.defaultKey
     ? experiences.groups.flatMap((group) => group.rows).find((row) => row.key === experiences.defaultKey)
@@ -85,7 +87,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               className="lg:col-span-2"
               firstName={user.firstName}
               lastName={user.lastName}
-              contactPhone={user.contactPhone ?? ""}
+              firstNameAr={user.firstNameAr ?? ""}
+              lastNameAr={user.lastNameAr ?? ""}
+              phone={user.phone ?? ""}
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 
@@ -122,7 +126,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
                         askBranch: tOnFile("askBranch"),
                       }}
                       roleLabel={tRoles(record.role)}
-                      name={fullName(localName(record, user))}
+                      name={localDisplayName(record, user, locale)}
                     />
                   </li>
                 ))}
@@ -131,17 +135,22 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
           </div>
         </PageSection>
 
-        {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
-        <AssistantSection user={user} />
-        {/* W10 (D-W43): "Join a private class" — every account. */}
-        <PrivateClassSection />
+        {/* Z15 (D-Z15): the small sections (assistant roles, private class, study, family, teacher history, premium) flow in
+            columns — 2 from lg, 3 from xl — instead of a stack of half-width cards with the right of the page blank. Each
+            renders nothing for an account it does not apply to, so the columns only hold what is there. */}
+        <div className="lg:columns-2 lg:gap-6 xl:columns-3 [&>*]:mb-6 [&>*]:break-inside-avoid">
+          {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
+          <AssistantSection user={user} />
+          {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
+          {joinsPrivateClass ? <PrivateClassSection /> : null}
 
-        {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
-        <StudyDetailsSection user={user} />
-        <FamilySection user={user} />
-        <TeacherHistorySection user={user} />
-        {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
-        <PremiumSection user={user} />
+          {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
+          <StudyDetailsSection user={user} />
+          <FamilySection user={user} />
+          <TeacherHistorySection user={user} />
+          {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
+          <PremiumSection user={user} />
+        </div>
 
         <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
           <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -161,9 +170,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // U1: from the branch hub there is no branch, so a neutral shell — no sidebar.
   if (!frame) {
     const hubUser: ShellUser = {
-      name: fullName(user),
+      name: displayName(user, locale),
       email: user.email,
-      initials: personInitials(user.firstName, user.lastName),
+      initials: displayInitials(user, locale),
       roleKey: "",
     };
     return (

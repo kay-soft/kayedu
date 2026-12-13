@@ -1,7 +1,6 @@
 import type { CenterLifecycleState, Prisma, PrismaClient, Role, SessionBookingMode } from "@prisma/client";
 // Relative imports on purpose — `npm run check:student-portal` exercises this
 // module directly, outside the Next.js runtime (same as lib/db/discover.ts).
-import { fullName, localName } from "../identity.ts";
 import { CATALOG_OVERRIDE_SELECT } from "../catalog.ts";
 import { seatStatus, type SeatStatus } from "../capacity.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
@@ -22,6 +21,7 @@ import {
   teacherMembershipAt,
   teacherProfileSettings,
 } from "./teacher-profiles.ts";
+import { localDisplayName } from "../person-name.ts";
 
 /**
  * The public catalog (F5, docs/02-architecture.md §2 "(public)"): everything a
@@ -276,7 +276,7 @@ function publicClassWhere(branch: PublicBranch, now: Date, extra: Prisma.ClassGr
 type TeacherAt = { name: string; photoKey: string | null };
 
 /** The branch's own local name (rule 4) and photo key for each teacher, batched per branch. */
-async function teachersAt(db: Db, centerId: string, teacherUserIds: string[]) {
+async function teachersAt(db: Db, centerId: string, teacherUserIds: string[], locale: string) {
   if (teacherUserIds.length === 0) return new Map<string, TeacherAt>();
   const rows = await db.membership.findMany({
     where: scopedWhere(centerId, { userId: { in: teacherUserIds }, role: TEACHER }),
@@ -284,13 +284,15 @@ async function teachersAt(db: Db, centerId: string, teacherUserIds: string[]) {
       userId: true,
       firstName: true,
       lastName: true,
+      firstNameAr: true,
+      lastNameAr: true,
       // U9 — decides whether there is a photo; the key never leaves this module.
       photoKey: true,
-      user: { select: { firstName: true, lastName: true } },
+      user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
     },
   });
   return new Map(
-    rows.map((row) => [row.userId, { name: fullName(localName(row, row.user)), photoKey: row.photoKey }]),
+    rows.map((row) => [row.userId, { name: localDisplayName(row, row.user, locale), photoKey: row.photoKey }]),
   );
 }
 
@@ -349,11 +351,13 @@ export async function publicClassesForBranch(
   branch: PublicBranch,
   now: Date,
   filters: PublicClassFilters = {},
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicClass[]> {
   const rows = (await classRowsAt(db, branch, now, filters)).filter((row) => matchesDay(row, filters.day));
   const teacherIds = [...new Set(rows.map((row) => row.teacherId))];
   const [teachers, ratings] = await Promise.all([
-    teachersAt(db, branch.id, teacherIds),
+    teachersAt(db, branch.id, teacherIds, locale),
     teacherRatingAverages(db, teacherIds),
   ]);
   return toPublicClasses(branch.id, rows, teachers, ratings);
@@ -368,6 +372,8 @@ export async function searchPublicClasses(
   db: Db,
   now: Date,
   filters: PublicClassFilters,
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicClassWithBranch[]> {
   const branches = await db.center.findMany({
     // Y15 — the Branch filter narrows to one listed branch (still the listed rule).
@@ -381,7 +387,7 @@ export async function searchPublicClasses(
     EXPLORE_CENTER_CONCURRENCY,
     async (branch) => {
       const rows = (await classRowsAt(db, branch, now, filters)).filter((row) => matchesDay(row, filters.day));
-      const teachers = await teachersAt(db, branch.id, [...new Set(rows.map((row) => row.teacherId))]);
+      const teachers = await teachersAt(db, branch.id, [...new Set(rows.map((row) => row.teacherId))], locale);
       return { branch, rows, teachers };
     },
   );
@@ -402,6 +408,8 @@ export async function publicClassById(
   branch: PublicBranch,
   classId: string,
   now: Date,
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicClass | null> {
   const row = await db.classGroup.findFirst({
     where: publicClassWhere(branch, now, { id: classId }),
@@ -409,7 +417,7 @@ export async function publicClassById(
   });
   if (!row) return null;
   const [teachers, ratings] = await Promise.all([
-    teachersAt(db, branch.id, [row.teacherId]),
+    teachersAt(db, branch.id, [row.teacherId], locale),
     teacherRatingAverages(db, [row.teacherId]),
   ]);
   return toPublicClasses(branch.id, [row], teachers, ratings)[0] ?? null;
@@ -452,6 +460,8 @@ export async function publicTeacherAt(
   branch: PublicBranch,
   teacherUserId: string,
   now: Date,
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<(PublicTeacher & { classes: PublicClass[] }) | null> {
   const rows = await db.classGroup.findMany({
     where: publicClassWhere(branch, now, { teacherId: teacherUserId }),
@@ -461,7 +471,7 @@ export async function publicTeacherAt(
   });
   if (rows.length === 0) return null;
   const [teachers, ratings] = await Promise.all([
-    teachersAt(db, branch.id, [teacherUserId]),
+    teachersAt(db, branch.id, [teacherUserId], locale),
     teacherRatingAverages(db, [teacherUserId]),
   ]);
   const classes = toPublicClasses(branch.id, rows, teachers, ratings);
@@ -483,7 +493,7 @@ export async function publicTeacherAt(
  * listed branch (the page itself 404s otherwise), and the route re-checks.
  */
 export async function publicTeacherPhotoUrl(db: Db, branch: PublicBranch, teacherUserId: string): Promise<string | null> {
-  const teachers = await teachersAt(db, branch.id, [teacherUserId]);
+  const teachers = await teachersAt(db, branch.id, [teacherUserId], "en"); // photo only — the name is not read
   return teacherPhotoSrc(branch.id, teacherUserId, teachers.get(teacherUserId)?.photoKey);
 }
 
@@ -512,7 +522,7 @@ export async function publicClassImage(
     select: { coverKey: true, teacherId: true },
   });
   if (!cls) return null;
-  const teachers = await teachersAt(db, branch.id, [cls.teacherId]);
+  const teachers = await teachersAt(db, branch.id, [cls.teacherId], "en"); // photo only — the name is not read
   return pickClassImage({ coverKey: cls.coverKey, teacherPhotoKey: teachers.get(cls.teacherId)?.photoKey });
 }
 
@@ -541,7 +551,7 @@ export async function publicTeacherPhotoKey(
   if (!listed && (await upcomingRevisionsAt(db, branch.id, branch.timeZone, now, { teacherId: teacherUserId })).length === 0) {
     return null;
   }
-  return (await teachersAt(db, branch.id, [teacherUserId])).get(teacherUserId)?.photoKey ?? null;
+  return (await teachersAt(db, branch.id, [teacherUserId], "en")).get(teacherUserId)?.photoKey ?? null;
 }
 
 // ── Filter options ──────────────────────────────────────────────────────────
@@ -638,9 +648,11 @@ export async function publicRevisionsForBranch(
   branch: PublicBranch,
   now: Date,
   filters: Omit<PublicRevisionFilters, "branch"> = {},
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicRevision[]> {
   const rows = await upcomingRevisionsAt(db, branch.id, branch.timeZone, now, filters);
-  const teachers = await teachersAt(db, branch.id, [...new Set(rows.map((row) => row.teacherUserId))]);
+  const teachers = await teachersAt(db, branch.id, [...new Set(rows.map((row) => row.teacherUserId))], locale);
   return toPublicRevisions(rows, teachers);
 }
 
@@ -652,6 +664,8 @@ export async function searchPublicRevisions(
   db: Db,
   now: Date,
   filters: PublicRevisionFilters,
+  /** Z12: the page's language (teachers' names). */
+  locale: string = "en",
 ): Promise<PublicRevisionWithBranch[]> {
   const branches = await db.center.findMany({
     where: publicBranchWhere(filters.branch ? { slug: filters.branch } : {}),
@@ -659,7 +673,7 @@ export async function searchPublicRevisions(
     orderBy: { name: "asc" },
   });
   const perBranch = await mapWithConcurrency(branches.map(toPublicBranch), EXPLORE_CENTER_CONCURRENCY, async (branch) =>
-    (await publicRevisionsForBranch(db, branch, now, filters)).map((item) => ({ ...item, branch })),
+    (await publicRevisionsForBranch(db, branch, now, filters, locale)).map((item) => ({ ...item, branch })),
   );
   return perBranch
     .flat()
@@ -672,11 +686,13 @@ export async function publicRevisionById(
   branch: PublicBranch,
   sessionId: string,
   now: Date,
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicRevision | null> {
   if (!sessionId || sessionId.length > 64) return null;
   const row = await upcomingRevisionById(db, branch.id, branch.timeZone, sessionId, now);
   if (!row) return null;
-  const teachers = await teachersAt(db, branch.id, [row.teacherUserId]);
+  const teachers = await teachersAt(db, branch.id, [row.teacherUserId], locale);
   return toPublicRevisions([row], teachers)[0] ?? null;
 }
 
@@ -710,6 +726,8 @@ export async function publicTeacherProfile(
   db: Db,
   teacherUserId: string,
   now: Date,
+  /** Z12: the page's language — teachers' names are shown in it (the pages pass it). */
+  locale: string = "en",
 ): Promise<PublicTeacherProfile | null> {
   if (!teacherUserId || teacherUserId.length > 64) return null;
   const settings = await teacherProfileSettings(db, teacherUserId);
@@ -730,10 +748,10 @@ export async function publicTeacherProfile(
         orderBy: [{ createdAt: "desc" }],
         take: CLASSES_PER_BRANCH,
       }),
-      publicRevisionsForBranch(db, branch, now, { teacherId: teacherUserId }),
+      publicRevisionsForBranch(db, branch, now, { teacherId: teacherUserId }, locale),
       teacherMembershipAt(db, branch.id, teacherUserId),
     ]);
-    const teachers = await teachersAt(db, branch.id, [teacherUserId]);
+    const teachers = await teachersAt(db, branch.id, [teacherUserId], locale);
     return { branch, classRows, teachers, revisions, membership };
   });
 
@@ -758,7 +776,7 @@ export async function publicTeacherProfile(
       })),
     settings.photoMembershipId,
   );
-  const name = await teacherAccountName(db, teacherUserId);
+  const name = await teacherAccountName(db, teacherUserId, locale);
   if (!name) return null;
   return {
     teacherUserId,

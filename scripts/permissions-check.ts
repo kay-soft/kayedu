@@ -697,6 +697,42 @@ function checkWorkbookPermissions() {
     !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "workbooks") &&
       withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "workbooks"),
   );
+  // Z6 (D-Z06): delete is a workbook.manage write — no new action; the Sell
+  // dialog's "one of the class's students?" lookup is workbook.sell's.
+  const workbookActions = readSource(join(ROOT, "app", "[locale]", "(center)", "workbooks", "actions.ts"));
+  const gateOf = (name: string) =>
+    workbookActions.slice(workbookActions.indexOf(`export async function ${name}(`)).match(/actionScope\("([^"]+)"\)/)?.[1];
+  check(
+    "Z6: deleting a workbook checks workbook.manage, the buyer lookup workbook.sell, and the catalogue gains no action (static)",
+    gateOf("deleteWorkbookAction") === "workbook.manage" &&
+      gateOf("checkWorkbookBuyerAction") === "workbook.sell" &&
+      !(PERMISSIONS as readonly string[]).some((action) => action === "workbook.delete" || action === "workbook.buyer"),
+  );
+  // Z7 (D-Z07 item 6): codes reuse the workbook actions — no new matrix action.
+  check(
+    "Z7: Add codes and return / write off codes check workbook.manage, a code sale and its void workbook.sell, and the catalogue gains no action (static)",
+    gateOf("addWorkbookCodesAction") === "workbook.manage" &&
+      gateOf("removeWorkbookCodesAction") === "workbook.manage" &&
+      gateOf("sellWorkbookAction") === "workbook.sell" &&
+      gateOf("voidWorkbookSaleAction") === "workbook.sell" &&
+      !(PERMISSIONS as readonly string[]).some((action) => action.startsWith("code") || action.startsWith("workbook.code")),
+  );
+  check(
+    "Z7: nav — centre Codes on workbook.view (Money group), teacher Codes on workbook.own.view",
+    CENTER_NAV.some((def) => def.labelKey === "codes" && def.permission === "workbook.view" && def.group === "money") &&
+      TEACHER_NAV.some((def) => def.labelKey === "codes" && def.permission === "workbook.own.view"),
+  );
+  check(
+    "Z7: the teacher's Codes item goes with Workbooks — hidden with no product of the ledger, kept with one (withoutEmptyWorkbooks)",
+    !withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), false).some((item) => item.labelKey === "codes") &&
+      withoutEmptyWorkbooks(navForExperience("teacher", "TEACHER", { "workbook.own.view": true }), true).some((item) => item.labelKey === "codes"),
+  );
+  check(
+    "Z7: the /codes pages check workbook.view and the teacher's Codes page workbook.own.view (static)",
+    /requirePermission\(ctx, "workbook\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(center)", "codes", "page.tsx"))) &&
+      /requirePermission\(ctx, "workbook\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(center)", "codes", "[id]", "page.tsx"))) &&
+      /requirePermission\(ctx, "workbook\.own\.view"\)/.test(readSource(join(ROOT, "app", "[locale]", "(teacher)", "teacher", "codes", "page.tsx"))),
+  );
 }
 
 // ── 8. U5: no centre role holds any branch action (replaces F1's owner self-serve) ──

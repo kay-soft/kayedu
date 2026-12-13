@@ -163,6 +163,9 @@ async function ClassesTab({
         grades={gradeOptions}
         dayNames={dayNames}
         allLabel={t("filters.all")}
+        // Z16: the account grade is the default, so only a chosen grade (or "All") counts.
+        activeCount={[branchFilter, subjectFilter, gradeParam, dayFilter].filter(Boolean).length}
+        resetHref={ROUTES.studentDiscover}
       />
 
       <ResultsRegion className="flex flex-col gap-6">
@@ -274,6 +277,7 @@ async function RevisionsTab({
           .sort((a, b) => a.label.localeCompare(b.label))}
         allLabel={tDiscover("filters.all")}
         todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE))}
+        resetHref={ROUTES.studentDiscoverRevisions}
       />
 
       <ResultsRegion className="flex flex-col gap-6">

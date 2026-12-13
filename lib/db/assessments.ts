@@ -24,6 +24,7 @@ import { finaliseDueAttempts, finaliseIfDue } from "./assessment-attempts.ts";
 import { assistantMayAt, onBehalfOf } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { deleteAssessmentNotices, notifyAssessmentExtended, notifyAssessmentPublished } from "./notifications.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan, type WorkspaceAccess } from "./workspaces.ts";
 
@@ -271,6 +272,24 @@ export function findOwnSessionForHomework(db: Db, teacher: AssessmentTeacher, se
   });
 }
 
+/**
+ * Z9 (D-Z09 item 2): a session an exam on `classGroupId` may be linked to —
+ * one of that class's own sessions, not cancelled and not moved away (D-W02:
+ * the exam belongs to the class; the session is optional). The class itself
+ * must still pass `findOwnClassForExam` — this never stands in for it.
+ */
+export function findClassSessionForExam(db: Db, teacher: AssessmentTeacher, classGroupId: string, sessionId: string) {
+  return db.session.findFirst({
+    where: scopedWhere(teacher.centerId, {
+      id: sessionId,
+      classGroupId,
+      status: { not: "CANCELLED" as const },
+      rescheduledToId: null,
+    }),
+    select: { ...sessionSummarySelect, classGroupId: true },
+  });
+}
+
 // ── The default homework deadline (D-W03) ──────────────────────────────────
 
 /** The timezone a session's times are typed and shown in: its frozen one, else the branch's. */
@@ -486,10 +505,8 @@ export async function createAssessment(
       if (!classGroup) return { ok: false, error: "notFound" } as const;
       classGroupId = classGroup.id;
       if (input.sessionId) {
-        const linked = await tx.session.findFirst({
-          where: scopedWhere(centerId, { id: input.sessionId, classGroupId }),
-          select: { id: true },
-        });
+        // Z9: one of the class's own live sessions (not cancelled, not moved away).
+        const linked = await findClassSessionForExam(tx, teacher, classGroupId, input.sessionId);
         if (!linked) return { ok: false, error: "notFound" } as const;
         sessionId = linked.id;
       }
@@ -533,7 +550,7 @@ export async function createAssessment(
       },
     });
     return { ok: true, id: created.id } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** "Save draft": the details, timing, toggles and the whole question set, in one transaction. */
@@ -587,7 +604,7 @@ export async function saveAssessmentDraft(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** Locks the row, so a start cannot slip in between the check and the write (D-W08). */
@@ -638,7 +655,7 @@ export async function deleteAssessment(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 // ── Publishing (W3a, D-W01, D-W08, D-W31) ──────────────────────────────────
@@ -697,7 +714,7 @@ export async function publishAssessment(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** PUBLISHED → DRAFT, only while no attempt exists. */
@@ -735,7 +752,7 @@ export async function unpublishAssessment(
       after: { status: "DRAFT", teacherMembershipId: teacher.membershipId },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -785,7 +802,7 @@ export async function extendAssessment(
       after: { [column]: newEnd.toISOString(), finalisedAttempts, teacherMembershipId: teacher.membershipId },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** The per-type defaults a new draft starts from (the builder pre-fills them). */

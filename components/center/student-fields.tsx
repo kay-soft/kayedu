@@ -3,6 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { Field, FieldGrid } from "@/components/shared/field";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { formatPhone } from "@/lib/phone";
@@ -15,6 +16,9 @@ export type StudentValues = {
   studentCode?: string;
   parentFirstName?: string;
   parentLastName?: string;
+  /** Z12 (D-Z12): the parent's name in Arabic. */
+  parentFirstNameAr?: string;
+  parentLastNameAr?: string;
   parentPhone?: string;
   parentAltPhone?: string;
 };
@@ -105,87 +109,75 @@ export function ParentFields({
   idPrefix: string;
   values?: Pick<
     StudentValues,
-    "parentFirstName" | "parentLastName" | "parentPhone" | "parentAltPhone"
+    "parentFirstName" | "parentLastName" | "parentFirstNameAr" | "parentLastNameAr" | "parentPhone" | "parentAltPhone"
   >;
   fieldErrors?: Record<string, string>;
 }) {
   const t = useTranslations("Students.fields");
   const tPeople = useTranslations("People.fields");
   const tErrors = useTranslations("People.errors");
+  const tName = useTranslations("PersonName");
 
   const error = (name: string) =>
     fieldErrors?.[name] ? tErrors(fieldErrors[name]) : undefined;
 
   return (
-    <FieldGrid>
-      <Field
-        id={`${idPrefix}-parentFirstName`}
-        label={t("parentFirstName")}
+    <div className="flex min-w-0 flex-col gap-4">
+      {/* Z12 (D-Z12): the parent's name in English and in Arabic — all four once any is typed. */}
+      <NamePairFields
+        idPrefix={idPrefix}
+        parent
         optional
-        error={error("parentFirstName")}
-      >
-        <Input
-          id={`${idPrefix}-parentFirstName`}
-          name="parentFirstName"
-          defaultValue={values?.parentFirstName ?? ""}
-          maxLength={60}
-          placeholder={tPeople("firstNamePlaceholder")}
-        />
-      </Field>
-
-      <Field
-        id={`${idPrefix}-parentLastName`}
-        label={t("parentLastName")}
-        optional
-        error={error("parentLastName")}
-      >
-        <Input
-          id={`${idPrefix}-parentLastName`}
-          name="parentLastName"
-          defaultValue={values?.parentLastName ?? ""}
-          maxLength={60}
-          placeholder={tPeople("lastNamePlaceholder")}
-        />
-      </Field>
-
-      <Field
-        id={`${idPrefix}-parentPhone`}
-        label={t("parentPhone")}
-        optional
-        error={error("parentPhone")}
-      >
-        <Input
+        hint={tName("parentHint")}
+        values={{
+          firstName: values?.parentFirstName,
+          lastName: values?.parentLastName,
+          firstNameAr: values?.parentFirstNameAr,
+          lastNameAr: values?.parentLastNameAr,
+        }}
+        error={(field) => fieldErrors?.[field]}
+        translateOther={(key) => tErrors(key)}
+      />
+      <FieldGrid>
+        <Field
           id={`${idPrefix}-parentPhone`}
-          name="parentPhone"
-          type="tel"
-          inputMode="tel"
-          dir="ltr"
-          defaultValue={formatPhone(values?.parentPhone)}
-          maxLength={20}
-          placeholder={tPeople("phonePlaceholder")}
-          aria-invalid={fieldErrors?.parentPhone ? true : undefined}
-        />
-      </Field>
-
-      <Field
-        id={`${idPrefix}-parentAltPhone`}
-        label={t("parentAltPhone")}
-        optional
-        error={error("parentAltPhone")}
-      >
-        <Input
+          label={t("parentPhone")}
+          optional
+          error={error("parentPhone")}
+        >
+          <Input
+            id={`${idPrefix}-parentPhone`}
+            name="parentPhone"
+            type="tel"
+            inputMode="tel"
+            dir="ltr"
+            defaultValue={formatPhone(values?.parentPhone)}
+            maxLength={20}
+            placeholder={tPeople("phonePlaceholder")}
+            aria-invalid={fieldErrors?.parentPhone ? true : undefined}
+          />
+        </Field>
+  
+        <Field
           id={`${idPrefix}-parentAltPhone`}
-          name="parentAltPhone"
-          type="tel"
-          inputMode="tel"
-          dir="ltr"
-          defaultValue={formatPhone(values?.parentAltPhone)}
-          maxLength={20}
-          placeholder={tPeople("phonePlaceholder")}
-          aria-invalid={fieldErrors?.parentAltPhone ? true : undefined}
-        />
-      </Field>
-    </FieldGrid>
+          label={t("parentAltPhone")}
+          optional
+          error={error("parentAltPhone")}
+        >
+          <Input
+            id={`${idPrefix}-parentAltPhone`}
+            name="parentAltPhone"
+            type="tel"
+            inputMode="tel"
+            dir="ltr"
+            defaultValue={formatPhone(values?.parentAltPhone)}
+            maxLength={20}
+            placeholder={tPeople("phonePlaceholder")}
+            aria-invalid={fieldErrors?.parentAltPhone ? true : undefined}
+          />
+        </Field>
+      </FieldGrid>
+    </div>
   );
 }
 

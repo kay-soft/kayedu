@@ -9,6 +9,7 @@ import { signUpAction, type AuthFormState } from "@/app/[locale]/(auth)/actions"
 import { useAcceptedInvitation } from "@/app/[locale]/(auth)/invite/use-accepted-invitation";
 import { IntentCards, type SignupIntentValue } from "@/app/[locale]/(auth)/register/intent-cards";
 import { Field } from "@/components/shared/field";
+import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CheckEmailNotice } from "@/components/shared/check-email-notice";
 import { FormMessage } from "@/components/shared/form-message";
 import { NewPasswordField } from "@/components/shared/new-password-field";
@@ -87,37 +88,29 @@ export function RegisterForm({
         />
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          id="firstName"
-          label={t("fields.firstName")}
-          error={fieldError("firstName")}
-        >
-          <Input
-            id="firstName"
-            name="firstName"
-            autoComplete="given-name"
-            placeholder={t("fields.firstNamePlaceholder")}
-            required
-            aria-invalid={form.error("firstName") ? true : undefined}
-          />
-        </Field>
+      {/* Z12 (D-Z12): the name in English and in Arabic, both required. */}
+      <NamePairFields
+        idPrefix="register"
+        ownProfile
+        error={(field) => form.error(field)}
+        translateOther={(key) => tErrors(key)}
+      />
 
-        <Field
-          id="lastName"
-          label={t("fields.lastName")}
-          error={fieldError("lastName")}
-        >
-          <Input
-            id="lastName"
-            name="lastName"
-            autoComplete="family-name"
-            placeholder={t("fields.lastNamePlaceholder")}
-            required
-            aria-invalid={form.error("lastName") ? true : undefined}
-          />
-        </Field>
-      </div>
+      {/* Z13 (D-Z13): the account's phone — required. A branch that already
+          registered this number is linked at once (lib/db/account-link.ts). */}
+      <Field id="phone" label={t("fields.phone")} hint={t("register.phoneHint")} error={fieldError("phone")}>
+        <Input
+          id="phone"
+          name="phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          dir="ltr"
+          placeholder="01012345678"
+          required
+          aria-invalid={form.error("phone") ? true : undefined}
+        />
+      </Field>
 
       <Field
         id="email"

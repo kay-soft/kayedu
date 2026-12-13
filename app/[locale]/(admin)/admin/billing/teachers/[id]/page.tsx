@@ -16,8 +16,8 @@ import { billingToday } from "@/lib/billing";
 import { premiumMonthlyPrice, teacherBillingDetail } from "@/lib/db/billing";
 import { prisma } from "@/lib/db/client";
 import { formatMoney } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminBilling");
@@ -42,7 +42,7 @@ export default async function AdminBillingTeacherPage({ params }: { params: Prom
   if (!result.ok || !result.detail) notFound();
   const { row, payments } = result.detail;
   const [locale, t] = await Promise.all([getLocale(), getTranslations("AdminBilling")]);
-  const name = fullName(row);
+  const name = displayName(row, locale);
 
   return (
     <div className="flex flex-col gap-6">

@@ -17,8 +17,8 @@ import { listAnnouncements } from "@/lib/db/announcements";
 import { prisma } from "@/lib/db/client";
 import { PLATFORM_ORGANIZATION } from "@/lib/db/platform";
 import { formatDateTime } from "@/lib/format";
-import { fullName } from "@/lib/identity";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("AdminAnnouncements");
@@ -99,11 +99,11 @@ export default async function AdminAnnouncementsPage() {
                       {text.body}
                     </p>
                     <div className="flex flex-col gap-0.5 text-xs text-text-muted">
-                      <span>{t("publishedBy", { name: fullName(row.publishedBy), date: when(row.publishedAt) })}</span>
+                      <span>{t("publishedBy", { name: displayName(row.publishedBy, locale), date: when(row.publishedAt) })}</span>
                       {row.unpublishedAt ? (
                         <span>
                           {t("unpublishedBy", {
-                            name: row.unpublishedBy ? fullName(row.unpublishedBy) : t("unknown"),
+                            name: row.unpublishedBy ? displayName(row.unpublishedBy, locale) : t("unknown"),
                             date: when(row.unpublishedAt),
                           })}
                         </span>

@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { attemptHeartbeat, saveAnswer, startAttempt, submitAttempt } from "@/lib/db/assessment-attempts";
 import type { HeartbeatResult } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
-import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
+import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
 import {
   heartbeatArgs,
@@ -39,8 +39,8 @@ async function atOwnBranch<T extends { ok: boolean }>(
 }
 
 function withinLimit(userId: string): Promise<boolean> {
-  const { limit, windowMs } = RATE_LIMITS.assessmentWritePerUser;
-  return checkRateLimit(`assessmentWritePerUser:${userId}`, limit, windowMs);
+  // Z11 (D-Z11): the value in force, from the registry (same key as before).
+  return checkRateLimits([{ name: "assessmentWritePerUser", key: userId }]);
 }
 
 function revalidateStudentPages(locale: string) {

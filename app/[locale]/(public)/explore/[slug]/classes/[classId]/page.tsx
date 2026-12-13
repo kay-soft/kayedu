@@ -24,7 +24,7 @@ type Params = {
 const load = cache(async (slug: string, classId: string) => {
   const branch = await publicBranchBySlug(prisma, decodeURIComponent(slug));
   if (!branch) return null;
-  const item = await publicClassById(prisma, branch, decodeURIComponent(classId), new Date());
+  const item = await publicClassById(prisma, branch, decodeURIComponent(classId), new Date(), await getLocale());
   return item ? { branch, item } : null;
 });
 

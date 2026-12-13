@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
 import { RegisterForm } from "@/app/[locale]/(auth)/register/register-form";
+import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { prisma } from "@/lib/db/client";
@@ -37,18 +38,22 @@ export default async function RegisterPage({
       : null;
 
   return (
-    <AuthCard title={t("title")} description={joining ? t("inviteSubtitle") : t("subtitle")}>
-      {token && problem ? (
-        <div className="mb-4">
-          <FormMessage tone="warning">{tErrors(problem)}</FormMessage>
-        </div>
-      ) : null}
-      <RegisterForm
-        next={joining ? undefined : safeNext}
-        defaultEmail={joining ? undefined : email}
-        defaultIntent={defaultIntent}
-        invite={joining ?? undefined}
-      />
-    </AuthCard>
+    <>
+      <AuthCard title={t("title")} description={joining ? t("inviteSubtitle") : t("subtitle")}>
+        {token && problem ? (
+          <div className="mb-4">
+            <FormMessage tone="warning">{tErrors(problem)}</FormMessage>
+          </div>
+        ) : null}
+        <RegisterForm
+          next={joining ? undefined : safeNext}
+          defaultEmail={joining ? undefined : email}
+          defaultIntent={defaultIntent}
+          invite={joining ?? undefined}
+        />
+      </AuthCard>
+      {/* Z14 (D-Z14): an invited Owner already knows; everyone else may not. */}
+      {joining ? null : <AboutKayEduLink />}
+    </>
   );
 }

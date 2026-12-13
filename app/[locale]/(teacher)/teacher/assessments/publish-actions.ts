@@ -7,7 +7,6 @@ import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import {
   extendAssessment,
   findTeacherAssessment,
-  publishAssessment,
   resolveAssessmentTeacher,
   sessionZone,
   unpublishAssessment,
@@ -23,7 +22,8 @@ import {
 } from "@/lib/validation/assessments";
 
 /**
- * Publish, unpublish and extend (W3a, D-W01, D-W08, D-W31). Same guards as the
+ * Unpublish and extend (W3a, D-W01, D-W08, D-W31). Publishing itself is the
+ * builder's "Publish" button since Z3 (D-Z03 item 5): `saveAssessmentAction`. Same guards as the
  * builder's actions: the posted branch is re-resolved through the actor's own
  * relations (U7), then `resolveAssessmentTeacher` asks for the owning teacher
  * there. The rules are the data layer's (lib/db/assessments.ts).
@@ -40,29 +40,6 @@ function revalidateRow(locale: string, row: { id: string; classGroupId: string; 
   revalidatePath(`/${locale}${ROUTES.teacherAssessment(row.id)}`);
   revalidatePath(`/${locale}${ROUTES.teacherClass(row.classGroupId)}`);
   if (row.sessionId) revalidatePath(`/${locale}${ROUTES.teacherSession(row.sessionId)}`);
-}
-
-/** DRAFT → PUBLISHED, refused unless "Ready to publish" is all done. */
-export async function publishAssessmentAction(
-  _state: AssessmentActionState,
-  formData: FormData,
-): Promise<AssessmentActionState> {
-  const parsed = assessmentPublishSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { error: "notFound" };
-  const { locale, centerId, assessmentId } = parsed.data;
-
-  // W9 (D-W42 item 1): a branch of the actor's, or a PERSONAL workspace they own — never trusted.
-  const ctx = (await teacherBranchContext(centerId)) ?? (await getWorkspaceContext(centerId));
-  if (!ctx) return { error: "forbidden" };
-  const teacher = await resolveAssessmentTeacher(prisma, ctx);
-  if (!teacher) return { error: "forbidden" };
-
-  const current = await findTeacherAssessment(prisma, teacher, assessmentId);
-  if (!current) return { error: "notFound" };
-  const result = await publishAssessment(prisma, { userId: ctx.user.id }, teacher, assessmentId, new Date());
-  if (!result.ok) return { error: result.error };
-  revalidateRow(locale, current, ctx.center.kind === "PERSONAL");
-  return { status: "published" };
 }
 
 /** PUBLISHED → DRAFT, only while no student has started. */

@@ -1,6 +1,7 @@
 import { getTranslations } from "next-intl/server";
 
 import { LoginForm } from "@/app/[locale]/(auth)/login/login-form";
+import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { isSessionEndReason } from "@/lib/auth/session-cutoff";
@@ -16,14 +17,18 @@ export default async function LoginPage({
   const tEnded = await getTranslations("Auth.sessionEnded");
 
   return (
-    <AuthCard title={t("title")} description={t("subtitle")}>
-      {/* Y2 (D-Y02): why this device was signed out — one line, from a closed list. */}
-      {isSessionEndReason(reason) ? (
-        <FormMessage tone="info" className="mb-4">
-          {tEnded(reason)}
-        </FormMessage>
-      ) : null}
-      <LoginForm next={safeNextPath(next) ?? undefined} />
-    </AuthCard>
+    <>
+      <AuthCard title={t("title")} description={t("subtitle")}>
+        {/* Y2 (D-Y02): why this device was signed out — one line, from a closed list. */}
+        {isSessionEndReason(reason) ? (
+          <FormMessage tone="info" className="mb-4">
+            {tEnded(reason)}
+          </FormMessage>
+        ) : null}
+        <LoginForm next={safeNextPath(next) ?? undefined} />
+      </AuthCard>
+      {/* Z14 (D-Z14): for someone who came from an ad and has not decided yet. */}
+      <AboutKayEduLink />
+    </>
   );
 }

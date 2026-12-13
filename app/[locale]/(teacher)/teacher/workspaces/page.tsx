@@ -11,7 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { isPremium, premiumStatus } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
-import { WORKSPACE_ACTIVE_CAP, listOwnedWorkspaces } from "@/lib/db/workspaces";
+import { listOwnedWorkspaces } from "@/lib/db/workspaces";
+import { limitValue } from "@/lib/limits";
 import { formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -36,9 +37,9 @@ export default async function TeacherWorkspacesPage() {
   const now = new Date();
   const premium = isPremium(session.user, now);
   const status = premiumStatus(session.user.premiumUntil, now);
-  const rows = await listOwnedWorkspaces(prisma, session.user.id);
+  const [rows, cap] = await Promise.all([listOwnedWorkspaces(prisma, session.user.id), limitValue("workspaceActive")]);
   const active = rows.filter((row) => row.archivedAt === null).length;
-  const full = active >= WORKSPACE_ACTIVE_CAP;
+  const full = active >= cap;
 
   return (
     <div className="flex flex-col gap-6">
@@ -49,11 +50,11 @@ export default async function TeacherWorkspacesPage() {
           <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col gap-1">
               <p className="text-sm font-medium text-text-primary">
-                {t("count", { active: formatNumber(active, locale), max: formatNumber(WORKSPACE_ACTIVE_CAP, locale) })}
+                {t("count", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })}
               </p>
               <p className="text-xs text-text-secondary">{t("countHint")}</p>
             </div>
-            <NewWorkspaceButton disabled={full} disabledReason={t("capReached", { max: WORKSPACE_ACTIVE_CAP })} />
+            <NewWorkspaceButton disabled={full} disabledReason={t("capReached", { max: cap })} />
           </CardContent>
         </Card>
       ) : (
@@ -64,7 +65,7 @@ export default async function TeacherWorkspacesPage() {
               <span>{t("premiumTitle")}</span>
               <PremiumStatusBadge status={status} />
             </CardTitle>
-            <CardDescription>{t("premiumDescription", { max: WORKSPACE_ACTIVE_CAP })}</CardDescription>
+            <CardDescription>{t("premiumDescription", { max: cap })}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             {rows.length > 0 ? (

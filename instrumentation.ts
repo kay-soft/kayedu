@@ -6,7 +6,8 @@ import type { Instrumentation } from "next";
  * - `register`: the SEC-2a production auth guard — a production deployment
  *   refuses to start when Supabase auto-confirms sign-ups or
  *   REQUIRE_EMAIL_CONFIRMATION is not "true" (lib/auth/production-guard.ts),
- *   plus Z1's non-fatal NEXT_PUBLIC_APP_URL warning. A no-op elsewhere.
+ *   plus Z1's non-fatal NEXT_PUBLIC_APP_URL warning, and Z2's one line naming
+ *   the file store (Cloudinary or Supabase). A no-op off the Node runtime.
  * - `onRequestError` (Z1, D-Z01): one greppable line per server-side failure —
  *   the route *pattern*, the kind of work, the error's class and its digest —
  *   so the digest a broken page carries (`data-dgst`, the error boundary's
@@ -19,6 +20,9 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { enforceProductionAuthSettings } = await import("./lib/auth/production-guard");
   await enforceProductionAuthSettings();
+  // Z2 (D-Z02): which file store this instance uses — once, never a secret.
+  const { storageDescription } = await import("./lib/storage");
+  console.info(`[kayedu] file storage: ${storageDescription()}`);
 }
 
 export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {

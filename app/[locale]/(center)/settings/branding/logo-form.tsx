@@ -45,13 +45,15 @@ export function LogoForm({
   const error = state.error ?? removeState.error;
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-4">
+    // Z15 — wide enough (42rem), the logo and name sit beside the upload form, not above a form stretched across the page.
+    <Card className="@container">
+      <CardContent className="grid gap-4 @2xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
         <div className="flex items-center gap-3">
           <BrandAvatar name={branchName} logoUrl={logoSrc} themeColor={themeColor} size="lg" />
           <p className="min-w-0 break-words text-sm font-medium text-text-primary">{branchName}</p>
         </div>
 
+        <div className="flex min-w-0 flex-col gap-4">
         {!uploadsEnabled ? <ComingSoonNote /> : null}
 
         {uploadsEnabled && error ? <FormMessage>{t.has(`errors.${error}`) ? t(`errors.${error}`) : t("errors.failed")}</FormMessage> : null}
@@ -97,6 +99,7 @@ export function LogoForm({
             fields={{ locale }}
           />
         ) : null}
+        </div>
       </CardContent>
     </Card>
   );

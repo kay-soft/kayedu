@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Link2 } from "lucide-react";
+import { Link2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { acceptFamilyCodeAction } from "@/app/[locale]/account/family-actions";
@@ -10,6 +10,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -137,7 +138,7 @@ export function JoinFamilyForm({
 
       {signedIn ? (
         <Button type="submit" disabled={pending} className="w-full sm:w-fit">
-          {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Link2 className="size-4" aria-hidden />}
+          {pending ? <Spinner /> : <Link2 className="size-4" aria-hidden />}
           {pending ? t("submitting") : t("submit")}
         </Button>
       ) : (

@@ -23,9 +23,9 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ownPhotoOptions, teacherAccountName, teacherProfileSettings } from "@/lib/db/teacher-profiles";
 import { ROUTES } from "@/lib/routes";
-import { fullName, localName } from "@/lib/identity";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { MAX_COVER_BYTES, MAX_PHOTO_BYTES, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
+import { localDisplayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("TeacherProfile");
@@ -76,7 +76,7 @@ export default async function TeacherProfilePage() {
       teacherUserId,
       scope.contexts.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })),
     ),
-    teacherAccountName(prisma, teacherUserId),
+    teacherAccountName(prisma, teacherUserId, await getLocale()),
   ]);
 
   return (
@@ -84,6 +84,8 @@ export default async function TeacherProfilePage() {
     <div className="dense flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("description")} />
 
+      {/* Z15 — the photo and the public profile are two cards side by side from xl (one stack of full-width rows left half the page blank). */}
+      <div className="grid items-start gap-6 xl:grid-cols-2">
       <PageSection title={t("photoTitle")} description={t("photoDescription")}>
         {/* Y4 (docs/04 §15): as many branch cards per row as fit at 22rem each — a
             teacher at one branch gets one card across the page, at three branches
@@ -91,7 +93,7 @@ export default async function TeacherProfilePage() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-4">
           {perBranch.map(({ ctx, membership }) => {
             if (!membership) return null;
-            const name = fullName(localName(membership, membership.user));
+            const name = localDisplayName(membership, membership.user, locale);
             const photoSrc = teacherPhotoSrc(ctx.center.id, ctx.user.id, membership.photoKey);
             return (
               <Card key={ctx.center.id} className="@container">
@@ -134,7 +136,7 @@ export default async function TeacherProfilePage() {
 
       <PageSection title={t("public.title")} description={t("public.description")}>
         <Card>
-          <CardContent className="pt-6">
+          <CardContent>
             <PublicProfileForm
               name={accountName ?? ""}
               visible={profileSettings.visible}
@@ -150,6 +152,7 @@ export default async function TeacherProfilePage() {
           </CardContent>
         </Card>
       </PageSection>
+      </div>
 
       <PageSection title={t("classesTitle")} description={t("classesDescription")}>
         {classCount === 0 ? (
@@ -162,7 +165,7 @@ export default async function TeacherProfilePage() {
                   key={`${ctx.center.id}:${classGroup.id}`}
                   subjectName={catalogLabelWithSelection(locale, classGroup.subject)}
                   branchName={ctx.center.name}
-                  teacherName={membership ? fullName(localName(membership, membership.user)) : ""}
+                  teacherName={membership ? localDisplayName(membership, membership.user, locale) : ""}
                   imageUrl={classImageSrc(ctx.center.id, classGroup.id, {
                     coverKey: classGroup.coverKey,
                     teacherPhotoKey: membership?.photoKey,

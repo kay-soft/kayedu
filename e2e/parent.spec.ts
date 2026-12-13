@@ -1,4 +1,4 @@
-import { e2eEmail } from "../scripts/lib/e2e-users";
+import { e2eEmail, nameTag } from "../scripts/lib/e2e-users";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
 import { field, firstDetailLink, openDialog } from "./support/ui";
@@ -43,7 +43,7 @@ test("@write a new parent sign-up links nothing; it links with the branch's prin
   await (await firstDetailLink(manager, "/students")).click();
 
   // F4: a Parent sign-up lands on the parent portal's "Link your child".
-  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Parent ${tag}`, email: e2eEmail(tag, "parent") }, "PARENT");
+  await signUp(page, appLocale, { firstName: "Eetoo", lastName: `Parent ${nameTag(tag)}`, email: e2eEmail(tag, "parent") }, "PARENT");
   await expect(page).toHaveURL(new RegExp(`/${appLocale}/parent`));
   await page.goto(`/${appLocale}/parent`);
   await expectHealthy(page, appLocale);

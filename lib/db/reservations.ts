@@ -22,6 +22,7 @@ import { classRoomSetFrom, ROOM_SET_SELECT } from "./room-sets.ts";
 import { firstOverflowingSession } from "./session-seats.ts";
 import { notifyReservationResolved } from "./notifications.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
+import { LIMITS, limitValue } from "../limits.ts";
 
 /**
  * D-18 (SEC-2c, SEC-26): what one account may hold through the student
@@ -31,12 +32,17 @@ import { runInTransaction } from "./session-lifecycle.ts";
  * own identity only (identity-scoping, as `lib/db/student-portal.ts` reads a
  * student's own rows) and serialized per account, so parallel requests cannot
  * race past them. Staff enrolments are not limited by these.
+ *
+ * Z11 (D-Z11): the values live in the registry (`lib/limits.ts`, keys
+ * `openReservations`, `activeEnrollments`) and a platform admin may change
+ * them on `/admin/limits`; `reserveOrEnroll` reads the value in force. This
+ * constant is the **defaults**, kept for the gates.
  */
 export const SELF_SERVICE_CAPS = {
-  /** PENDING reservations at once — the 31st is refused until one resolves. */
-  openReservations: 30,
-  /** ACTIVE enrolments held when instant-enrolling — the 31st is refused. */
-  activeEnrollments: 30,
+  /** PENDING reservations at once — by default the 31st is refused until one resolves. */
+  openReservations: LIMITS.openReservations.default,
+  /** ACTIVE enrolments held when instant-enrolling — by default the 31st is refused. */
+  activeEnrollments: LIMITS.activeEnrollments.default,
 } as const;
 
 /** Typed so a spread into a Prisma `where` keeps the enum, not `string`. */
@@ -75,7 +81,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export async function ensureStudentProfile(
   tx: Prisma.TransactionClient,
   centerId: string,
-  user: Pick<User, "id" | "firstName" | "lastName" | "email" | "phone" | "altPhone" | "gradeId">,
+  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "altPhone" | "gradeId">,
 ) {
   const existing = await tx.studentProfile.findFirst({
     where: { userId: user.id, centerId },
@@ -90,6 +96,8 @@ export async function ensureStudentProfile(
       studentCode,
       firstName: user.firstName,
       lastName: user.lastName,
+      firstNameAr: user.firstNameAr,
+      lastNameAr: user.lastNameAr,
       email: user.email,
       phone: user.phone,
       altPhone: user.altPhone,
@@ -170,21 +178,30 @@ export async function claimClassSeat(
   // @@unique([studentProfileId, classGroupId]): a removed enrolment still
   // owns this pair's row — reactivate it rather than insert a second one.
   // U8: a reactivated row starts afresh — `enrolledAt` is the moment they came
-  // back (so a session that closed late, from the gap, never marks them Absent)
-  // and `leftByStudentAt` is cleared (it describes the REMOVED state only).
+  // back and `leftByStudentAt` is cleared (it describes the REMOVED state
+  // only). Z4 (D-Z04): `activeSince` starts the new ACTIVE period, so the
+  // student is expected only at sessions that start from now on
+  // (lib/expected-at.ts) — the gap and everything before it expect nothing.
   const existing = await tx.enrollment.findFirst({
     where: scopedWhere(centerId, { classGroupId, studentProfileId }),
   });
+  const now = new Date();
   const enrollment = existing
     ? await tx.enrollment.update({
         where: { id: existing.id },
         data:
           existing.status === ACTIVE_ENROLLMENT
             ? { status: ACTIVE_ENROLLMENT }
-            : { status: ACTIVE_ENROLLMENT, enrolledAt: new Date(), leftByStudentAt: null },
+            : { status: ACTIVE_ENROLLMENT, enrolledAt: now, activeSince: now, leftByStudentAt: null },
       })
     : await tx.enrollment.create({
-        data: scopedData(centerId, { classGroupId, studentProfileId, status: ACTIVE_ENROLLMENT }),
+        data: scopedData(centerId, {
+          classGroupId,
+          studentProfileId,
+          status: ACTIVE_ENROLLMENT,
+          enrolledAt: now,
+          activeSince: now,
+        }),
       });
   return { ok: true, enrollment };
 }
@@ -326,12 +343,12 @@ export async function reserveOrEnroll(
   await lockSelfService(tx, studentUserId);
   if (classGroup.requiresConfirmation) {
     const open = await tx.reservation.count({ where: { studentId: studentUserId, status: "PENDING" } });
-    if (open >= SELF_SERVICE_CAPS.openReservations) return { ok: false, error: "reservationLimit" };
+    if (open >= (await limitValue("openReservations"))) return { ok: false, error: "reservationLimit" };
   } else {
     const active = await tx.enrollment.count({
       where: { status: ACTIVE_ENROLLMENT, studentProfile: { userId: studentUserId } },
     });
-    if (active >= SELF_SERVICE_CAPS.activeEnrollments) return { ok: false, error: "enrollmentLimit" };
+    if (active >= (await limitValue("activeEnrollments"))) return { ok: false, error: "enrollmentLimit" };
   }
 
   if (!classGroup.requiresConfirmation) {
@@ -471,8 +488,8 @@ export type LeaveClassResult =
  * "not found" — nothing in the request names an enrolment to end. Conditional
  * on still ACTIVE, so two taps end it once. No money, no attendance row, no
  * session is touched: a session already recorded keeps its rows, and
- * `materializeAbsences` only counts ACTIVE enrolments, so no later close
- * marks them Absent. Audited `enrollment.leave` — ids only (D-20) — in the
+ * nothing expects a REMOVED enrolment (Z4, `lib/expected-at.ts`), so no later
+ * close marks them Absent and no later roster lists them. Audited `enrollment.leave` — ids only (D-20) — in the
  * caller's transaction.
  */
 export async function leaveClass(

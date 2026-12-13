@@ -34,7 +34,7 @@ export async function previewAssistantCodeAction(
   const parsed = assistantCodeSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const result = await previewAssistantCode(prisma, { userId: user.id, code: parsed.data.code, ip: await clientIp() });
+  const result = await previewAssistantCode(prisma, { userId: user.id, code: parsed.data.code, ip: await clientIp(), locale: parsed.data.locale });
   if (!result.ok) return { error: result.error };
   return {
     status: "preview",

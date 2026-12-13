@@ -46,7 +46,7 @@ export default async function AssistantAssessmentResultsPage({
   const reads = await Promise.all(
     branches.map(async (entry) => ({
       entry,
-      read: await readAssessmentResults(prisma, { userId: scope.user.id }, entry.teacher, id, now),
+      read: await readAssessmentResults(prisma, { userId: scope.user.id }, entry.teacher, id, now, locale),
     })),
   );
   if (reads.some(({ read }) => !read.ok && read.error === "draft")) {

@@ -10,7 +10,7 @@ import {
   removeWorkspaceSlotAction,
   setWorkspaceClassActiveAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
-import { SlotConflictNotice, useSlotConflicts } from "@/components/center/slot-conflict-notice";
+import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -48,7 +48,7 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
   const locale = useLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const [state, dispatch, pending] = useGuardedActionState(addWorkspaceSlotAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useSlotConflicts(null, state);
+  const conflicts = useRefusedSlotConflicts(state);
   const [formKey, setFormKey] = useState(0);
   useActionFeedback(state, {
     success: (status, current) => {
@@ -94,7 +94,6 @@ export function AddSlotForm({ workspaceId, classId }: { workspaceId: string; cla
         workspaceId={workspaceId}
         idPrefix="ws-slot"
         conflicts={conflicts.conflicts}
-        policy={conflicts.policy}
         confirmed={conflicts.confirmed}
         onConfirmedChange={conflicts.setConfirmed}
       />
@@ -138,7 +137,7 @@ export function ClassActiveControl({ workspaceId, classId, active }: { workspace
   const sessionsMessage = useSessionsMessage();
   const locale = useLocale();
   const [state, dispatch, pending] = useGuardedActionState(setWorkspaceClassActiveAction, IDLE_WORKSPACE_STATE);
-  const conflicts = useSlotConflicts(null, state);
+  const conflicts = useRefusedSlotConflicts(state);
   useActionFeedback(state, {
     success: (_status, current) => sessionsMessage(current, active ? t("deactivated") : t("reactivated")),
     error: (key) => (key === "conflictsNeedConfirmation" || key === "scheduleConflict" ? null : (message(key) ?? null)),
@@ -174,7 +173,6 @@ export function ClassActiveControl({ workspaceId, classId, active }: { workspace
         workspaceId={workspaceId}
         idPrefix={`ws-reactivate-${classId}`}
         conflicts={conflicts.conflicts}
-        policy={conflicts.policy}
         confirmed={conflicts.confirmed}
         onConfirmedChange={conflicts.setConfirmed}
       />

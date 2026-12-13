@@ -21,7 +21,7 @@ type Params = { params: Promise<{ slug: string; sessionId: string }> };
 const load = cache(async (slug: string, sessionId: string) => {
   const branch = await publicBranchBySlug(prisma, decodeURIComponent(slug));
   if (!branch) return null;
-  const revision = await publicRevisionById(prisma, branch, decodeURIComponent(sessionId), new Date());
+  const revision = await publicRevisionById(prisma, branch, decodeURIComponent(sessionId), new Date(), await getLocale());
   return revision ? { branch, revision } : null;
 });
 

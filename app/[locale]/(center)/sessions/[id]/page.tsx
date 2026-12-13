@@ -14,7 +14,8 @@ import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/se
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
-import { SessionWorkbooksCard } from "@/app/[locale]/(center)/sessions/[id]/session-workbooks-card";
+import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
+import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
@@ -35,6 +36,7 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
+import { expectedAt } from "@/lib/expected-at";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import {
@@ -47,13 +49,13 @@ import {
   formatTimeRange,
 } from "@/lib/format";
 import { effectiveCapacity } from "@/lib/rooms";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 const MAX_CANDIDATES = 8;
 
@@ -122,7 +124,7 @@ export default async function SessionDetailPage({
   const [enrollments, receipt, settlementRow, paymentMethods, rooms, roomLinks, deleteBlockers, confirmedBookings, offered, branchWorkbooks] = await Promise.all([
     // A one-time session (R5) has no class, so no enrolled roster: everyone is a drop-in.
     session.classGroupId ? db.enrollments.listForClass(session.classGroupId) : Promise.resolve([]),
-    loadSessionReceiptView(ctx.center.id, session),
+    loadSessionReceiptView(ctx.center.id, session, timeZone),
     // Y12 (D-Y12): this session's row of the settlements day view — the same
     // figures and state, so the two screens never disagree.
     ctxCan(ctx, "settlement.manage")
@@ -173,7 +175,12 @@ export default async function SessionDetailPage({
   const rosterReadOnly =
     closed || displayStatus === "CANCELLED" || displayStatus === "RESCHEDULED";
 
-  const activeEnrollments = enrollments.filter((e) => e.status === "ACTIVE");
+  // Z4 (D-Z04) — the roster lists who is expected at THIS session: ACTIVE, and
+  // enrolled by its start (`expectedAt`). A student who joined later, or whose
+  // enrolment has ended, shows only through a row already written.
+  const expectedEnrollments = enrollments.filter((e) => expectedAt(e, session, timeZone));
+  // Still enrolled now (whatever the session) — a written row of theirs reads as enrolled, not a drop-in.
+  const activeStudentIds = new Set(enrollments.filter((e) => e.status === "ACTIVE").map((e) => e.studentProfileId));
   const attendeeByStudentId = new Map(
     session.attendees
       .filter((a) => a.studentProfileId)
@@ -219,7 +226,7 @@ export default async function SessionDetailPage({
     return {
       studentProfileId,
       attendeeId: attendee?.id ?? null,
-      name: fullName(localName(profile, profile.user)),
+      name: localDisplayName(profile, profile.user, locale),
       studentCode: profile.studentCode,
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
@@ -242,7 +249,7 @@ export default async function SessionDetailPage({
     };
   };
 
-  for (const enrollment of activeEnrollments) {
+  for (const enrollment of expectedEnrollments) {
     rosterMap.set(
       enrollment.studentProfileId,
       toRow(enrollment.studentProfileId, enrollment.studentProfile, true),
@@ -250,7 +257,10 @@ export default async function SessionDetailPage({
   }
   for (const attendee of session.attendees) {
     if (!attendee.studentProfileId || rosterMap.has(attendee.studentProfileId)) continue;
-    rosterMap.set(attendee.studentProfileId, toRow(attendee.studentProfileId, attendee.studentProfile!, false));
+    rosterMap.set(
+      attendee.studentProfileId,
+      toRow(attendee.studentProfileId, attendee.studentProfile!, activeStudentIds.has(attendee.studentProfileId)),
+    );
   }
 
   const roster = [...rosterMap.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -263,7 +273,9 @@ export default async function SessionDetailPage({
   // The streaks and the add-student search both need only the roster, so they
   // share one stage (docs/08 §4.6.2).
   const streakClassId = session.classGroupId;
-  const rosterStudentIds = new Set(roster.map((row) => row.studentProfileId));
+  // Not offered to add: the roster, and (Z4) anyone enrolled in the class now —
+  // a student who joined after this session started is enrolled, not a drop-in.
+  const rosterStudentIds = new Set([...roster.map((row) => row.studentProfileId), ...activeStudentIds]);
   const [, candidateProfiles] = await Promise.all([
     streakClassId
       ? Promise.all(
@@ -292,7 +304,7 @@ export default async function SessionDetailPage({
         })
       : null,
   ]);
-  const teacherName = fullName(session.teacher);
+  const teacherName = displayName(session.teacher, locale);
   const className = sessionDisplayName(locale, session);
   const kind = sessionKind(session);
   const canDelete = deleteBlockers !== null && deleteBlockers.length === 0;
@@ -316,7 +328,7 @@ export default async function SessionDetailPage({
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
-    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered) : [];
+    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered, locale) : [];
   // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
   // session" (`session.discount`, while the session can still take payments),
   // and the discount line of every payment form here. A free session has none.
@@ -354,7 +366,7 @@ export default async function SessionDetailPage({
       candidateRows.map(
         async (profile): Promise<AttendeeCandidate> => ({
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
           photoUrl: await signPhoto(profile.photoUrl),
         }),
@@ -365,7 +377,7 @@ export default async function SessionDetailPage({
         async (profile): Promise<BookedStudent> => ({
           bookingId: bookingIdByUserId.get(profile.userId)!,
           studentProfileId: profile.id,
-          name: fullName(localName(profile, profile.user)),
+          name: localDisplayName(profile, profile.user, locale),
           studentCode: profile.studentCode,
           photoUrl: canCheckInHere ? await signPhoto(profile.photoUrl) : null,
         }),
@@ -386,6 +398,7 @@ export default async function SessionDetailPage({
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
       <SessionReceipt
         totals={receipt.totals}
+        attendance={receipt.attendance}
         showProfit={ctxCan(ctx, "center.profit.view")}
         locale={locale}
         timeZone={timeZone}
@@ -562,13 +575,12 @@ export default async function SessionDetailPage({
         </div>
       ) : null}
 
-      {/* U2 — not `stickySide`: a sticky side column is capped at the viewport
-          height and scrolls inside itself, which left the receipt's lower
-          sections (voided, refunds, change log) reachable only by an inner
-          scroll and cut off when printed. Every section now flows with the
-          page, and the column stacks under the roster below `lg`. */}
+      {/* Z15 (D-Z15) — the roster is a full-width card grid (1 / 2 / 3 columns), so it
+          sits in `top`, above the columns; the receipt (the record, with its own
+          tiles and tables) takes the wide column and the facts the narrow one.
+          Every section flows with the page (no sticky column — U2, Z15). */}
       <DetailLayout
-        main={
+        top={
           <SessionCheckInProvider
             sessionId={session.id}
             priceLabel={session.priceSnapshot > 0 ? formatMoney(session.priceSnapshot, locale) : null}
@@ -582,6 +594,7 @@ export default async function SessionDetailPage({
             discount={discountSetup}
             workbooks={purchaseOffers}
           >
+          <BranchWorkbookScope>
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <SessionRoster
               sessionId={session.id}
@@ -643,28 +656,31 @@ export default async function SessionDetailPage({
               </div>
             )}
           </DetailCard>
+          </BranchWorkbookScope>
           </SessionCheckInProvider>
         }
+        main={receiptCard}
         side={
-          <>
-            {/* Once closed, the receipt is the record — it leads the column. */}
-            {closed ? receiptCard : null}
+          <BranchWorkbookScope>
             {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
             {workbookCardShown && (offered.length > 0 || (canManageWorkbooks && !rosterReadOnly)) ? (
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
                 <SessionWorkbooksCard
                   sessionId={session.id}
-                  offered={offered.map(({ id, title, price, onHand, active, source }) => ({
+                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup, kind }) => ({
                     id,
                     title,
                     price,
                     onHand,
                     active,
                     source,
+                    buyerRule,
+                    className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
+                    kind,
                   }))}
                   attachable={branchWorkbooks
                     .filter((workbook) => !offered.some((row) => row.id === workbook.id))
-                    .map((workbook) => ({ value: workbook.id, label: workbook.title }))}
+                    .map((workbook) => ({ value: workbook.id, label: workbook.title, kind: workbook.kind }))}
                   methods={paymentMethods.map(({ id, name }) => ({ value: id, label: name }))}
                   canManage={canManageWorkbooks && !rosterReadOnly}
                   canSell={canSellWorkbooks && !rosterReadOnly && !future}
@@ -707,8 +723,7 @@ export default async function SessionDetailPage({
               ) : null}
               <DetailRow stacked label={t("fields.price")} value={formatMoney(session.priceSnapshot, locale)} />
             </DetailCard>
-            {closed ? null : receiptCard}
-          </>
+          </BranchWorkbookScope>
         }
       />
     </div>

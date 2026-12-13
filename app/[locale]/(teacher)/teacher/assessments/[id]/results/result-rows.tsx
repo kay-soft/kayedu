@@ -2,9 +2,10 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { elapsedFormatter } from "@/app/[locale]/(teacher)/teacher/assessments/[id]/results/elapsed";
 import { LinkButton } from "@/components/shared/link-button";
+import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { RESULT_STATUS_BADGE, type ResultRow } from "@/lib/assessment-results";
-import { formatDateTime, formatNumber } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { TEACHER_SURFACE, assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
 
 /**
@@ -33,8 +34,9 @@ export async function ResultRows({
 
   const cells = rows.map((row) => ({
     row,
-    score: row.score !== null && row.maxScore !== null ? t("score", { score: formatNumber(row.score, locale), max: formatNumber(row.maxScore, locale) }) : none,
-    percent: row.percentage !== null ? t("percent", { value: formatNumber(row.percentage, locale) }) : none,
+    // Z3 (D-Z03 item 7): the percentage first and large, the points under it.
+    score:
+      row.score !== null && row.maxScore !== null ? <ScoreDisplay score={row.score} maxScore={row.maxScore} size="sm" align="end" /> : null,
     time:
       row.timeTakenMs !== null
         ? elapsed(row.timeTakenMs)
@@ -69,7 +71,6 @@ export async function ResultRows({
               <th scope="col" className="py-2 pe-3 text-start font-medium">{t("columns.branch")}</th>
               <th scope="col" className="py-2 pe-3 text-start font-medium">{t("columns.status")}</th>
               <th scope="col" className="py-2 pe-3 text-end font-medium">{t("columns.score")}</th>
-              <th scope="col" className="py-2 pe-3 text-end font-medium">{t("columns.percentage")}</th>
               <th scope="col" className="py-2 pe-3 text-start font-medium">{t("columns.timeTaken")}</th>
               <th scope="col" className="py-2 pe-3 text-start font-medium">{t("columns.ended")}</th>
               <th scope="col" className="py-2 pe-3 text-start font-medium">{t("columns.startedAt")}</th>
@@ -80,13 +81,12 @@ export async function ResultRows({
             </tr>
           </thead>
           <tbody>
-            {cells.map(({ row, score, percent, time, ended, started, submitted, link }) => (
+            {cells.map(({ row, score, time, ended, started, submitted, link }) => (
               <tr key={row.studentProfileId} data-result-row={row.studentProfileId} className="border-b border-border last:border-b-0">
                 <th scope="row" className="py-3 pe-3 text-start font-medium text-text-primary"><bdi>{row.name}</bdi></th>
                 <td className="py-3 pe-3 text-text-secondary">{branchName}</td>
                 <td className="py-3 pe-3">{status(row)}</td>
-                <td className="py-3 pe-3 text-end tabular-nums text-text-primary">{score}</td>
-                <td className="py-3 pe-3 text-end tabular-nums text-text-primary">{percent}</td>
+                <td className="py-3 pe-3 text-end text-text-primary">{score ?? none}</td>
                 <td className="py-3 pe-3 whitespace-nowrap tabular-nums text-text-secondary">{time}</td>
                 <td className="py-3 pe-3 text-text-secondary">{ended}</td>
                 <td className="py-3 pe-3 text-xs text-text-secondary">{started}</td>
@@ -101,17 +101,16 @@ export async function ResultRows({
       </div>
 
       <ul className="flex flex-col gap-3 xl:hidden">
-        {cells.map(({ row, score, percent, time, ended, started, submitted, link }) => (
+        {cells.map(({ row, score, time, ended, started, submitted, link }) => (
           <li key={row.studentProfileId} data-result-row={row.studentProfileId} className="flex flex-col gap-3 rounded-xl border border-border p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="min-w-0 break-words text-sm font-semibold text-text-primary"><bdi>{row.name}</bdi></p>
               {status(row)}
             </div>
+            {score}
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <Field label={t("columns.branch")} value={branchName} wide />
               {/* A phone is no place for a stack of dashes: only what this student has. */}
-              {score !== none ? <Field label={t("columns.score")} value={score} numeric /> : null}
-              {percent !== none ? <Field label={t("columns.percentage")} value={percent} numeric /> : null}
               {time !== none ? <Field label={t("columns.timeTaken")} value={time} numeric /> : null}
               {ended !== none ? <Field label={t("columns.ended")} value={ended} /> : null}
               {started !== none ? <Field label={t("columns.startedAt")} value={started} wide /> : null}

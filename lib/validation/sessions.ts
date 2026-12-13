@@ -8,6 +8,7 @@ import { z } from "zod";
 import { localeSchema } from "./auth.ts";
 import { normalizeEmail } from "../identity.ts";
 import { optionalPhone } from "./phone-schema.ts";
+import { personNameFields } from "./person-name.ts";
 import { dateFilterSchema } from "./date-filter.ts";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money.ts";
 import {
@@ -16,7 +17,7 @@ import {
   type SlotConflictState,
 } from "./room-set.ts";
 import { dateOnlyField } from "./class-period.ts";
-import { gradeDecisionField, joinAsField } from "./staff-add.ts";
+import { gradeDecisionField, joinAsField, moveClassIdsField } from "./staff-add.ts";
 import type { GradeChanged, GradeWarning } from "../grade-warning.ts";
 
 /**
@@ -36,7 +37,6 @@ const optionalRef = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : null));
 
-const personName = z.string().trim().min(1, "required").max(60, "tooLong");
 
 const optionalEmail = z
   .string()
@@ -145,8 +145,7 @@ export const setAttendanceSchema = z
 export const addNewAttendeeSchema = z.object({
   ...base,
   sessionId: recordId,
-  firstName: personName,
-  lastName: personName,
+  ...personNameFields,
   email: optionalEmail,
   phone: optionalPhone,
   status: noClientStatus,
@@ -502,6 +501,7 @@ export const receptionCheckInSchema = z.object({
   joinAs: joinAsField,
   /** Y8 — the answer to the grade warning, once staff have seen it. */
   gradeDecision: gradeDecisionField,
+  moveClassIds: moveClassIdsField,
 });
 
 /**
@@ -515,6 +515,7 @@ export const futureSessionAddSchema = z.object({
   studentProfileId: recordId,
   joinAs: joinAsField,
   gradeDecision: gradeDecisionField,
+  moveClassIds: moveClassIdsField,
 });
 
 // ── Action state ────────────────────────────────────────────────────────────
@@ -570,7 +571,7 @@ export type SessionActionState = SlotConflictState & {
   /** Y8 — this branch's grade was changed on the way: ask the student to update their account grade. */
   gradeChanged?: GradeChanged;
   /** Y14 (D-Y14) — workbooks sold with this check-in or payment, on its transaction. */
-  workbooksSold?: { title: string; quantity: number }[];
+  workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
   /** Y14 — ticked workbooks that had run out: nothing was sold for them; the rest was recorded. */
   workbooksOutOfStock?: { title: string; onHand: number }[];
 };

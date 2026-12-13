@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope, type PickBranch } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, type TenantContext } from "@/lib/auth/tenant";
@@ -32,7 +32,6 @@ import {
   uploadIdCard,
   uploadStudentPhoto,
 } from "@/lib/db/storage";
-import { fullName, localName } from "@/lib/identity";
 import { redirect } from "@/lib/i18n/navigation";
 import { normalizePhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
@@ -57,6 +56,7 @@ import {
 import { branchCodeSchema, branchRevokeLinkSchema, type FamilyActionState } from "@/lib/validation/parents";
 import { parseActionArgs, phoneLookupArgs, searchArgs } from "@/lib/validation/action-args";
 import { logBestEffort } from "@/lib/log";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Students (M3, revised). Every action follows docs/02 §7: getTenantContext()
@@ -135,6 +135,7 @@ async function resolveGrade(
 export async function searchStudentsTypeAheadAction(
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const scope = await studentScope();
   if (isPickBranch(scope)) return [];
   if (!scope) return [];
@@ -150,7 +151,7 @@ export async function searchStudentsTypeAheadAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: ROUTES.centerStudent(row.id),
   }));
@@ -185,9 +186,12 @@ export async function lookupPersonByPhoneAction(
   if (resolution.kind === "rateLimited") return { status: "rateLimited" };
   if (resolution.kind !== "matched") return { status: "notFound" };
 
-  const match = await describeMatch(scope.ctx.center.id, resolution.match, {
-    phone: normalized,
-  });
+  const match = await describeMatch(
+    scope.ctx.center.id,
+    resolution.match,
+    { phone: normalized },
+    await getLocale(),
+  );
   return { status: "found", match };
 }
 
@@ -208,12 +212,16 @@ export async function createStudentAction(
     locale,
     firstName,
     lastName,
+    firstNameAr,
+    lastNameAr,
     email,
     phone,
     altPhone,
     gradeId,
     parentFirstName,
     parentLastName,
+    parentFirstNameAr,
+    parentLastNameAr,
     parentPhone,
     parentAltPhone,
     linkUserId,
@@ -238,7 +246,7 @@ export async function createStudentAction(
   let described: Awaited<ReturnType<typeof describeMatch>> | null = null;
 
   if (resolution.kind === "matched") {
-    const match = await describeMatch(centerId, resolution.match, contact);
+    const match = await describeMatch(centerId, resolution.match, contact, locale);
     described = match;
 
     // Show the person before linking anything (spec §5).
@@ -257,7 +265,7 @@ export async function createStudentAction(
   // name when linking to a match (unless it is masked, D-08), or the form's
   // own input for a brand-new person (docs/01 §6) — editable here immediately
   // either way, no lock.
-  const name = seedLocalName(resolution, { firstName, lastName }, described);
+  const name = seedLocalName(resolution, { firstName, lastName, firstNameAr, lastNameAr }, described);
 
   // The code claim, the (possible) new person, and the profile all happen in
   // one transaction: a rollback for any reason undoes the claim too, so a
@@ -268,7 +276,7 @@ export async function createStudentAction(
         userId ??
         (
           await createPerson(
-            { firstName, lastName, email, phone, altPhone, locale },
+            { firstName, lastName, firstNameAr, lastNameAr, email, phone, altPhone, locale },
             tx,
           )
         ).id;
@@ -282,11 +290,15 @@ export async function createStudentAction(
           gradeId: grade.id,
           firstName: name.firstName,
           lastName: name.lastName,
+          firstNameAr: name.firstNameAr,
+          lastNameAr: name.lastNameAr,
           email,
           phone,
           altPhone,
           parentFirstName,
           parentLastName,
+          parentFirstNameAr,
+          parentLastNameAr,
           parentPhone,
           parentAltPhone,
           // A receptionist fills the same fields a self-registering student
@@ -342,12 +354,16 @@ export async function updateStudentAction(
     studentProfileId,
     firstName,
     lastName,
+    firstNameAr,
+    lastNameAr,
     email,
     phone,
     altPhone,
     gradeId,
     parentFirstName,
     parentLastName,
+    parentFirstNameAr,
+    parentLastNameAr,
     parentPhone,
     parentAltPhone,
   } = parsed.data;
@@ -364,12 +380,16 @@ export async function updateStudentAction(
   await scope.db.students.update(student.id, {
     firstName,
     lastName,
+    firstNameAr,
+    lastNameAr,
     gradeId: grade.id,
     email,
     phone,
     altPhone,
     parentFirstName,
     parentLastName,
+    parentFirstNameAr,
+    parentLastNameAr,
     parentPhone,
     parentAltPhone,
   });

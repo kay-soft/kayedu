@@ -148,7 +148,7 @@ function Select({
         aria-describedby={ariaDescribedBy}
         className={cn(
           // Matches Input exactly (docs/04 §4/§6): 44px target, 8px radius.
-          "flex h-11 md:dense:h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border-control bg-surface px-3",
+          "group/select flex h-11 md:dense:h-10 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border-control bg-surface px-3",
           "text-start text-sm text-foreground shadow-xs transition-ui outline-none select-none",
           "hover:border-border-control-hover hover:bg-surface-hover",
           "focus-visible:border-brand focus-visible:ring-3 focus-visible:ring-brand/25",
@@ -170,7 +170,8 @@ function Select({
         </span>
         <SelectPrimitive.Icon className="flex shrink-0 text-text-muted">
           {/* Points down, not forward — it must not mirror in RTL (docs/04 §7). */}
-          <ChevronDown className="size-4" aria-hidden />
+          {/* Z16: it turns while the list is open (secondary action). */}
+          <ChevronDown className="size-4 transition-ui group-data-[popup-open]/select:rotate-180" aria-hidden />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
 
@@ -184,9 +185,8 @@ function Select({
             className={cn(
               "max-h-[min(20rem,var(--available-height))] min-w-[var(--anchor-width)] max-w-[min(22rem,var(--available-width))]",
               "scrollbar-neutral overflow-y-auto rounded-xl border border-border bg-popover p-1 text-sm shadow-popover outline-none",
-              "origin-(--transform-origin) transition-ui",
-              "data-[ending-style]:scale-95 data-[ending-style]:opacity-0",
-              "data-[starting-style]:scale-95 data-[starting-style]:opacity-0",
+              // Z16: opens from its trigger (docs/04 §17.2).
+              "motion-float",
             )}
           >
             {items.map((option) => (

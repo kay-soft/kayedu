@@ -1,17 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, Send, Undo2 } from "lucide-react";
+import { CalendarClock, Undo2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   extendAssessmentAction,
-  publishAssessmentAction,
   unpublishAssessmentAction,
 } from "@/app/[locale]/(teacher)/teacher/assessments/publish-actions";
 import {
   assistantExtendAssessmentAction,
-  assistantPublishAssessmentAction,
   assistantUnpublishAssessmentAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -26,37 +24,6 @@ import { IDLE_ASSESSMENT_STATE } from "@/lib/validation/assessments";
 
 /** W7b: `surface` (default the teacher) picks the teacher's action or the assistant's. */
 type Identity = { centerId: string; assessmentId: string; surface?: AssessmentSurface };
-
-/** Publish the last saved version, after a confirmation. Disabled until it is ready. */
-export function PublishAssessment({ centerId, assessmentId, ready, surface = TEACHER_SURFACE }: Identity & { ready: boolean }) {
-  const t = useTranslations("TeacherAssessments.publish");
-  const tErrors = useTranslations("TeacherAssessments.errors");
-  const locale = useLocale();
-  const [state, action] = useGuardedActionState(
-    surface.kind === "assistant" ? assistantPublishAssessmentAction : publishAssessmentAction,
-    IDLE_ASSESSMENT_STATE,
-  );
-  useActionFeedback(state, { success: () => t("done") });
-
-  return (
-    <div className="flex flex-col gap-2">
-      <ConfirmAction
-        label={t("label")}
-        icon={<Send className="size-4" aria-hidden />}
-        variant="default"
-        tone="default"
-        triggerClassName="self-start"
-        disabled={!ready}
-        title={t("title")}
-        description={t("body")}
-        action={action}
-        fields={{ locale, centerId, assessmentId, ...surfaceFields(surface) }}
-      />
-      {!ready ? <p className="text-xs text-text-muted">{t("notReadyHint")}</p> : null}
-      {state.error ? <FormMessage className="text-xs">{tErrors(state.error)}</FormMessage> : null}
-    </div>
-  );
-}
 
 /** Back to a draft, only while no student has started. */
 export function UnpublishAssessment({ centerId, assessmentId, surface = TEACHER_SURFACE }: Identity) {

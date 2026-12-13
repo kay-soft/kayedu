@@ -11,10 +11,10 @@ import { prisma } from "@/lib/db/client";
 import { scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { settlementSlip } from "@/lib/db/settlement-board";
 import { formatDate, formatDateTime, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
+import { displayName, localDisplayName } from "@/lib/person-name";
 
 /**
  * **The payment slip (Y12, D-Y12 item 3; docs/04 §11.43).** One A4 page per
@@ -49,7 +49,7 @@ export default async function SettlementSlipPage({
   const [t, locale] = await Promise.all([getTranslations("Settlements.slip"), getLocale()]);
   const timeZone = centreTimeZone(ctx.settings);
   const teacher = await db.teachers.findByUserId(session.teacherId);
-  const teacherName = teacher ? fullName(localName(teacher, teacher.user)) : "—";
+  const teacherName = teacher ? localDisplayName(teacher, teacher.user, locale) : "—";
   const className = sessionDisplayName(locale, session);
   const { figures, settlement } = { figures: slip.row.figures, settlement: slip.settlement };
   const showBranchShare = ctxCan(ctx, "center.profit.view");
@@ -110,7 +110,7 @@ export default async function SettlementSlipPage({
         <section className="mt-4">
           <DetailRow
             label={t("paidBy")}
-            value={slip.paidByName ? fullName(slip.paidByName) : "—"}
+            value={slip.paidByName ? displayName(slip.paidByName, locale) : "—"}
           />
           <DetailRow
             label={t("paidAt")}

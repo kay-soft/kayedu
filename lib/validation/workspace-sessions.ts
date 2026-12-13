@@ -60,6 +60,14 @@ export type WorkspaceSessionActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "checkedIn" | "saved" | "paid" | "voided" | "refunded" | "closed";
+  /**
+   * Z8 (D-Z08 item 3) — a refused "Bought …" part of Record payment, as a
+   * `Sessions.errors` key (`sessionSaleErrorKey`); nothing was recorded.
+   */
+  workbookError?: string;
+  /** Z8 — what the payment sold with it, and what had run out (the seller sees each sold code once). */
+  workbooksSold?: { title: string; quantity: number; codes?: string[] }[];
+  workbooksOutOfStock?: { title: string; onHand: number }[];
 };
 
 export const IDLE_WORKSPACE_SESSION_STATE: WorkspaceSessionActionState = {};

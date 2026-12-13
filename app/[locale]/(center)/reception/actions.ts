@@ -1,5 +1,6 @@
 "use server";
 
+import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { PICK_BRANCH, requireBranchScope } from "@/lib/auth/branch-scope";
@@ -35,13 +36,12 @@ import {
   type SessionSalesOutcome,
 } from "@/lib/db/session-workbooks";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
-import { enrolAndCheckIn } from "@/lib/db/staff-add";
-import { runGradeStep } from "@/lib/staff-add-step";
+import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
+import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { formatClockTime, formatDate } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
@@ -57,6 +57,7 @@ import {
   receptionStudentArgs,
   searchArgs,
 } from "@/lib/validation/action-args";
+import { localDisplayName } from "@/lib/person-name";
 
 /**
  * Reception Desk (spec §4.1 item 8): search a student, pick today's session
@@ -122,6 +123,7 @@ const SESSION_REFUSAL_ERROR: Record<ReceptionSessionRefusal, string> = {
 export async function searchStudentsForReceptionAction(
   query: string,
 ): Promise<TypeAheadResult[]> {
+  const locale = await getLocale();
   const ctx = await getTenantContext("center");
   if (requireBranchScope(ctx)) return [];
   if (!ctxCan(ctx, "reception.use")) return [];
@@ -137,7 +139,7 @@ export async function searchStudentsForReceptionAction(
 
   return rows.map((row) => ({
     id: row.id,
-    primary: fullName(localName(row, row.user)),
+    primary: localDisplayName(row, row.user, locale),
     secondary: row.studentCode,
     href: `${ROUTES.centerReception}?studentId=${row.id}`,
   }));
@@ -261,6 +263,7 @@ export async function resolveReceptionInputAction(
   const resolved = await resolveStudentInput(prisma, {
     centerId: ctx.center.id,
     raw: input.slice(0, MAX_INPUT_LENGTH),
+    locale: validLocale,
   });
 
   switch (resolved.kind) {
@@ -299,7 +302,7 @@ export async function resolveReceptionStudentAction(
   const student: ReceptionStudent = {
     id: row.id,
     userId: row.userId,
-    name: fullName(localName(row, row.user)),
+    name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
     photoPath: row.photoUrl,
     active: row.active,
@@ -323,7 +326,7 @@ export async function checkInAction(
   const fields = Object.fromEntries(formData);
   const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision } = parsed.data;
+  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision, moveClassIds } = parsed.data;
   // Y20 (D-Y20): a check-in with a payment is money — read-only in support
   // mode, refused before anything is written. A check-in alone is allowed.
   if (paymentMethodId && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
@@ -386,17 +389,23 @@ export async function checkInAction(
       return { error: "studentBlocked" };
     }
     let enrolGradeChanged: GradeChanged | null = null;
+    let enrolMove: GradeStepMove | null = null;
     if (!attendee) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
         targetGradeId: session.gradeId,
         targetKind: "class",
         decision: gradeDecision,
+        moveClassIds,
         locale,
       });
       if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
       enrolGradeChanged = step.changed;
+      enrolMove = step.move;
     }
+    // Z4 (D-Z04) — with "Move them up", the move runs first on the same
+    // transaction as the enrolment, check-in and payment: any refusal rolls
+    // all of it back.
     const result = await enrolAndCheckIn(prisma, {
       centerId,
       session,
@@ -405,11 +414,16 @@ export async function checkInAction(
       paymentMethodId,
       discount,
       purchases,
+      ...(enrolMove ? { move: enrolMove.plan } : {}),
     });
     revalidateReception(locale);
     revalidateAffectedSession(locale, sessionId);
     revalidatePath(`/${locale}${ROUTES.centerClass(session.classGroupId)}`);
     revalidatePath(`/${locale}${ROUTES.centerStudent(studentProfileId)}`);
+    if (enrolMove && result.ok && result.moved) {
+      enrolGradeChanged = movedNote(enrolMove, result.moved);
+      for (const leftId of enrolMove.plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
+    }
     const changed = enrolGradeChanged ? { gradeChanged: enrolGradeChanged } : {};
     if (!result.ok) {
       if (result.error === "sessionFull") {
@@ -463,26 +477,52 @@ export async function checkInAction(
     }
     // Y8 — a student who isn't enrolled is being added to this session: the
     // grade check runs first (an enrolled student is not "added").
+    let move: GradeStepMove | null = null;
     if (!enrolled) {
       const step = await runGradeStep(ctx, {
         studentProfileId,
         targetGradeId: session.gradeId,
         targetKind: session.classGroupId ? "class" : "session",
         decision: gradeDecision,
+        moveClassIds,
         locale,
       });
       if (!step.proceed) return { error: step.error, gradeWarning: step.gradeWarning };
       gradeChanged = step.changed;
+      move = step.move;
     }
+    const checkInParams = {
+      centerId,
+      sessionId,
+      studentProfileId,
+      enrollmentId: enrolled ? enrollment!.id : null,
+      isDropIn: !enrolled,
+      recordedBy: ctx.user.id,
+    };
     try {
-      attendee = await createAttendance(prisma, {
-        centerId,
-        sessionId,
-        studentProfileId,
-        enrollmentId: enrolled ? enrollment!.id : null,
-        isDropIn: !enrolled,
-        recordedBy: ctx.user.id,
-      });
+      if (move) {
+        // Z4 (D-Z04) — "Move them up", then this session only: the move and
+        // the check-in are one transaction (a refused check-in moves nothing);
+        // the payment follows exactly as for any check-in.
+        const moved = await moveThenAdd(
+          prisma,
+          { centerId, studentProfileId, actorUserId: ctx.user.id, plan: move.plan },
+          async (tx) => {
+            try {
+              return { ok: true as const, attendee: await createAttendance(tx, checkInParams) };
+            } catch (error) {
+              if (error instanceof SessionClosedError) return { ok: false as const, error: error.reason };
+              throw error;
+            }
+          },
+        );
+        if (!moved.ok) return { error: moved.refused === "move" ? moved.error : moved.result.error };
+        attendee = moved.result.attendee;
+        gradeChanged = movedNote(move, moved.move);
+        for (const leftId of move.plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
+      } else {
+        attendee = await createAttendance(prisma, checkInParams);
+      }
     } catch (error) {
       // Cancelled, rescheduled or closed session (M15/R2) — refused
       // server-side here too, not just hidden in the Reception UI.

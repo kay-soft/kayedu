@@ -12,7 +12,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { isPremium } from "@/lib/auth/premium";
 import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace-context";
 import { prisma } from "@/lib/db/client";
-import { WORKSPACE_ACTIVE_CAP, countActiveWorkspaces } from "@/lib/db/workspaces";
+import { countActiveWorkspaces } from "@/lib/db/workspaces";
+import { limitValue } from "@/lib/limits";
 import { formatNumber } from "@/lib/format";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * A workspace's Settings (W8a, D-W38 items 5, 6 and 10): its name, and
  * Archive / Unarchive, each confirmed. Archive is offered whatever the
  * premium state — reducing what is active is never gated. Unarchive needs
- * premium and a free slot under the 100 cap; the server re-counts under the
+ * premium and a free slot under the cap (Z11: the registry's `workspaceActive`); the server re-counts under the
  * teacher's lock.
  */
 export default async function WorkspaceSettingsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,8 +35,8 @@ export default async function WorkspaceSettingsPage({ params }: { params: Promis
   const [t, locale] = await Promise.all([getTranslations("Workspaces.settings"), getLocale()]);
   const archived = ctx.workspace.archivedAt !== null;
   const premium = isPremium(ctx.user);
-  const active = archived ? await countActiveWorkspaces(prisma, ctx.user.id) : 0;
-  const full = active >= WORKSPACE_ACTIVE_CAP;
+  const [active, cap] = await Promise.all([archived ? countActiveWorkspaces(prisma, ctx.user.id) : 0, limitValue("workspaceActive")]);
+  const full = active >= cap;
 
   return (
     // Y23 (D-Y23): a settings-style page — `dense` controls from md, and the two
@@ -59,7 +60,7 @@ export default async function WorkspaceSettingsPage({ params }: { params: Promis
                 {!premium ? <p className="text-xs text-text-secondary">{t("unarchivePremium")}</p> : null}
                 {premium && full ? (
                   <p className="text-xs text-text-secondary">
-                    {t("unarchiveFull", { active: formatNumber(active, locale), max: formatNumber(WORKSPACE_ACTIVE_CAP, locale) })}
+                    {t("unarchiveFull", { active: formatNumber(active, locale), max: formatNumber(cap, locale) })}
                   </p>
                 ) : null}
               </>

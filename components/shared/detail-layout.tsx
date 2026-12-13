@@ -20,14 +20,15 @@ import { cn } from "@/lib/utils";
  * work in `main` (the record, the roster, the schedule) and the facts and
  * secondary tools in `side`.
  *
- * `below` is a full-width row under both columns for a card that is a long
- * list of its own (a class's roster): it would otherwise make `main` several
- * times taller than `side` and strand the right third blank. `stickySide`
- * keeps the side column in view beside a long `main` (the class page); the column
- * scrolls itself if it is ever taller than the viewport. U2: that inner
- * scroll is why the session page no longer uses it — its receipt's lower
- * sections must be reachable by the page's own scroll. Use `stickySide` only
- * for a side column that is short.
+ * `top` and `below` are full-width rows above and under both columns, for a card
+ * that is a long list of its own (a roster): inside `main` it would make that
+ * column several times taller than `side` and strand the right third blank.
+ * Z15 (D-Z15): `stickySide` is gone. It capped the side column at the viewport's
+ * height and let it scroll inside itself, but its cards are flex items that
+ * shrink — `Card` is `overflow-hidden` — so a taller column did not scroll, it
+ * **clipped every card** (the class page's Key facts and Sessions cards were cut
+ * off at 100% and had to be zoomed out to read). Every card now flows with the
+ * page's own scroll.
  *
  * **`split` (Y4, docs/04 §15; the default moved to `xl` in Y23).** Where the
  * two columns start: `xl` (the default) or `lg`. At 1024–1279px (a 1280px
@@ -39,23 +40,25 @@ import { cn } from "@/lib/utils";
  * whose side column is only a line or two.
  */
 export function DetailLayout({
+  top,
   main,
   side,
   below,
-  stickySide,
   split = "xl",
   className,
 }: {
+  /** A full-width row above both columns (Z15: the session page's roster). */
+  top?: ReactNode;
   main: ReactNode;
   side: ReactNode;
   below?: ReactNode;
-  stickySide?: boolean;
   split?: "lg" | "xl";
   className?: string;
 }) {
   const xl = split === "xl";
   return (
     <div className={cn("flex flex-col gap-6", className)}>
+      {top}
       <div
         className={cn(
           "grid gap-6",
@@ -73,15 +76,6 @@ export function DetailLayout({
             // column shrinks a card to its content, and a card whose rows are
             // container queries (DetailRow, @container) then collapses to a sliver.
             xl && "md:grid md:grid-cols-2 md:items-start xl:flex xl:flex-col xl:items-stretch",
-            // The padding/negative margin give the cards' ring room inside the
-            // scroll box, which would otherwise clip it.
-            stickySide &&
-              (xl
-                ? "xl:sticky xl:top-24 xl:-m-1 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto xl:p-1"
-                : "lg:sticky lg:top-24 lg:-m-1 lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto lg:p-1"),
-            // U2 — printed, the column is never a capped scroll box: a page
-            // prints every card in full.
-            stickySide && "print:static print:m-0 print:max-h-none print:overflow-visible print:p-0",
           )}
         >
           {side}

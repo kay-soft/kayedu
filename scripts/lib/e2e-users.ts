@@ -24,6 +24,28 @@ export function e2eEmail(tag: string, kind: string): string {
 }
 
 /**
+ * Z12 (D-Z12): a tag as it may appear in a *typed* English name — Latin letters
+ * only, so each digit becomes a letter (0→a … 9→j). A journey that types a
+ * surname through a form uses `nameTag(tag)`; the cleanup matches both forms.
+ */
+export function nameTag(tag: string): string {
+  return tag.replace(/[0-9]/g, (digit) => "abcdefghij"[Number(digit)]);
+}
+
+/** The 36 base-36 symbols, each as an Arabic letter — a run-unique part for a typed Arabic name. */
+const ARABIC_TAG_LETTERS = "ابتثجحخدذرزسشصضطظعغفقكلمنهويءآأؤإئةىپچ";
+
+/** Z12: a tag as Arabic letters only (case-insensitive), for the Arabic half of a typed name. */
+export function arabicTag(tag: string): string {
+  return [...tag.toLowerCase()]
+    .map((char) => {
+      const index = parseInt(char, 36);
+      return Number.isNaN(index) ? "" : [...ARABIC_TAG_LETTERS][index];
+    })
+    .join("");
+}
+
+/**
  * Who `needle` names: a whole tag (one journey's accounts) or the bare prefix
  * (every e2e account). Matches the email, or the surname the journeys give
  * (`<Kind> <tag>`, which also finds a desk-registered student whose email was moved off).
@@ -34,6 +56,8 @@ function whereE2e(needle: string) {
     OR: [
       { email: { startsWith: needle, endsWith: `@${E2E_EMAIL_DOMAIN}` } },
       { lastName: { contains: ` ${needle}` } },
+      // Z12: a surname typed through a form carries the letters-only tag.
+      { lastName: { contains: ` ${nameTag(needle)}` } },
     ],
   };
 }
@@ -75,6 +99,9 @@ export async function removePersonalWorkspaces(db: PrismaClient, userIds: string
   const centers = await db.center.findMany({ where: { organizationId: { in: orgIds }, kind: "PERSONAL" }, select: { id: true } });
   const centerIds = centers.map((center) => center.id);
   if (centerIds.length > 0) await deleteAuditRows(db, { centerId: { in: centerIds } });
+  // Z8: a workbook sale's method FK is RESTRICT, and the centre cascade can
+  // reach the methods first — the workspace's sales go before it.
+  if (centerIds.length > 0) await db.workbookSale.deleteMany({ where: { centerId: { in: centerIds } } });
   const { count } = await db.center.deleteMany({ where: { id: { in: centerIds } } });
   await db.organization.deleteMany({ where: { id: { in: orgIds }, centers: { none: {} } } });
   return count;

@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import type { SessionBookingMode, SessionBookingStatus } from "@prisma/client";
 
 import type { DiscoverCardStatus } from "@/app/[locale]/(student)/student/discover/card-status";
@@ -118,7 +119,7 @@ export async function loadDiscover({
     const classes = await discoverClassesForCenter(prisma, center.id, { subjectId, gradeId });
     const teacherIds = [...new Set(classes.map((row) => row.teacherId))];
     const [teacherNames, photoKeys, pause, location] = await Promise.all([
-      teacherDisplayNames(prisma, center.id, teacherIds),
+      teacherDisplayNames(prisma, center.id, teacherIds, await getLocale()),
       teacherPhotoKeys(prisma, center.id, teacherIds),
       currentBranchPause(prisma, center.id),
       discoverCenterLocation(prisma, center.id),
@@ -272,7 +273,7 @@ export async function loadDiscoverRevisions({
       await upcomingRevisionsAt(prisma, center.id, timeZone, now, { subjectId, gradeId, date, teacherId, sessionId })
     ).filter((row) => !revisionBlocked(row, blocked));
     const [names, mine, pause] = await Promise.all([
-      teacherDisplayNames(prisma, center.id, [...new Set(rows.map((row) => row.teacherUserId))]),
+      teacherDisplayNames(prisma, center.id, [...new Set(rows.map((row) => row.teacherUserId))], await getLocale()),
       studentBookingsBySession(
         prisma,
         center.id,
@@ -379,7 +380,7 @@ export async function loadDiscoverTeacherProfile({
     settings.photoMembershipId,
   );
   const [name, rating] = await Promise.all([
-    teacherAccountName(prisma, teacherUserId),
+    teacherAccountName(prisma, teacherUserId, await getLocale()),
     teacherRatingAverage(prisma, teacherUserId),
   ]);
   if (!name) return null;

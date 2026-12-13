@@ -7,10 +7,12 @@ import {
   type NewSessionClassOption,
 } from "@/app/[locale]/(center)/sessions/new-session-dialog";
 import { SessionFilters } from "@/app/[locale]/(center)/sessions/session-filters";
-import { SESSION_COLUMNS, SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
+import { SESSION_COLUMNS } from "@/app/[locale]/(center)/sessions/session-columns";
+import { SessionRow, type SessionRowData } from "@/app/[locale]/(center)/sessions/session-row";
 import { ListHeader } from "@/components/shared/list-header";
 import { cn } from "@/lib/utils";
 import { Pagination } from "@/components/center/pagination";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -30,11 +32,10 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { revenueTotals } from "@/lib/db/analytics";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { deriveSessionDisplayStatus, sessionListWhere } from "@/lib/db/sessions";
+import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere } from "@/lib/db/sessions";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
-import { fullName, localName } from "@/lib/identity";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
@@ -47,6 +48,7 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { sessionListFilterSchema } from "@/lib/validation/sessions";
 import { dateFilterSchema, toSharedDateFilterInput } from "@/lib/validation/date-filter";
 import { ResultsRegion } from "@/components/shared/results-region";
+import { localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
 
 /**
  * Today's Sessions dashboard (spec §4.1 item 7): a KPI row, filters (date/
@@ -181,13 +183,22 @@ export default async function SessionsPage({
   const pageEntries = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const teacherByUserId = new Map(
-    teachers.map((teacher) => [teacher.userId, fullName(localName(teacher, teacher.user))]),
+    teachers.map((teacher) => [teacher.userId, localDisplayName(teacher, teacher.user, locale)]),
   );
 
   const slotLabel = (slot: { date: Date; startTime: string }) => ({
     date: formatDay(slot.date, locale),
     time: formatTime(slot.startTime, locale),
   });
+
+  // Z4 (D-Z04) — each row's expected count: who is expected at that session
+  // (enrolled by its start, still enrolled). One query for the page.
+  const expectedBySession = await expectedCountsForSessions(
+    prisma,
+    ctx.center.id,
+    pageEntries.map(({ row }) => row),
+    timeZone,
+  );
 
   const tableRows: SessionRowData[] = pageEntries.map(({ row, displayStatus }) => ({
     sessionId: row.id,
@@ -200,8 +211,8 @@ export default async function SessionsPage({
     endTime: row.endTime,
     price: row.priceSnapshot,
     attendeeCount: row._count.attendees,
-    // A one-time session (R5) has no class, so nobody is enrolled in it.
-    enrolledCount: row.classGroup?._count.enrollments ?? 0,
+    // A one-time session (R5) has no class, so nobody is expected at it.
+    enrolledCount: expectedBySession.get(row.id) ?? 0,
     displayStatus,
     // U2 — "Moved to …" on a moved original (greyed), "Moved from …" on its replacement.
     movedTo: row.rescheduledTo ? slotLabel(row.rescheduledTo) : null,
@@ -213,7 +224,8 @@ export default async function SessionsPage({
 
   const teacherOptions = teachers.map((teacher) => ({
     value: teacher.userId,
-    label: fullName(localName(teacher, teacher.user)),
+    label: localDisplayName(teacher, teacher.user, locale),
+    altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
     // The centre's own phone for them (docs/01 §6) — what the picker searches.
     phone: teacher.phone,
   }));
@@ -255,6 +267,8 @@ export default async function SessionsPage({
         description={t("subtitle", { count: total })}
         action={
           newSession ? (
+            // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+            <BottomActionBar>
             <NewSessionDialog
               classes={newSession.classes}
               teachers={teacherOptions}
@@ -268,11 +282,13 @@ export default async function SessionsPage({
               todayIso={todayIso}
               noneLabel={tCommon("none")}
             />
+            </BottomActionBar>
           ) : undefined
         }
       />
 
-      <StatGrid count={4}>
+      {/* Z17 (D-Z17): three counts and one short sum — two up on a phone, not four screen-wide tiles. */}
+      <StatGrid count={4} dense>
         <StatCard
           label={t("stats.total")}
           value={formatNumber(total, locale)}

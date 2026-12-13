@@ -15,6 +15,7 @@ import {
   resolveLateThreshold,
 } from "../scheduling.ts";
 import { EXCLUDE_DROP_IN_NO_SHOWS } from "../attendance-rules.ts";
+import { periodCovers, sessionStartsAt } from "../expected-at.ts";
 import { applyAttendanceChange } from "./attendance-change.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { branchPauseRefusal } from "./branch-pauses.ts";
@@ -493,6 +494,18 @@ export async function consecutiveAbsenceCount(
    */
   fromDate: Date | null = null,
 ): Promise<number> {
+  // Z4 (D-Z04): the streak counts only the enrolment's current period — the
+  // sessions from its `activeSince` on (`periodCovers`, lib/expected-at.ts).
+  // A rejoin starts a fresh streak; absences from before the gap stay on
+  // record but are not "in a row" with the new ones.
+  const [enrolment, settings] = await Promise.all([
+    db.enrollment.findFirst({
+      where: { centerId, classGroupId, studentProfileId },
+      select: { activeSince: true },
+    }),
+    db.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
+  ]);
+  const centreZone = settings?.timezone ?? DEFAULT_TIMEZONE;
   const rows = await db.sessionAttendee.findMany({
     where: {
       centerId,
@@ -500,13 +513,19 @@ export async function consecutiveAbsenceCount(
       session: { classGroupId, date: { lte: uptoDate, ...(fromDate ? { gte: fromDate } : {}) } },
       ...EXCLUDE_DROP_IN_NO_SHOWS,
     },
-    orderBy: { session: { date: "desc" } },
-    select: { attendanceStatus: true },
+    orderBy: [{ session: { date: "desc" } }, { session: { startTime: "desc" } }],
+    select: { attendanceStatus: true, session: { select: { date: true, startTime: true, timezone: true } } },
     take: 50,
   });
 
   let count = 0;
   for (const row of rows) {
+    if (
+      enrolment &&
+      !periodCovers(enrolment.activeSince, sessionStartsAt(row.session, row.session.timezone ?? centreZone))
+    ) {
+      break;
+    }
     if (row.attendanceStatus !== "ABSENT") break;
     count++;
   }
