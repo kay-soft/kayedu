@@ -487,7 +487,7 @@ npm run seed:verify
 
 **`seed:verify` section 10 (Y24)** checks every Y feature above with expectations written out in `scripts/seed-verify.ts` itself, never read from the seed's code. Some are relative to the seed day (the holiday 4–13 days ahead, the requests, Al Nokhba due in 4 days, unsettled last 7 days), so run it right after `db:seed`, as above. **Section 12 (Z18)** does the same for the Z-batch, one heading per prompt (Z1 … Z17): the ones whose data sits in an earlier section's fixture (Z2 → 11, Z5's split, Z6 and Z7 → 10, Z8 → 9) are named there. On a local database (no Supabase Auth) the login-dependent steps print SKIP and the images INFO; staging and dev run every check.
 
-The wipe empties the application tables only. It never touches `_prisma_migrations`, the `auth` / `storage` schemas, RLS settings or any Supabase-owned object — so Supabase Auth users from earlier seeds stay.
+The wipe empties the application tables only, then puts back the rows a migration seeds (Z10's `AuditPruneMarker` row — Z-FIX1). It never touches `_prisma_migrations`, the `auth` / `storage` schemas, RLS settings or any Supabase-owned object — so Supabase Auth users from earlier seeds stay.
 
 **Auth users the seed does not own.** The seed stamps each account it creates with a marker (`app_metadata.kayedu_seed`, writable only through the admin API) and resets only accounts that carry it. An auth user outside its list is never modified or deleted — the preflight and the seed's summary list them. If an auth user already has a *seed address* but no marker, the preflight fails and the seed refuses to run rather than reset someone else's password: delete it in the Supabase dashboard or pick another `SEED_EMAIL_DOMAIN`.
 

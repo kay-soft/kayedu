@@ -26,6 +26,7 @@ The Z-batch fixes what the first Vercel deployment found (Dec 2026). It follows 
 | Z16 | The building blocks: motion tokens and principles, the UX laws, a compact density for phones (Explore / Discover filters as one button) | done (tsc + eslint; `check:design` run statically while editing; screenshots on staging before / after; e2e `student.spec` edited, not run) | — |
 | Z17 | The page sweep: every page on the Z16 building blocks | done (tsc + eslint; `check:design` run statically once — all pass; screenshots on staging before / after; `check:design` and e2e `manager.spec` edited) | — |
 | Z18 | The Z-batch seed, its verifier and the tester checklist; the batch closed | done (tsc + eslint + `npm run build`; local dry run on a throwaway Postgres 18 — migrate deploy, db:seed, seed:verify, db:seed again, seed:verify --strict-clean: 344 PASS, 0 FAIL; three verifier defects fixed; no gate, no e2e). **Batch closed** — open items in Z18's "Z-batch — still open"; the final run is the user's (Z18 "Release sequence") | — |
+| Z-FIX1 | check:all failures (check:rtl, check:catalog, check:admin, check:assistants) | done, with open items — `check:rtl` and `check:catalog` pass on staging; `check:admin` 359/1 and `check:assistants` 186/4 fail only on CP-B's five permission/privacy assertions (not edited — need the user's OLD → NEW); tsc + eslint pass | — |
 
 ## Log template (append one section per prompt)
 
@@ -1099,3 +1100,39 @@ Remove-Item Env:DATABASE_URL, Env:DIRECT_URL
 14. **Z15–Z17 UI items:** Record payment / Void / Refund dialogs not clicked end to end; the long "Void — recorded by mistake" menu label; dialog triggers don't press (`aria-haspopup`); `body:has` has no fallback; the student Calendar's hydration warning; two "signed up and was linked" notices show "—" for the name; Arabic time ranges around the dash; Approvals' schedule line truncates at 1280.
 15. **Z1/Z2 infrastructure:** the share image and `metadataBase` warning on `/[locale]` pages (Y open item 6); Cloudinary links are not CDN-cached (token delivery is an Advanced-plan feature); local npm 11.6.2 drops the lockfile's optional `@emnapi` entries — upgrade npm.
 16. **Z18:** a re-run of `db:seed` writes 24 no-op `classGroup.update` audit rows (one per active seeded class) — harmless (30-day tier), but a seed that skipped an unchanged class would keep the trail quieter; Z11's "no override" is a WARN.
+
+## Z-FIX1 — check:all failures
+
+- Status: **done, with open items** (13 Dec, staging). The post-batch `check:all` on staging failed four gates (37 of 41 passed). Each was run alone on staging (`KAYEDU_ENV=staging`), one at a time; outputs in `tmp/fix1-<gate>.txt` (git-ignored). No schema change, no migration, nothing reset, wiped or dropped.
+- **check:rtl** — first failing assertion: "Every literal t("…") key and nav labelKey exists in messages/en.json" — 15+ keys in `workbook-dialogs.tsx` (`Workbooks.form.edit`, `Workbooks.sessionCard.doneTitle`, …).
+  - Cause **(b)**: every key exists (`Workbooks.edit`, `Workbooks.sell.doneTitle`, …). The checker resolves a `t("…")` against the nearest `useTranslations`/`getTranslations` above it and did not know Z7's wrappers (`useProductText` / `getProductText`, D-Z07 item 5), so the sell / void / form dialogs' keys were read under Y14's `Workbooks.sessionCard` and `Workbooks.form`. Not a physical-direction class (that check passed: 631 files).
+  - Fix: `scripts/rtl-check.ts` — `useProductText(kind, "ns")` / `getProductText(kind, "ns")` declare a translator whose keys resolve under `Workbooks.<ns>` or `Codes.<ns>` (what the wrapper reads; codes-only keys like `Codes.void.used` sit behind `kind === "CODE"`).
+  - Re-run: **all pass**, 1.7 s.
+- **check:catalog** — first failing assertion: "Nothing reads or writes the dropped CenterCatalogSelection.displayName (comments aside)" — 50+ files hit.
+  - Cause **(b)**: Z12 (D-Z12) added the name resolver `displayName(person, locale)` (`lib/person-name.ts`), imported and called on every name display; the guard grepped the bare word `\bdisplayName\b`.
+  - Fix: `scripts/catalog-check.ts` — the guard flags the column's only possible shapes: `.displayName`, `displayName:` / `displayName?:`, a quoted `"displayName"` (raw SQL, JSON) and a destructured `{ …, displayName }`, after removing imports from `person-name`. Verified offline: zero hits today; a read, a select, raw SQL and a destructure are still caught; a call and the import are not.
+  - Re-run: **all pass** (168), 546 s.
+- **check:admin** — first failing assertion: "…counts only: a row holds numbers and the account's name, never a reservation, class or session"; second: "The prune marker exists: one row, id 1 (seeded by the migration)".
+  - Watch row keys: **CP-B open item 2 — not edited** (data-exposure assertion). Cause: Z12 added `firstNameAr`/`lastNameAr` to the Watch row (`lib/db/admin-users.ts` `platformAbuseWatch`). Needs the user's OLD → NEW (below).
+  - Prune marker: cause **(c) with a root cause in code (a)**. Staging was wiped and reseeded for the Z18 release sequence; `db:wipe-dev` truncates every `public` table, including `AuditPruneMarker`, whose one row only the Z10 migration inserts (the only migration that seeds a row). Nothing restored it: the seed doesn't, and the lazy prune (which re-inserts it, `claimAuditPrune`) had not run on staging.
+    - Code: `scripts/lib/wipe.ts` — `truncateAll` puts back the migration-seeded rows (`MIGRATION_SEEDED_ROWS`: the marker, `INSERT … ON CONFLICT DO NOTHING`) on the truncate's own transaction; header of `scripts/wipe-dev-data.ts`. Not run (the user runs the wipe).
+    - State: on staging only, the migration's own statement (`INSERT INTO "AuditPruneMarker" ("id") VALUES (1) ON CONFLICT ("id") DO NOTHING`) through a one-off script fenced by `assertSafeToWrite` (`tmp/fix1-restore-marker.ts`): 0 rows → 1 row (id 1, never pruned). Chosen over triggering the prune from an admin page, which also deletes rows and writes an `audit.prune` row.
+  - Re-run: **359 pass / 1 fail** (only the Watch row keys), 775 s.
+- **check:assistants** — 186 pass / 4 fail, 1,462 s — **exactly CP-B open item 1 (a)–(d), not edited** (permission/privacy assertions):
+  - (a) "No assistant file imports … a centre / account / settlements page" — `assistant-workbook-scope.tsx` (Z8) imports `(center)/workbooks/workbook-scope`.
+  - (b) "Every Server Action under (assistant) (4 files) …" — Z8's `workspaces/workbook-actions.ts` is the fourth file; its `assistantWorkspaceCheckBuyerAction` / `assistantWorkspaceSearchBuyersAction` resolve the acting before any data call (gate 153 < data 367; 179 < 401) but refuse with `return null` / `return []`, not `return FORBIDDEN`.
+  - (c) "The experience list and the assistant gate build only on effective links" — Z12 added a `locale` argument to `effectiveAssistantLinks` / `findEffectiveAssistantLink`; the regexes pin the old argument lists.
+  - (d) "The roster rows are id + names only — no phone" — Z12 added `firstNameAr`/`lastNameAr`; the "no phone" half holds.
+- **Assertions changed** (OLD -> NEW):
+  - `check:rtl` "Every literal t("…") key … exists": OLD a translator is declared only by `useTranslations`/`getTranslations` -> NEW also by Z7's `useProductText`/`getProductText`, a key resolving under `Workbooks.<ns>` or `Codes.<ns>`. Reason: Z7's wrappers (D-Z07 item 5). Label unchanged.
+  - `check:catalog` "Nothing reads or writes the dropped CenterCatalogSelection.displayName": OLD any `\bdisplayName\b` outside comments -> NEW a column-shaped reference (`.displayName`, `displayName:`, quoted, destructured), imports from `person-name` removed. Reason: Z12's resolver of the same name (D-Z12). Label unchanged.
+  - **None touches money, permissions, tenant isolation, reveal rules or audit content.** The prune-marker assertion was not edited (the data was restored and the wipe fixed).
+- **Proposed OLD → NEW for the five open assertions (for the user to approve; not applied):**
+  1. `check:admin` Watch row keys: OLD the 15 keys -> NEW the same + `firstNameAr`, `lastNameAr` (Z12's name pair; still numbers and the account's name only).
+  2. `check:assistants` (a): either move the shared workbook dialogs / scope out of `(center)` into a shared module (a code change; the assertion stays), or allow `(center)/workbooks/workbook-scope` by name. Recommended: the move.
+  3. `check:assistants` (b): OLD 3 files, `return FORBIDDEN` -> NEW 4 files (Z8's workspace workbook actions), and for the two read actions `return null` / `return []` accepted as the refusal (the acting-before-data order unchanged).
+  4. `check:assistants` (c): OLD `effectiveAssistantLinks(prisma, userId, now)` / `findEffectiveAssistantLink(prisma, { assistantUserId: user.id, teacherUserId })` -> NEW the same with a trailing `locale` argument allowed.
+  5. `check:assistants` (d): OLD `firstName,id,lastName` -> NEW `firstName,firstNameAr,id,lastName,lastNameAr`, no phone.
+- Checks run: `npx tsc --noEmit` → pass; `npx eslint .` → pass.
+- Docs changed: `docs/batch-Z-log.md` (this section, the Prompts table); `docs/staging.md` §7 and `docs/dev-accounts.md` (the wipe puts back the migration-seeded marker row).
+- **Ready for e2e:** yes. These gates run no browser, and the five open assertions are static or read-only shape checks that don't affect e2e.

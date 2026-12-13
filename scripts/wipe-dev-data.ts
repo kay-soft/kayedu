@@ -5,7 +5,9 @@
  * Run with:  npm run db:wipe-dev      (THE USER runs this — Claude never does)
  *
  * What it does: one transaction, `TRUNCATE … RESTART IDENTITY CASCADE` over
- * every ordinary table in the `public` schema.
+ * every ordinary table in the `public` schema, then — in the same transaction —
+ * the rows a migration seeds put back as the migration left them (Z10's
+ * `AuditPruneMarker` row; `scripts/lib/wipe.ts` MIGRATION_SEEDED_ROWS).
  * What it never touches: `_prisma_migrations` (so `migrate deploy` still sees
  * the history), the `auth` / `storage` / any other Supabase-owned schema
  * (Auth users and uploaded files stay), RLS settings (TRUNCATE changes no

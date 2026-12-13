@@ -48,12 +48,25 @@ export async function foreignKeysIntoPublic(
       AND cf.relnamespace::regnamespace::text <> 'public'`;
 }
 
-/** One transaction: every listed table, `RESTART IDENTITY CASCADE`. */
+/**
+ * Rows a migration inserts that the schema relies on (not data): the wipe
+ * puts them back, as the migration left them. Z10's `AuditPruneMarker` (one
+ * row, id 1 — `check:admin` asserts it) is the only one today; a migration
+ * that seeds another row adds it here.
+ */
+const MIGRATION_SEEDED_ROWS: readonly { table: string; sql: string }[] = [
+  { table: "AuditPruneMarker", sql: `INSERT INTO "public"."AuditPruneMarker" ("id") VALUES (1) ON CONFLICT ("id") DO NOTHING` },
+];
+
+/** One transaction: every listed table, `RESTART IDENTITY CASCADE`, then the migration-seeded rows back. */
 export async function truncateAll(db: PrismaClient, names: readonly string[]): Promise<void> {
   const list = names.map((name) => `"public"."${name}"`).join(", ");
   await db.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
+      for (const row of MIGRATION_SEEDED_ROWS) {
+        if (names.includes(row.table)) await tx.$executeRawUnsafe(row.sql);
+      }
     },
     { timeout: 60_000 },
   );

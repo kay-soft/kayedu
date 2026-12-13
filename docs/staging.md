@@ -186,7 +186,7 @@ Every `check:*` gate creates its own centres (slug), users (email) and a few glo
 
 ## 7. Reset staging
 
-Staging's own wipe ritual — the same fences as dev's, aimed at the staging project. It empties the `public` tables; `_prisma_migrations`, `auth.*` and `storage.*` stay.
+Staging's own wipe ritual — the same fences as dev's, aimed at the staging project. It empties the `public` tables and puts back the rows a migration seeds (Z10's `AuditPruneMarker` row — `check:admin` asserts it; Z-FIX1); `_prisma_migrations`, `auth.*` and `storage.*` stay.
 
 ```powershell
 $env:KAYEDU_ENV = "staging"

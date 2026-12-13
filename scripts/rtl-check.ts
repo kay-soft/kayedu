@@ -245,10 +245,21 @@ function checkMessageKeysResolve() {
     // Each translator variable with every place it is (re)declared — a file may
     // hold several components that each name theirs `t`; a call resolves
     // against the nearest declaration above it.
-    const declarations = new Map<string, { at: number; namespace: string }[]>();
+    const declarations = new Map<string, { at: number; namespace: string; alt?: string }[]>();
     for (const m of source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?(?:useTranslations|getTranslations)\(\s*(?:["']([^"']+)["']|\{[^}]*namespace:\s*["']([^"']+)["'][^}]*\})\s*\)/g)) {
       const list = declarations.get(m[1]) ?? [];
       list.push({ at: m.index ?? 0, namespace: m[2] ?? m[3] });
+      declarations.set(m[1], list);
+    }
+    // Z7's product wrappers (D-Z07 item 5): `useProductText(kind, "ns")` and
+    // `await getProductText(kind, "ns")` read `Codes.<ns>` for a codes product
+    // where the key exists, else `Workbooks.<ns>` — a key resolves under either
+    // (a codes-only key, read behind `kind === "CODE"`, lives in `Codes.<ns>`).
+    for (const m of source.matchAll(/(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?(?:useProductText|getProductText)\(\s*[^,)]+(?:,\s*["']([^"']+)["'])?\s*\)/g)) {
+      const list = declarations.get(m[1]) ?? [];
+      const suffix = m[2] ? `.${m[2]}` : "";
+      list.push({ at: m.index ?? 0, namespace: `Workbooks${suffix}`, alt: `Codes${suffix}` });
+      list.sort((a, b) => a.at - b.at);
       declarations.set(m[1], list);
     }
     for (const [name, list] of declarations) {
@@ -258,7 +269,8 @@ function checkMessageKeysResolve() {
         const at = m.index ?? 0;
         const owner = [...list].reverse().find((declaration) => declaration.at < at) ?? list[0];
         const key = `${owner.namespace}.${m[1]}`;
-        if (getPath(en, key) === undefined) missing.push(`${rel}: ${key}`);
+        const altKey = owner.alt ? `${owner.alt}.${m[1]}` : null;
+        if (getPath(en, key) === undefined && (altKey === null || getPath(en, altKey) === undefined)) missing.push(`${rel}: ${key}`);
       }
     }
     const navNamespace = rel.endsWith("components/settings/settings-nav.tsx") || rel.includes("/settings/layout.tsx") ? "Settings.nav" : "Nav";
