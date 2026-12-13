@@ -261,7 +261,7 @@ export async function EarningsView({
                     </CardContent>
                   </Card>
                 ) : null}
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2">
                   {branches.map((entry) => (
                     <Card key={entry.source.centerId}>
                       <CardHeader>
@@ -293,7 +293,7 @@ export async function EarningsView({
 
             {workspaces.length > 0 ? (
               <PageSection title={t("workspaces.title")} description={t("workspaces.description")}>
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid gap-4 lg:grid-cols-2 lg:[&>*:last-child:nth-child(odd)]:col-span-2">
                   {workspaces.map((entry) => (
                     <Card key={entry.source.centerId}>
                       <CardHeader>

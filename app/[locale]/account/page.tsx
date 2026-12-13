@@ -79,12 +79,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
         <PageHeader title={t("title")} description={t("description")} />
 
         <PageSection title={t("profileSection")} description={t("profileSectionDescription")}>
-          {/* Y4 (docs/04 §15): a grid of cards — 2 columns from lg, 3 from xl where
-              the cards are small. The profile card takes two of them; the default
-              view and each branch's record fill the rest. */}
-          <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          {/* Y4 (docs/04 §15): the profile card takes two thirds from xl; the default
+              view and each branch's record stack in the third beside it, so a record
+              never starts a new row under a tall card. Below xl they sit under it,
+              as many across as fit. */}
+          <div className="grid items-start gap-4 xl:grid-cols-3">
             <AccountProfileForm
-              className="lg:col-span-2"
+              className="xl:col-span-2"
               firstName={user.firstName}
               lastName={user.lastName}
               firstNameAr={user.firstNameAr ?? ""}
@@ -93,6 +94,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
               preferredLocale={user.locale === "en" ? "en" : "ar"}
             />
 
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-start gap-4 xl:grid-cols-1">
             {/* Y3 (D-Y03): where sign-in lands. Changed in the role switcher, which "Change" opens. */}
             {experiences ? (
               <Card size="sm">
@@ -111,7 +113,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             ) : null}
 
             {records.length === 0 ? (
-              <p className="text-sm text-text-muted lg:col-span-2 xl:col-span-3">{tOnFile("empty")}</p>
+              <p className="col-span-full text-sm text-text-muted">{tOnFile("empty")}</p>
             ) : (
               <ul className="contents">
                 {records.map((record) => (
@@ -132,36 +134,49 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
                 ))}
               </ul>
             )}
+            </div>
           </div>
         </PageSection>
 
-        {/* Z15 (D-Z15): the small sections (assistant roles, private class, study, family, teacher history, premium) flow in
-            columns — 2 from lg, 3 from xl — instead of a stack of half-width cards with the right of the page blank. Each
-            renders nothing for an account it does not apply to, so the columns only hold what is there. */}
-        <div className="lg:columns-2 lg:gap-6 xl:columns-3 [&>*]:mb-6 [&>*]:break-inside-avoid">
-          {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
-          <AssistantSection user={user} />
-          {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
-          {joinsPrivateClass ? <PrivateClassSection /> : null}
-
+        {/* The small sections are two explicit columns from lg, not CSS columns: with
+            three sections of very unequal height, column balancing left a blank block
+            under the short ones. The short sections stack in one column, the tall
+            ones (study, family) in the other. Each section renders nothing for an
+            account it does not apply to, and an empty column gives up its width. */}
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
+            <AssistantSection user={user} />
+            {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
+            {joinsPrivateClass ? <PrivateClassSection /> : null}
+            <TeacherHistorySection user={user} />
+            {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
+            <PremiumSection user={user} />
+          </div>
           {/* Extension points (F4 Study details, F3 Family) — each renders nothing for an account it does not apply to. */}
-          <StudyDetailsSection user={user} />
-          <FamilySection user={user} />
-          <TeacherHistorySection user={user} />
-          {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
-          <PremiumSection user={user} />
+          <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            <StudyDetailsSection user={user} />
+            <FamilySection user={user} />
+          </div>
         </div>
 
         <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
-          <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            <AccountEmailForm
-              currentEmail={authUser?.email ?? user.email}
-              pendingEmail={pendingEmail}
-              mode={emailChangeMode()}
-            />
+          {/* Two columns: Password is about as tall as Email and Other devices together,
+              so those two stack beside it and the bottoms line up. Below lg it is one
+              column in the order Email, Password, Other devices. */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="contents lg:flex lg:flex-col lg:gap-4">
+              <AccountEmailForm
+                currentEmail={authUser?.email ?? user.email}
+                pendingEmail={pendingEmail}
+                mode={emailChangeMode()}
+              />
+              {/* Y2 (D-Y02): every other session ends on its next click; this one stays. */}
+              <div className="flex min-w-0 flex-1 flex-col max-lg:order-last [&>*]:flex-1">
+                <AccountSessionsCard />
+              </div>
+            </div>
             <AccountPasswordForm />
-            {/* Y2 (D-Y02): every other session ends on its next click; this one stays. */}
-            <AccountSessionsCard />
           </div>
         </PageSection>
       </div>

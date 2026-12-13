@@ -55,12 +55,10 @@ export default async function ParentClassPage({
         back={{ href: `${ROUTES.parentClasses}?child=${child}`, label: t("back") }}
       />
       <MyClassOverview detail={detail} />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <MyClassSessionsCard
-          sessions={detail.upcoming}
-          sessionHref={(row) => `${ROUTES.parentHome}?child=${child}&date=${dateKey(row.date)}`}
-        />
-      </div>
+      <MyClassSessionsCard
+        sessions={detail.upcoming}
+        sessionHref={(row) => `${ROUTES.parentHome}?child=${child}&date=${dateKey(row.date)}`}
+      />
     </div>
   );
 }

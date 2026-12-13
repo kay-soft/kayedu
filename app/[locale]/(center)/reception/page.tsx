@@ -329,7 +329,7 @@ export default async function ReceptionPage({
               />
             </div>
           ) : (
-            <div className="flex max-w-3xl flex-col gap-4">
+            <div className="flex flex-col gap-4">
               <ReceptionSearch
                 // A scanned payload (a long UUID) is shown as the student's code, not as raw text.
                 value={selectedStudent && parsed?.kind === "payload" ? selectedStudent.code : query}
@@ -346,7 +346,7 @@ export default async function ReceptionPage({
                 results.length === 0 ? (
                   <EmptyState compact icon={<SearchX />} tone="warning" title={t("noMatches")} description={t("noMatchesHint")} />
                 ) : (
-                  <ul className="flex flex-col gap-2">
+                  <ul className="grid gap-2 xl:grid-cols-2">
                     {results.map((result) => (
                       <li key={result.studentProfileId}>
                         <Link
