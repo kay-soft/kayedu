@@ -60,43 +60,49 @@ export function PublicProfileForm({
   const options = [{ membershipId: "", centerName: t("photoLatest"), photoUrl: null as string | null }, ...photos];
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+    <form onSubmit={onSubmit} noValidate className="grid gap-4 @3xl:grid-cols-2 @3xl:items-start @3xl:gap-x-6">
       <input type="hidden" name="locale" value={locale} />
-      {state.status === "saved" ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.status === "saved" || state.error ? (
+        <div className="col-span-full flex flex-col gap-2">
+          {state.status === "saved" ? <FormMessage tone="success">{t("saved")}</FormMessage> : null}
+          {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+        </div>
+      ) : null}
 
-      <label
-        htmlFor="public-profile-visible"
-        className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
-      >
-        <Checkbox id="public-profile-visible" name="visible" defaultChecked={visible} className="mt-0.5" />
-        <span className="flex min-w-0 flex-col">
-          <span className="text-sm font-medium text-text-primary">{t("visible")}</span>
-          <span className="text-xs text-text-muted">{t("visibleHint")}</span>
-        </span>
-      </label>
+      <div className="flex min-w-0 flex-col gap-4">
+        <label
+          htmlFor="public-profile-visible"
+          className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-surface-hover"
+        >
+          <Checkbox id="public-profile-visible" name="visible" defaultChecked={visible} className="mt-0.5" />
+          <span className="flex min-w-0 flex-col">
+            <span className="text-sm font-medium text-text-primary">{t("visible")}</span>
+            <span className="text-xs text-text-muted">{t("visibleHint")}</span>
+          </span>
+        </label>
 
-      <Field
-        id="public-profile-bio"
-        label={t("bio")}
-        hint={t("bioCount", { count: text.length, max: MAX_BIO })}
-        optional
-        error={error("bio")}
-      >
-        <Textarea
+        <Field
           id="public-profile-bio"
-          name="bio"
-          dir="auto"
-          rows={4}
-          maxLength={MAX_BIO}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder={t("bioPlaceholder")}
-          aria-invalid={state.fieldErrors?.bio ? true : undefined}
-        />
-      </Field>
+          label={t("bio")}
+          hint={t("bioCount", { count: text.length, max: MAX_BIO })}
+          optional
+          error={error("bio")}
+        >
+          <Textarea
+            id="public-profile-bio"
+            name="bio"
+            dir="auto"
+            rows={4}
+            maxLength={MAX_BIO}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={t("bioPlaceholder")}
+            aria-invalid={state.fieldErrors?.bio ? true : undefined}
+          />
+        </Field>
+      </div>
 
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className="flex min-w-0 flex-col gap-2">
         <legend className="mb-1 text-sm font-medium text-text-primary">{t("photo")}</legend>
         <p className="text-xs text-text-muted">{photos.length > 0 ? t("photoHint") : t("photoNone")}</p>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-2">
@@ -130,7 +136,7 @@ export function PublicProfileForm({
         {error("photoMembershipId") ? <p className="text-xs text-danger-fg">{error("photoMembershipId")}</p> : null}
       </fieldset>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="col-span-full flex flex-col gap-2 sm:flex-row sm:items-center">
         <SubmitButton className="w-full sm:w-auto">{t("save")}</SubmitButton>
         <LinkButton href={profileHref} variant="ghost" className="w-full sm:w-auto">
           {t("view")}

@@ -238,11 +238,18 @@ function checkLayoutZ15() {
 
   // Settings and profile pages: cards flow in columns (no grid rows of unequal cards leaving blank blocks).
   const account = stripComments(read("app/[locale]/account/page.tsx"));
-  check("Account: the small sections flow in columns (2 from lg, 3 from xl)", /lg:columns-2/.test(account) && /xl:columns-3/.test(account));
+  check(
+    "Account: the small sections are two explicit columns from lg (no CSS-column balancing gaps)",
+    /flex flex-col gap-6 lg:flex-row lg:items-start/.test(account) && !/columns-\d/.test(account),
+  );
   const adminBranch = stripComments(read("app/[locale]/(admin)/admin/centers/[id]/page.tsx"));
   check("The admin branch page's six forms flow in two columns from xl", /xl:columns-2/.test(adminBranch));
   const teacherProfile = stripComments(read("app/[locale]/(teacher)/teacher/profile/page.tsx"));
-  check("The teacher Profile: the photo and the public profile sit side by side from xl", /xl:grid-cols-2/.test(teacherProfile));
+  const publicProfile = stripComments(read("app/[locale]/(teacher)/teacher/profile/public-profile-form.tsx"));
+  check(
+    "The teacher Profile: full-width sections, the public profile form splits by its card's width",
+    !/xl:grid-cols-2/.test(teacherProfile) && /@3xl:grid-cols-2/.test(publicProfile),
+  );
 }
 
 // ── Z16. Motion and phone density (D-Z16, docs/04 §4 "Motion", §15 "Phones") ─

@@ -108,7 +108,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle", { teacher: scope.link.teacherName })} />
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle as="h2">{tSessions("request.title")}</CardTitle>
