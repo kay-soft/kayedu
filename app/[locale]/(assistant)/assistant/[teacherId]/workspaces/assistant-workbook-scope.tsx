@@ -8,7 +8,7 @@ import {
   assistantWorkspaceSellWorkbookAction,
   assistantWorkspaceVoidWorkbookSaleAction,
 } from "@/app/[locale]/(assistant)/assistant/[teacherId]/workspaces/workbook-actions";
-import { NOT_OFFERED, WorkbookScopeProvider, type WorkbookScope } from "@/app/[locale]/(center)/workbooks/workbook-scope";
+import { NOT_OFFERED, WorkbookScopeProvider, type WorkbookScope } from "@/components/workbooks/workbook-scope";
 import { ROUTES } from "@/lib/routes";
 
 /**

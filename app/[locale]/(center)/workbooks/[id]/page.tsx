@@ -1,3 +1,4 @@
+import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { WorkbookDetailView } from "@/app/[locale]/(center)/workbooks/workbook-detail-view";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
@@ -13,5 +14,9 @@ export default async function WorkbookPage({ params }: { params: Promise<{ id: s
   if (requireBranchScope(ctx)) return <PickBranchScreen ctx={ctx} />;
   await requirePermission(ctx, "workbook.view");
   const { id } = await params;
-  return <WorkbookDetailView ctx={ctx} kind="WORKBOOK" id={id} />;
+  return (
+    <BranchWorkbookScope>
+      <WorkbookDetailView ctx={ctx} kind="WORKBOOK" id={id} />
+    </BranchWorkbookScope>
+  );
 }

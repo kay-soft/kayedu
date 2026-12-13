@@ -1,8 +1,8 @@
 import { KeyRound, NotebookText } from "lucide-react";
 import { getLocale } from "next-intl/server";
 
-import { getProductText } from "@/app/[locale]/(center)/workbooks/product-text-server";
-import { WorkbookFormButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { getProductText } from "@/components/workbooks/product-text-server";
+import { WorkbookFormButton } from "@/components/workbooks/workbook-dialogs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ListHeader } from "@/components/shared/list-header";
 import { WorkbookFilters } from "@/app/[locale]/(center)/workbooks/workbook-filters";

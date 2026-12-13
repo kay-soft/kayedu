@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getLocale } from "next-intl/server";
 
-import { getProductText } from "@/app/[locale]/(center)/workbooks/product-text-server";
+import { getProductText } from "@/components/workbooks/product-text-server";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import { DetailRow } from "@/components/shared/field";
 import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";

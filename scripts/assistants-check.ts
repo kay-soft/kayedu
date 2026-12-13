@@ -417,7 +417,13 @@ function staticChecks() {
       const viaHelper = helper ? inside.search(/manageScope\(teacherId\)/) : -1;
       const gate = direct >= 0 ? direct : viaHelper;
       const data = firstData(inside);
-      const refusesWithout = /if \(!(scope|managed)\) return FORBIDDEN;/.test(inside);
+      // Z-FIX2 (approved old → new): a read helper — no FormData, it answers a
+      // dialog with a value, not a form state — may refuse with `return null`
+      // or `return []`; a form action still refuses with FORBIDDEN.
+      const readHelper = !/formData: FormData/.test(body.slice(0, signatureEnd));
+      const refusesWithout =
+        /if \(!(scope|managed)\) return FORBIDDEN;/.test(inside) ||
+        (readHelper && /if \(!(scope|managed)\) return (null|\[\]);/.test(inside));
       const trustsPost = /formData\.get\(["'](userId|actorUserId|teacherUserId|assistantUserId|linkId|centerId)["']\)/.test(body);
       if (gate < 0 || (data >= 0 && data < gate) || !refusesWithout || trustsPost || (viaHelper >= 0 && !helperOk)) {
         actionProblems.push(`${relative(ROOT, file)}#${match[1]} (gate ${gate}, first data call ${data})`);
@@ -427,7 +433,8 @@ function staticChecks() {
   check(
     `(b) Every Server Action under (assistant) (${serverActionFiles.length} files) resolves the acting before its first data-layer call, refuses without it, and trusts no posted user, link or centre id`,
     // W8d (approved old → new): 2 → 3 files — assessments, requests and the workspace check-in and payments.
-    serverActionFiles.length === 3 && actionProblems.length === 0,
+    // Z-FIX2 (approved old → new): 3 → 4 files — Z8's workspace workbook sales (workspaces/workbook-actions.ts).
+    serverActionFiles.length === 4 && actionProblems.length === 0,
     actionProblems.join(", "),
   );
   const assessmentActions = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"));
@@ -491,8 +498,10 @@ function staticChecks() {
   check("ASSISTANT is not a TenantRole: can() never sees it", !/ASSISTANT/.test(stripComments(read("lib/auth/permissions.ts"))));
   check(
     "The experience list and the assistant gate build only on effective links",
-    /effectiveAssistantLinks\(prisma, userId, now\)/.test(stripComments(read("lib/auth/experiences.ts"))) &&
-      /findEffectiveAssistantLink\(prisma, \{ assistantUserId: user\.id, teacherUserId \}\)/.test(stripComments(read("lib/auth/assistant-context.ts"))),
+    // Z-FIX2 (approved old → new): Z12's trailing `locale` (the page language, for the teacher's name) is accepted —
+    // an argument to effectiveAssistantLinks, the input's last key (`locale: await getLocale()`) to findEffectiveAssistantLink.
+    /effectiveAssistantLinks\(prisma, userId, now(, locale)?\)/.test(stripComments(read("lib/auth/experiences.ts"))) &&
+      /findEffectiveAssistantLink\(prisma, \{ assistantUserId: user\.id, teacherUserId(, locale: await getLocale\(\))? \}\)/.test(stripComments(read("lib/auth/assistant-context.ts"))),
   );
   const joinForm = read("components/assistants/join-assistant-form.tsx");
   check(
@@ -1594,7 +1603,8 @@ async function checkActingOnBehalf(input: {
   const rosterKeys = new Set(detail?.roster.flatMap((row) => Object.keys(row)) ?? []);
   check(
     "The roster rows are id + names only — no phone, with or without students.phones (both students have phones on file)",
-    detail !== null && detail.roster.length === 2 && [...rosterKeys].sort().join() === "firstName,id,lastName" && !/\+20100/.test(JSON.stringify(detail)),
+    // Z-FIX2 (approved old → new): Z12's Arabic name pair joins the keys; "no phone" unchanged.
+    detail !== null && detail.roster.length === 2 && [...rosterKeys].sort().join() === "firstName,firstNameAr,id,lastName,lastNameAr" && !/\+20100/.test(JSON.stringify(detail)),
   );
   const list = await assistantClassList(prisma, { centerId: b1.id, teacherUserId: t.id });
   check("The class list is the teacher's own classes only, with no phone", list.some((row) => row.id === c1.id) && !list.some((row) => row.id === cU.id) && !/phone/i.test(JSON.stringify(list)));

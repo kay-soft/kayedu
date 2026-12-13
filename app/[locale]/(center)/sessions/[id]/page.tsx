@@ -14,7 +14,8 @@ import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/se
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
-import { SessionWorkbooksCard } from "@/app/[locale]/(center)/sessions/[id]/session-workbooks-card";
+import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
+import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
@@ -593,6 +594,7 @@ export default async function SessionDetailPage({
             discount={discountSetup}
             workbooks={purchaseOffers}
           >
+          <BranchWorkbookScope>
           <DetailCard title={t("roster.title")} description={t("roster.description")}>
             <SessionRoster
               sessionId={session.id}
@@ -654,11 +656,12 @@ export default async function SessionDetailPage({
               </div>
             )}
           </DetailCard>
+          </BranchWorkbookScope>
           </SessionCheckInProvider>
         }
         main={receiptCard}
         side={
-          <>
+          <BranchWorkbookScope>
             {/* Y14 (D-Y14) — the workbooks this session offers, attach, sell. */}
             {workbookCardShown && (offered.length > 0 || (canManageWorkbooks && !rosterReadOnly)) ? (
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
@@ -720,7 +723,7 @@ export default async function SessionDetailPage({
               ) : null}
               <DetailRow stacked label={t("fields.price")} value={formatMoney(session.priceSnapshot, locale)} />
             </DetailCard>
-          </>
+          </BranchWorkbookScope>
         }
       />
     </div>

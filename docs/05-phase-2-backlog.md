@@ -528,7 +528,7 @@
 
 **What it is.** The debounced "this clashes with…" preview the branch class and session dialogs show while the teacher types, in the workspace's New class, Add slot, New session and Reschedule forms — and, since Y5, the time picker's **busy times** those branch forms mark (`checkBusyTimesAction`). The workspace forms' refusal list already links each clash to the workspace's class or session page (Y5).
 
-**Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
+**Why deferred.** The preview action (`checkSlotConflictsAction`) reads the branch context (`getTenantContext("center")`), which a workspace never resolves. In W8a the workspace forms show the server's own refusal list with the same "I understand" tick (`useSlotConflicts(null, state)`; since Z-FIX2 `useRefusedSlotConflicts(state)` from `components/shared/slot-conflicts.tsx`), so nothing double-books silently — the teacher just learns of a clash on submit rather than while typing.
 
 **Depends on.** A workspace twin of the preview action that resolves `getWorkspaceContext` and runs the same `findSessionConflicts` — and of the busy-times read (`loadBusySessions` with the workspace's `centerId`, teacher only).
 

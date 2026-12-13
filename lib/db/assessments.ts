@@ -24,6 +24,7 @@ import { finaliseDueAttempts, finaliseIfDue } from "./assessment-attempts.ts";
 import { assistantMayAt, onBehalfOf } from "./assistant-acting.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { deleteAssessmentNotices, notifyAssessmentExtended, notifyAssessmentPublished } from "./notifications.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { assertWorkspaceWritable, resolveWorkspaceAccess, workspaceCan, type WorkspaceAccess } from "./workspaces.ts";
 
@@ -549,7 +550,7 @@ export async function createAssessment(
       },
     });
     return { ok: true, id: created.id } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** "Save draft": the details, timing, toggles and the whole question set, in one transaction. */
@@ -603,7 +604,7 @@ export async function saveAssessmentDraft(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** Locks the row, so a start cannot slip in between the check and the write (D-W08). */
@@ -654,7 +655,7 @@ export async function deleteAssessment(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 // ── Publishing (W3a, D-W01, D-W08, D-W31) ──────────────────────────────────
@@ -713,7 +714,7 @@ export async function publishAssessment(
       },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** PUBLISHED → DRAFT, only while no attempt exists. */
@@ -751,7 +752,7 @@ export async function unpublishAssessment(
       after: { status: "DRAFT", teacherMembershipId: teacher.membershipId },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
@@ -801,7 +802,7 @@ export async function extendAssessment(
       after: { [column]: newEnd.toISOString(), finalisedAttempts, teacherMembershipId: teacher.membershipId },
     });
     return { ok: true, id: assessmentId } as const;
-  });
+  }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /** The per-type defaults a new draft starts from (the builder pre-fills them). */

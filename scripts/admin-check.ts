@@ -1424,9 +1424,10 @@ async function checkAdminUsers(adminId: string, centerId: string) {
   check("Watch counts the account's teacher request and its rate-limit window, and ranks by total",
     watched !== undefined && watched.teachRequests === 1 && watched.rateLimited === 7 && watched.total === 8 &&
       watch.ok && watch.rows.every((row, index) => index === 0 || watch.rows[index - 1].total >= row.total));
+  // Z-FIX2 (approved old → new): Z12's Arabic name pair (firstNameAr, lastNameAr) joins the keys.
   check("…counts only: a row holds numbers and the account's name, never a reservation, class or session",
     watched !== undefined && Object.keys(watched).sort().join() ===
-      ["bannedAt", "bookingsCancelled", "bookingsMade", "bookingsRejected", "email", "firstName", "isPlatformAdmin", "lastName", "rateLimited", "reservationsCancelled", "reservationsMade", "reservationsRejected", "teachRequests", "total", "userId"].sort().join());
+      ["bannedAt", "bookingsCancelled", "bookingsMade", "bookingsRejected", "email", "firstName", "firstNameAr", "isPlatformAdmin", "lastName", "lastNameAr", "rateLimited", "reservationsCancelled", "reservationsMade", "reservationsRejected", "teachRequests", "total", "userId"].sort().join());
 
   // ── 10m. Statics: admin-only by nav, page and action; the one gate ────────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);

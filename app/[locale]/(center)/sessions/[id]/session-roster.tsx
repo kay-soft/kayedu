@@ -28,7 +28,7 @@ import {
   WorkbookPurchaseRows,
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
-import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";

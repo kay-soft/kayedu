@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 
-import { WorkbookScopeProvider, type WorkbookScope } from "@/app/[locale]/(center)/workbooks/workbook-scope";
+import { WorkbookScopeProvider, type WorkbookScope } from "@/components/workbooks/workbook-scope";
 import {
   workspaceAddCodesAction,
   workspaceCheckWorkbookBuyerAction,

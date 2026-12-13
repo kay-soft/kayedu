@@ -2,33 +2,25 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
-import {
-  addWorkbookCodesAction,
-  checkWorkbookBuyerAction,
-  createWorkbookAction,
-  deleteWorkbookAction,
-  payWorkbookTeacherAction,
-  recordWorkbookStockAction,
-  removeWorkbookCodesAction,
-  searchWorkbookBuyersAction,
-  sellWorkbookAction,
-  sessionWorkbookLinkAction,
-  updateWorkbookAction,
-  voidWorkbookSaleAction,
-} from "@/app/[locale]/(center)/workbooks/actions";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
-import { ROUTES } from "@/lib/routes";
 import type { WorkbookActionState, WorkbookKindValue } from "@/lib/validation/workbooks";
 
 export type WorkbookFormAction = (state: WorkbookActionState, formData: FormData) => Promise<WorkbookActionState>;
 
 /**
- * **Where the workbook dialogs post (Z8, D-Z08 item 2).** The Y13–Z7 dialogs
- * and the session's Workbooks card are one set of components for a branch
- * and for a PERSONAL workspace; this says which Server Actions they call,
- * which hidden fields every form carries (the workspace id, an assistant's
- * route teacher), and where their links go. The default is the branch's —
- * every branch screen renders exactly as before Z8.
+ * **Where the workbook dialogs post (Z8, D-Z08 item 2; neutral since Z-FIX2,
+ * D-Z-FIX2).** The Y13–Z7 dialogs and the session's Workbooks card are one
+ * set of components for a branch, a PERSONAL workspace's owner and an
+ * assistant; this says which Server Actions they call, which hidden fields
+ * every form carries (the workspace id, an assistant's route teacher), and
+ * where their links go.
+ *
+ * This module imports no Server Action and has **no default scope**: every
+ * page that renders the dialogs wraps them in its own — the branch's
+ * `BranchWorkbookScope` (`app/[locale]/(center)/workbooks/branch-workbook-scope.tsx`),
+ * the owner's `WorkspaceWorkbookScope`, the assistant's `AssistantWorkbookScope`.
+ * A dialog outside a scope throws rather than post somewhere unintended, and
+ * an assistant's page never pulls in a branch action through it.
  *
  * In a workspace (`workspace: true`) the dialogs post no teacher, no cut and
  * no payment method (the owner, the forced 0 and the hidden Cash are set on
@@ -58,34 +50,16 @@ export type WorkbookScope = {
   listHref: (kind: WorkbookKindValue) => string;
 };
 
-export const BRANCH_WORKBOOK_SCOPE: WorkbookScope = {
-  workspace: false,
-  create: createWorkbookAction,
-  update: updateWorkbookAction,
-  stock: recordWorkbookStockAction,
-  addCodes: addWorkbookCodesAction,
-  removeCodes: removeWorkbookCodesAction,
-  sell: sellWorkbookAction,
-  voidSale: voidWorkbookSaleAction,
-  deleteProduct: deleteWorkbookAction,
-  payTeacher: payWorkbookTeacherAction,
-  link: sessionWorkbookLinkAction,
-  checkBuyer: checkWorkbookBuyerAction,
-  searchBuyers: searchWorkbookBuyersAction,
-  hidden: {},
-  receiptHref: (workbookId, saleId) => ROUTES.centerWorkbookReceipt(workbookId, saleId),
-  productHref: (kind, workbookId) => (kind === "CODE" ? ROUTES.centerCode(workbookId) : ROUTES.centerWorkbook(workbookId)),
-  listHref: (kind) => (kind === "CODE" ? ROUTES.centerCodes : ROUTES.centerWorkbooks),
-};
-
-const WorkbookScopeContext = createContext<WorkbookScope>(BRANCH_WORKBOOK_SCOPE);
+const WorkbookScopeContext = createContext<WorkbookScope | null>(null);
 
 export function WorkbookScopeProvider({ scope, children }: { scope: WorkbookScope; children: ReactNode }) {
   return <WorkbookScopeContext.Provider value={scope}>{children}</WorkbookScopeContext.Provider>;
 }
 
 export function useWorkbookScope(): WorkbookScope {
-  return useContext(WorkbookScopeContext);
+  const scope = useContext(WorkbookScopeContext);
+  if (!scope) throw new Error("A workbook dialog was rendered outside a WorkbookScopeProvider.");
+  return scope;
 }
 
 /** The scope's hidden fields, inside a form. */

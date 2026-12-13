@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { SessionWorkbooksCard } from "@/app/[locale]/(center)/sessions/[id]/session-workbooks-card";
-import { VoidSaleButton } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
+import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { Badge } from "@/components/ui/badge";
 import type { OfferedWorkbook, SessionWorkbookSaleLine } from "@/lib/db/session-workbooks";
 import { formatMoney, formatNumber } from "@/lib/format";

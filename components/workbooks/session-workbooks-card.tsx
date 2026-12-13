@@ -4,8 +4,8 @@ import { useState } from "react";
 import { BookOpen, Plus, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { useWorkbookScope, WorkbookScopeFields } from "@/app/[locale]/(center)/workbooks/workbook-scope";
-import { SessionSellButton, type Option } from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
+import { SessionSellButton, type Option } from "@/components/workbooks/workbook-dialogs";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Badge } from "@/components/ui/badge";

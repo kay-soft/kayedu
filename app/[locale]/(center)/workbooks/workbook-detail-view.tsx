@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { KeyRound, NotebookText, Printer } from "lucide-react";
 
-import { getProductText } from "@/app/[locale]/(center)/workbooks/product-text-server";
+import { getProductText } from "@/components/workbooks/product-text-server";
 import {
   AddCodesButton,
   CodesInStockList,
@@ -12,7 +12,7 @@ import {
   StockButton,
   VoidSaleButton,
   WorkbookFormButton,
-} from "@/app/[locale]/(center)/workbooks/workbook-dialogs";
+} from "@/components/workbooks/workbook-dialogs";
 import { DetailRow } from "@/components/shared/field";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";

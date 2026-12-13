@@ -23,8 +23,8 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { useProductText } from "@/app/[locale]/(center)/workbooks/product-text";
-import { useWorkbookScope, WorkbookScopeFields } from "@/app/[locale]/(center)/workbooks/workbook-scope";
+import { useProductText } from "@/components/workbooks/product-text";
+import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
 import { SoldCodesList } from "@/components/center/sold-codes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
