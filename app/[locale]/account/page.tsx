@@ -161,18 +161,22 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
         </div>
 
         <PageSection title={t("securitySection")} description={t("securitySectionDescription")}>
-          <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-            <AccountEmailForm
-              currentEmail={authUser?.email ?? user.email}
-              pendingEmail={pendingEmail}
-              mode={emailChangeMode()}
-            />
-            <AccountPasswordForm />
-            {/* Y2 (D-Y02): every other session ends on its next click; this one stays.
-                In the two-column layout it is alone on its row, so it takes the row. */}
-            <div className="min-w-0 lg:col-span-2 xl:col-span-1">
-              <AccountSessionsCard />
+          {/* Two columns: Password is about as tall as Email and Other devices together,
+              so those two stack beside it and the bottoms line up. Below lg it is one
+              column in the order Email, Password, Other devices. */}
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="contents lg:flex lg:flex-col lg:gap-4">
+              <AccountEmailForm
+                currentEmail={authUser?.email ?? user.email}
+                pendingEmail={pendingEmail}
+                mode={emailChangeMode()}
+              />
+              {/* Y2 (D-Y02): every other session ends on its next click; this one stays. */}
+              <div className="flex min-w-0 flex-1 flex-col max-lg:order-last [&>*]:flex-1">
+                <AccountSessionsCard />
+              </div>
             </div>
+            <AccountPasswordForm />
           </div>
         </PageSection>
       </div>
