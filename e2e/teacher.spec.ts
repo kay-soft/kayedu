@@ -62,7 +62,9 @@ test("one centre: every teacher page renders; a session opens with its note card
   for (const key of ["today", "upcoming", "past"]) {
     await expect(
       page
-        .getByRole("link", { name: new RegExp(`^${escapeRegExp(msg(`TeacherSessions.tabs.${key}`))}`) })
+        // Below sm the tab links stay in the DOM, hidden behind the "Show" select
+        // (which shows only the current tab) — so hidden links count.
+        .getByRole("link", { name: new RegExp(`^${escapeRegExp(msg(`TeacherSessions.tabs.${key}`))}`), includeHidden: true })
         .or(page.getByRole("combobox").filter({ hasText: msg(`TeacherSessions.tabs.${key}`) }))
         .first(),
     ).toBeAttached();
@@ -82,7 +84,8 @@ test("one centre: every teacher page renders; a session opens with its note card
     await expectHealthy(page, appLocale);
     await expect(page.getByText(msg("TeacherSessions.description.title"), { exact: true })).toBeVisible();
     // Z9 (D-Z09 item 2): the session's exams and homework card (TEACHER baseline grants assessment.manage.own).
-    await expect(page.getByText(msg("TeacherAssessments.sessionSection.title"), { exact: true })).toBeVisible();
+    // The card's heading: in Arabic the sidebar item has the same words.
+    await expect(page.getByRole("heading", { name: msg("TeacherAssessments.sessionSection.title"), exact: true })).toBeVisible();
     // The hint states this branch's real deadline setting (SYS copy fix).
     await expect(
       page.getByText(msg("TeacherSessions.description.hintNoDeadline")).or(page.getByText(/after the start of the session's day|بعد بداية يوم الحصة/)),

@@ -6,6 +6,7 @@ import { PRESET_PERMISSIONS } from "@/lib/assistant-catalog";
 import { addWorkspaceStudent, enrolWorkspaceStudent } from "@/lib/db/workspace-students";
 import { createWorkspace, createWorkspaceClass, createWorkspaceSession } from "@/lib/db/workspaces";
 import { formatDay, formatMoney } from "@/lib/format";
+import { displayName } from "@/lib/person-name";
 import { addDays, todayInTimezone, zonedClock } from "@/lib/scheduling";
 
 import { deleteAuditRows } from "../scripts/lib/audit-maintenance";
@@ -425,8 +426,20 @@ test("@write assistants act on behalf: an exam built, published and read, a requ
     const managerPage = await as("manager");
     await managerPage.goto(`/${appLocale}/approvals?type=sessionRequests`);
     await expectHealthy(managerPage, appLocale);
-    const teacherMembership = await db.membership.findFirstOrThrow({ where: { centerId: downtown.id, userId: teacher.id, role: "TEACHER" }, select: { firstName: true, lastName: true } });
-    const teacherLocal = `${teacherMembership.firstName ?? teacher.firstName} ${teacherMembership.lastName ?? teacher.lastName}`;
+    const teacherMembership = await db.membership.findFirstOrThrow({
+      where: { centerId: downtown.id, userId: teacher.id, role: "TEACHER" },
+      select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true },
+    });
+    // Z12 (D-Z12): the branch's record of the teacher, in the page's language (the one resolver).
+    const teacherLocal = displayName(
+      {
+        firstName: teacherMembership.firstName ?? teacher.firstName,
+        lastName: teacherMembership.lastName ?? teacher.lastName,
+        firstNameAr: teacherMembership.firstNameAr ?? teacher.firstNameAr,
+        lastNameAr: teacherMembership.lastNameAr ?? teacher.lastNameAr,
+      },
+      appLocale,
+    );
     const requestCard = managerPage.locator("article", { hasText: msg("Approvals.viaAssistant") }).first();
     await expect(requestCard).toBeVisible();
     await expect(requestCard).toContainText(teacherLocal);

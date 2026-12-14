@@ -136,7 +136,9 @@ export async function submitConfirmingConflicts(dialog: Locator, locale: AppLoca
       // box may still be moving: a short check, then a forced click.
       await confirm.check({ timeout: 3_000 }).catch(() => confirm.click({ force: true }).catch(() => undefined));
     }
-    if (await submit.isEnabled().catch(() => false)) {
+    // A short wait: when the dialog has just closed, the button is gone and a
+    // default isEnabled() would wait the whole action timeout (30 s) for it.
+    if (await submit.isEnabled({ timeout: 2_000 }).catch(() => false)) {
       // The tick resets whenever the conflict list changes, so the button can
       // flip back to disabled under us — a short click, then loop again.
       const clicked = await submit.click({ timeout: 3_000 }).then(() => true, () => false);
