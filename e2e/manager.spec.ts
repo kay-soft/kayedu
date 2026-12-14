@@ -113,7 +113,8 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   await dialog.getByLabel(tr("Sessions.newSession.titleField"), { exact: true }).fill(title);
   // A named seeded teacher with no login (Yasser Abdelrahman), never "the first one": another
   // journey running at the same time may have just made its own throwaway account a Downtown teacher.
-  await choose(dialog, tr("Classes.fields.teacher"), /Yasser Abdelrahman/);
+  // Z12 (D-Z12): the picker shows the name in the page's language.
+  await choose(dialog, tr("Classes.fields.teacher"), locale === "ar" ? /ياسر عبد الرحمن/ : /Yasser Abdelrahman/);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), day);
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).fill("06:00");
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).press("Tab");
@@ -371,11 +372,17 @@ test("@write approvals: a non-member's class request is approved with an edited 
     expect(Boolean(membership?.active && membership.isTrustedTeacher), "the requester is now a trusted teacher here").toBe(true);
   } finally {
     try {
-      if (classGroupId) {
-        await db.session.deleteMany({ where: { classGroupId } });
-        await db.classGroup.delete({ where: { id: classGroupId } });
-      }
       const users = await db.user.findMany({ where: { email: e2eEmail(tag, "teacher") }, select: { id: true } });
+      // The class the approval made, found by its (e2e) teacher too: a run stopped
+      // after the save but before `classGroupId` was read must not leave it behind.
+      const classIds = (
+        await db.classGroup.findMany({ where: { teacherId: { in: users.map((user) => user.id) } }, select: { id: true } })
+      ).map((row) => row.id);
+      if (classGroupId && !classIds.includes(classGroupId)) classIds.push(classGroupId);
+      if (classIds.length > 0) {
+        await db.session.deleteMany({ where: { classGroupId: { in: classIds } } });
+        await db.classGroup.deleteMany({ where: { id: { in: classIds } } });
+      }
       await db.changeRequest.deleteMany({ where: { requestedBy: { in: users.map((user) => user.id) } } });
       await removeE2eUsers(db, tag);
     } finally {

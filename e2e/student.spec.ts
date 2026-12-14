@@ -211,10 +211,12 @@ test("Revisions and teacher profiles (Y16): the Revisions tab lists the seeded 6
   // A teacher's profile (Explore, public): teacher.shared teaches at Downtown and Nasr City.
   await page.goto(`/${appLocale}/explore?view=classes`);
   await expectHealthy(page, appLocale);
-  await page.locator("article[data-class-card]").getByRole("link", { name: "Hesham Mansour", exact: true }).first().click();
+  // Z12 (D-Z12): names show in the page's language.
+  const hesham = appLocale === "ar" ? "هشام منصور" : "Hesham Mansour";
+  await page.locator("article[data-class-card]").getByRole("link", { name: hesham, exact: true }).first().click();
   await expect(page).toHaveURL(/\/explore\/teachers\/[^/?]+$/);
   await expectHealthy(page, appLocale);
-  await expect(page.getByRole("heading", { name: "Hesham Mansour" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: hesham })).toBeVisible();
   await expect(page.getByText(msg("TeacherPublicProfile.about"), { exact: true })).toBeVisible();
   expect(await page.locator("section[aria-labelledby^='teacher-branch-']").count()).toBeGreaterThanOrEqual(2);
 });

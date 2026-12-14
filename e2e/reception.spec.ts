@@ -1,3 +1,5 @@
+import { formatMoney } from "@/lib/format";
+
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
@@ -28,7 +30,9 @@ test("the desk renders, a search finds a seeded student, and profit pages refuse
   await expect(page.getByText(msg("Reception.liveRailTitle"), { exact: true })).toBeVisible();
   const search = page.getByRole("combobox", { name: msg("Reception.searchLabel") }).or(page.getByLabel(msg("Reception.searchLabel"))).first();
   await search.fill("Youssef");
-  await expect(page.getByText(/Youssef/).first()).toBeVisible();
+  // Z12 (D-Z12): search matches either language; the result shows the reader's
+  // language (يوسف on an Arabic page).
+  await expect(page.getByRole("option", { name: /Youssef|يوسف/ }).first()).toBeVisible();
 
   for (const route of ["/analytics", "/settlements", "/refunds", "/expenses", "/approvals", "/settings"]) {
     await page.goto(`/${appLocale}${route}`);
@@ -138,6 +142,9 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   // Y11 (D-Y11). Same live one-time session as the daily loop.
   const nowCairo = cairoTime(0);
   test.skip(nowCairo > "23:49", "needs a few minutes before Cairo midnight for a live session to survive the run");
+  // Z-E2E: three registrations, three check-ins and two discount dialogs — about
+  // 25 server round trips, 3.5 min on staging (7-10 s each), against a 4 min default.
+  test.setTimeout(8 * 60_000);
 
   const manager = await as("manager");
   const title = `${uniqueTag()} Disc`;
@@ -194,7 +201,12 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
   const split = openDialog(manager);
   await split.getByLabel(msg("Discounts.dialog.valuePercent")).fill("20");
   await split.getByRole("button", { name: msg("Discounts.dialog.bearerSplit"), exact: true }).click();
-  await expect(split.getByRole("button", { name: msg("Discounts.dialog.splitPercent"), exact: true })).toHaveAttribute("aria-pressed", "true");
+  // The split's own toggle — "Discount as" has a Percent button too.
+  await expect(
+    split
+      .getByRole("group", { name: msg("Discounts.dialog.splitAs"), exact: true })
+      .getByRole("button", { name: msg("Discounts.dialog.splitPercent"), exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
   await split.getByLabel(msg("Discounts.dialog.branchPercent")).fill("25");
   await split.getByLabel(msg("Discounts.dialog.reason")).fill("e2e: split by percent");
   await expect(split.getByText(tPattern(appLocale, "Discounts.dialog.partWithPercent")).first()).toBeVisible();
@@ -288,7 +300,11 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await receive.getByLabel(field(msg("Workbooks.stockDialog.quantity"))).fill("1");
   await receive.getByLabel(field(msg("Workbooks.form.price"))).fill("12");
   await receive.getByRole("button", { name: msg("Workbooks.stockDialog.confirm.RECEIVED"), exact: true }).click();
-  await expect(manager.getByText(tPattern(appLocale, "Workbooks.stock.atPrice")).first()).toBeVisible();
+  // The NEW price's row: the opening stock row already reads "at EGP 10", and a
+  // Sell dialog opened before the refresh posts the old price (refused, priceChanged).
+  await expect(
+    manager.getByText(msg("Workbooks.stock.atPrice", { price: formatMoney(1_200, appLocale) })).first(),
+  ).toBeVisible();
 
   // Sell all three to a walk-in: the workbook reads Out of stock.
   await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
