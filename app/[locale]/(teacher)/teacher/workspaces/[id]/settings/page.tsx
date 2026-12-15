@@ -45,7 +45,7 @@ export default async function WorkspaceSettingsPage({ params }: { params: Promis
       <PageSection title={t("nameTitle")} description={t("nameDescription")}>
         <Card>
           <CardContent>
-            <RenameWorkspaceForm workspaceId={ctx.center.id} name={ctx.center.name} disabled={!workspaceOffersWrites(ctx)} />
+            <RenameWorkspaceForm workspaceId={ctx.center.id} name={ctx.center.name /* raw: the stored value is what is edited */} disabled={!workspaceOffersWrites(ctx)} />
           </CardContent>
         </Card>
       </PageSection>

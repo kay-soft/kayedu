@@ -36,7 +36,9 @@ export type RelationSupport = { sessionId: string; endsAt: Date };
 
 export type OwnerOrgGroup = {
   organizationId: string;
+  /** Both names — shown through `orgGroupName` (lib/branch-name.ts). */
   organizationName: string;
+  organizationNameEn: string | null;
   branches: Center[];
 };
 
@@ -232,6 +234,7 @@ export async function resolveOwnerOrgGroups(
   return organizations.map((organization) => ({
     organizationId: organization.id,
     organizationName: organization.name,
+    organizationNameEn: organization.nameEn,
     branches: (branchesByOrg.get(organization.id) ?? []).sort((a, b) =>
       a.name.localeCompare(b.name),
     ),

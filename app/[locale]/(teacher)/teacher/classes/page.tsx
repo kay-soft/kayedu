@@ -18,6 +18,7 @@ import {
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
+import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { prisma } from "@/lib/db/client";
@@ -148,7 +149,7 @@ export default async function TeacherClassesPage({
 
   const branchFilterControl = withBranch ? (
     <BranchFilter
-      branches={scope.inView.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
+      branches={scope.inView.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) }))}
       value={branchFilter ?? ""}
     />
   ) : null;
@@ -156,7 +157,7 @@ export default async function TeacherClassesPage({
   if (tab === "classes") {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title={t("title")} description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: scope.inView[0].center.name })} />
+        <PageHeader title={t("title")} description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: branchName(scope.inView[0].center, locale) })} />
         {tabs}
         {branchFilterControl}
         <ResultsRegion>
@@ -175,7 +176,7 @@ export default async function TeacherClassesPage({
                       <span className="text-sm font-semibold text-text-primary">{sessionDisplayName(locale, { classGroup: row })}</span>
                       <Badge variant={CLASS_BADGE[status]}>{t(`classStatus.${status}`)}</Badge>
                     </p>
-                    {withBranch ? <p className="mt-1 text-xs font-medium text-text-secondary">{ctx.center.name}</p> : null}
+                    {withBranch ? <p className="mt-1 text-xs font-medium text-text-secondary">{branchName(ctx.center, locale)}</p> : null}
                     <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-muted">
                       {row.schedules.length === 0 ? (
                         <span>{t("noWeeklySlots")}</span>
@@ -275,7 +276,7 @@ export default async function TeacherClassesPage({
     ...(await Promise.all(
       trusted.map(async (entry) => ({
         id: entry.branch.center.id,
-        name: entry.branch.center.name,
+        name: branchName(entry.branch.center, locale),
         member: true,
         catalog: entry.catalog,
         terms: (await branchRequestExtras(entry.branch.center.id)).terms,
@@ -284,7 +285,7 @@ export default async function TeacherClassesPage({
     ...(await Promise.all(
       others.map(async (branch) => ({
         id: branch.id,
-        name: branch.name,
+        name: branchName(branch, locale),
         member: false,
         catalog: globalCatalog!,
         terms: (await branchRequestExtras(branch.id)).terms,
@@ -301,7 +302,7 @@ export default async function TeacherClassesPage({
       {/* Z3 (D-Z03 item 6): the request form opens in a dialog from the header. */}
       <PageHeader
         title={t("title")}
-        description={withBranch ? t("subtitleAll") : t("subtitle", { center: scope.inView[0].center.name })}
+        description={withBranch ? t("subtitleAll") : t("subtitle", { center: branchName(scope.inView[0].center, locale) })}
         action={
           requestBranches.length > 0 ? (
             <ClassRequestDialog
@@ -351,7 +352,7 @@ export default async function TeacherClassesPage({
                         {request.viaAssistant ? <Badge variant="neutral">{tRequests("viaAssistant")}</Badge> : null}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        {withBranch ? <span className="font-medium text-text-secondary">{entry.branch.center.name}</span> : null}
+                        {withBranch ? <span className="font-medium text-text-secondary">{branchName(entry.branch.center, locale)}</span> : null}
                         {schedule?.current ? <span>{schedule.current}</span> : null}
                         {schedule?.proposed ? <span>{tRequests("proposedLine", { slot: schedule.proposed })}</span> : null}
                         {schedule?.lastDate ? <span>{tRequests("lastDateLine", { date: schedule.lastDate })}</span> : null}

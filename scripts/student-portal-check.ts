@@ -973,6 +973,7 @@ async function checkCalendar(
     bookingStatus,
     centerId: centerA.id,
     centerName: "Student Portal A",
+    centerNameEn: null,
     session: { ...sessionRow, classGroup: null, subject: null, grade: null, room: null, rescheduledFrom: null },
   });
   const otherFuture = await session(otherClass.id, 6);

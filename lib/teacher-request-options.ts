@@ -1,4 +1,3 @@
-import type { TermOption } from "@/components/center/class-period-fields";
 import type { RequestContact } from "@/components/teacher/request-contact-fields";
 import type { TenantContext } from "@/lib/auth/tenant";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
@@ -9,7 +8,8 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { formatPhone } from "@/lib/phone";
-import { dateKey } from "@/lib/scheduling";
+import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
+import { termOption, type TermOption } from "@/lib/term-options";
 import { displayName } from "@/lib/person-name";
 
 /**
@@ -62,21 +62,18 @@ export async function branchRequestCatalog(ctx: TenantContext, inactiveLabel: st
 export async function branchRequestExtras(
   centerId: string,
 ): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[] }> {
-  const [terms, rooms] = await Promise.all([
+  const [terms, rooms, settings] = await Promise.all([
     listCenterTerms(prisma, centerId, { activeOnly: true }),
     prisma.room.findMany({
       where: scopedWhere(centerId, { active: true }),
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
+    prisma.centerSettings.findUnique({ where: { centerId }, select: { timezone: true } }),
   ]);
+  const today = todayInTimezone(centreTimeZone(settings));
   return {
-    terms: terms.map((term) => ({
-      id: term.id,
-      name: term.name,
-      startDate: dateKey(term.startDate),
-      endDate: dateKey(term.endDate),
-    })),
+    terms: terms.map((term) => termOption(term, today)),
     rooms: rooms.map((room) => ({ value: room.id, label: room.name })),
   };
 }

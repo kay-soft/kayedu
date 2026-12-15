@@ -87,7 +87,6 @@ export default async function SessionsPage({
         subjectId: null,
         classGroupId: null,
         status: null,
-        moved: false,
       };
 
   // R7b: the filter's "today", the visibility floor and the picker's today
@@ -126,7 +125,9 @@ export default async function SessionsPage({
   const canCreate = ctxCan(ctx, "session.manage");
 
   const [rows, teachers, subjects, classes, revenue, newSession] = await Promise.all([
-    db.sessions.search({ where, includeMoved: filters.moved }),
+    // AA1 (D-AA1): moved sessions are always listed, greyed, with their
+    // "Rescheduled" badge; an old link's `?moved=` is simply ignored.
+    db.sessions.search({ where, includeMoved: true }),
     db.teachers.list({ active: true }),
     db.subjects.list(),
     db.classGroups.list(),
@@ -219,6 +220,9 @@ export default async function SessionsPage({
     movedFrom: row.rescheduledFrom ? slotLabel(row.rescheduledFrom) : null,
   }));
 
+  // A moved original and its replacement are one session: the headline count
+  // takes the replacement only, as it did before moved ones were listed (AA1).
+  const sessionCount = filtered.filter(({ row }) => row.rescheduledToId === null).length;
   const liveCount = filtered.filter((entry) => entry.displayStatus === "LIVE").length;
   const markedCount = filtered.reduce((sum, entry) => sum + entry.row._count.attendees, 0);
 
@@ -254,7 +258,6 @@ export default async function SessionsPage({
     if (filters.subjectId) params.set("subjectId", filters.subjectId);
     if (filters.classGroupId) params.set("classGroupId", filters.classGroupId);
     if (filters.status) params.set("status", filters.status);
-    if (filters.moved) params.set("moved", "on");
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
     return qs ? `${ROUTES.centerSessions}?${qs}` : ROUTES.centerSessions;
@@ -264,7 +267,7 @@ export default async function SessionsPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t("title")}
-        description={t("subtitle", { count: total })}
+        description={t("subtitle", { count: sessionCount })}
         action={
           newSession ? (
             // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
@@ -291,7 +294,7 @@ export default async function SessionsPage({
       <StatGrid count={4} dense>
         <StatCard
           label={t("stats.total")}
-          value={formatNumber(total, locale)}
+          value={formatNumber(sessionCount, locale)}
           icon={<CalendarClock className="size-4" />}
         />
         <StatCard
@@ -332,7 +335,6 @@ export default async function SessionsPage({
             subjectId={filters.subjectId ?? ""}
             classGroupId={filters.classGroupId ?? ""}
             status={filters.status ?? ""}
-            moved={filters.moved}
             teachers={teacherOptions}
             subjects={subjectOptions}
             classes={classOptions}

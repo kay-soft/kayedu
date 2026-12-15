@@ -39,7 +39,8 @@ import { piastresToInputValue } from "@/lib/money";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { classSeatLimit, effectiveRoomIds, isOverRoomCapacity } from "@/lib/rooms";
-import { dateKey } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { termOption } from "@/lib/term-options";
 import { Link } from "@/lib/i18n/navigation";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { displayName, localDisplayName, localPersonName, otherLanguageName } from "@/lib/person-name";
@@ -121,6 +122,7 @@ export default async function ClassDetailPage({
     keptClassSessions(prisma, ctx.center.id, id),
   ]);
   if (!classGroup) notFound();
+  const today = todayInTimezone(centreTimeZone(ctx.settings));
   const sessionCount = sessionCounts.get(id) ?? 0;
 
   const roster: RosterRow[] = enrollments
@@ -292,12 +294,7 @@ export default async function ClassDetailPage({
                 active: room.active,
               }))}
               roomLinks={roomLinks}
-              terms={terms.map((term) => ({
-                id: term.id,
-                name: term.name,
-                startDate: dateKey(term.startDate),
-                endDate: dateKey(term.endDate),
-              }))}
+              terms={terms.map((term) => termOption(term, today))}
               noneLabel={tCommon("none")}
               canDelete={ctxCan(ctx, "class.delete")}
               active={classGroup.active}

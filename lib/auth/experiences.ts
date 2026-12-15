@@ -3,6 +3,7 @@ import { z } from "zod";
 
 // Relative imports only (like `relations.ts`): `check:account` and
 // `check:people` run the REAL list and the REAL cookie rule outside Next.js.
+import { branchName, orgName, orgGroupName } from "../branch-name.ts";
 import { isCenterStaffRole, type TenantRole } from "./permissions.ts";
 import {
   resolveCenterRelations,
@@ -85,7 +86,10 @@ export type ExperienceSources = {
   orgGroups: OwnerOrgGroup[];
   hasLinkedChild: boolean;
   isPlatformAdmin: boolean;
+  /** In `locale` already (`orgName`). */
   organizationNames: ReadonlyMap<string, string>;
+  /** The page's language (AA1): branch and center names are shown in it. */
+  locale?: string;
   /** W7a: effective links only — the caller decides effectiveness (`effectiveAssistantLinks`). */
   assistantLinks?: AssistantExperienceSource[];
   /** W8a: the account owns a PERSONAL workspace (archived included). */
@@ -121,8 +125,8 @@ export function assistantExperienceKey(teacherUserId: string): string {
   return `assistant:${teacherUserId}`;
 }
 
-function branchBrand(center: Center): ExperienceEntry["brand"] {
-  return { name: center.name, logoUrl: centerLogoSrc(center), themeColor: center.themeColor };
+function branchBrand(center: Center, locale: string): ExperienceEntry["brand"] {
+  return { name: branchName(center, locale), logoUrl: centerLogoSrc(center), themeColor: center.themeColor };
 }
 
 /**
@@ -137,6 +141,7 @@ export function buildExperiences(sources: ExperienceSources): ExperienceEntry[] 
     hasLinkedChild,
     isPlatformAdmin,
     organizationNames,
+    locale = "en",
     assistantLinks = [],
     ownsWorkspace = false,
     studentInWorkspace = false,
@@ -211,7 +216,7 @@ export function buildExperiences(sources: ExperienceSources): ExperienceEntry[] 
         key: rollupExperienceKey(organizationId),
         kind: "rollup",
         icon: "wholeManagement",
-        label: { roles: ["OWNER"], place: rollup.organizationName },
+        label: { roles: ["OWNER"], place: orgGroupName(rollup, locale) },
         href: ROUTES.centerAnalytics,
         organizationId,
         group,
@@ -224,12 +229,12 @@ export function buildExperiences(sources: ExperienceSources): ExperienceEntry[] 
         key: staffExperienceKey(relation.center.id),
         kind: "staff",
         icon: "branch",
-        label: { roles: relation.roles.filter((role) => isCenterStaffRole(role)), place: relation.center.name },
+        label: { roles: relation.roles.filter((role) => isCenterStaffRole(role)), place: branchName(relation.center, locale) },
         href: ROUTES.centerDashboard,
         centerId: relation.center.id,
         organizationId,
         group,
-        brand: branchBrand(relation.center),
+        brand: branchBrand(relation.center, locale),
       });
     }
   }
@@ -294,6 +299,8 @@ export async function loadExperiences(
   prisma: PrismaClient,
   userId: string,
   reads: ExperienceReads = directExperienceReads(prisma),
+  /** The switcher's language (AA1). */
+  locale: string = "en",
 ): Promise<ExperienceEntry[]> {
   const [relations, orgGroups, hasLinkedChild, isPlatformAdmin, assistantLinks, ownsWorkspace, studentInWorkspace] = await Promise.all([
     reads.relations(userId),
@@ -315,14 +322,15 @@ export async function loadExperiences(
   ];
   const organizations =
     organizationIds.length > 0
-      ? await prisma.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true } })
+      ? await prisma.organization.findMany({ where: { id: { in: organizationIds } }, select: { id: true, name: true, nameEn: true } })
       : [];
   return buildExperiences({
     relations,
     orgGroups,
     hasLinkedChild,
     isPlatformAdmin,
-    organizationNames: new Map(organizations.map((organization) => [organization.id, organization.name])),
+    organizationNames: new Map(organizations.map((organization) => [organization.id, orgName(organization, locale)])),
+    locale,
     assistantLinks,
     ownsWorkspace,
     studentInWorkspace,

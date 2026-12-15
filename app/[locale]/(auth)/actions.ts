@@ -1,5 +1,6 @@
 "use server";
 
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
@@ -263,7 +264,7 @@ export async function signUpAction(
     const result = await acceptInvitationFor(prisma, identity.user, invite, {
       requireEmailConfirmation: requireEmailConfirmation(),
     });
-    if (result.ok) return landInAcceptedBranch(result);
+    if (result.ok) return landInAcceptedBranch(result, locale);
     redirect({ href: ROUTES.invite(invite), locale });
     return {};
   }
@@ -278,10 +279,10 @@ export async function signUpAction(
  * After an accepted invitation (Y3): the branch is made active, the hub's
  * "Last used" names it, and the client is told where to go and what to say.
  */
-async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>): Promise<AuthFormState> {
+async function landInAcceptedBranch(result: Extract<AcceptInvitationResult, { ok: true }>, locale: string): Promise<AuthFormState> {
   await setActiveCenterId(result.centerId);
   await setLastExperienceCookie({ key: staffExperienceKey(result.centerId), centerId: result.centerId });
-  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: result.centerName } };
+  return { accepted: { href: homePathForRole(result.role), role: result.role, branch: branchName({ name: result.centerName, nameEn: result.centerNameEn }, locale) } };
 }
 
 /**
@@ -516,7 +517,7 @@ export async function acceptInvitationAction(
     requireEmailConfirmation: requireEmailConfirmation(),
   });
   if (!result.ok) return { error: result.error };
-  return landInAcceptedBranch(result);
+  return landInAcceptedBranch(result, locale);
 }
 
 // ── The default view (Y3, D-Y03) ─────────────────────────────────────────────

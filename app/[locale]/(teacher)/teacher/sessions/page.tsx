@@ -14,6 +14,7 @@ import { BranchFilter } from "@/components/teacher/branch-filter";
 import { Badge } from "@/components/ui/badge";
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
 import {
@@ -152,7 +153,7 @@ export default async function TeacherSessionsPage({
     ...(await Promise.all(
       requestBranches.map(async (ctx) => ({
         id: ctx.center.id,
-        name: ctx.center.name,
+        name: branchName(ctx.center, locale),
         member: true,
         classes: await ownClassOptions(ctx, locale, tCommon("none")),
         catalog: await branchRequestCatalog(ctx, tCommon("inactive")),
@@ -162,7 +163,7 @@ export default async function TeacherSessionsPage({
     ...(await Promise.all(
       others.map(async (branch) => ({
         id: branch.id,
-        name: branch.name,
+        name: branchName(branch, locale),
         member: false,
         classes: [],
         catalog: globalCatalog!,
@@ -182,7 +183,7 @@ export default async function TeacherSessionsPage({
       (a, b) =>
         direction * (a.row.date.getTime() - b.row.date.getTime()) ||
         direction * a.row.startTime.localeCompare(b.row.startTime) ||
-        a.branch.name.localeCompare(b.branch.name),
+        branchName(a.branch, locale).localeCompare(branchName(b.branch, locale), locale),
     );
   // Today and Upcoming are whole (a day, two weeks); Past is the merge of
   // each branch's newest page × size rows, so its total is the counted one.
@@ -234,7 +235,7 @@ export default async function TeacherSessionsPage({
 
       {withBranch ? (
         <BranchFilter
-          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name }))}
+          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
           value={branchFilter ?? ""}
         />
       ) : null}
@@ -262,7 +263,7 @@ export default async function TeacherSessionsPage({
                         <SessionKindBadge kind={sessionKind(row)} />
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        {withBranch ? <span className="font-medium text-text-secondary">{branch.name}</span> : null}
+                        {withBranch ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
                         {tab === "today" ? null : <span>{formatDate(row.date, locale)}</span>}
                         <span className="tabular-nums">{formatTimeRange(row.startTime, row.endTime, locale)}</span>
                         <span>{row.room?.name ?? tCommon("none")}</span>

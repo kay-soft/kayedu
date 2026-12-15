@@ -156,8 +156,8 @@ export async function submitConfirmingConflicts(dialog: Locator, locale: AppLoca
 
 /**
  * Z12 (D-Z12): types a person's name in English and in Arabic — the shared
- * `NamePairFields` block, located by the inputs' names (both groups use the
- * labels "First name" / "Last name"). `parent` fills the parent's four fields.
+ * `NamePairFields` block, located by the inputs' names (AA1: the
+ * labels name their language, "First name (English)"). `parent` fills the parent's four fields.
  * The Arabic first name defaults to a fixed fictional one, the Arabic surname to
  * `arabicTag(last)` — unique per run, so `shownSurname(last)` finds the row on an
  * Arabic page too.

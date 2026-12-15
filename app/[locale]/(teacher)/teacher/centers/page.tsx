@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { LinkButton } from "@/components/shared/link-button";
 import { isPremium } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
@@ -54,7 +55,7 @@ export default async function TeacherCentersPage() {
 
   // The teacher's own requests at branches they don't teach at — their own
   // rows (`requestedBy`), one read per such branch.
-  const nameById = new Map(branches.map((branch) => [branch.id, branch.name]));
+  const nameById = new Map(branches.map((branch) => [branch.id, branchName(branch, locale)]));
   const elsewhere = branches.filter((branch) => !branch.member);
   const ownRequests = (
     await Promise.all(
@@ -117,7 +118,7 @@ export default async function TeacherCentersPage() {
               key={branch.id}
               branch={{
                 id: branch.id,
-                name: branch.name,
+                name: branchName(branch, locale),
                 themeColor: branch.themeColor,
                 logoUrl: centerLogoSrc(branch),
                 member: branch.member,

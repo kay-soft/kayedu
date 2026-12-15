@@ -8,6 +8,7 @@ import { Ltr } from "@/components/shared/ltr";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { scoped } from "@/lib/db/scoped";
@@ -60,7 +61,7 @@ export default async function StudentPaperPrintPage({
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8 print:max-w-none print:p-0">
         <header className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs text-text-secondary">{ctx.center.name}</p>
+            <p className="text-xs text-text-secondary">{branchName(ctx.center, locale)}</p>
             <h2 className="text-xl font-bold text-text-primary">
               {localDisplayName(student, student.user, locale)}
             </h2>

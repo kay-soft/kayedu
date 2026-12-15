@@ -457,7 +457,11 @@ export function ClassFields({
           label={t("overCapacity")}
           description={t("overCapacityHint")}
           checked={overCapacity}
-          onCheckedChange={setOverCapacity}
+          // AA1 (D-AA1): on starts from 0 (no limit); off clears it, stored null.
+          onCheckedChange={(next) => {
+            setOverCapacity(next);
+            setMaxInput(next ? "0" : "");
+          }}
         />
         {overCapacity ? (
           <FieldGrid cols={2}>

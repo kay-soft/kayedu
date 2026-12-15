@@ -4,10 +4,11 @@ import { z } from "zod";
  * Z12 (D-Z12) — the one validator for a typed person name, used by every form
  * on the client (`useKeptForm`) and by every Server Action on the server.
  *
- * - English (`firstName`/`lastName`): Latin letters, spaces, hyphens and
- *   apostrophes, at least one letter.
- * - Arabic (`firstNameAr`/`lastNameAr`): Arabic letters (with their marks) and
- *   spaces, at least one letter.
+ * - English (`firstName`/`lastName`): Latin letters, spaces, hyphens,
+ *   apostrophes and dots, at least one letter (AA1, D-AA1 adds the dot).
+ * - Arabic (`firstNameAr`/`lastNameAr`): Arabic letters (with their marks),
+ *   spaces and hyphens, at least one letter (AA1 adds the hyphen).
+ * - No digits in either, and never the other script.
  * - Both languages are required wherever a name is typed. Editing an old
  *   record with one language missing therefore requires the missing one.
  * - A parent's contact name is optional as a whole, but once any of its four
@@ -23,10 +24,10 @@ import { z } from "zod";
 
 export const PERSON_NAME_MAX_LENGTH = 60;
 
-/** Latin letters (with combining marks), spaces, hyphens, apostrophes. */
-const LATIN_NAME = /^[\p{Script=Latin}\p{M}\s'’-]+$/u;
-/** Arabic letters (with harakat and other marks) and spaces — no digits. */
-const ARABIC_NAME = /^[\p{Script=Arabic}\p{M}\s]+$/u;
+/** Latin letters (with combining marks), spaces, hyphens, apostrophes (straight or curly), dots. */
+const LATIN_NAME = /^[\p{Script=Latin}\p{M}\s'’.-]+$/u;
+/** Arabic letters (with harakat and other marks), spaces and hyphens — no digits. */
+const ARABIC_NAME = /^[\p{Script=Arabic}\p{M}\s-]+$/u;
 const LATIN_LETTER = /\p{Script=Latin}/u;
 const ARABIC_LETTER = /(?=\p{L})\p{Script=Arabic}/u;
 const ANY_DIGIT = /\p{N}/u;

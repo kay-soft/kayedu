@@ -6,6 +6,8 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/client";
 import {
   countUnread,
+  dismissNotification,
+  dismissReadNotifications,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -18,13 +20,14 @@ import { ROUTES } from "@/lib/routes";
 import { localeSchema } from "@/lib/validation/auth";
 import {
   NOTIFICATION_PANEL_SIZE,
+  dismissNotificationSchema,
   markAllNotificationsSchema,
   openNotificationSchema,
   type NotificationActionState,
 } from "@/lib/validation/notifications";
 
 /**
- * The inbox's three writes and one read (W1, D-W12). Each acts on the signed-in
+ * The inbox's writes and one read (W1, D-W12; AA1 adds the two deletes). Each acts on the signed-in
  * person's own notices only — `userId` comes from the session, never the form —
  * and re-checks access through `notificationReach`, so a hidden notice can be
  * neither listed nor opened.
@@ -82,4 +85,39 @@ export async function markAllNotificationsReadAction(
   await markAllNotificationsRead(prisma, user.id, await notificationReach(user.id, { unreadOnly: true }));
   revalidatePath("/", "layout");
   return { status: "markedAllRead" };
+}
+
+/**
+ * "Delete" on one notice (AA1, D-AA1): it is marked dismissed, so a notice
+ * computed on read does not come back. Not audited — a person's own inbox is
+ * not a sensitive record.
+ */
+export async function dismissNotificationAction(
+  _state: NotificationActionState,
+  formData: FormData,
+): Promise<NotificationActionState> {
+  const parsed = dismissNotificationSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "invalid" };
+  const user = await getCurrentUser();
+  if (!user) return { error: "signedOut" };
+
+  const dismissed = await dismissNotification(prisma, user.id, await notificationReach(user.id), parsed.data.id);
+  // Gone already (another tab) or not theirs: the list refreshes either way.
+  revalidatePath("/", "layout");
+  return dismissed ? { status: "dismissed" } : { error: "invalid" };
+}
+
+/** "Delete all read" (AA1) — every read notice the person can see; unread ones stay. */
+export async function dismissReadNotificationsAction(
+  _state: NotificationActionState,
+  formData: FormData,
+): Promise<NotificationActionState> {
+  const parsed = markAllNotificationsSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "invalid" };
+  const user = await getCurrentUser();
+  if (!user) return { error: "signedOut" };
+
+  await dismissReadNotifications(prisma, user.id, await notificationReach(user.id));
+  revalidatePath("/", "layout");
+  return { status: "dismissedRead" };
 }

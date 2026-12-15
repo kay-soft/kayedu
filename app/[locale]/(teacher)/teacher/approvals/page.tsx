@@ -17,6 +17,7 @@ import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
+import { branchName, type BilingualName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
@@ -93,7 +94,8 @@ export default async function TeacherApprovalsPage({
   const bookings = perBranch
     .flatMap((entry) => entry.bookings.map((booking) => ({ ...booking, branch: entry.branch })))
     .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime());
-  const branchDetail = (branch: { name: string }) => (withBranch ? [{ label: tScope("branch"), value: branch.name }] : []);
+  const branchDetail = (branch: BilingualName) =>
+    withBranch ? [{ label: tScope("branch"), value: branchName(branch, locale) }] : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -115,7 +117,7 @@ export default async function TeacherApprovalsPage({
 
       {withBranch ? (
         <BranchFilter
-          branches={granting.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
+          branches={granting.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) }))}
           value={branchFilter ?? ""}
         />
       ) : null}

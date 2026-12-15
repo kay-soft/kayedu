@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
+import { formatDate, formatFullDate } from "../lib/format";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
@@ -158,17 +159,64 @@ test("Classes and Sessions: one Filters button and the main action at the thumb 
 
   await page.goto(`/${appLocale}/sessions`);
   await expectHealthy(page, appLocale);
-  // The date stays in view at every width; the selects and "Show moved" go behind the button on a phone.
+  // The date stays in view at every width; the selects go behind the button on a phone.
   if (phone) {
     await expect(page.locator("#filters-status")).toBeHidden();
     await filtersButton.click();
     await expect(page.locator("#sheet-filters-status")).toBeVisible();
-    await expect(page.getByText(tr("Sessions.filters.showMoved")).last()).toBeVisible();
     await page.keyboard.press("Escape");
   } else {
     await expect(page.locator("#filters-status")).toBeVisible();
     await expect(page.locator("#filters-classGroupId")).toBeVisible();
   }
+});
+
+// AA1 (T15): a second range used to do nothing until Reset — the shared DateFilter,
+// on two of the pages that use it. Read-only.
+test("a date range applied over another one is applied", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  const trigger = page.getByRole("button", { name: new RegExp(`^${escapeRegExp(msg("Shared.dateFilter.groupLabel"))}`) });
+  const applyRange = async (from: number, to: number) => {
+    await trigger.click();
+    for (const offset of [from, to]) {
+      const cell = page.getByRole("gridcell", { name: formatFullDate(dayFromToday(offset), appLocale), exact: true });
+      for (let step = 0; step < 3 && !(await cell.isVisible()); step += 1) {
+        await page.getByRole("button", { name: msg("Shared.calendar.nextMonth") }).click();
+      }
+      await cell.click();
+    }
+    // The panel is portalled to the end of the page; the first "Apply" is the form's own hidden submit.
+    await page.getByRole("button", { name: msg("Shared.dateFilter.apply"), exact: true }).last().click();
+    await expect(page).toHaveURL(new RegExp(`range=range.*from=${isoDayFromToday(from)}.*to=${isoDayFromToday(to)}`));
+    // The trigger reads the server's own value: the list below was queried for this range.
+    await expect(trigger).toContainText(formatDate(dayFromToday(from), appLocale));
+    await expect(trigger).toContainText(formatDate(dayFromToday(to), appLocale));
+  };
+  for (const list of ["/sessions", "/expenses"]) {
+    await page.goto(`/${appLocale}${list}`);
+    await expectHealthy(page, appLocale);
+    await applyRange(1, 3);
+    await applyRange(8, 12);
+    await applyRange(14, 14 + 5);
+  }
+});
+
+// AA1 (T38): Back returns to the list as it was left; opened any other way, to the plain list.
+test("Back keeps the list's filters when the page was opened from it", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/students?status=all`);
+  await expectHealthy(page, appLocale);
+  await (await firstDetailLink(page, "/students")).click();
+  await page.waitForURL(/\/students\/[0-9a-f-]{36}/);
+  const back = page.locator("[data-back-link]");
+  await expect(back).toHaveText(msg("Students.backToList"));
+  await back.click();
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/students\\?status=all$`));
+
+  const href = await (await firstDetailLink(page, "/students")).getAttribute("href");
+  await page.goto(href!);
+  await page.locator("[data-back-link]").click();
+  await expect(page).toHaveURL(new RegExp(`/${appLocale}/students$`));
 });
 
 test("@write one-time session: create, reschedule, cancel (confirmed) — and a pristine one deletes", async ({ as, appLocale, msg }) => {
@@ -262,7 +310,14 @@ test("@write class: create with a weekly row and a brand-new teacher in one step
   await expect(overCapacity).not.toBeChecked();
   await expect(dialog.getByLabel(field(msg("Classes.fields.maxStudents")))).toHaveCount(0);
   await overCapacity.click();
-  await dialog.getByLabel(field(msg("Classes.fields.maxStudents"))).fill("0");
+  // AA1 (D-AA1): turning it on starts from 0 — no limit — with no typing; off and on again resets it.
+  const maximum = dialog.getByLabel(field(msg("Classes.fields.maxStudents")));
+  await expect(maximum).toHaveValue("0");
+  await maximum.fill("500");
+  await overCapacity.click();
+  await expect(maximum).toHaveCount(0);
+  await overCapacity.click();
+  await expect(maximum).toHaveValue("0");
 
   // Y5: a conflict line, when there is one, links to what clashes in a new tab.
   const conflictLinks = dialog.locator('a[target="_blank"][href*="/sessions/"], a[target="_blank"][href*="/classes/"]');

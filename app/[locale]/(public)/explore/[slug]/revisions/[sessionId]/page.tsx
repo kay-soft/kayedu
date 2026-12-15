@@ -30,7 +30,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const found = await load(slug, sessionId);
   if (!found) return {};
   const locale = await getLocale();
-  return { title: `${publicRevisionName(locale, found.revision)} · ${branchName(locale, found.branch)}` };
+  return { title: `${publicRevisionName(locale, found.revision)} · ${branchName(found.branch, locale)}` };
 }
 
 /**
@@ -49,7 +49,7 @@ export default async function ExploreRevisionPage({ params }: Params) {
   const locale = await getLocale();
   const t = await getTranslations("Revisions");
   const user = await getCurrentUser();
-  const name = branchName(locale, branch);
+  const name = branchName(branch, locale);
   const hidden = await hiddenPublicProfiles(prisma, [revision.teacherUserId]);
 
   return (

@@ -18,7 +18,7 @@ import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedba
 
 /**
  * The announcement page's two dialogs (Y22, D-Y22): **New announcement**
- * (audience, then the Arabic and the English text — one language or both)
+ * (audience, then the English and the Arabic text — one language or both)
  * and **Unpublish**. Each posts an `actions.ts` Server Action, which
  * re-checks everything in `lib/db/announcements.ts`.
  */
@@ -147,8 +147,8 @@ function NewAnnouncementDialog({ open, onOpenChange, organizations }: Dialog & {
         </div>
         <p className="text-sm text-text-secondary">{t("languagesHint")}</p>
         <div className="grid gap-6 md:grid-cols-2">
-          {language("Ar")}
           {language("En")}
+          {language("Ar")}
         </div>
       </div>
     </DialogShell>

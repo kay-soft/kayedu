@@ -117,7 +117,7 @@ export async function listReservationsForStudent(db: Db, studentUserId: string) 
     where: { studentId: studentUserId, center: { deletedAt: null } },
     orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
     include: {
-      center: { select: { id: true, name: true, logoPath: true, themeColor: true } },
+      center: { select: { id: true, name: true, nameEn: true, logoPath: true, themeColor: true } },
       classGroup: { select: CROSS_CENTRE_CLASS_LABEL_SELECT },
     },
   });
@@ -337,6 +337,7 @@ export type BookedUpcomingSession = {
   bookingStatus: "PENDING" | "CONFIRMED";
   centerId: string;
   centerName: string;
+  centerNameEn: string | null;
   session: Prisma.SessionGetPayload<{ include: ReturnType<typeof studentUpcomingSessionInclude> }>;
 };
 
@@ -374,7 +375,7 @@ async function bookedUpcoming(
       id: true,
       centerId: true,
       status: true,
-      center: { select: { name: true } },
+      center: { select: { name: true, nameEn: true } },
       session: {
         select: { id: true, ...BOOKABLE_NOW_SELECT },
       },
@@ -397,7 +398,7 @@ async function bookedUpcoming(
   return shown.flatMap((row) => {
     const session = sessions.get(row.session.id);
     return session
-      ? [{ bookingId: row.id, bookingStatus: row.status as "PENDING" | "CONFIRMED", centerId: row.centerId, centerName: row.center.name, session }]
+      ? [{ bookingId: row.id, bookingStatus: row.status as "PENDING" | "CONFIRMED", centerId: row.centerId, centerName: row.center.name, centerNameEn: row.center.nameEn, session }]
       : [];
   });
 }

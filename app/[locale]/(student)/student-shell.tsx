@@ -12,6 +12,7 @@ import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { navForExperience } from "@/components/shell/nav";
 import { getSessionClaims } from "@/lib/auth/session";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { unreadNotificationCount } from "@/lib/notifications/reach";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { centerGrades } from "@/lib/db/catalog";
@@ -63,7 +64,7 @@ async function pendingRatingViews(
     ).then((entries) => new Map(entries)),
   ]);
 
-  const centerNameById = new Map(centers.map((center) => [center.id, center.name]));
+  const centerNameById = new Map(centers.map((center) => [center.id, branchName(center, locale)]));
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const subjectForCenter = (subjectId: string, centerId: string) => {
     const subject = subjectById.get(subjectId);
@@ -152,7 +153,7 @@ export async function studentShell({ interruptions = true }: { interruptions?: b
         <ProfileCompletionForm
           centerId={incomplete.center.id}
           studentProfileId={profile.id}
-          centerName={incomplete.center.name}
+          centerName={branchName(incomplete.center, locale)}
           name={localPersonName(profile, session.user)}
           contact={{
             email: profile.email ?? "",

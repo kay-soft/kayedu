@@ -8,6 +8,7 @@ import type {
 // Relative imports on purpose — `npm run check:parent` and `check:security`
 // exercise this module directly, outside the Next.js runtime (same reasoning
 // as lib/db/student-portal.ts and lib/db/reservations.ts).
+import { type BilingualName } from "../branch-name.ts";
 import { FAMILY_CODE_ALPHABET, FAMILY_CODE_LENGTH, normalizeFamilyCode } from "../family-code.ts";
 import { normalizePhone } from "../phone.ts";
 import { checkRateLimits } from "../rate-limit.ts";
@@ -629,7 +630,7 @@ export type AccountFamily = {
   showParentView: boolean;
   showStudentView: boolean;
   /** As a parent: ACTIVE links to children (account name, linked date, branch names). */
-  children: { linkId: string; firstName: string; lastName: string; since: Date; branches: string[] }[];
+  children: { linkId: string; firstName: string; lastName: string; since: Date; branches: BilingualName[] }[];
   /** As a student: ACTIVE parents (account name) — the student cannot remove them. */
   parents: { linkId: string; firstName: string; lastName: string; since: Date }[];
   /** As a student: pending codes (their own invitations and any branch's). */
@@ -641,7 +642,8 @@ export type AccountFamily = {
     declaredParentName: string | null;
     /** Z12 (D-Z12): the declared parent's name pair — shown through `displayName` in the reader's language. */
     declaredParent: PersonNameFields | null;
-    branchName: string | null;
+    /** The branch that issued the code — shown through `branchName` (lib/branch-name.ts). */
+    branch: BilingualName | null;
   }[];
   slotsUsed: number;
 };
@@ -666,7 +668,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
             lastName: true,
             firstNameAr: true,
             lastNameAr: true,
-            studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true } } } },
+            studentProfiles: { where: { active: true, center: accessible }, select: { center: { select: { name: true, nameEn: true } } } },
           },
         },
       },
@@ -679,7 +681,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
     db.familyInvitation.findMany({
       where: { studentUserId: userId, status: PENDING },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      include: { issuingCenter: { select: { name: true } } },
+      include: { issuingCenter: { select: { name: true, nameEn: true } } },
     }),
     isStudentAccount(db, userId),
     db.membership.findFirst({ where: { userId, active: true }, select: { id: true } }),
@@ -700,7 +702,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       firstNameAr: link.studentUser.firstNameAr,
       lastNameAr: link.studentUser.lastNameAr,
       since: link.createdAt,
-      branches: [...new Set(link.studentUser.studentProfiles.map((profile) => profile.center.name))],
+      branches: [...new Map(link.studentUser.studentProfiles.map(({ center }) => [center.name, center])).values()],
     })),
     parents: parentRows.map((link) => ({
       linkId: link.id,
@@ -717,7 +719,7 @@ export async function familyForAccount(db: Db, userId: string): Promise<AccountF
       createdAt: row.createdAt,
       declaredParentName: [row.declaredParentFirstName, row.declaredParentLastName].filter(Boolean).join(" ") || null,
       declaredParent: declaredParentPair(row),
-      branchName: row.issuingCenter?.name ?? null,
+      branch: row.issuingCenter,
     })),
     slotsUsed: parentRows.length + invitations.length,
   };

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
-import { branchName } from "@/lib/branch-name";
+import { branchName, orgName } from "@/lib/branch-name";
 import { platformOwnerList } from "@/lib/db/admin-users";
 import { prisma } from "@/lib/db/client";
 import { Link } from "@/lib/i18n/navigation";
@@ -62,13 +62,13 @@ export default async function AdminOwnersPage() {
                       href={ROUTES.adminOrganization(organization.id)}
                       className="w-fit rounded-sm text-sm font-semibold text-brand focus-ring hover:underline"
                     >
-                      {branchName(locale, organization)}
+                      {orgName(organization, locale)}
                     </Link>
                     <ul className="flex flex-col gap-1">
                       {organization.branches.map((branch) => (
                         <li key={branch.id} className="flex flex-wrap items-center justify-between gap-2">
                           <Link href={ROUTES.adminCenter(branch.id)} className="min-h-11 content-center rounded-sm text-sm text-text-primary focus-ring hover:underline md:min-h-0">
-                            {branchName(locale, branch)}
+                            {branchName(branch, locale)}
                           </Link>
                           <Badge variant="neutral">{tLifecycle(branch.lifecycleState)}</Badge>
                         </li>

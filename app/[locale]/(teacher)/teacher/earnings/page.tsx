@@ -5,6 +5,7 @@ import { EarningsView } from "@/components/teacher/earnings/earnings-view";
 import { PageHeader } from "@/components/shared/page-header";
 import { ctxCan, requireTeacherUser } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { EMPTY_TEACHER_WORKBOOK_LINE, teacherWorkbookLine, type TeacherWorkbookLine } from "@/lib/db/analytics";
 import {
@@ -61,7 +62,7 @@ export default async function TeacherEarningsPage({
     .map((ctx) => ({
       kind: "BRANCH",
       centerId: ctx.center.id,
-      name: ctx.center.name,
+      name: branchName(ctx.center, locale),
       timeZone: centreTimeZone(ctx.settings),
       floor: teacherPortalHistoryFloor({ user, settings: ctx.settings }, now),
       withSettlements: true,

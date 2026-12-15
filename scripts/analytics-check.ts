@@ -51,6 +51,8 @@ import {
 import { readSource } from "./lib/source.ts";
 import { join } from "node:path";
 import { can } from "../lib/auth/permissions.ts";
+import { expenseCategoryLabel } from "../lib/expense-category.ts";
+import { expenseCategorySchema } from "../lib/validation/analytics.ts";
 
 const prisma = await gatePrisma();
 
@@ -395,6 +397,21 @@ async function main() {
     centerBTotals.paymentCount === 0 && centerBTotals.collected === 0,
     JSON.stringify(centerBTotals),
   );
+  // ── AA1 (D-AA1): a category's two names, and the one that shows ───────────
+  check(
+    "A category shows its Arabic name in ar and its English one in en, each falling back, then to the old single name",
+    expenseCategoryLabel({ name: "Rent", nameEn: "Rent", nameAr: "الإيجار" }, "ar") === "الإيجار" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: "Rent", nameAr: "الإيجار" }, "en") === "Rent" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: null, nameAr: "الإيجار" }, "en") === "الإيجار" &&
+      expenseCategoryLabel({ name: "Rent", nameEn: null, nameAr: null }, "ar") === "Rent",
+  );
+  check(
+    "A category needs both names, in either script (no person-name rule)",
+    expenseCategorySchema.safeParse({ locale: "en", nameEn: "إيجار 2", nameAr: "Rent 2" }).success &&
+      !expenseCategorySchema.safeParse({ locale: "en", nameEn: "Rent", nameAr: " " }).success &&
+      !expenseCategorySchema.safeParse({ locale: "en", nameEn: "", nameAr: "إيجار" }).success,
+  );
+
   const centerBExpenses = await expenseTotals(prisma, centerB.id, { from: null, to: null });
   check(
     "Center B's expenseTotals sees none of Center A's expenses",

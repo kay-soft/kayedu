@@ -9,7 +9,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 
 | Prompt | Items | What changed (one line) | Migration | Assertions changed | Status |
 |---|---|---|---|---|---|
-| AA1 | T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41 | — | — | — | pending |
+| AA1 | T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41 | English-first name fields, notice delete and toast timing, date filter re-apply, one branch and center name resolver, one Back control, small branch fixes | `20261215090000_aa1_notice_dismiss_expense_names` (staging + dev) | Z13's branch-link notice (listed OLD -> NEW); four stale wording or layout ones | done |
 | AA2 | T30 T31 T34 T39 T44 T52 T54 T56 T57 | — | — | — | pending |
 | AA3 | T19 T33(spelling) T45 | — | — | — | pending |
 | AA4 | T11 T20 T35 T55 | — | — | — | pending |
@@ -30,32 +30,32 @@ The user's wording, copied word for word (nothing fixed).
 | # | Item | Prompt | Status |
 |---|---|---|---|
 | T1 | in reception desk when entering a code show the grade as well and the phone number and is registered to kayedu or not that means if he used his account and registered and there is a connected user to this student not just student on my dashboard and pre made by center only, also add this info to students details tab when inside student. | AA9 | pending |
-| T2 | in all pages that require entering name make the first one (english) and second one (arabic) because it only shows right now first name without arabic next to it and second one is name (english) i don't want that i want english first then arabic and having arabic next to it, and make sure that he entered the english in english one make validations and so on for arabic and also after the first name center name we have the second name not showing branch name i didn't understand it till i tried it make sure to show that its branch name not name only and make sure to update all names english first then arabic and show (english) and (arabic) next to them | AA1 | pending |
+| T2 | in all pages that require entering name make the first one (english) and second one (arabic) because it only shows right now first name without arabic next to it and second one is name (english) i don't want that i want english first then arabic and having arabic next to it, and make sure that he entered the english in english one make validations and so on for arabic and also after the first name center name we have the second name not showing branch name i didn't understand it till i tried it make sure to show that its branch name not name only and make sure to update all names english first then arabic and show (english) and (arabic) next to them | AA1 | done |
 | T3 | add import from excel to import a template to add teachers, and another one for students with all the needed data for their profiles only without classes and so on | AA9 | pending |
 | T4 | add button inside teacher details classes card to add class which opens a pop up to add class to this teacher while he is chosen and can not be changed in it | AA5 | pending |
 | T5 | View own analytics for permissions of center should be for teacher only right and other roles disbaled since what own analytics will they see? if so not needed remove it from them same as submit class/session requests also manage own class reservation | AA9 | pending |
-| T6 | in registeration remove the desciprtion under student and parent and teacher keep them alligned and same size | AA1 | pending |
+| T6 | in registeration remove the desciprtion under student and parent and teacher keep them alligned and same size | AA1 | done |
 | T7 | remove that student have profile photo and remove it from student tab | AA9 | pending |
 | T8 | when i entered a student, and added phone number of a parent if the parent has account associated with this phone number link him instantly to his child without having to link with code, and if he doesn't have account and he makes it afterwards then also make the account automatically have parent role associated with his child and if the student doesn't have account make sure if he makes account will the parent link or not yet the student must have account? and when the student makes account make sure to link the parent if he didn't get linked when the student didn't have account yet. | AA9 | pending |
-| T9 | don't show to the center notifications that student signed up and linked only show to student and parent | AA1 | pending |
-| T10 | add option to delete notification, also the notification pop ups that show with dismiss button make them disappear after a bit if im not standing at them with the cursor | AA1 | pending |
+| T9 | don't show to the center notifications that student signed up and linked only show to student and parent | AA1 | done |
+| T10 | add option to delete notification, also the notification pop ups that show with dismiss button make them disappear after a bit if im not standing at them with the cursor | AA1 | done |
 | T11 | make grades in global catalog add to all education systems not grade for a single educational system like i want to have from grade 1 to 12 in all 3 of the educational systems and also when adding new center make it have the 12 grades by default, and make me choose class educational type that would differ classes from each other not using the grade educational type, also make the student choose his educational system while registring and the ability to change it and while entering the student as new student in center or so on choose his educational system and sessions as well and make the subjects by default available in all edu systems and centers can manage them by setting them to grades or edu systems or so on. | AA4 | pending |
-| T12 | while making new class when choosing term make the start date today not behind so it doesn't add sessions in the past for no reason and begin sessions from the date it should start for example Friday is next Friday next session it doesn't do that already but i want the default start to be today anyways while making new session after choosing semester | AA1 | pending |
+| T12 | while making new class when choosing term make the start date today not behind so it doesn't add sessions in the past for no reason and begin sessions from the date it should start for example Friday is next Friday next session it doesn't do that already but i want the default start to be today anyways while making new session after choosing semester | AA1 | done |
 | T13 | add option in classes tab to bulk add classes to second term for example if i choose 15 classes at semester 1 and then the semester is almost about to end or so on i can go to this setting or button to choose classes which are going to be in second semester as well so i don't have to add new classes for each one and also transfer the students to the next class not empty, and keep the old classes active till the term ends and when second term begins add option for them in terms tab to inactive all classes or sessions in first term so it stops them whenever needed | AA5 | pending |
-| T14 | when selecting allow more student than the room holds automatically make maximum students 0 when means unlimited while making new class | AA1 | pending |
-| T15 | in sessions and any other filters choosing dates when i choose date for example 1/12 to 10/12 and then apply it works fine but then when i make the same filter which is from 1/12 to 10/12 change to 12/12 to 30/12 for example it doesn't change i have to reset the filter then make another filter its in sessions tab make sure its not in other tabs as well and fix it globally if it has same issue | AA1 | pending |
-| T16 | remove show moved sessions button in sessions tab and make it default on | AA1 | pending |
+| T14 | when selecting allow more student than the room holds automatically make maximum students 0 when means unlimited while making new class | AA1 | done |
+| T15 | in sessions and any other filters choosing dates when i choose date for example 1/12 to 10/12 and then apply it works fine but then when i make the same filter which is from 1/12 to 10/12 change to 12/12 to 30/12 for example it doesn't change i have to reset the filter then make another filter its in sessions tab make sure its not in other tabs as well and fix it globally if it has same issue | AA1 | done |
+| T16 | remove show moved sessions button in sessions tab and make it default on | AA1 | done |
 | T17 | when rescheduling a session make it so that if i edit the session to be earlier or after 2 hours so + or - 2 hours it shows warning showing do you want to void all the students that paid if clicked then void all the payments and make the new session without having payments, and make another button in the pop up that will show up after clicking save new time which is to transfer students with their payments to that new time the ones who registered for the session, show this as pop up message with red warning as its important, but other than that if rescheduling to new day for example or more than 2 hours then we have to void them first or refund if there was payment made by students also make sure this change in the 2 hours mark doesn't close the session and point it as rescheduled just edit its hours in the same session in case it was in the 2 hours period not a day reschedule or more than 2 hours, and the 2 hours should check the start time of both only so for example if it was from 6 to 8 then it became 8 to 10 or 4 to 6 then fine more than that no. | AA6 | pending |
 | T18 | receipt is soo long in sessions, only make the normal page of receipt including the total collected and branch share and summary of discounts and students who attended in small text and include to the student that he bought the workbook without so much pages and details of info of discounts and students and audit of what happened only should the ones i switched from present to absent or if i made refund or void only all in preferably 1 page or 2 maximum | AA7 | pending |
 | T19 | add dark mode for the whole system next to ar/en toggle white and dark | AA3 | pending |
 | T20 | when making new class make it check for the academic catalog price to add the default price of it in the share when making new class, also the one in general settings Default branch cut remove it completely and make me able to edit the academic catalog price either percentage or fixed price for both which defaults in making new session or class when choosing the academic system depending on the chosen price fixed or percentage from settings, and make sure when teacher request class or session to show the price the center has default for his academic system chosen so he sets correct price and know how much the center will take from the price he sets for this class or session. | AA4 | pending |
 | T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | pending |
 | T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | pending |
-| T23 | add arabic name for categories in expenses not english only | AA1 | pending |
+| T23 | add arabic name for categories in expenses not english only | AA1 | done |
 | T24 | make in workbooks who can buy anyone or the class's student remove this class students only, like i want anyone to buy or the second option anyone enrolled or attended to this teacher before or in the current session | AA8 | pending |
 | T25 | make codes like workbooks its physical qr code for example i have in my own hands to sell not a code entered or a file given to someone it should work like workbooks not by adding code or uploading files and i have quantity given to me physical bought or still to be settled its just different than workbooks as its like code cards i sell to students not a workbook and isn't linked to sessions or so on like workbooks | AA8 | pending |
 | T26 | make workbook able to assign to certian session only not just class overall like can be sold in a certian session/multiple sessions not overall in class in like after 4 weeks i still see it is wrong make me able to assign it to session specific and also have the ability to leave it as class only without assigning it is fine. | AA8 | pending |
-| T27 | in audit trail make me filter by users of the center as like recepioniests and so on not teachers remove teachers from the filter by who in center | AA1 | pending |
+| T27 | in audit trail make me filter by users of the center as like recepioniests and so on not teachers remove teachers from the filter by who in center | AA1 | done |
 | T28 | when adding new codes to sell, add the quantity as well so i can add quantity overall while adding it without having to go inside of it | AA8 | pending |
 | T29 | add digital signature in users tab to each user when finishing settlement from his device his digital signature adds to the paid by (signature) by default or empty if he doesn't have one, and leave teacher empty to do by hand if needed, i want the receipt of session to be simple like that not so many pages and details make it way smaller like this | AA7 | pending |
 | T30 | okay now im teacher portal and here is the edits i want beginning from now, first i want in sessions to have filter by upcoming this month not upcoming only because we said we will have the upcoming till month ahead only not the end of the month be careful | AA2 | pending |
@@ -66,10 +66,10 @@ The user's wording, copied word for word (nothing fixed).
 | T35 | make teachers while registring or in his profile setting to choose default subject that he gives, when making new class or session its choosen by default but can be changed | AA4 | pending |
 | T36 | make inside session details in note make the note for students not branch so that students can see that i've written in the note and only for next sessions like i can write in the note there is exam in the next session and the note doesn't change and gets closed when the session starts and will be read only after session starts, and the students will have like a mark on their sessions tab that marks that this session has a note you can click on the session to see the note written but not a notification or so on just a mark or a dot on the session repersenting there is a note but homeworks and exams give notifications for students that there is exam upcoming or homework if it isn't made | AA12 | pending |
 | T37 | give the admin access to see the private premium teacher workspaces without them knowing by accessing it in teachers tab so i can see his work space with its details and don't add it in audit trails and anything the admin does shouldn't show in any audit trail for center owners or teachers or so on just us admin see it | AA10 | pending |
-| T38 | in students details tab in teacher portal add back button same as sessions and so on any tab make sure in the details of them there is back button in workspace as well and classes and so on all roles pages as well | AA1 | pending |
+| T38 | in students details tab in teacher portal add back button same as sessions and so on any tab make sure in the details of them there is back button in workspace as well and classes and so on all roles pages as well | AA1 | done |
 | T39 | add in teacher portal studnets tab filter by grade and filter by class as well as which students are in this class that i give either private or normal in center | AA2 | pending |
-| T40 | in the setup of center remove the last one which is hold a session for it to show in explore remove that from the setup make it when i make it active to show always without having to complete the setup stuff only from center settings control it shows or not | AA1 | pending |
-| T41 | make sure when i switch langauge to arabic to show everything in arabic that have arabic name like center names or student names or teachers and so on in any portal because right now in branches page of admin if im in english i see arabic names and english names and when i switch to arabic  nothing changes | AA1 | pending |
+| T40 | in the setup of center remove the last one which is hold a session for it to show in explore remove that from the setup make it when i make it active to show always without having to complete the setup stuff only from center settings control it shows or not | AA1 | done |
+| T41 | make sure when i switch langauge to arabic to show everything in arabic that have arabic name like center names or student names or teachers and so on in any portal because right now in branches page of admin if im in english i see arabic names and english names and when i switch to arabic  nothing changes | AA1 | done |
 | T42 | add request class like the request session available in sessions tab make one for request class in classes tab of teacher portal with pop up and choosing center and so on | AA5 | pending |
 | T43 | in exmas and homework add new button for new homework i don't have to add it from sessions tab i can select session from here the exams and home work tab to add homework by selecting which class session i want the homework for it to be, and next to each class or session while adding exam or homework show more info about it like this class from which center or private workspace and so on open all of them available | AA12 | pending |
 | T44 | in making new exam the area on the right showing ready to publish is not showing fully i have to zoom out to see it fully fix it because the pop up publish and save is draft is on top of it i have to scroll all the way down to see it fully or at least make it more good while scrolling like to show good | AA2 | pending |
@@ -90,6 +90,23 @@ The user's wording, copied word for word (nothing fixed).
 ## Decisions register
 
 One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is in the prompt's own section and in `docs/00-master-product-spec.md` §5.1 "AA-batch".
+
+- D-AA1-1 — "Delete" a notice = dismiss it (`dismissedAt`), for every kind; the row stays so a computed notice never returns. (Given)
+- D-AA1-2 — English first everywhere two languages are typed, in both UI languages. (Given)
+- D-AA1-3 — An expense category's two names have no script rule. (Given)
+- D-AA1-4 — Exact letters a person's name takes; the curly apostrophe counts as an apostrophe.
+- D-AA1-5 — `ACCOUNT_LINKED_BRANCH` keeps its enum value; no writer, hidden on read.
+- D-AA1-6 — Delete one acts at once; Delete all read asks first. Inbox only.
+- D-AA1-7 — Toasts 6 s / error 10 s; after a pause the timer runs on with the time left.
+- D-AA1-8 — A term's class start is worked out on the server per branch; a term already over keeps its own start.
+- D-AA1-9 — Over-capacity on = maximum 0; off clears; on again = 0.
+- D-AA1-10 — Date filters submit once per Apply (shared component).
+- D-AA1-11 — Moved sessions always listed; the headline count takes each moved session once.
+- D-AA1-12 — Audit "Who" = live staff memberships at this branch only.
+- D-AA1-13 — Back steps back in history only when the list is the entry right behind.
+- D-AA1-14 — Explore already ignored the checklist: nothing to remove but the item.
+- D-AA1-15 — `branchName` / `orgName` everywhere; either of a branch's names confirms its deletion.
+- D-AA1-16 — A branch's or a center's English name stays optional.
 
 ## Needs your approval
 
@@ -118,3 +135,57 @@ Questions and doubts a prompt could not settle.
 ```
 
 ---
+
+## AA1 — Small branch-side fixes
+- Status: done
+- Testing items: T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41
+- Items: all 13 done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **Names (T2).** Every form that types a person's name asks First name (English), Last name (English), First name (Arabic), Last name (Arabic), in that order in both languages. On a wide form each Arabic field sits beside its English twin. Arabic letters or digits in an English field show "Use English letters", and the other way round. The admin's branch and center forms now say "Branch name (English)", "Center name (Arabic)" and so on.
+  - **Sign-up (T6).** Student, Parent and Teacher are three equal cards with no description, in one row from tablet width and stacked on a phone.
+  - **Notices (T9, T10).** A branch is no longer told when someone signs up and is linked; old notices of that kind disappear from its inbox. Each notice in the inbox has a menu with Delete, and the page has Delete all read. Pop-ups close by themselves after 6 seconds (errors 10) and wait while the pointer or keyboard focus is on them.
+  - **Classes (T12, T14).** Choosing a term that has begun fills today as the start date. "Allow more students than the room holds" fills Maximum students with 0, with "0 = no limit" under it.
+  - **Sessions and filters (T15, T16).** Applying a second date range now works, on every page with the date filter. Moved sessions are always listed, greyed, with "Moved to …"; the switch is gone.
+  - **Expenses (T23).** A category has an English and an Arabic name, and shows the one in the page's language.
+  - **Audit trail (T27).** "Who" lists the branch's staff, not its teachers.
+  - **Back (T38).** Every detail page in every portal has the same Back at the top; opened from a list, it returns to that list with its filters. Added where it was missing or looked different: the teacher's student and session pages, and a workspace's class and session pages.
+  - **Setup and names by language (T40, T41).** "First session held" is off the setup checklist. Branch and center names follow the page's language on every page, header, switcher, picker, receipt, printed page, ID card and notice.
+- Cause of T15: the filter submitted only when its mode or chosen dates changed. On a second range the mode was already "range" and the dates had changed earlier, while being picked, so Apply changed nothing and sent nothing.
+- Decisions taken (D-AA1): 1–16, in the register above; full text in `docs/00` §5.1 "AA-batch". 1–3 were given by the prompt.
+- Migration: `20261215090000_aa1_notice_dismiss_expense_names` — applied to staging and dev. Additive: `Notification.dismissedAt`, `ExpenseCategory.nameEn`, `ExpenseCategory.nameAr`. No index: every notice read already leads with the user.
+  - Backfill, categories with both names filled: staging 0 of 15 before, 15 of 15 after; dev 0 of 16 before, 16 of 16 after. None had an Arabic name, so both columns hold the old English text until someone edits it.
+  - `ACCOUNT_LINKED_BRANCH` rows now hidden: 8 on staging, 2 on dev. None deleted.
+- Seed: the five expense categories get Arabic names (`prisma/seed.ts`). A reseed is optional, on staging or dev: without one the categories keep their English name in both languages. The seed's branches and centers have the same name in both languages, so T41 needs a branch whose two names differ (manual check 12).
+- Checks run: `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid. The name rules, term start, name resolvers and Back rules were also run directly in a scratch script -> as expected. Not run: every `check:*` gate and the e2e suite (AA-FINAL), and `npm run build`.
+- Tests written (not run):
+  - `check:notifications`: delete hides, cannot be repeated or done by someone else, and blocks a re-insert; Delete all read leaves unread ones; an old branch-link row is not visible; toast timings.
+  - `check:people`: the dot and the hyphen, digits and mixed scripts refused in both fields.
+  - `check:class-periods`: the four term-start cases. `check:filters`: an old `?moved=on` link. `check:analytics`: category names.
+  - `check:admin`: the four-item checklist; the audit picker against the live staff; a teacher's row still in the trail. `check:public`: Explore never reads the checklist.
+  - `check:design`: no raw `center.name` / `organization.name` in a `.tsx`; the Back rules; every detail page has Back.
+  - e2e: `register.spec.ts` (role cards, name order and letters), `notifications.spec.ts` (@write, delete), `manager.spec.ts` (three ranges in a row on Sessions and Expenses; Back keeps filters; maximum starts at 0).
+- Assertions changed:
+  - `scripts/security-check.ts` SEC-01 and `scripts/notifications-check.ts` Z13 block: "a link tells the branch's OWNERs and MANAGERs" -> "a link writes no branch notice; an existing row is not visible". Listed in the prompt.
+  - `scripts/admin-check.ts`: the checklist fixture and wording lose "first session" (T40). Not a protected assertion.
+  - `scripts/design-check.ts`: the mirrored back arrow is looked for in `back-link.tsx`, where it moved (T38). Not protected.
+  - `scripts/people-check.ts` and `scripts/session-lifecycle-check.ts`: wording only. `e2e/manager.spec.ts`: the line expecting "Show moved" is removed (T16).
+  - Fixtures only: `account-check.ts` and `student-portal-check.ts` gain a null English name.
+- Docs changed: 00 (§5.1 "AA-batch", notes on D-Z12, D-Z13 and branch health), 01, 02, 03, 04, CLAUDE.md (rules 4 and 5), this log.
+- Manual checks (each in EN and AR, at 375px and 1280px):
+  1. Add student, Add teacher, Sign-up, Account, a parent's name, a workspace student, Admin → a user: the four name fields in order, labels with their language, side by side on a desk and stacked on a phone. Type Arabic in First name (English) and digits in First name (Arabic): the message shows on that field.
+  2. Edit an old student whose English name is in Arabic letters: saving shows the error on the English fields.
+  3. Admin → Branches → create: Center name (English), Center name (Arabic), Branch name (English), Branch name (Arabic).
+  4. Sign-up: three equal cards, no descriptions.
+  5. Inbox: Delete on one notice, then Delete all read; reload, and they stay gone. On a student with an exam coming up, delete the "opens soon" notice and reopen the bell.
+  6. Save anything: the pop-up closes after about 6 seconds, and waits while the pointer is on it.
+  7. Classes → Add, pick a term that has begun: start is today, end is the term's end. Same in the teacher's class request and in Approvals. Turn on "Allow more students": Maximum students is 0; off and on again, 0.
+  8. Sessions: range 1–10, Apply; range 12–30, Apply: the list changes. Same on Payments/Settlements, Expenses, Analytics, Discounts, teacher Earnings.
+  9. Sessions: a rescheduled session shows greyed beside its replacement, and the count takes it once.
+  10. Expenses → Categories: add one with two names, then switch language.
+  11. Audit trail → Who: no teachers. Students with a filter on → open one → Back: the filter is still on. Same from the teacher portal's Students and Sessions and inside a workspace.
+  12. Admin → a branch: give it different English and Arabic names. Check the Branches list, its page, the switcher, the dashboard, a receipt and a notice in each language. Delete (then cancel): the dialog shows the name in the page's language.
+  13. Admin → Branches: Setup is out of 4. An ACTIVE branch with "List this branch on Explore" on and an unfinished setup shows on Explore.
+- For review:
+  - The badge on a moved session still reads "Rescheduled" (with "Moved to …" under the name); the item calls it "Moved". Say if the badge itself should be renamed.
+  - After a pause a toast keeps its remaining time rather than starting again (D-AA1-7).
+  - "Who" leaves out an Owner or a manager who reaches this branch from a sibling branch with no membership here, as it did before.

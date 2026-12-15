@@ -263,16 +263,13 @@
       "intent": {
         "legend": "I'm joining as",
         "STUDENT": {
-          "label": "Student",
-          "hint": "Find classes and follow your schedule."
+          "label": "Student"
         },
         "PARENT": {
-          "label": "Parent",
-          "hint": "Follow your child's schedule and attendance."
+          "label": "Parent"
         },
         "TEACHER": {
-          "label": "Teacher",
-          "hint": "Teach at one or more branches."
+          "label": "Teacher"
         }
       },
       "joining": "You're joining {branch} as {role}",
@@ -944,8 +941,8 @@
       "overCapacity": "Allow more students than the room holds",
       "overCapacityHint": "For a class that brings extra chairs or regularly runs fuller than the room. Seats past the room's capacity are flagged in amber, never refused below the maximum.",
       "maxStudents": "Maximum students",
-      "maxStudentsHint": "At least {count} (what the rooms hold), or 0 for no limit.",
-      "maxStudentsHintNoRoom": "0 for no limit.",
+      "maxStudentsHint": "0 = no limit. Otherwise at least {count} (what the rooms hold).",
+      "maxStudentsHintNoRoom": "0 = no limit.",
       "maxStudentsNone": "No limit",
       "seatLimitOver": "{count} students · the rooms hold {room}",
       "seatLimitOverUnlimited": "No limit · the rooms hold {room}",
@@ -992,7 +989,7 @@
       "modeCustom": "Custom dates",
       "term": "Term",
       "termPlaceholder": "Choose a term",
-      "termHint": "Copies the term's dates below. Changing a date afterwards switches to custom dates.",
+      "termHint": "Copies the term's dates below; a term that has already begun starts from today. Changing a date afterwards switches to custom dates.",
       "noTerms": "No terms set up yet. <link>Add terms in Settings → Terms</link> to pick a period in one click.",
       "startDate": "Start date",
       "endDate": "End date",
@@ -1267,8 +1264,7 @@
       "teacher": "Teacher",
       "subject": "Subject",
       "class": "Class",
-      "all": "All",
-      "showMoved": "Show moved sessions"
+      "all": "All"
     },
     "status": {
       "SCHEDULED": "Scheduled",
@@ -1992,7 +1988,8 @@
       "close": "Close",
       "rename": "Rename",
       "fields": {
-        "name": "Name"
+        "nameEn": "Name (English)",
+        "nameAr": "Name (Arabic)"
       }
     },
     "errors": {
@@ -2535,8 +2532,8 @@
       "deselect": "Remove",
       "fields": {
         "basePrice": "Base price",
-        "displayNameAr": "Your name in Arabic",
-        "displayNameEn": "Your name in English",
+        "displayNameAr": "Your name (Arabic)",
+        "displayNameEn": "Your name (English)",
         "displayNameHint": "Shown only in this language. Leave blank to use the catalog name.",
         "name": "Name",
         "details": "Details"
@@ -3810,8 +3807,8 @@
       "title": "Create a branch",
       "description": "Provisions the Branch and its default settings in one step, and invites its founding Owner — the same invite link mechanism as any other staff invite.",
       "fields": {
-        "name": "Name",
-        "nameEn": "Name (English)",
+        "name": "Branch name (Arabic)",
+        "nameEn": "Branch name (English)",
         "slug": "Slug",
         "slugHint": "Lowercase letters, digits and hyphens only. Used as this branch's identifier.",
         "themeColor": "Theme color",
@@ -3819,13 +3816,14 @@
         "ownerEmailHint": "They accept the invite link below to become this branch's first Owner.",
         "logo": "Logo",
         "logoHint": "PNG, JPEG or WebP, up to 512 KB. Stored privately for this branch.",
-        "organizationName": "Center name",
+        "organizationName": "Center name (Arabic)",
         "organizationNameHint": "Leave blank to use the branch name.",
         "organizationNameEn": "Center name (English)",
         "maxBranches": "Branch limit",
         "maxBranchesHint": "How many branches this center may have. Only a platform admin changes it.",
         "organization": "Center",
-        "organizationHint": "Refused while the center is at its branch limit — raise the limit on its page first."
+        "organizationHint": "Refused while the center is at its branch limit — raise the limit on its page first.",
+        "nameEnHint": "Optional. Shown in the English interface when set."
       },
       "submit": "Create branch",
       "created": "Branch created. Share the owner invite link below.",
@@ -3964,7 +3962,6 @@
         "classes": "Classes",
         "teachers": "Teachers",
         "paymentMethods": "Payment methods",
-        "firstSession": "First session held",
         "done": "done",
         "open": "not yet"
       }
@@ -4040,8 +4037,8 @@
       }
     },
     "fields": {
-      "nameEn": "English name",
-      "nameAr": "Arabic name",
+      "nameEn": "Name (English)",
+      "nameAr": "Name (Arabic)",
       "educationSystem": "Education system",
       "educationSystemHint": "Leave empty for a grade that belongs to no system.",
       "defaultShare": "Default centre cut (EGP)",
@@ -5046,8 +5043,8 @@
     "edit": {
       "title": "Branch details",
       "description": "The name and theme colour the center's people see.",
-      "name": "Name (Arabic)",
-      "nameEn": "Name (English)",
+      "name": "Branch name (Arabic)",
+      "nameEn": "Branch name (English)",
       "nameEnHint": "Optional. Shown in the English interface when set.",
       "themeColor": "Theme colour",
       "useColor": "Use {color}",
@@ -5305,6 +5302,16 @@
       "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}",
       "ACCOUNT_LINKED": "Your account is linked to {branch}'s record.",
       "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}."
+    },
+    "rowActions": "Notification options",
+    "delete": "Delete",
+    "deleted": "Notification deleted.",
+    "deleteFailed": "Couldn't delete the notification. Reload the page and try again.",
+    "deleteRead": "Delete all read",
+    "deletedRead": "Read notifications deleted.",
+    "deleteReadConfirm": {
+      "title": "Delete all read notifications?",
+      "body": "They leave your list for good. Unread notifications stay."
     }
   },
   "StudentAssessments": {
@@ -6151,7 +6158,8 @@
       "reactivated": "Class reactivated.",
       "delete": "Delete class",
       "deleteTitle": "Delete this class?",
-      "deleteDescription": "Only a class that never ran can be deleted. This cannot be undone."
+      "deleteDescription": "Only a class that never ran can be deleted. This cannot be undone.",
+      "back": "All classes"
     },
     "sessions": {
       "title": "Sessions",
@@ -7638,30 +7646,29 @@
     }
   },
   "PersonName": {
-    "firstName": "First name",
-    "lastName": "Last name",
     "en": {
-      "legend": "Name in English",
-      "parentLegend": "Parent's name in English",
       "firstPlaceholder": "e.g. Ahmed",
-      "lastPlaceholder": "e.g. Hassan"
+      "lastPlaceholder": "e.g. Hassan",
+      "firstName": "First name (English)",
+      "lastName": "Last name (English)"
     },
     "ar": {
-      "legend": "Name in Arabic",
-      "parentLegend": "Parent's name in Arabic",
       "firstPlaceholder": "مثال: أحمد",
-      "lastPlaceholder": "مثال: حسن"
+      "lastPlaceholder": "مثال: حسن",
+      "firstName": "First name (Arabic)",
+      "lastName": "Last name (Arabic)"
     },
     "parentHint": "Optional. Once any part is typed, the English and the Arabic name are both needed.",
     "errors": {
       "required": "Required.",
       "nameRequired": "Required.",
       "tooLong": "Too long — 60 characters at most.",
-      "nameLatinOnly": "Use English letters only (spaces, hyphens and apostrophes are fine).",
-      "nameArabicOnly": "Use Arabic letters only (spaces are fine).",
+      "nameLatinOnly": "Use English letters",
+      "nameArabicOnly": "Use Arabic letters",
       "parentNameBoth": "Type the parent's name in English and in Arabic, or leave all four empty.",
       "invalid": "Check this field."
-    }
+    },
+    "parentLegend": "Parent's name"
   },
   "AccountLink": {
     "label": "Linked account",

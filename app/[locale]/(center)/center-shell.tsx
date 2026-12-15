@@ -12,6 +12,7 @@ import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { navForExperience, withPendingCount } from "@/components/shell/nav";
 import { PauseBanner } from "@/components/shell/pause-banner";
 import { SupportBanner } from "@/components/shell/support-banner";
+import { branchName, orgGroupName } from "@/lib/branch-name";
 import { centreTimeZone } from "@/lib/scheduling";
 import { rollupExperienceKey, staffExperienceKey } from "@/lib/auth/experiences";
 import { currentBranchPause } from "@/lib/db/branch-pauses";
@@ -34,6 +35,7 @@ import { unreadNotificationCount } from "@/lib/notifications/reach";
  */
 export async function centerShell(): Promise<ShellFrame> {
   const ctx = await requireExperience("center");
+  const locale = await getLocale();
   // Both reads are `cache()`d and share one underlying query
   // (`lib/auth/tenant.ts`); `getOwnerOrgGroups` returns [] with no extra query
   // for anyone who is not an Owner of a multi-branch organization. They feed
@@ -79,21 +81,21 @@ export async function centerShell(): Promise<ShellFrame> {
       experience: "center",
       nav,
       brand: rollupGroup
-        ? brandFromRollup(ctx, rollupGroup.organizationName)
-        : brandFromContext(ctx),
+        ? brandFromRollup(ctx, orgGroupName(rollupGroup, locale))
+        : brandFromContext(ctx, locale),
       // T6: Analytics is the only page with a roll-up meaning; every other
       // item is branch-scoped and stays visible but disabled, with a reason.
       disabledHrefs: rollupGroup
         ? nav.filter((item) => item.href !== ROUTES.centerAnalytics).map((item) => item.href)
         : undefined,
       user: shellUser(ctx.user, ctx.role, await getLocale()),
-      scope: shellScope(relations, orgGroups, ctx.rollupOrganizationId ?? ctx.center.id),
+      scope: shellScope(relations, orgGroups, ctx.rollupOrganizationId ?? ctx.center.id, locale),
       experiences,
       defaultCollapsed,
       unreadNotifications,
       // Y20 (D-Y20): KayEdu in support mode — the red strip with Exit.
       banner: ctx.support ? (
-        <SupportBanner branch={ctx.center.name} endsAt={ctx.support.endsAt} timeZone={centreTimeZone(ctx.settings)} />
+        <SupportBanner branch={branchName(ctx.center, locale)} endsAt={ctx.support.endsAt} timeZone={centreTimeZone(ctx.settings)} />
       ) : undefined,
     },
     lead: pause ? <PauseBanner until={pause.endDate} /> : null,

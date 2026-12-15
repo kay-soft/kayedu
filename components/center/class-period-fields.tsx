@@ -10,10 +10,10 @@ import { Select } from "@/components/ui/select";
 import { formatDayRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import type { TermOption } from "@/lib/term-options";
 import { cn } from "@/lib/utils";
 
-/** A centre term preset, dates as "YYYY-MM-DD". */
-export type TermOption = { id: string; name: string; startDate: string; endDate: string };
+export type { TermOption };
 
 export type ClassPeriodValue = { startDate: string; endDate: string };
 
@@ -22,7 +22,8 @@ export type ClassPeriodValue = { startDate: string; endDate: string };
  * date every class has, in two modes:
  *
  * - **Choose a term** lists the centre's active terms; picking one COPIES
- *   its dates into the two date fields below. The term itself is never
+ *   its dates into the two date fields below — the start no earlier than the
+ *   branch's today (`classStart`, lib/term-options.ts; AA1). The term itself is never
  *   posted — the class only ever stores dates, so editing the term later
  *   moves no class.
  * - **Custom dates** — the two shared `DatePicker`s on their own.
@@ -73,7 +74,7 @@ export function ClassPeriodFields({
     setTermId(id);
     const term = terms.find((row) => row.id === id);
     if (!term) return;
-    update({ startDate: term.startDate, endDate: term.endDate });
+    update({ startDate: term.classStart, endDate: term.endDate });
     setFillCount((count) => count + 1);
   }
 

@@ -77,7 +77,7 @@ export async function ExploreRevisionGrid({
             name={publicRevisionName(locale, revision)}
             subjectName={catalogLabelWithSelection(locale, revision.subject)}
             gradeName={catalogLabelWithSelection(locale, revision.grade)}
-            branchName={branchName(locale, revision.branch)}
+            branchName={branchName(revision.branch, locale)}
             teacherName={revision.teacherName}
             teacherHref={exploreTeacherHref(revision.branch.slug, revision.teacherUserId, hidden)}
             date={revision.date}

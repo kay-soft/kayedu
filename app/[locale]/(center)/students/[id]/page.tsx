@@ -30,6 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { catalogGradeById } from "@/lib/db/account-study";
 import { prisma } from "@/lib/db/client";
@@ -472,7 +473,7 @@ export default async function StudentDetailPage({
                 studentProfileId={student.id}
                 locale={locale}
                 slip={{
-                  branchName: ctx.center.name,
+                  branchName: branchName(ctx.center, locale),
                   studentName: personName,
                   ar: slipTexts(slipAr),
                   en: slipTexts(slipEn),

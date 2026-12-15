@@ -20,11 +20,11 @@ import { Badge } from "@/components/ui/badge";
 import { premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { AdminNotesSection } from "@/components/admin/admin-notes-section";
+import { branchName, orgName } from "@/lib/branch-name";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
 import { listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
-import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -97,8 +97,8 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const teaching = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "BRANCH");
   const workspaces = account.memberships.filter((membership) => membership.role === "TEACHER" && membership.center.kind === "PERSONAL" && !membership.center.deletedAt);
   const branchLabel = (center: AdminUserDetail["memberships"][number]["center"]) => {
-    const label = branchName(locale, center);
-    const organization = branchName(locale, center.organization);
+    const label = branchName(center, locale);
+    const organization = orgName(center.organization, locale);
     return organization && organization !== label ? `${label} — ${organization}` : label;
   };
   const grade = account.grade

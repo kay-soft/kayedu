@@ -71,6 +71,7 @@ import { discoverClassesForCenter } from "../lib/db/discover.ts";
 import { confirmReservation, reserveOrEnroll } from "../lib/db/reservations.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
+import { termOption } from "../lib/term-options.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -596,6 +597,12 @@ async function main() {
       (await prisma.centerTerm.findUnique({ where: { id: sem1.term.id } }))?.name === "SEMESTER 1",
   );
   check("Centre B cannot read Centre A's term by id", (await scopedFindById(prisma.centerTerm, B, sem1.term.id)) === null);
+
+  // AA1 (D-AA1): choosing a term starts the class today when the term has begun.
+  const offered = (today: string) => termOption({ id: "t", name: "T", startDate: day("2026-09-01"), endDate: day("2027-01-31") }, day(today));
+  check("A term that has begun starts the class on the branch's today, and keeps its end", offered("2026-12-15").classStart === "2026-12-15" && offered("2026-12-15").endDate === "2027-01-31");
+  check("A term still ahead starts the class on the term's first day", offered("2026-08-01").classStart === "2026-09-01");
+  check("The term's last day still counts; a term that is over keeps its own start", offered("2027-01-31").classStart === "2027-01-31" && offered("2027-02-01").classStart === "2026-09-01");
 
   // A class picks Semester 1 — its dates are copied onto the class.
   const t3 = await makeTeacher(A, "t3");

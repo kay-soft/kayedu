@@ -1173,7 +1173,7 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
        * whole table (docs/02-architecture.md §14).
        *
        * U2: a session rescheduled away (`NOT_MOVED_SESSION`) is left out
-       * unless `includeMoved` — the staff list's "Show moved" toggle.
+       * unless `includeMoved` — the staff Sessions list, always (AA1).
        */
       search: (args: { where?: Prisma.SessionWhereInput; includeMoved?: boolean }) =>
         prisma.session.findMany({

@@ -27,11 +27,11 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { branchesWithPermission, ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { isBranchGrantableRole } from "@/lib/auth/permissions";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { organizationBranches } from "@/lib/db/organizations";
 import { membershipBranchGrantsFor } from "@/lib/db/permissions";
 import { scoped } from "@/lib/db/scoped";
-import { branchName } from "@/lib/branch-name";
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/shared/empty-state";
 import { displayName } from "@/lib/person-name";
@@ -105,14 +105,16 @@ export default async function StaffSettingsPage() {
       organizationBranches(prisma, ctx.center.organizationId),
       membershipBranchGrantsFor(prisma, eligible.map((member) => member.id)),
     ]);
-    siblingBranches = siblings.filter((branch) => branch.id !== ctx.center.id);
+    siblingBranches = siblings
+      .filter((branch) => branch.id !== ctx.center.id)
+      .map((branch) => ({ id: branch.id, name: branchName(branch, locale) }));
     branchGrantMembers = eligible.map((member) => ({
       membershipId: member.id,
       name: displayName(member.user, locale),
       role: member.role,
       grantedBranches: (grantsByMembership.get(member.id) ?? []).map((branch) => ({
         id: branch.id,
-        name: branch.name,
+        name: branchName(branch, locale),
       })),
     }));
   }
@@ -163,7 +165,7 @@ export default async function StaffSettingsPage() {
                 <MemberRow
                   key={member.membershipId}
                   member={member}
-                  branchName={branchName(locale, ctx.center)}
+                  branchName={branchName(ctx.center, locale)}
                   actionsSize={actionsSize}
                 />
               ))}

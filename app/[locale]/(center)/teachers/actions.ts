@@ -10,6 +10,7 @@ import {
   getTenantContextForBranch,
   type TenantContext,
 } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { withAccessNotices } from "@/lib/db/access-notices";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
@@ -248,7 +249,7 @@ export async function createTeacherAction(
   revalidateTeacherList(locale);
   return {
     status: "created",
-    ...(scope.ctx.center.id !== active.ctx.center.id ? { branchName: scope.ctx.center.name } : {}),
+    ...(scope.ctx.center.id !== active.ctx.center.id ? { branchName: branchName(scope.ctx.center, locale) } : {}),
   };
 }
 

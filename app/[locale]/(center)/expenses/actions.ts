@@ -54,10 +54,18 @@ function revalidateExpenses(locale: string): void {
   revalidatePath(`/${locale}/expenses`);
 }
 
-async function nameTaken(db: ScopedDb, name: string, exceptId?: string): Promise<boolean> {
+/** Which of the two names another category here already has, as field errors — null when neither (AA1). */
+async function namesTaken(
+  db: ScopedDb,
+  names: { nameEn: string; nameAr: string },
+  exceptId?: string,
+): Promise<Record<string, string> | null> {
   // SEC-61: compared by the one name key, never with an (I)LIKE.
   const others = await db.expenseCategories.list(exceptId ? { NOT: { id: exceptId } } : undefined);
-  return nameClashes(name, others);
+  const errors: Record<string, string> = {};
+  if (nameClashes(names.nameEn, others.map((row) => ({ name: row.nameEn ?? row.name })))) errors.nameEn = "duplicateName";
+  if (nameClashes(names.nameAr, others.map((row) => ({ name: row.nameAr ?? row.name })))) errors.nameAr = "duplicateName";
+  return Object.keys(errors).length > 0 ? errors : null;
 }
 
 // ── Expense categories ──────────────────────────────────────────────────────
@@ -73,12 +81,12 @@ export async function createExpenseCategoryAction(
   const parsed = expenseCategorySchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { name, locale } = parsed.data;
-  if (await nameTaken(scope.db, name)) {
-    return { fieldErrors: { name: "duplicateName" } };
-  }
+  const { nameEn, nameAr, locale } = parsed.data;
+  const taken = await namesTaken(scope.db, { nameEn, nameAr });
+  if (taken) return { fieldErrors: taken };
 
-  const category = await scope.db.expenseCategories.create({ name });
+  // `name` is deprecated (AA1) and still written, with the English name.
+  const category = await scope.db.expenseCategories.create({ name: nameEn, nameEn, nameAr });
   await writeAuditLog({
     centerId: scope.ctx.center.id,
     actorUserId: scope.ctx.user.id,
@@ -102,13 +110,12 @@ export async function updateExpenseCategoryAction(
   const parsed = expenseCategoryUpdateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { id, name, locale } = parsed.data;
+  const { id, nameEn, nameAr, locale } = parsed.data;
   if (!(await scope.db.expenseCategories.findById(id))) return NOT_FOUND;
-  if (await nameTaken(scope.db, name, id)) {
-    return { fieldErrors: { name: "duplicateName" } };
-  }
+  const taken = await namesTaken(scope.db, { nameEn, nameAr }, id);
+  if (taken) return { fieldErrors: taken };
 
-  await scope.db.expenseCategories.update(id, { name });
+  await scope.db.expenseCategories.update(id, { name: nameEn, nameEn, nameAr });
   await writeAuditLog({
     centerId: scope.ctx.center.id,
     actorUserId: scope.ctx.user.id,

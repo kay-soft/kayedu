@@ -1,6 +1,7 @@
 import type { CatalogGrade, StudentProfile, User } from "@prisma/client";
 
 import type { TenantContext } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { objectAsDataUri } from "@/lib/db/storage";
 import {
   renderIdCardSvg,
@@ -51,7 +52,8 @@ export async function studentCardSvg(
   ]);
 
   return renderIdCardSvg({
-    centerName: ctx.center.name,
+    // AA1: like the student's name, the branch's is in the card's own language.
+    centerName: branchName(ctx.center, options.dir === "rtl" ? "ar" : "en"),
     brandColor: ctx.center.themeColor,
     logoDataUri,
     photoDataUri,

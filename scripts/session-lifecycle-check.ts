@@ -1539,7 +1539,7 @@ async function checkRescheduleFreesSlot(centerId: string, studentProfileId: stri
   const listedWithMoved = await db.sessions.search({ where: range, includeMoved: true });
   const movedIds = new Set([mon7.id, there.session.id, mon14.id]);
   check(
-    "The staff and teacher session lists hide moved sessions; Show moved lists them",
+    "A session list hides moved sessions unless asked (includeMoved) — the staff Sessions page always asks (AA1)",
     listed.length === 3 && listed.every((row) => !movedIds.has(row.id)) && listedWithMoved.length === 6,
     JSON.stringify({ listed: listed.length, withMoved: listedWithMoved.length }),
   );

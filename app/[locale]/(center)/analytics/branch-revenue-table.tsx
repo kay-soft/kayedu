@@ -3,10 +3,12 @@ import { ChartNoAxesColumn } from "lucide-react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { RevenueBreakdown } from "@/app/[locale]/(center)/analytics/revenue-breakdown";
+import { branchName } from "@/lib/branch-name";
 
 export type BranchRevenueRowData = {
   branchId: string;
   branchName: string;
+  branchNameEn: string | null;
   collected: number;
   centerShare: number;
   teacherShare: number;
@@ -38,7 +40,7 @@ export async function BranchRevenueTable({
     <RevenueBreakdown
       rows={rows.map((row) => ({
         id: row.branchId,
-        name: row.branchName,
+        name: branchName({ name: row.branchName, nameEn: row.branchNameEn }, locale),
         collected: row.collected,
         centerShare: row.centerShare,
         teacherShare: row.teacherShare,

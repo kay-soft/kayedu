@@ -335,7 +335,8 @@ async function main() {
     const victimAfter = await prisma.user.findUniqueOrThrow({ where: { id: victim.id } });
     const emailAudit = await prisma.auditLog.findFirst({ where: { action: "account.link", entityId: victim.id, centerId: orgCenter.id } });
     const personNotice = await prisma.notification.count({ where: { userId: victim.id, kind: "ACCOUNT_LINKED", centerId: orgCenter.id } });
-    const branchNotice = await prisma.notification.findFirst({ where: { userId: manager.id, kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
+    // AA1 (D-AA1, approved old → new): the branch's OWNERs and MANAGERs are told nothing.
+    const branchNotices = await prisma.notification.count({ where: { kind: "ACCOUNT_LINKED_BRANCH", centerId: orgCenter.id } });
 
     // 2. Never a relink: another login with the same email, or the same phone.
     const again = await signUp({ id: randomUUID(), email: victimEmail });
@@ -422,7 +423,7 @@ async function main() {
     return [
       ["email: the sign-up becomes the staff-created person at once", byEmail.kind === "user" && byEmail.user.id === victim.id && victimAfter.authId === authByEmail.id],
       ["email: audited account.link at the branch, the matched field only (no address)", (emailAudit?.after as { matchedOn?: string } | null)?.matchedOn === "email" && forbiddenAuditKey(emailAudit?.after) === null],
-      ["the person is told, and the branch's MANAGER is told with the person's id only", personNotice === 1 && (branchNotice?.payload as { userId?: string } | null)?.userId === victim.id],
+      ["the person is told; a link writes no branch notice (AA1)", personNotice === 1 && branchNotices === 0],
       ["never a relink: a second login with that email is blocked", again.kind === "blocked"],
       ["phone first: the phone's holder is linked, not the email's", byPhone.kind === "user" && byPhone.user.id === p.id && pAfter.authId !== null && qAfter.authId === null],
       ["phone first: the login's email moves to the linked person, off the unlinked email holder", pAfter.email === EMAIL("emailq") && qAfter.email === null],

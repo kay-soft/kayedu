@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { assistantClassDetail } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
@@ -92,7 +93,7 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
     <div className="flex flex-col gap-6">
       <PageHeader
         title={className}
-        description={showsBranches(scope) ? ctx.center.name : undefined}
+        description={showsBranches(scope) ? branchName(ctx.center, locale) : undefined}
         back={{ href: ROUTES.teacherClasses, label: t("backToClasses") }}
         meta={classGroup.active ? (ended ? <Badge variant="neutral">{t("ended")}</Badge> : null) : <Badge variant="neutral">{t("inactive")}</Badge>}
         action={

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -21,7 +22,6 @@ import { studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { LinkButton } from "@/components/shared/link-button";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { localDisplayName } from "@/lib/person-name";
 
@@ -79,15 +79,13 @@ export default async function TeacherStudentDetailPage({
       <PageHeader
         title={localDisplayName(student, student.user, locale)}
         description={t("detailSubtitle")}
+        back={{ href: ROUTES.teacherStudents, label: t("backToList") }}
         action={
           <div className="flex flex-wrap items-center gap-2">
-            {showsBranches(scope) ? <span className="text-sm text-text-secondary">{ctx.center.name}</span> : null}
+            {showsBranches(scope) ? <span className="text-sm text-text-secondary">{branchName(ctx.center, locale)}</span> : null}
             <span className="text-sm text-text-muted" dir="ltr">
               {student.studentCode}
             </span>
-            <LinkButton href={ROUTES.teacherStudents}>
-              {t("backToList")}
-            </LinkButton>
           </div>
         }
       />

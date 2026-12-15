@@ -218,9 +218,9 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.selectCenter,
   },
-  // Z13: to a branch's OWNERs and MANAGERs — the linked person's User id; the
-  // name is read at render from this branch's own record of them. `relation`:
-  // seen while the reader still reaches the branch. Opens the dashboard.
+  // Z13's notice to a branch's OWNERs and MANAGERs. **No longer written or
+  // shown since AA1 (D-AA1)** — only the linked person is told. The kind stays
+  // for the rows already there, which `HIDDEN_NOTICE_KINDS` hides on read.
   ACCOUNT_LINKED_BRANCH: {
     ids: ["userId"],
     audience: "relation",
@@ -241,6 +241,12 @@ export const BILLING_NOTICE_KINDS = [
 ] as const satisfies readonly NotificationKind[];
 
 export const NOTIFICATION_KIND_LIST = Object.keys(NOTIFICATION_KINDS) as NotificationKind[];
+
+/**
+ * AA1 (D-AA1): kinds nothing writes any more, whose old rows no read shows —
+ * hidden by `visibleWhere`, never deleted.
+ */
+export const HIDDEN_NOTICE_KINDS = ["ACCOUNT_LINKED_BRANCH"] as const satisfies readonly NotificationKind[];
 
 /** Y2: the kinds about the reader's own access — always theirs to see. */
 export const SELF_KINDS = NOTIFICATION_KIND_LIST.filter((kind) => NOTIFICATION_KINDS[kind].audience === "self");

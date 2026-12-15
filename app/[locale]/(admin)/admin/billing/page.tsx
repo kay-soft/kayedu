@@ -164,7 +164,7 @@ export default async function AdminBillingPage({
                     <span className="w-72 shrink-0 text-end">{t("columns.actions")}</span>
                   </ListHeader>
                   {organizations.map((row) => {
-                    const name = branchName(locale, row);
+                    const name = branchName(row, locale);
                     return (
                       <li
                         key={row.organizationId}
@@ -211,7 +211,7 @@ export default async function AdminBillingPage({
                             <SuspendOrganizationButton
                               organizationId={row.organizationId}
                               organizationName={name}
-                              branches={row.branches.map((branch) => ({ id: branch.id, name: branchName(locale, branch), suspendable: suspendable(branch) }))}
+                              branches={row.branches.map((branch) => ({ id: branch.id, name: branchName(branch, locale), suspendable: suspendable(branch) }))}
                               compact
                             />
                           ) : null}

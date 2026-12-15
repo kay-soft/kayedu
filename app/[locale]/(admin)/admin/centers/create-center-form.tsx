@@ -21,6 +21,7 @@ import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+
 import { BRANCH_COPY_KEYS, MAX_BRANCH_LIMIT, type BranchCopyKey } from "@/lib/branch-setup";
 import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -32,8 +33,8 @@ const DEFAULT_THEME = "#2563EB";
 /** An existing organization the admin may add a branch to (F1). */
 export type OrganizationOption = {
   id: string;
-  name: string;
-  nameEn: string | null;
+  /** In the page's language (`orgName`). */
+  label: string;
   usedBranches: number;
   maxBranches: number;
   /** Its non-deleted branches — what "Copy setup from" offers (U5). */
@@ -174,7 +175,7 @@ export function CreateCenterForm({ organizations }: { organizations: Organizatio
     });
     return {
       value: organization.id,
-      label: locale === "en" && organization.nameEn ? organization.nameEn : organization.name,
+      label: organization.label,
       description: full ? t("create.organizationFull", { usage }) : usage,
     };
   });
@@ -225,10 +226,21 @@ export function CreateCenterForm({ organizations }: { organizations: Organizatio
           {mode === "new" ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
+                <Label htmlFor="create-organization-name-en">{t("create.fields.organizationNameEn")}</Label>
+                <Input id="create-organization-name-en" name="organizationNameEn" dir="ltr" lang="en" maxLength={120} />
+                {state.fieldErrors?.organizationNameEn ? (
+                  <FieldError>{tErrors(state.fieldErrors.organizationNameEn)}</FieldError>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="create-organization-name">{t("create.fields.organizationName")}</Label>
                 <Input
                   id="create-organization-name"
                   name="organizationName"
+                  dir="rtl"
+                  lang="ar"
+                  maxLength={120}
                   aria-describedby="create-organization-name-hint"
                   aria-invalid={state.fieldErrors?.organizationName ? true : undefined}
                 />
@@ -237,14 +249,6 @@ export function CreateCenterForm({ organizations }: { organizations: Organizatio
                 </p>
                 {state.fieldErrors?.organizationName ? (
                   <FieldError>{tErrors(state.fieldErrors.organizationName)}</FieldError>
-                ) : null}
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="create-organization-name-en">{t("create.fields.organizationNameEn")}</Label>
-                <Input id="create-organization-name-en" name="organizationNameEn" dir="ltr" />
-                {state.fieldErrors?.organizationNameEn ? (
-                  <FieldError>{tErrors(state.fieldErrors.organizationNameEn)}</FieldError>
                 ) : null}
               </div>
 
@@ -304,23 +308,27 @@ export function CreateCenterForm({ organizations }: { organizations: Organizatio
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="create-center-name-en">{t("create.fields.nameEn")}</Label>
+              <Input id="create-center-name-en" name="nameEn" dir="ltr" lang="en" maxLength={120} aria-describedby="create-center-name-en-hint" />
+              <p id="create-center-name-en-hint" className="text-xs text-text-muted">{t("create.fields.nameEnHint")}</p>
+              {state.fieldErrors?.nameEn ? (
+                <FieldError>{tErrors(state.fieldErrors.nameEn)}</FieldError>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
               <Label htmlFor="create-center-name">{t("create.fields.name")}</Label>
               <Input
                 id="create-center-name"
                 name="name"
+                dir="rtl"
+                lang="ar"
+                maxLength={120}
                 required
                 aria-invalid={state.fieldErrors?.name ? true : undefined}
               />
               {state.fieldErrors?.name ? (
                 <FieldError>{tErrors(state.fieldErrors.name)}</FieldError>
-              ) : null}
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="create-center-name-en">{t("create.fields.nameEn")}</Label>
-              <Input id="create-center-name-en" name="nameEn" dir="ltr" />
-              {state.fieldErrors?.nameEn ? (
-                <FieldError>{tErrors(state.fieldErrors.nameEn)}</FieldError>
               ) : null}
             </div>
 

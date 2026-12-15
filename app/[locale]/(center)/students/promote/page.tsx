@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
 import { catalogGradeById } from "@/lib/db/account-study";
 import { nextGrade } from "@/lib/db/catalog";
@@ -143,7 +144,7 @@ export default async function PromoteStudentsPage({
                 toId={to!.value}
                 fromLabel={from!.name}
                 toLabel={to!.label}
-                branchName={ctx.center.name}
+                branchName={branchName(ctx.center, locale)}
               />
             </CardContent>
           </Card>

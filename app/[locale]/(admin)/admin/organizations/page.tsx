@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { orgName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { platformOrganizationList } from "@/lib/db/platform";
 import { formatNumber } from "@/lib/format";
@@ -41,7 +42,7 @@ export default async function AdminOrganizationsPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {organizations.map((organization) => {
             const atLimit = organization.usedBranches >= organization.maxBranches;
-            const name = locale === "en" && organization.nameEn ? organization.nameEn : organization.name;
+            const name = orgName(organization, locale);
             return (
               <Card key={organization.id}>
                 <CardHeader>

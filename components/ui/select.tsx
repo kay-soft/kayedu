@@ -133,7 +133,8 @@ function Select({
         // an empty string, the same thing a native select posted.
         const next = raw ?? "";
         if (controlledValue === undefined) setUncontrolled(next);
-        if (submitOnChange) pendingSubmit.current = true;
+        // Only for a real change (AA1, the DatePicker rule) — else the flag stays armed.
+        if (submitOnChange && next !== value) pendingSubmit.current = true;
         onValueChange?.(next);
       }}
       name={name}

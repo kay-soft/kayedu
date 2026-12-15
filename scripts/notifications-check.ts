@@ -87,7 +87,10 @@ import {
 import { createBranchPause } from "../lib/db/branch-admin.ts";
 import {
   NotificationPayloadError,
+  countRead,
   countUnread,
+  dismissNotification,
+  dismissReadNotifications,
   hiddenAssessmentNoticeIds,
   hiddenYearEndNoticeIds,
   listNotifications,
@@ -102,6 +105,7 @@ import {
   syncAssessmentSoonNotices,
   syncYearEndNotice,
   type NotificationReach,
+  visibleWhere,
 } from "../lib/db/notifications.ts";
 import { setAccountGrade } from "../lib/db/account-study.ts";
 import { gradeChangeBlockers, pendingYearPrompt, recordYearDecision } from "../lib/db/school-year.ts";
@@ -112,6 +116,7 @@ import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON,
+  HIDDEN_NOTICE_KINDS,
   NOTIFICATION_KIND_LIST,
   NOTIFICATION_KINDS,
   assessmentSoonNotice,
@@ -1705,6 +1710,71 @@ async function main() {
   check("Nothing was deleted: every row is still stored", (await prisma.notification.count({ where: { userId: student.id } })) === stored);
   check("Restoring access shows them all again", (await visibleKinds()).length === stored);
 
+  // ── 5b. Delete (AA1, D-AA1): dismissed, never removed ─────────────────────
+  console.log("\n5b. Delete = dismiss");
+  const full = await reach(student.id);
+  const inboxBefore = await listNotifications(prisma, student.id, full, { skip: 0, take: 50 });
+  const victim = inboxBefore.rows.find((row) => row.readAt === null) ?? inboxBefore.rows[0];
+  check(
+    "Another person cannot delete the student's notice",
+    !(await dismissNotification(prisma, outsider.id, await reach(outsider.id), victim.id)) &&
+      (await prisma.notification.findUniqueOrThrow({ where: { id: victim.id } })).dismissedAt === null,
+  );
+  const unreadBefore = await countUnread(prisma, student.id, full);
+  const deletedOne = await dismissNotification(prisma, student.id, full, victim.id);
+  const afterOne = await listNotifications(prisma, student.id, full, { skip: 0, take: 50 });
+  check(
+    "Delete hides the notice from the inbox and the bell's count; the row stays, dismissed",
+    deletedOne &&
+      afterOne.total === inboxBefore.total - 1 &&
+      !afterOne.rows.some((row) => row.id === victim.id) &&
+      (await countUnread(prisma, student.id, full)) === unreadBefore - (victim.readAt === null ? 1 : 0) &&
+      (await prisma.notification.findUniqueOrThrow({ where: { id: victim.id } })).dismissedAt instanceof Date,
+  );
+  check("A deleted notice cannot be opened, nor deleted twice",
+    (await markNotificationRead(prisma, student.id, full, victim.id)) === null && !(await dismissNotification(prisma, student.id, full, victim.id)));
+  const reinserted = await prisma.$transaction((tx) =>
+    notify(tx, [
+      {
+        userId: student.id,
+        kind: victim.kind,
+        centerId: victim.centerId,
+        payload: victim.payload as Record<string, string>,
+        dedupeKey: victim.dedupeKey,
+      },
+    ]),
+  );
+  check(
+    "A deleted notice blocks a re-insert of the same one (a notice computed on read never comes back)",
+    reinserted === 0 && (await listNotifications(prisma, student.id, full, { skip: 0, take: 50 })).total === inboxBefore.total - 1,
+  );
+  const unreadLeft = afterOne.rows.filter((row) => row.readAt === null).length;
+  const readLeft = afterOne.rows.length - unreadLeft;
+  check(
+    "\"Delete all read\" clears the read ones only",
+    (await countRead(prisma, student.id, full)) === readLeft &&
+      (await dismissReadNotifications(prisma, student.id, full)) === readLeft &&
+      (await listNotifications(prisma, student.id, full, { skip: 0, take: 50 })).total === unreadLeft &&
+      (await countRead(prisma, student.id, full)) === 0,
+  );
+  // AA1: a branch's old "signed up and was linked" notice is hidden on read, never deleted.
+  const branchLinked = await prisma.notification.create({
+    data: {
+      userId: manager.id,
+      kind: "ACCOUNT_LINKED_BRANCH",
+      centerId: centerA.id,
+      payload: { userId: student.id },
+      dedupeKey: dedupeKeys.accountLinkedBranch(student.id, new Date(1)),
+    },
+  });
+  const managerReach = await reach(manager.id);
+  check(
+    "An existing ACCOUNT_LINKED_BRANCH row is not visible to a manager who reaches the branch, and cannot be opened",
+    !(await listNotifications(prisma, manager.id, managerReach, { skip: 0, take: 50 })).rows.some((row) => row.id === branchLinked.id) &&
+      (await markNotificationRead(prisma, manager.id, managerReach, branchLinked.id)) === null &&
+      (await prisma.notification.count({ where: { id: branchLinked.id } })) === 1,
+  );
+
   // ── 6. Ids only ───────────────────────────────────────────────────────────
   console.log("\n6. Payload holds ids only");
   const gateRows = await prisma.notification.findMany({ where: { centerId: { in: [centerA.id, centerB.id] } } });
@@ -1766,12 +1836,12 @@ async function main() {
 }
 
 /**
- * Z13 (D-Z13): the two link notices — the person's ("Your account is linked
- * to <branch>'s record", the branch as the row's centerId, an empty payload)
- * and the branch's OWNERs' and MANAGERs' ("<name> signed up…", the person's
- * User id only; the name is the branch's own record's, read at render).
- * Their writer is `lib/db/account-link.ts`; `check:security` SEC-01 proves
- * they are written on a link. Database-free.
+ * Z13 (D-Z13): the link notice — the person's ("Your account is linked to
+ * <branch>'s record", the branch as the row's centerId, an empty payload).
+ * Its writer is `lib/db/account-link.ts`; `check:security` SEC-01 proves it is
+ * written on a link. AA1 (D-AA1, old → new): the branch's own notice
+ * (ACCOUNT_LINKED_BRANCH) has no writer any more and is hidden on read; the
+ * kind stays for the rows already there. Database-free.
  */
 function checkAccountLinkNotices(): void {
   console.log("\nZ13. Account link notices");
@@ -1807,8 +1877,24 @@ function checkAccountLinkNotices(): void {
   }
   const writer = readSource(`${ROOT}/lib/db/account-link.ts`);
   check(
-    "The link notices are written by the link's own transaction (notify(tx, …)), to OWNERs and MANAGERs only",
-    /await notify\(tx, inputs\)/.test(writer) && /role: "OWNER"/.test(writer) && /role: "MANAGER"/.test(writer) && !/role: "RECEPTIONIST"/.test(writer),
+    "The link notice is written by the link's own transaction (notify(tx, …)), to the linked person only — no branch notice (AA1)",
+    /await notify\(tx, inputs\)/.test(writer) && !/kind: "ACCOUNT_LINKED_BRANCH"/.test(writer) && !/role: "(?:OWNER|MANAGER|RECEPTIONIST)"/.test(writer),
+  );
+  check(
+    "ACCOUNT_LINKED_BRANCH is a hidden kind: visibleWhere leaves it and every dismissed row out",
+    HIDDEN_NOTICE_KINDS.join() === "ACCOUNT_LINKED_BRANCH" &&
+      (() => {
+        const where = visibleWhere("u", { relationCenterIds: ["c"] });
+        return where.dismissedAt === null && JSON.stringify(where.kind) === JSON.stringify({ notIn: ["ACCOUNT_LINKED_BRANCH"] });
+      })(),
+  );
+  for (const file of ["lib/db/access-notices.ts", "lib/supabase/proxy.ts", "app/api/access-notices/route.ts"]) {
+    check(`${file} never toasts a notice the person deleted`, /kind: "ACCESS_CHANGED"[^}]*dismissedAt: null|dismissedAt: null[^}]*kind: "ACCESS_CHANGED"/.test(readSource(`${ROOT}/${file}`).replace(/\{ gt: [^}]*\}/g, "GT")));
+  }
+  const toast = readSource(`${ROOT}/components/ui/toast.tsx`);
+  check(
+    "Toasts close by themselves: success and info after 6s, an error after 10s",
+    /TOAST_TIMEOUT[^=]*= \{ success: 6000, info: 6000, error: 10_000 \}/.test(toast) && /timeout: TOAST_TIMEOUT\[kind\]/.test(toast),
   );
 }
 

@@ -148,6 +148,12 @@ check(
   "Sessions: a bogus status is rejected",
   !sessionListFilterSchema.safeParse({ range: "day", status: "NONSENSE" }).success,
 );
+// AA1 (D-AA1): moved sessions are always listed; an old link's param is ignored, not an error.
+const oldMovedLink = sessionListFilterSchema.safeParse({ range: "week", moved: "on" });
+check(
+  "Sessions: an old ?moved=on link still parses, and the param is dropped",
+  oldMovedLink.success && oldMovedLink.data.range === "week" && !("moved" in oldMovedLink.data),
+);
 check(
   "Sessions: a bogus range is rejected",
   !sessionListFilterSchema.safeParse({ range: "decade" }).success,

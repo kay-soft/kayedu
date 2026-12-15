@@ -55,6 +55,8 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export type AssistantActingBranch = {
   centerId: string;
   centerName: string;
+  /** The English name; `getAssistantScope` folds it into `centerName` in the page's language (AA1). */
+  centerNameEn?: string | null;
   /** The teacher's ACTIVE TEACHER membership at this branch. */
   teacherMembershipId: string;
   isTrustedTeacher: boolean;
@@ -252,6 +254,7 @@ export async function resolveAssistantActing(
           select: {
             id: true,
             name: true,
+            nameEn: true,
             settings: {
               select: {
                 allowTeacherAssistants: true,
@@ -305,6 +308,7 @@ export async function resolveAssistantActing(
       return {
         centerId: membership.center.id,
         centerName: membership.center.name,
+        centerNameEn: membership.center.nameEn,
         teacherMembershipId: membership.id,
         isTrustedTeacher: membership.isTrustedTeacher,
         teacherGrants,

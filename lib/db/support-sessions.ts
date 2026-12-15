@@ -242,7 +242,7 @@ export type PlatformAuditRow = {
   entityId: string;
   actorKind: AuditActorKind;
   actor: { id: string; firstName: string; lastName: string } | null;
-  center: { id: string; name: string } | null;
+  center: { id: string; name: string; nameEn: string | null } | null;
   /** On a support row: the session, with its reason (KayEdu's own record). */
   support: { id: string; reason: string; startedAt: Date; endsAt: Date; endedAt: Date | null } | null;
   before: Prisma.JsonValue | null;
@@ -295,7 +295,7 @@ export async function listPlatformAudit(
       skip: (page - 1) * PLATFORM_AUDIT_PAGE_SIZE,
       include: {
         actor: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
     db.auditLog.count({ where }),
@@ -361,7 +361,7 @@ export async function platformAuditFilterOptions(
         })
       : Promise.resolve([]),
     input.withBranches
-      ? db.center.findMany({ where: PLATFORM_CENTER, select: { id: true, name: true }, orderBy: { name: "asc" } })
+      ? db.center.findMany({ where: PLATFORM_CENTER, select: { id: true, name: true, nameEn: true }, orderBy: { name: "asc" } })
       : Promise.resolve([]),
   ]);
   return { admins, branches };

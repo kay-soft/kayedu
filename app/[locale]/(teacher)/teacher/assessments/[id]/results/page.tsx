@@ -13,6 +13,7 @@ import {
   type ResultStatus,
 } from "@/lib/assessment-results";
 import { getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { readAssessmentResults } from "@/lib/db/assessment-results";
 import { prisma } from "@/lib/db/client";
 import { redirect } from "@/lib/i18n/navigation";
@@ -54,7 +55,7 @@ export default async function AssessmentResultsPage({
   const hit = reads.find(({ read }) => read.ok);
   if (!hit?.read.ok) notFound();
   const { results } = hit.read;
-  const branchName = hit.branch.ctx.center.name;
+  const branchLabel = branchName(hit.branch.ctx.center, locale);
 
   const t = await getTranslations("TeacherAssessments");
   const r = await getTranslations("TeacherAssessments.results");
@@ -66,7 +67,7 @@ export default async function AssessmentResultsPage({
     <div className="flex flex-col gap-6">
       <PageHeader
         title={r("title")}
-        description={[results.title, sessionDisplayName(locale, { classGroup: results.classGroup }), branchName].filter(Boolean).join(" · ")}
+        description={[results.title, sessionDisplayName(locale, { classGroup: results.classGroup }), branchLabel].filter(Boolean).join(" · ")}
         back={{ href: ROUTES.teacherAssessment(results.id), label: r("back") }}
         meta={
           <div className="flex flex-wrap gap-2">
@@ -82,7 +83,7 @@ export default async function AssessmentResultsPage({
         search={search}
         status={status}
         sort={sort}
-        branchName={branchName}
+        branchName={branchLabel}
         surface={TEACHER_SURFACE}
       />
     </div>

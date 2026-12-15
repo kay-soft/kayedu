@@ -24,6 +24,8 @@ export type EntityField =
       maxLength?: number;
       placeholder?: string;
       hint?: string;
+      /** A name in one language (`ltr` / `rtl`), or `auto` to follow what is typed. */
+      dir?: "ltr" | "rtl" | "auto";
     }
   | {
       name: string;
@@ -129,6 +131,7 @@ export function EntityFields({
                       required: field.required,
                       maxLength: field.maxLength ?? 80,
                       placeholder: field.placeholder,
+                      dir: field.dir,
                     }
                   : {
                       type: "number",

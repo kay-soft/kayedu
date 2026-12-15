@@ -5,6 +5,7 @@ import type { User } from "@prisma/client";
 import type { AssistantPermission } from "@/lib/assistant-catalog";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getTeacherContexts, type TenantContext } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import {
   ASSISTANT_WORKSPACE_KEYS,
   assistantCan,
@@ -84,12 +85,14 @@ async function loadAssistantScope(user: User, teacherUserId: string): Promise<As
   const acting = await resolveAssistantActing(prisma, { assistantUserId: user.id, teacherUserId });
   if (!acting) return null;
   const link = acting.link;
-  const contexts = await getTeacherContexts(acting.teacherUserId);
+  const [contexts, locale] = await Promise.all([getTeacherContexts(acting.teacherUserId), getLocale()]);
   const now = new Date();
   const branches = acting.branches.flatMap((branch): AssistantBranch[] => {
     const ctx = contexts.find((candidate) => candidate.center.id === branch.centerId && !candidate.experienceDenied);
     if (!ctx) return [];
-    return [{ ...branch, ctx, floor: assistantFloorAt(acting, branch, now), zone: centreTimeZone(ctx.settings) }];
+    // AA1: the branch's name in the page's language, for every assistant page.
+    const centerName = branchName({ name: branch.centerName, nameEn: branch.centerNameEn ?? null }, locale);
+    return [{ ...branch, centerName, ctx, floor: assistantFloorAt(acting, branch, now), zone: centreTimeZone(ctx.settings) }];
   });
   const workspaces = acting.workspaces.map((workspace): AssistantWorkspace => ({
     ...workspace,

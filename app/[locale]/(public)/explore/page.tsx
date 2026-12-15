@@ -114,7 +114,7 @@ async function BranchesView({ page }: { page: number }) {
             <li key={branch.slug} className="min-w-0">
               <BranchCard
                 href={ROUTES.exploreBranch(branch.slug)}
-                name={branchName(locale, branch)}
+                name={branchName(branch, locale)}
                 logoUrl={branch.logoUrl}
                 themeColor={branch.themeColor}
                 address={branch.address}
@@ -180,7 +180,7 @@ async function ClassesView({
       <DiscoverFilters
         branch={filters.branch ?? ""}
         branches={branchOptions
-          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .map((option) => ({ value: option.slug, label: branchName(option, locale) }))
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
         subject={filters.subjectId ?? ""}
         grade={filters.gradeId ?? ""}
@@ -206,7 +206,7 @@ async function ClassesView({
                     key={`${item.branch.slug}:${item.id}`}
                     href={href}
                     subjectName={catalogLabelWithSelection(locale, item.subject)}
-                    branchName={branchName(locale, item.branch)}
+                    branchName={branchName(item.branch, locale)}
                     pausedUntil={item.branch.pausedUntil}
                     teacherName={item.teacherName}
                     teacherHref={exploreTeacherHref(item.branch.slug, item.teacherUserId, hidden)}
@@ -226,7 +226,7 @@ async function ClassesView({
                         seats={item.seats}
                         returnPath={href}
                         item={item}
-                        branchLabel={branchName(locale, item.branch)}
+                        branchLabel={branchName(item.branch, locale)}
                       />
                     }
                   />
@@ -290,7 +290,7 @@ async function RevisionsView({
       <RevisionFilters
         branch={filters.branchSlug ?? ""}
         branches={branchOptions
-          .map((option) => ({ value: option.slug, label: branchName(locale, option) }))
+          .map((option) => ({ value: option.slug, label: branchName(option, locale) }))
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
         grade={filters.gradeId ?? ""}
         subject={filters.subjectId ?? ""}

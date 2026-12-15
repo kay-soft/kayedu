@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getStudentScheduleContexts, requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { isBookableNow } from "@/lib/db/session-seats";
 import { teacherDisplayNames } from "@/lib/db/discover";
@@ -152,9 +153,9 @@ async function loadBookedRows(booked: BookedUpcomingSession[], locale: string, n
       ),
     ),
   );
-  return booked.map(({ bookingId, centerId, centerName, bookingStatus, session: row }) => ({
+  return booked.map(({ bookingId, centerId, centerName, centerNameEn, bookingStatus, session: row }) => ({
     centerId,
-    centerName,
+    centerName: branchName({ name: centerName, nameEn: centerNameEn }, locale),
     sessionId: row.id,
     bookingId,
     canCancel: isBookableNow(row, now),
@@ -207,7 +208,7 @@ export default async function StudentSchedulePage({
         .map((ctx) =>
           loadCenterSchedule(
             ctx.center.id,
-            ctx.center.name,
+            branchName(ctx.center, locale),
             ctx.studentProfile!.id,
             centreTimeZone(ctx.settings),
             now,

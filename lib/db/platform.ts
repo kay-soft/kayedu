@@ -868,7 +868,7 @@ export function listAccessibleCenters(db: Db) {
 
 /** Centre names by id (a cross-centre list the caller already scoped by identity). */
 export function centerNamesByIds(db: Db, ids: string[]) {
-  return db.center.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  return db.center.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, nameEn: true } });
 }
 
 /** A centre's stored logo key, for the signing route (`/api/logos/[centerId]`). */

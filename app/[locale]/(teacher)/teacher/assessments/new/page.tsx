@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { findInBranches, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import {
   findClassSessionForExam,
   findOwnClassForExam,
@@ -67,7 +68,7 @@ export default async function NewAssessmentPage({
   const several = scope.inView.length > 1;
   const isPrivate = (branch: AssessmentBranch) => branch.ctx.center.kind === "PERSONAL";
   // A workspace is always named: it is never one of the branches in view.
-  const placeName = (branch: AssessmentBranch) => (several || isPrivate(branch) ? branch.ctx.center.name : null);
+  const placeName = (branch: AssessmentBranch) => (several || isPrivate(branch) ? branchName(branch.ctx.center, locale) : null);
   const readOnlyNotice = (branch: AssessmentBranch) => {
     const reason = assessmentReadOnlyReason(branch, now);
     return reason ? <FormMessage tone="warning">{t(`errors.${reason}`)}</FormMessage> : null;

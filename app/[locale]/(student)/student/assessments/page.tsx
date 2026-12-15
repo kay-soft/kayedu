@@ -8,6 +8,7 @@ import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import {
   STUDENT_STATE_BADGE,
   STUDENT_STATE_ORDER,
@@ -43,7 +44,7 @@ export default async function StudentAssessmentsPage() {
   const perBranch = await Promise.all(
     branches.map(async ({ ctx, student }) => ({
       centerId: ctx.center.id,
-      branch: ctx.center.name,
+      branch: branchName(ctx.center, locale),
       teacher: teachers.get(ctx.center.id) ?? null,
       zone: centreTimeZone(ctx.settings),
       items: await listStudentAssessments(prisma, student, now),

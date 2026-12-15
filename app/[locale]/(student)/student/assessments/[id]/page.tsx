@@ -11,6 +11,7 @@ import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import {
   ONE_SITTING_HEARTBEAT_SECONDS,
   STUDENT_STATE_BADGE,
@@ -52,7 +53,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
   const locale = await getLocale();
   const zone = view.timeZone ?? centreTimeZone(branch.ctx.settings);
   const classLabel = sessionDisplayName(locale, { classGroup: view.classGroup });
-  const branchName = branch.ctx.center.name;
+  const branchLabel = branchName(branch.ctx.center, locale);
   const privateTeacher = branch.ctx.center.kind === "PERSONAL" ? ((await privateTeacherNames([branch])).get(branch.ctx.center.id) ?? null) : null;
   const tPrivate = await getTranslations("WorkspaceStudents.student");
   const closes = view.type === "EXAM" ? view.windowEnd : view.deadline;
@@ -83,7 +84,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
     <div className="flex flex-col gap-6">
       <PageHeader
         title={view.title}
-        description={[classLabel, branchName, ...(privateTeacher !== null ? [privateTeacher] : [])].join(" · ")}
+        description={[classLabel, branchLabel, ...(privateTeacher !== null ? [privateTeacher] : [])].join(" · ")}
         back={{ href: ROUTES.studentAssessments, label: t("title") }}
         meta={
           <div className="flex flex-wrap gap-2">
@@ -132,7 +133,7 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
                 assessmentId={view.id}
                 title={view.title}
                 classLabel={classLabel}
-                branchName={branchName}
+                branchName={branchLabel}
                 durationLine={durationLine}
                 windowLabel={windowLabel}
                 windowValue={windowValue}

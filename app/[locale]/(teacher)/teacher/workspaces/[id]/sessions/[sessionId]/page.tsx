@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Clock, Lock } from "lucide-react";
+import { Clock, Lock } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
@@ -23,6 +23,7 @@ import { WorkspaceSessionWorkbooks } from "@/components/teacher/workspaces/works
 import { WorkspaceWorkbookScope } from "@/components/teacher/workspaces/workspace-workbook-scope";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
+import { BackLink } from "@/components/shared/back-link";
 import { LinkButton } from "@/components/shared/link-button";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
@@ -140,13 +141,10 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   return (
     <WorkspaceWorkbookScope workspaceId={centerId}>
     <div className="flex flex-col gap-6">
+      <BackLink href={ROUTES.teacherWorkspaceSessions(id)} label={t("back")} />
       {/* The workspace layout owns the page's h1 (PageHeader); a section is an h2 card, as the class page. */}
       <Card>
         <CardContent className="flex flex-col gap-4">
-          <LinkButton href={ROUTES.teacherWorkspaceSessions(id)} className="w-full sm:w-fit">
-            <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />
-            {t("back")}
-          </LinkButton>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-col gap-2">
               <h2 className="break-words text-lg font-semibold text-text-primary">{sessionDisplayName(locale, session)}</h2>

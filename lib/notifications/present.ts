@@ -1,7 +1,7 @@
 import type { Notification, NotificationKind } from "@prisma/client";
 import { getTranslations } from "next-intl/server";
 
-import { branchName } from "@/lib/branch-name";
+import { branchName, orgName } from "@/lib/branch-name";
 import { loadNotificationSubjects, type NotificationSession } from "@/lib/db/notifications";
 import { prisma } from "@/lib/db/client";
 import { formatDateTime, formatDay, formatRelativeTime, formatTimeRange } from "@/lib/format";
@@ -74,7 +74,7 @@ export async function presentNotifications(
   return rows.map((row) => {
     const payload = isIdsOnlyPayload(row.kind, row.payload) ? row.payload : {};
     const branchRow = row.centerId ? subjects.branches.get(row.centerId) : undefined;
-    const branch = branchRow ? branchName(locale, branchRow) : fallback;
+    const branch = branchRow ? branchName(branchRow, locale) : fallback;
     let text: string;
     let detail: PresentedNotification["detail"];
     switch (row.kind) {
@@ -129,7 +129,7 @@ export async function presentNotifications(
         const teacher = row.centerId ? subjects.workspaceTeachers.get(row.centerId) : undefined;
         text = t("kinds.WORKSPACE_INVITATION", {
           teacher: teacher ? isolate(teacher) : fallback,
-          workspace: branchRow ? isolate(branchRow.name) : fallback,
+          workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback,
         });
         break;
       }
@@ -164,7 +164,7 @@ export async function presentNotifications(
       case "SUBSCRIPTION_OVERDUE": {
         const organization = payload.organizationId ? subjects.organizations.get(payload.organizationId) : undefined;
         text = t(`kinds.${row.kind}`, {
-          organization: organization ? isolate(branchName(locale, organization)) : fallback,
+          organization: organization ? isolate(orgName(organization, locale)) : fallback,
           date: billingDate(payload.day),
           when: payload.day && payload.day < today ? "past" : "future",
         });

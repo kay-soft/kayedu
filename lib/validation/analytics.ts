@@ -54,7 +54,8 @@ export const expenseFilterSchema = dateFilterSchema;
 
 // ── Expense categories (master data — same shape as lib/validation/settings.ts) ─
 
-export const expenseCategorySchema = z.object({ ...base, name: entityName });
+/** AA1 (D-AA1): two names, English and Arabic, both required — free text in either script. */
+export const expenseCategorySchema = z.object({ ...base, nameEn: entityName, nameAr: entityName });
 export const expenseCategoryUpdateSchema = expenseCategorySchema.extend({ id: recordId });
 export const expenseCategoryToggleSchema = z.object({
   ...base,

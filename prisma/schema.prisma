@@ -2277,7 +2277,14 @@ model ExpenseCategory {
   id        String   @id @default(uuid())
   centerId  String
   center    Center   @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // DEPRECATED since AA1 (D-AA1): the single name from before a category had
+  // two. Still written — with the English name — so nothing old breaks; never
+  // read for display (`expenseCategoryLabel`, lib/expense-category.ts).
   name      String
+  // AA1 (D-AA1): the category's two names, free text in either script, both
+  // required by the form. Nullable only because the column was added later.
+  nameEn    String?
+  nameAr    String?
   // Deactivates rather than hard-deletes while expenses still reference it —
   // the same convention as the other master-data entities (docs/01 §6).
   active    Boolean  @default(true)
@@ -2764,6 +2771,10 @@ model Notification {
   dedupeKey String
   createdAt DateTime         @default(now())
   readAt    DateTime?
+  // AA1 (D-AA1): the person deleted this notice from their inbox. The row
+  // stays, so `dedupeKey` still blocks a computed-on-read kind from coming
+  // back; every visible read excludes it (`visibleWhere`). Never un-set.
+  dismissedAt DateTime?
 
   @@unique([userId, dedupeKey])
   @@index([userId, readAt, createdAt])

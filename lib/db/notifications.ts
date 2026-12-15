@@ -16,6 +16,7 @@ import { finalisationDue } from "../assessments.ts";
 import {
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
+  HIDDEN_NOTICE_KINDS,
   REQUESTER_KINDS,
   SELF_KINDS,
   assessmentSoonBounds,
@@ -47,6 +48,10 @@ import { localDisplayName } from "../person-name.ts";
  *    (`visibleWhere`): a notice whose branch the reader no longer reaches is
  *    hidden, never deleted (`lib/notifications/kinds.ts`, `audience`).
  * 3. **Mark read** — one, or all the reader can see.
+ * 4. **Dismiss** (AA1, D-AA1) — the inbox's "Delete": one, or every read one.
+ *    The row stays with `dismissedAt` set and no read shows it again, for
+ *    every kind alike: `dedupeKey` is still taken, so a notice computed on
+ *    read is never inserted a second time. Not audited (not a sensitive record).
  *
  * Rows carry ids only (D-20): the text is rendered at read time, and the names
  * it needs are loaded then through per-branch scoped reads
@@ -605,11 +610,16 @@ export type NotificationReach = {
   invitationCenterIds?: string[];
 };
 
-/** The reader's own notices that pass the access re-check — one `where`, every read. */
+/**
+ * The reader's own notices that pass the access re-check — one `where`, every
+ * read. AA1 (D-AA1): never one they dismissed, nor a retired kind.
+ */
 export function visibleWhere(userId: string, reach: NotificationReach): Prisma.NotificationWhereInput {
   const hidden = reach.hiddenNoticeIds ?? [];
   return {
     userId,
+    dismissedAt: null,
+    kind: { notIn: [...HIDDEN_NOTICE_KINDS] },
     ...(hidden.length > 0 ? { id: { notIn: hidden } } : {}),
     OR: [
       { centerId: null },
@@ -678,6 +688,44 @@ export async function markAllNotificationsRead(
     data: { readAt: now },
   });
   return count;
+}
+
+/**
+ * "Delete" on one notice (AA1, D-AA1): dismissed, never removed, so a notice
+ * computed on read cannot come back. The reader's own visible rows only —
+ * another person's id, or a hidden one, answers false and changes nothing.
+ */
+export async function dismissNotification(
+  db: Db,
+  userId: string,
+  reach: NotificationReach,
+  id: string,
+  now: Date = new Date(),
+): Promise<boolean> {
+  const { count } = await db.notification.updateMany({
+    where: { AND: [visibleWhere(userId, reach), { id }] },
+    data: { dismissedAt: now },
+  });
+  return count === 1;
+}
+
+/** "Delete all read" (AA1) — every read notice the reader can see; unread and hidden ones are left alone. */
+export async function dismissReadNotifications(
+  db: Db,
+  userId: string,
+  reach: NotificationReach,
+  now: Date = new Date(),
+): Promise<number> {
+  const { count } = await db.notification.updateMany({
+    where: { AND: [visibleWhere(userId, reach), { readAt: { not: null } }] },
+    data: { dismissedAt: now },
+  });
+  return count;
+}
+
+/** How many read notices "Delete all read" would clear — the button shows only when there is one. */
+export function countRead(db: Db, userId: string, reach: NotificationReach): Promise<number> {
+  return db.notification.count({ where: { AND: [visibleWhere(userId, reach), { readAt: { not: null } }] } });
 }
 
 // ── What the text names (read time) ─────────────────────────────────────────

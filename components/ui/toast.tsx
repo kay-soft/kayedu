@@ -12,15 +12,17 @@ import { cn } from "@/lib/utils";
  * manager so a toast can be raised from any client component or hook.
  *
  * Bottom-centre on a phone; the bottom **end** corner from `sm` (a logical
- * inset, so it sits on the left in Arabic). Success ~4s, info ~5s, error stays
- * until dismissed — an error that vanishes before it is read is the silence
- * this layer exists to remove. Hover or focus pauses the timer (Base UI).
+ * inset, so it sits on the left in Arabic). Each closes by itself (AA1, D-AA1):
+ * success and info after 6s, an error after 10s — long enough to read. Base UI
+ * pauses every timer while the pointer is over the stack, keyboard focus is in
+ * it or the window is in the background, and runs it again on leave. Leaving
+ * is a fade; the small drop is skipped under `prefers-reduced-motion`.
  */
 export const toastManager = Toast.createToastManager();
 
 export type ToastKind = "success" | "error" | "info";
 
-const TIMEOUT: Record<ToastKind, number> = { success: 4000, info: 5000, error: 0 };
+export const TOAST_TIMEOUT: Record<ToastKind, number> = { success: 6000, info: 6000, error: 10_000 };
 
 export function notify(
   kind: ToastKind,
@@ -31,7 +33,7 @@ export function notify(
     type: kind,
     title,
     description: options?.description,
-    timeout: TIMEOUT[kind],
+    timeout: TOAST_TIMEOUT[kind],
     priority: kind === "error" ? "high" : "low",
     actionProps: options?.action
       ? { children: options.action.label, onClick: options.action.onClick }

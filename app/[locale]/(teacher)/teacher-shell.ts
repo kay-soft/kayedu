@@ -61,6 +61,7 @@ export async function teacherShell(): Promise<ShellFrame> {
     shellExperiences(session.user.id, "teacher"),
   ]);
 
+  const locale = await getLocale();
   if (!session.hasCenter) {
     return {
       props: {
@@ -69,7 +70,7 @@ export async function teacherShell(): Promise<ShellFrame> {
           ? TEACHER_WORKSPACE_ONLY_NAV
           : [{ href: ROUTES.teacherCenters, labelKey: "centers", icon: "centers" }],
         brand: PLATFORM_BRAND,
-        user: shellUser(session.user, "TEACHER", await getLocale()),
+        user: shellUser(session.user, "TEACHER", locale),
         experiences,
         defaultCollapsed,
         unreadNotifications,
@@ -105,9 +106,9 @@ export async function teacherShell(): Promise<ShellFrame> {
         ),
         hasWorkbooks,
       ),
-      brand: scope.selected ? brandFromContext(scope.selected) : PLATFORM_BRAND,
+      brand: scope.selected ? brandFromContext(scope.selected, locale) : PLATFORM_BRAND,
       user: shellUser(scope.user, "TEACHER", await getLocale()),
-      scope: { ...shellScope(teacherRelations, [], scope.selected?.center.id ?? null), mode: "teacher" },
+      scope: { ...shellScope(teacherRelations, [], scope.selected?.center.id ?? null, locale), mode: "teacher" },
       experiences,
       defaultCollapsed,
       unreadNotifications,

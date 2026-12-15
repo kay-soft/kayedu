@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { ctxCan } from "@/lib/auth/tenant";
 import { teacherActionScope, teacherBranchContext } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { writeAuditLog } from "@/lib/db/audit";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -67,7 +68,7 @@ export async function searchTaughtStudentsTypeAheadAction(
     .map(({ row, branch }) => ({
       id: row.id,
       primary: localDisplayName(row, row.user, locale),
-      secondary: several ? `${row.studentCode} · ${branch.name}` : row.studentCode,
+      secondary: several ? `${row.studentCode} · ${branchName(branch, locale)}` : row.studentCode,
       href: ROUTES.teacherStudent(row.id),
     }));
 }

@@ -474,7 +474,7 @@ console.log("\nW5 - the role switcher's list and its cookie");
       relation("b-2", "org-1", ["OWNER", "TEACHER"]),
       relation("b-3", "org-2", ["RECEPTIONIST", "STUDENT"]),
     ],
-    orgGroups: [{ organizationId: "org-1", organizationName: "Org One", branches: [center("b-1", "org-1"), center("b-2", "org-1")] }],
+    orgGroups: [{ organizationId: "org-1", organizationName: "Org One", organizationNameEn: null, branches: [center("b-1", "org-1"), center("b-2", "org-1")] }],
     hasLinkedChild: true,
     isPlatformAdmin: true,
     organizationNames: new Map([["org-1", "Org One"], ["org-2", "Org Two"]]),

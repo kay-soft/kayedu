@@ -129,7 +129,7 @@ export default async function StudentRequestsPage({
                         {classLabel(reservation.classGroup)}
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        <span>{reservation.center.name}</span>
+                        <span>{branchName(reservation.center, locale)}</span>
                         <span>{formatDate(reservation.requestedAt, locale)}</span>
                       </p>
                     </div>
@@ -169,7 +169,7 @@ export default async function StudentRequestsPage({
                         </Badge>
                       ) : null}
                       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        <span>{branchName(locale, booking.center)}</span>
+                        <span>{branchName(booking.center, locale)}</span>
                         <span>{formatDate(booking.session.date, locale)}</span>
                         <span dir="ltr" className="tabular-nums">
                           {formatTimeRange(booking.session.startTime, booking.session.endTime, locale)}

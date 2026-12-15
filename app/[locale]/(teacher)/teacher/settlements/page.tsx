@@ -11,6 +11,7 @@ import { BranchFilter } from "@/components/teacher/branch-filter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { sumMoney } from "@/lib/db/money-sums";
 import { scoped } from "@/lib/db/scoped";
@@ -96,7 +97,7 @@ export default async function TeacherSettlementsPage({
           </FilterBar>
           {withBranch ? (
             <BranchFilter
-              branches={scope.inView.map((centerCtx) => ({ id: centerCtx.center.id, name: centerCtx.center.name }))}
+              branches={scope.inView.map((centerCtx) => ({ id: centerCtx.center.id, name: branchName(centerCtx.center, locale) }))}
               value={branchFilter ?? ""}
             />
           ) : null}
@@ -115,7 +116,7 @@ export default async function TeacherSettlementsPage({
           perCenter
             .filter((entry) => entry.rows.length > 0)
             .map(({ center, rows }) => (
-              <TeacherBranchCard key={center.id} branchName={center.name} rows={rows} locale={locale} />
+              <TeacherBranchCard key={center.id} branchName={branchName(center, locale)} rows={rows} locale={locale} />
             ))
         )}
       </ResultsRegion>

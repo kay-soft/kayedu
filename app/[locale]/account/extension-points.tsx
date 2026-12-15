@@ -22,6 +22,7 @@ import { PageSection } from "@/components/shared/page-section";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { premiumStatus } from "@/lib/auth/premium";
+import { branchName } from "@/lib/branch-name";
 import { hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { showsStudyDetails } from "@/lib/db/account-study";
@@ -172,7 +173,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                           <span className="text-sm font-medium break-words text-text-primary">
                             {invitation.source === "STUDENT_INVITE"
                               ? tStudent("pendingFor", { name: invitation.declaredParent ? displayName(invitation.declaredParent, locale) : "—" })
-                              : tStudent("pendingBranch", { branch: invitation.branchName ?? "—" })}
+                              : tStudent("pendingBranch", { branch: invitation.branch ? branchName(invitation.branch, locale) : "—" })}
                           </span>
                           <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
                             <KeyRound className="size-3.5 shrink-0" aria-hidden />
@@ -225,7 +226,7 @@ export async function FamilySection({ user }: AccountSectionProps) {
                       <div className="flex min-w-0 flex-col gap-0.5">
                         <span className="text-sm font-medium break-words text-text-primary">{displayName(child, locale)}</span>
                         <span className="text-xs text-text-secondary">
-                          {child.branches.length > 0 ? child.branches.join(" · ") : tParent("noBranch")}
+                          {child.branches.length > 0 ? child.branches.map((branch) => branchName(branch, locale)).join(" · ") : tParent("noBranch")}
                         </span>
                         <span className="text-xs text-text-muted">
                           {tParent("since", { date: formatDate(child.since, locale) })}

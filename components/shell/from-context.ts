@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { User } from "@prisma/client";
+import { branchName, orgGroupName } from "@/lib/branch-name";
 import { centerLogoSrc } from "@/lib/storage-paths";
 
 import type {
@@ -38,9 +39,9 @@ export const PLATFORM_BRAND: ShellBrand = {
 
 
 /** Center branding is data, not code — logo + theme color come from the row. */
-export function brandFromContext(ctx: TenantContext): ShellBrand {
+export function brandFromContext(ctx: TenantContext, locale: string): ShellBrand {
   return {
-    name: ctx.center.name,
+    name: branchName(ctx.center, locale),
     logoUrl: centerLogoSrc(ctx.center),
     themeColor: ctx.center.themeColor,
   };
@@ -81,18 +82,22 @@ export function shellScope(
   relations: CenterRelation[],
   orgGroups: OwnerOrgGroup[],
   activeId: string | null,
+  /** The page's language (AA1): the switcher lists each name in it, in that order. */
+  locale: string,
 ): ShellScope {
   return {
     activeId,
-    branches: relations.map((relation) => ({
-      id: relation.center.id,
-      name: relation.center.name,
-      logoUrl: centerLogoSrc(relation.center),
-      themeColor: relation.center.themeColor,
-    })),
+    branches: relations
+      .map((relation) => ({
+        id: relation.center.id,
+        name: branchName(relation.center, locale),
+        logoUrl: centerLogoSrc(relation.center),
+        themeColor: relation.center.themeColor,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, locale)),
     rollups: orgGroups.map((group) => ({
       organizationId: group.organizationId,
-      organizationName: group.organizationName,
+      organizationName: orgGroupName(group, locale),
       branchCount: group.branches.length,
     })),
   };

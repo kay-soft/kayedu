@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { AuditView } from "@/app/[locale]/(admin)/admin/audit/audit-view";
 import { PageHeader } from "@/components/shared/page-header";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { centerSettingsFor, platformCenterById } from "@/lib/db/platform";
 import { ROUTES } from "@/lib/routes";
@@ -34,11 +35,12 @@ export default async function AdminCenterAuditPage({
   if (!center) notFound();
   const [raw, settings] = await Promise.all([searchParams, centerSettingsFor(prisma, center.id)]);
   const t = await getTranslations("AdminSupport.audit");
+  const locale = await getLocale();
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title={t("branchTitle")}
-        description={t("branchSubtitle", { branch: center.name })}
+        description={t("branchSubtitle", { branch: branchName(center, locale) })}
         back={{ href: ROUTES.adminCenter(center.id), label: t("backToBranch") }}
       />
       <AuditView

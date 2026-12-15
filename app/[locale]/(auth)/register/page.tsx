@@ -1,9 +1,10 @@
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { RegisterForm } from "@/app/[locale]/(auth)/register/register-form";
 import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { invitationByToken } from "@/lib/db/platform";
 import { invitationProblem } from "@/lib/db/staff-membership";
@@ -24,6 +25,7 @@ export default async function RegisterPage({
 }) {
   const { next, email, invite } = await searchParams;
   const t = await getTranslations("Auth.register");
+  const locale = await getLocale();
   const tErrors = await getTranslations("Auth.errors");
   const safeNext = safeNextPath(next) ?? undefined;
   // A parent who followed a join link has said which one they are already.
@@ -34,7 +36,7 @@ export default async function RegisterPage({
   const problem = token ? invitationProblem(invitation) : null;
   const joining =
     token && invitation && !problem
-      ? { token, email: invitation.email, branch: invitation.center.name, role: invitation.role }
+      ? { token, email: invitation.email, branch: branchName(invitation.center, locale), role: invitation.role }
       : null;
 
   return (

@@ -7,6 +7,7 @@ import { SessionPrintSheet } from "@/components/shared/session-print-sheet";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -78,7 +79,7 @@ export default async function SessionPrintPage({
       />
 
       <SessionPrintSheet
-        centerName={ctx.center.name}
+        centerName={branchName(ctx.center, locale)}
         className={className}
         session={session}
         contextRows={[

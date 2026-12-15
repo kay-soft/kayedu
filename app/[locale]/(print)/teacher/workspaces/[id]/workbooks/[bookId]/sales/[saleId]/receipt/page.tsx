@@ -8,6 +8,7 @@ import { PoweredByKayEdu } from "@/components/shared/kayedu-logo";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { Badge } from "@/components/ui/badge";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { actorNames } from "@/lib/db/payments";
 import { scoped } from "@/lib/db/scoped";
@@ -77,7 +78,7 @@ export default async function WorkspaceWorkbookReceiptPage({
 
       <div className="mx-auto w-full max-w-md p-4 sm:p-8 print:max-w-none print:p-0">
         <header className="flex flex-col gap-1 border-b border-border pb-3 text-center">
-          <p className="text-base font-bold text-text-primary">{ctx.center.name}</p>
+          <p className="text-base font-bold text-text-primary">{branchName(ctx.center, locale)}</p>
           <h2 className="text-sm font-semibold text-text-secondary">{t("title")}</h2>
           {sale.voided ? (
             <Badge variant="danger" className="mx-auto mt-1">

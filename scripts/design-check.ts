@@ -70,6 +70,7 @@ import ts from "typescript";
 import { PICK_BRANCH, isPickBranch, requireBranchScope } from "../lib/auth/branch-scope.ts";
 import { ERROR_BOUNDARIES } from "../lib/error-boundaries.ts";
 import { centerInitial, nameInitial, personInitials } from "../lib/initials.ts";
+import { EMPTY_TRAIL, backStep, nextTrail, type Visit } from "../lib/ui/nav-trail.ts";
 import { mergeFilterParams } from "../lib/ui/url-filter-params.ts";
 import { readSource } from "./lib/source.ts";
 
@@ -1012,6 +1013,54 @@ function checkPersonNames() {
   );
 }
 
+/**
+ * AA1 (D-AA1) — a branch's or a center's name rendered raw: `center.name` or
+ * `organization.name` (any path ending in one) in a `.tsx` shows one language
+ * in both locales. The one exception is a form that edits the stored value,
+ * marked on the spot: `name={center.name /* raw: … *\/}`.
+ */
+const RAW_BRANCH_NAME = /\b(?:center|organization|org)\??\.name\b(?!\s*\/\* raw:)/;
+
+export function rawBranchName(source: string): string | null {
+  return source.match(RAW_BRANCH_NAME)?.[0] ?? null;
+}
+
+function checkBranchNames() {
+  console.log("\nBranch and center names (AA1)");
+  const flagged = [
+    "<CardTitle>{ctx.center.name}</CardTitle>",
+    "title={organization.name}",
+    "branch: row.center?.name",
+    "label: org.name,",
+  ];
+  const fine = [
+    "<p>{branchName(ctx.center, locale)}</p>",
+    "{orgName(organization, locale)}",
+    "name={center.name /* raw: the stored value is what is edited */}",
+    "<span>{center.nameEn}</span>",
+  ];
+  check(
+    "The raw branch-name rule flags center.name / organization.name and passes the resolvers and a marked edit field",
+    flagged.every((line) => rawBranchName(line) !== null) && fine.every((line) => rawBranchName(line) === null),
+    `missed: ${flagged.filter((line) => rawBranchName(line) === null).join(" | ")}; false: ${fine.filter((line) => rawBranchName(line) !== null).join(" | ")}`,
+  );
+  // Line and doc comments are dropped; an inline `/* raw: … *\/` marker must stay readable here.
+  const withoutProse = (source: string) => source.replace(/\/\*\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const offenders = FILES.filter((file) => file.endsWith(".tsx"))
+    .map((file) => ({ file, hit: rawBranchName(withoutProse(read(file))) }))
+    .filter((row) => row.hit !== null);
+  check(
+    "No .tsx renders a branch's or a center's raw name — every display goes through lib/branch-name.ts",
+    offenders.length === 0,
+    offenders.map((row) => `${row.file}: ${row.hit}`).join("; "),
+  );
+  const resolver = read("lib/branch-name.ts");
+  check(
+    "branchName and orgName need nameEn in the type, so a query that forgot it does not compile",
+    /export type BilingualName = \{ name: string; nameEn: string \| null \};/.test(resolver),
+  );
+}
+
 // ── 9. Detail pages ─────────────────────────────────────────────────────────
 
 const DETAIL_PAGES = [
@@ -1020,6 +1069,38 @@ const DETAIL_PAGES = [
   "app/[locale]/(center)/teachers/[id]/page.tsx",
   "app/[locale]/(center)/students/[id]/page.tsx",
 ];
+
+/** Detail routes with their own chrome: printed sheets have the print toolbar, tokens and taking screens no list. */
+const NO_BACK = [/\(print\)\//, /\(auth\)\//];
+/** A detail page whose Back is drawn by the one view it renders. */
+const BACK_IN_VIEW = /<WorkbookDetailView\b/;
+
+/** AA1 (D-AA1): a page at `…/[id]` (its last segment an id) always has the Back control. */
+function checkBackLinks() {
+  const visit = (path: string, href = path): Visit => ({ path, href, raw: `/en${href}` });
+  const list = nextTrail(nextTrail(EMPTY_TRAIL, visit("/dashboard"), false), visit("/students", "/students?grade=g1"), false);
+  const detail = nextTrail(list, visit("/students/1"), false);
+  check("Back from a page opened from its list steps back in history (filters kept)", backStep(detail, "/students")?.kind === "history");
+  const tabbed = nextTrail(detail, visit("/students/1", "/students/1?tab=payments"), false);
+  const step = backStep(tabbed, "/students");
+  check("…after a tab on the page itself, it opens the list at its remembered address", step?.kind === "href" && step.href === "/students?grade=g1");
+  const popped = backStep(nextTrail(list, visit("/students/1"), true), "/students");
+  check("…and never steps back when the page was reached with the browser's own Back or Forward", popped?.kind === "href");
+  check(
+    "Back from anywhere else, or after a reload, is the list's plain URL",
+    backStep(detail, "/teachers") === null && backStep(nextTrail(EMPTY_TRAIL, visit("/students/1"), false), "/students") === null,
+  );
+  const missing = FILES.filter((file) => /\/\[(?!\.)[^/\]]+\]\/page\.tsx$/.test(file) && !/\[(?:locale|teacherId)\]\/page\.tsx$/.test(file))
+    .filter((file) => !NO_BACK.some((pattern) => pattern.test(file)))
+    .filter((file) => {
+      const source = stripComments(read(file));
+      if (/\bback=|<BackLink\b/.test(source) || BACK_IN_VIEW.test(source)) return false;
+      // A section drawn under a layout that already has the Back control (a workspace's first tab).
+      const layout = file.replace(/page\.tsx$/, "layout.tsx");
+      return !(existsSync(join(ROOT, layout)) && /\bback=/.test(read(layout)));
+    });
+  check("Every detail page has the one Back control (PageHeader back, or BackLink)", missing.length === 0, missing.join(", "));
+}
 
 function checkDetailPages() {
   console.log("\nDetail pages");
@@ -1055,7 +1136,10 @@ function checkDetailPages() {
     "PageHeader supports back / leading / meta",
     /\bback\b/.test(header) && /\bleading\b/.test(header) && /\bmeta\b/.test(header),
   );
-  check("PageHeader's back arrow mirrors in Arabic", /rtl:-scale-x-100/.test(header));
+  // AA1 (D-AA1, old → new): the arrow moved into the one Back control PageHeader renders.
+  check("PageHeader's back is the shared BackLink", /<BackLink\b/.test(header));
+  check("BackLink's arrow mirrors in Arabic", /rtl:-scale-x-100/.test(read("components/shared/back-link.tsx")));
+  checkBackLinks();
 
   // Delete is a danger zone at the foot, not a button beside Save.
   for (const form of [
@@ -1723,6 +1807,7 @@ checkPages();
 checkShellBrandName();
 checkInitials();
 checkPersonNames();
+checkBranchNames();
 checkDetailPages();
 checkAddDialogs();
 console.log("\nDensity (Y4)");

@@ -20,6 +20,7 @@ import { StatGrid } from "@/components/shared/stat-grid";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { getLiveSupport, requirePlatformAdmin } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { isAccessibleCenter } from "@/lib/db/platform";
 import { branchDeleteBlocker } from "@/lib/db/branch-admin";
 import { liveBranchPause } from "@/lib/db/branch-pauses";
@@ -90,7 +91,7 @@ export default async function AdminCenterDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={center.name}
+        title={branchName(center, locale)}
         description={t("detail.subtitle", { slug: center.slug })}
         action={
           <Badge variant={LIFECYCLE_BADGE_VARIANT[center.lifecycleState]}>
@@ -143,7 +144,7 @@ export default async function AdminCenterDetailPage({
                 </form>
               </div>
             ) : supportable ? (
-              <SupportOpenButton centerId={center.id} branchName={center.name} />
+              <SupportOpenButton centerId={center.id} branchName={branchName(center, locale)} />
             ) : null}
           </CardContent>
         </Card>
@@ -183,7 +184,7 @@ export default async function AdminCenterDetailPage({
                 <CardContent>
                   <BranchEditForm
                     centerId={center.id}
-                    name={center.name}
+                    name={center.name /* raw: the stored value is what is edited */}
                     nameEn={center.nameEn}
                     themeColor={center.themeColor}
                   />
@@ -256,7 +257,7 @@ export default async function AdminCenterDetailPage({
               <SectionHeader title={tBranches("delete.sectionTitle")} description={tBranches("delete.sectionDescription")} />
               <Card>
                 <CardContent>
-                  <BranchDeleteDialog centerId={center.id} branchName={center.name} blocker={deleteBlocker} />
+                  <BranchDeleteDialog centerId={center.id} branchName={branchName(center, locale)} blocker={deleteBlocker} />
                 </CardContent>
               </Card>
             </section>

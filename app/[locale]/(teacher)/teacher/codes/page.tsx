@@ -1,6 +1,8 @@
+import { getLocale } from "next-intl/server";
 import { TeacherProductsView, withFigures } from "@/app/[locale]/(teacher)/teacher/workbooks/teacher-products-view";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
 
 /**
@@ -16,6 +18,7 @@ export default async function TeacherCodesPage({
   searchParams: Promise<{ branch?: string }>;
 }) {
   const scope = await getTeacherScope();
+  const locale = await getLocale();
   const ctx = firstGranting(scope, "workbook.own.view");
   await requirePermission(ctx, "workbook.own.view");
   const granting = scope.inView.filter((branch) => ctxCan(branch, "workbook.own.view"));
@@ -30,7 +33,7 @@ export default async function TeacherCodesPage({
   return (
     <TeacherProductsView
       perBranch={perBranch}
-      granting={granting.map((branch) => ({ id: branch.center.id, name: branch.center.name }))}
+      granting={granting.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) }))}
       branchFilter={branchFilter}
       codesOnly
     />

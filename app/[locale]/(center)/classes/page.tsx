@@ -21,7 +21,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { termOption } from "@/lib/term-options";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
@@ -31,7 +32,6 @@ import { prisma } from "@/lib/db/client";
 import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { formatDayRange } from "@/lib/format";
-import { dateKey } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { catalogLabelWithSelection } from "@/lib/catalog";
@@ -67,6 +67,7 @@ export default async function ClassesPage({
   const pageSize = DEFAULT_PAGE_SIZE;
 
   const db = scoped(ctx);
+  const today = todayInTimezone(centreTimeZone(ctx.settings));
   const locale = await getLocale();
   const t = await getTranslations("Classes");
   const tCommon = await getTranslations("Settings.common");
@@ -172,7 +173,7 @@ export default async function ClassesPage({
               date: dateKey(holiday.date),
               name: holiday.name,
             }))}
-            todayIso={dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date()))}
+            todayIso={dateKey(today)}
           />
           {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
           <BottomActionBar>
@@ -182,12 +183,7 @@ export default async function ClassesPage({
             educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
             rooms={roomOptions}
             roomLinks={roomLinks}
-            terms={terms.map((term) => ({
-              id: term.id,
-              name: term.name,
-              startDate: dateKey(term.startDate),
-              endDate: dateKey(term.endDate),
-            }))}
+            terms={terms.map((term) => termOption(term, today))}
             noneLabel={tCommon("none")}
             defaults={{
               centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",

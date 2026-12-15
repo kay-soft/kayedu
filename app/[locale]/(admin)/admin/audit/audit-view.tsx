@@ -9,6 +9,7 @@ import { ListHeader } from "@/components/shared/list-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import {
   PLATFORM_AUDIT_PAGE_SIZE,
@@ -117,7 +118,7 @@ export async function AuditView({
           to={shared.to ?? ""}
           toTime={toTime ?? ""}
           people={options.admins.map((person) => ({ id: person.id, label: displayName(person, locale) }))}
-          branches={platformScope ? options.branches.map((branch) => ({ id: branch.id, label: branch.name })) : undefined}
+          branches={platformScope ? options.branches.map((branch) => ({ id: branch.id, label: branchName(branch, locale) })) : undefined}
           todayIso={dateKey(todayInTimezone(timeZone, now))}
           resetHref={listHref({ filters: false })}
         />
@@ -171,7 +172,7 @@ export async function AuditView({
                           href={ROUTES.adminCenterAudit(row.center.id)}
                           className="rounded-sm text-brand focus-ring hover:underline"
                         >
-                          {row.center.name}
+                          {branchName(row.center, locale)}
                         </Link>
                       ) : (
                         t("noBranch")

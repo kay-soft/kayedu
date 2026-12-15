@@ -1,13 +1,14 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Archive, Lock } from "lucide-react";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { WorkspaceTabs } from "@/components/teacher/workspaces/workspace-tabs";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { isPremium } from "@/lib/auth/premium";
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import { branchName } from "@/lib/branch-name";
 import { ROUTES } from "@/lib/routes";
 
 /**
@@ -30,13 +31,14 @@ export default async function WorkspaceLayout({
   const ctx = await getWorkspaceContext(id);
   if (!ctx) notFound();
   const t = await getTranslations("Workspaces.workspace");
+  const locale = await getLocale();
   const lapsed = !isPremium(ctx.user);
   const archived = ctx.workspace.archivedAt !== null;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={ctx.center.name}
+        title={branchName(ctx.center, locale)}
         back={{ href: ROUTES.teacherWorkspaces, label: t("back") }}
         meta={
           <div className="flex flex-wrap gap-2">

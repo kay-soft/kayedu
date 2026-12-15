@@ -18,6 +18,7 @@ import { PersonAvatar } from "@/components/shared/person-avatar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -74,7 +75,7 @@ export default async function TeacherProfilePage() {
     ownPhotoOptions(
       prisma,
       teacherUserId,
-      scope.contexts.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name })),
+      scope.contexts.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) })),
     ),
     teacherAccountName(prisma, teacherUserId, await getLocale()),
   ]);
@@ -98,7 +99,7 @@ export default async function TeacherProfilePage() {
             return (
               <Card key={ctx.center.id} className="@container">
                 <CardHeader>
-                  <CardTitle as="h3">{ctx.center.name}</CardTitle>
+                  <CardTitle as="h3">{branchName(ctx.center, locale)}</CardTitle>
                 </CardHeader>
                 {/* Wide enough (42rem), the picture and name sit beside the upload form. */}
                 <CardContent className="grid gap-3 @2xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] @2xl:items-start @2xl:gap-6">
@@ -163,7 +164,7 @@ export default async function TeacherProfilePage() {
                 <ClassCard
                   key={`${ctx.center.id}:${classGroup.id}`}
                   subjectName={catalogLabelWithSelection(locale, classGroup.subject)}
-                  branchName={ctx.center.name}
+                  branchName={branchName(ctx.center, locale)}
                   teacherName={membership ? localDisplayName(membership, membership.user, locale) : ""}
                   imageUrl={classImageSrc(ctx.center.id, classGroup.id, {
                     coverKey: classGroup.coverKey,

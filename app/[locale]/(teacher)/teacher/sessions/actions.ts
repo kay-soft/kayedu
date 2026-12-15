@@ -4,6 +4,7 @@ import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
+import { branchName } from "@/lib/branch-name";
 import { isPairLinked } from "@/lib/db/catalog";
 import { sessionRequestPayload } from "@/lib/teacher-requests";
 
@@ -79,7 +80,7 @@ export async function searchOwnSessionStudentsTypeAheadAction(
       return {
         id: row.id,
         primary: localDisplayName(row, row.user, locale),
-        secondary: several ? `${row.studentCode} · ${branch.name}` : row.studentCode,
+        secondary: several ? `${row.studentCode} · ${branchName(branch, locale)}` : row.studentCode,
         href: `${ROUTES.teacherSessions}?${params.toString()}`,
       };
     });

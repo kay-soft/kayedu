@@ -39,7 +39,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { slug } = await params;
   const branch = await loadBranch(slug);
   if (!branch) return {};
-  return { title: branchName(await getLocale(), branch) };
+  return { title: branchName(branch, await getLocale()) };
 }
 
 /**
@@ -72,7 +72,7 @@ export default async function ExploreBranchPage({
   const hidden = await hiddenPublicProfiles(prisma, [
     ...new Set([...classes.map((item) => item.teacherUserId), ...revisions.map((item) => item.teacherUserId)]),
   ]);
-  const name = branchName(locale, branch);
+  const name = branchName(branch, locale);
 
   const total = classes.length;
   const pageEntries = classes.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);

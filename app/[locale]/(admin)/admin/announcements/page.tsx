@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { announcementTextFor } from "@/lib/announcements";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
-import { branchName } from "@/lib/branch-name";
+import { orgName } from "@/lib/branch-name";
 import { listAnnouncements } from "@/lib/db/announcements";
 import { prisma } from "@/lib/db/client";
 import { PLATFORM_ORGANIZATION } from "@/lib/db/platform";
@@ -60,7 +60,7 @@ export default async function AdminAnnouncementsPage() {
         description={t("subtitle")}
         action={
           <NewAnnouncementButton
-            organizations={organizations.map((organization) => ({ id: organization.id, label: branchName(locale, organization) }))}
+            organizations={organizations.map((organization) => ({ id: organization.id, label: orgName(organization, locale) }))}
           />
         }
       />
@@ -87,7 +87,7 @@ export default async function AdminAnnouncementsPage() {
                           <Badge variant={live ? "success" : "neutral"}>{live ? t("status.published") : t("status.unpublished")}</Badge>
                           <Badge variant="info">
                             {row.audience === "ORGANIZATION" && row.organization
-                              ? t("audienceOrganization", { name: branchName(locale, row.organization) })
+                              ? t("audienceOrganization", { name: orgName(row.organization, locale) })
                               : tAudience(row.audience)}
                           </Badge>
                           <span className="text-xs text-text-muted">{languages}</span>

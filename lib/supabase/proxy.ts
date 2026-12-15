@@ -45,7 +45,7 @@ async function flagAccessNotices(
   const since = Math.max(Number.isFinite(seen) ? seen : 0, signedInAt ? signedInAt * 1000 : 0);
   try {
     const rows = await prisma.notification.findMany({
-      where: { kind: "ACCESS_CHANGED", createdAt: { gt: new Date(since) }, user: { authId } },
+      where: { kind: "ACCESS_CHANGED", createdAt: { gt: new Date(since) }, dismissedAt: null, user: { authId } },
       orderBy: { createdAt: "asc" },
       select: { id: true, createdAt: true },
       take: ACCESS_NOTICE_MAX,

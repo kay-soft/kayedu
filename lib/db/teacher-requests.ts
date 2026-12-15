@@ -29,7 +29,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 const TEACHER: Role = "TEACHER";
 
 export type RequestStanding = {
-  center: { id: string; name: string };
+  center: { id: string; name: string; nameEn: string | null };
   /** An active TEACHER membership here. */
   member: boolean;
   /** The member's own switch (false for a non-member). */
@@ -50,7 +50,7 @@ export async function teacherRequestStanding(
 ): Promise<RequestStanding | null> {
   const center = await db.center.findFirst({
     where: { id: centerId, ...ACCESSIBLE_CENTER },
-    select: { id: true, name: true, settings: { select: { openToTeacherRequests: true } } },
+    select: { id: true, name: true, nameEn: true, settings: { select: { openToTeacherRequests: true } } },
   });
   if (!center) return null;
   const [membership, block] = await Promise.all([
@@ -61,7 +61,7 @@ export async function teacherRequestStanding(
     db.teacherRequestBlock.findFirst({ where: scopedWhere(centerId, { userId }), select: { id: true } }),
   ]);
   return {
-    center: { id: center.id, name: center.name },
+    center: { id: center.id, name: center.name, nameEn: center.nameEn },
     member: Boolean(membership),
     trusted: membership?.isTrustedTeacher ?? false,
     // A branch provisioned without a settings row is open — the column's default.
@@ -81,7 +81,9 @@ export function requestRefusal(standing: RequestStanding | null): RequestRefusal
 
 export type RequestBranch = {
   id: string;
+  /** Both names — shown through `branchName` (lib/branch-name.ts). */
   name: string;
+  nameEn: string | null;
   logoPath: string | null;
   themeColor: string;
   member: boolean;
@@ -104,6 +106,7 @@ export async function listRequestBranches(db: Db, userId: string): Promise<Reque
       select: {
         id: true,
         name: true,
+        nameEn: true,
         logoPath: true,
         themeColor: true,
         settings: { select: { openToTeacherRequests: true } },
@@ -121,7 +124,7 @@ export async function listRequestBranches(db: Db, userId: string): Promise<Reque
   return centers.map((center) => {
     const membership = membershipByCenter.get(center.id);
     const standing: RequestStanding = {
-      center: { id: center.id, name: center.name },
+      center: { id: center.id, name: center.name, nameEn: center.nameEn },
       member: Boolean(membership),
       trusted: membership?.isTrustedTeacher ?? false,
       open: center.settings?.openToTeacherRequests ?? true,
@@ -130,6 +133,7 @@ export async function listRequestBranches(db: Db, userId: string): Promise<Reque
     return {
       id: center.id,
       name: center.name,
+      nameEn: center.nameEn,
       logoPath: center.logoPath,
       themeColor: center.themeColor,
       member: standing.member,

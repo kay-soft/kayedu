@@ -187,12 +187,12 @@ import {
   type PlatformAuditFilters,
 } from "../lib/db/support-sessions.ts";
 import { writeAuditRow } from "../lib/db/audit-row.ts";
-import { loadAuditFeed } from "../lib/db/audit-feed.ts";
+import { auditPeopleOptions, loadAuditFeed } from "../lib/db/audit-feed.ts";
 import { platformAuditParamsSchema, supportStartSchema } from "../lib/validation/admin.ts";
 import { auditRangeBounds, parseAuditFilterParams } from "../lib/validation/audit.ts";
 import { AUDIT_CATEGORIES } from "../lib/audit-categories.ts";
 import { DASHBOARD_MONTHS, DASHBOARD_WEEKS, organizationState, platformDashboard } from "../lib/db/platform-dashboard.ts";
-import { HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
+import { CHECKLIST_ITEMS, HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
 import { ADMIN_NOTE_AUDIT_ACTION, addAdminNote, listAdminNotes } from "../lib/db/admin-notes.ts";
 
 const prisma = await gatePrisma();
@@ -1608,6 +1608,20 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   const ownerFeed = await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 }, { personId: owner.id });
   check("The branch trail's person filter shows that person's rows only", ownerFeed.entries.some((entry) => entry.id === ownerRow.id) &&
     ownerFeed.entries.every((entry) => entry.actorName !== null));
+  // AA1 (D-AA1): the branch trail's "Who" lists its live staff only; a teacher's rows still show unfiltered.
+  const auditTeacher = await prisma.user.create({ data: { firstName: "Audit", lastName: "Teacher", email: `${Y22_EMAIL_PREFIX}audit-teacher@kayedu.test`, locale: "en" } });
+  await prisma.membership.create({ data: { centerId, userId: auditTeacher.id, role: "TEACHER", joinedAt: new Date() } });
+  const teacherRow = await writeAuditRow(prisma, { centerId, actorUserId: auditTeacher.id, action: "class.update", entityType: "ClassGroup", entityId: randomUUID() });
+  const picker = await auditPeopleOptions(prisma, centerId);
+  const staffHere = await prisma.membership.findMany({
+    where: { centerId, role: { in: ["OWNER", "MANAGER", "RECEPTIONIST", "ACCOUNTANT"] }, active: true, removedAt: null },
+    select: { userId: true },
+  });
+  check("The branch trail's person choices are its live staff, and no teacher",
+    !picker.some((person) => person.id === auditTeacher.id) &&
+      JSON.stringify(picker.map((person) => person.id).sort()) === JSON.stringify([...new Set(staffHere.map((row) => row.userId))].sort()));
+  check("…while the unfiltered trail still shows what a teacher did",
+    (await loadAuditFeed(prisma, centerId, "all", { take: 500, skip: 0 })).entries.some((entry) => entry.id === teacherRow.id));
   const after = new Date(ownerRow.createdAt.getTime() + 60 * 60 * 1000);
   const before = new Date(ownerRow.createdAt.getTime() - 60 * 60 * 1000);
   const inRange = await listPlatformAudit(prisma, { actorUserId: adminId, scope: { centerId }, filters: { ...noFilters, from: before, to: after }, page: 1 });
@@ -1966,8 +1980,13 @@ async function checkDashboardHealthNotes(adminId: string) {
     signInKnown: true,
     activeStudents: 1,
     sessionsThisWeek: 1,
-    checklist: { rooms: true, classes: true, teachers: true, paymentMethods: true, firstSession: true },
+    checklist: { rooms: true, classes: true, teachers: true, paymentMethods: true },
   };
+  // AA1 (D-AA1, old → new): the checklist is four items — "first session held" is gone.
+  check("The setup checklist is rooms, classes, teachers and payment methods (no first session)",
+    CHECKLIST_ITEMS.join() === "rooms,classes,teachers,paymentMethods");
+  check("A set-up branch that never held a session is not 'setup incomplete' (it is still 'no recent sessions')",
+    healthFlags({ ...healthy, lastSessionHeld: null }, "ACTIVE", now).join() === "noRecentSessions");
   check("A busy, set-up branch carries no flag", healthFlags(healthy, "ACTIVE", now).length === 0);
   check(`No session held in ${HEALTH_RECENT_DAYS} days → noRecentSessions`,
     healthFlags({ ...healthy, lastSessionHeld: shiftDay(today, -(HEALTH_RECENT_DAYS + 1)) }, "ACTIVE", now).includes("noRecentSessions") &&
@@ -2157,11 +2176,11 @@ async function checkDashboardHealthNotes(adminId: string) {
   check("The busy branch: last session held today, a staff sign-in yesterday, 1 active student, ≥ 1 session this week",
     busy?.lastSessionHeld === today && busy.lastStaffSignIn?.getTime() === now.getTime() - 86_400_000 && busy.activeStudents === 1 && busy.sessionsThisWeek >= 1,
     JSON.stringify(busy));
-  check("…its checklist is complete (rooms, classes, teachers, payment methods, first session) and it carries no flag",
+  check("…its checklist is complete (rooms, classes, teachers, payment methods) and it carries no flag",
     busy !== undefined && Object.values(busy.checklist).every(Boolean) && busy.flags.length === 0, JSON.stringify(busy));
   check("The idle branch is flagged: no recent sessions, setup not finished, no staff sign-in",
     idleHealth?.flags.includes("noRecentSessions") === true && idleHealth.flags.includes("setupIncomplete") &&
-      idleHealth.flags.includes("noRecentStaffSignIn") && idleHealth.lastSessionHeld === null && !idleHealth.checklist.firstSession,
+      idleHealth.flags.includes("noRecentStaffSignIn") && idleHealth.lastSessionHeld === null,
     JSON.stringify(idleHealth));
   check("Sign-ins are asked once, for staff logins only (never the teacher's or a student's)",
     seen.length === 1 && seen[0].includes(owner.authId!) && !seen[0].includes(signup.authId!));

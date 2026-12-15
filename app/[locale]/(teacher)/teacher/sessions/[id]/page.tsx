@@ -9,6 +9,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
 import { ScheduleRequestDialog } from "@/components/teacher/schedule-request-dialog";
 import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-button";
+import { branchName } from "@/lib/branch-name";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { readRescheduleRequest } from "@/lib/teacher-requests";
@@ -198,15 +199,13 @@ export default async function TeacherSessionDetailPage({
           grade: catalogLabelWithSelection(locale, grade) ?? tCommon("none"),
           date: formatDate(session.date, locale),
         })}
+        back={{ href: ROUTES.teacherSessions, label: t("backToList") }}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <SessionKindBadge kind={sessionKind(session)} />
             <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
             <LinkButton href={ROUTES.teacherSessionPrint(session.id)}>
               {t("printAction")}
-            </LinkButton>
-            <LinkButton href={ROUTES.teacherSessions}>
-              {t("backToList")}
             </LinkButton>
           </div>
         }
@@ -375,7 +374,7 @@ export default async function TeacherSessionDetailPage({
               {showsBranches(scope) ? (
                 <div className="flex justify-between gap-3">
                   <span className="text-text-secondary">{tScope("branch")}</span>
-                  <span className="min-w-0 text-end font-medium break-words text-text-primary">{ctx.center.name}</span>
+                  <span className="min-w-0 text-end font-medium break-words text-text-primary">{branchName(ctx.center, locale)}</span>
                 </div>
               ) : null}
               {/* W2: the class page opens for the class's own teacher only (a per-session cover sees no link). */}

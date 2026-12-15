@@ -10,6 +10,7 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
+import { branchName, orgName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { platformCenterList, platformOrganizationList } from "@/lib/db/platform";
 import { CHECKLIST_ITEMS, platformBranchHealth, type BranchHealth } from "@/lib/db/branch-health";
@@ -73,14 +74,13 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
       <CreateCenterForm
         organizations={organizations.map((organization) => ({
           id: organization.id,
-          name: organization.name,
-          nameEn: organization.nameEn,
+          label: orgName(organization, locale),
           usedBranches: organization.usedBranches,
           maxBranches: organization.maxBranches,
           // U5: what "Copy setup from" may offer — this organization's branches.
           branches: centers
             .filter((center) => center.organizationId === organization.id)
-            .map((center) => ({ id: center.id, name: center.name })),
+            .map((center) => ({ id: center.id, name: branchName(center, locale) })),
         }))}
       />
 
@@ -106,7 +106,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <BrandAvatar
-                    name={center.name}
+                    name={branchName(center, locale)}
                     themeColor={center.themeColor}
                     size="sm"
                   />
@@ -114,7 +114,7 @@ export default async function AdminCentersPage({ searchParams }: PageProps<"/[lo
                     href={ROUTES.adminCenter(center.id)}
                     className="min-w-0 flex-1 truncate hover:underline"
                   >
-                    {center.name}
+                    {branchName(center, locale)}
                   </Link>
                   <Badge variant={LIFECYCLE_BADGE_VARIANT[center.lifecycleState]}>
                     {t(`lifecycle.${center.lifecycleState}`)}

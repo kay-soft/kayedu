@@ -2201,11 +2201,18 @@ async function seedExpenses(ctx: Centre, today: Date) {
   const centerId = ctx.center.id;
   if (ctx.branch.rooms.length === 0) return;
 
-  const names = ["Rent", "Salaries", "Utilities", "Supplies", "Marketing"];
+  // AA1 (D-AA1): a category's English and Arabic names; `name` (deprecated) takes the English one.
+  const names: [string, string][] = [
+    ["Rent", "الإيجار"],
+    ["Salaries", "المرتبات"],
+    ["Utilities", "المرافق"],
+    ["Supplies", "المستلزمات"],
+    ["Marketing", "التسويق"],
+  ];
   const categories: Record<string, string> = {};
-  for (const name of names) {
+  for (const [name, nameAr] of names) {
     const existing = await prisma.expenseCategory.findFirst({ where: { centerId, name } });
-    categories[name] = (existing ?? (await prisma.expenseCategory.create({ data: { centerId, name } }))).id;
+    categories[name] = (existing ?? (await prisma.expenseCategory.create({ data: { centerId, name, nameEn: name, nameAr } }))).id;
   }
   const scale = ctx.branch.key === "downtown" ? 1 : ctx.branch.key === "nasrcity" ? 0.9 : 0.6;
   const entries: [string, number, number, string][] = [

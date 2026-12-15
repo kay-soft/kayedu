@@ -108,6 +108,7 @@ export type RecordOnFile = {
   role: Role | "STUDENT";
   centerId: string;
   centerName: string;
+  centerNameEn: string | null;
   /** The local name, null where it was never seeded (falls back to the User's). */
   firstName: string | null;
   lastName: string | null;
@@ -134,7 +135,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         firstNameAr: true,
         lastNameAr: true,
         phone: true,
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
     db.studentProfile.findMany({
@@ -146,7 +147,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
         firstNameAr: true,
         lastNameAr: true,
         phone: true,
-        center: { select: { id: true, name: true } },
+        center: { select: { id: true, name: true, nameEn: true } },
       },
     }),
   ]);
@@ -158,6 +159,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       role: row.role,
       centerId: row.center.id,
       centerName: row.center.name,
+      centerNameEn: row.center.nameEn,
       firstName: row.firstName,
       lastName: row.lastName,
       firstNameAr: row.firstNameAr,
@@ -170,6 +172,7 @@ export async function recordsOnFile(db: Db, userId: string): Promise<RecordOnFil
       role: "STUDENT" as const,
       centerId: row.center.id,
       centerName: row.center.name,
+      centerNameEn: row.center.nameEn,
       firstName: row.firstName,
       lastName: row.lastName,
       firstNameAr: row.firstNameAr,

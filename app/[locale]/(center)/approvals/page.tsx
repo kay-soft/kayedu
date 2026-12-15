@@ -38,6 +38,7 @@ import { piastresToInputValue } from "@/lib/money";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { termOption } from "@/lib/term-options";
 import { sessionDisplayName } from "@/lib/session-label";
 import {
   SCHEDULE_REQUEST_TYPES,
@@ -224,17 +225,13 @@ export default async function ApprovalsPage({
   // The approve dialogs' shared inputs (the New class / New session dialogs'
   // own): this branch's offered catalog, rooms, terms, classes and defaults.
   const inactiveLabel = (name: string) => `${name} · ${tCommon("inactive")}`;
+  const today = todayInTimezone(centreTimeZone(ctx.settings));
   const dialogData: ApproveDialogData = {
     catalog: buildCatalogPicker({ systems, grades, subjects }, inactiveLabel),
     educationSystemDefaultFixedShare: Object.fromEntries(systems.map((system) => [system.id, system.defaultFixedCenterShare])),
     rooms: rooms.map((room) => ({ id: room.id, name: room.name, capacity: room.capacity, active: room.active })),
     roomLinks,
-    terms: terms.map((term) => ({
-      id: term.id,
-      name: term.name,
-      startDate: dateKey(term.startDate),
-      endDate: dateKey(term.endDate),
-    })),
+    terms: terms.map((term) => termOption(term, today)),
     classes: classGroups.map((classGroup): NewSessionClassOption => ({
       id: classGroup.id,
       label: sessionDisplayName(locale, { classGroup }),
@@ -248,7 +245,7 @@ export default async function ApprovalsPage({
       centerShareValue: ctx.settings?.defaultShareValue ?? 15,
       lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
     },
-    todayIso: dateKey(todayInTimezone(centreTimeZone(ctx.settings), new Date())),
+    todayIso: dateKey(today),
     noneLabel: tCommon("none"),
   };
   const canApproveClass = ctxCan(ctx, "class.manage");

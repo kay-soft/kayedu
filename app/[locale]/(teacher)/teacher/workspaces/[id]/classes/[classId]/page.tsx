@@ -15,6 +15,7 @@ import { WorkspaceSessionList } from "@/components/teacher/workspaces/workspace-
 import { LinkedBadge } from "@/components/teacher/workspaces/linked-badge";
 import { EnrolStudentForm, RemoveEnrollmentButton } from "@/components/teacher/workspaces/workspace-student-controls";
 import { workspaceCatalogPicker, workspaceClassLabel } from "@/components/teacher/workspaces/labels";
+import { BackLink } from "@/components/shared/back-link";
 import { DetailRow } from "@/components/shared/field";
 import { PageSection } from "@/components/shared/page-section";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +29,7 @@ import { workspaceClassRoster } from "@/lib/db/workspace-students";
 import { catalogLabel } from "@/lib/catalog";
 import { formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
+import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { displayName } from "@/lib/person-name";
 
@@ -88,6 +90,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
 
   return (
     <div className="flex flex-col gap-6">
+      <BackLink href={ROUTES.teacherWorkspace(ctx.center.id)} label={t("back")} />
       <Card>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

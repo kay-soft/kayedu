@@ -1855,16 +1855,22 @@ async function main() {
       issue(studentCreateSchema.safeParse({ ...both, lastName: " " }), "lastName") === "required",
     );
     check(
-      "Z12: the English name takes Latin letters, spaces, hyphens and apostrophes only",
+      "Z12/AA1: the English name takes Latin letters, spaces, hyphens, apostrophes and dots only",
       issue(studentCreateSchema.safeParse({ ...both, firstName: "منى" }), "firstName") === "nameLatinOnly" &&
         issue(studentCreateSchema.safeParse({ ...both, firstName: "Mona2" }), "firstName") === "nameLatinOnly" &&
-        studentCreateSchema.safeParse({ ...both, firstName: "Mary-Ann", lastName: "O'Neil Smith" }).success,
+        studentCreateSchema.safeParse({ ...both, firstName: "Mary-Ann", lastName: "O'Neil Smith" }).success &&
+        studentCreateSchema.safeParse({ ...both, firstName: "J.", lastName: "St. John" }).success &&
+        nameScriptError("...", "latin") === "nameLatinOnly" &&
+        nameScriptError("Mona منى", "latin") === "nameLatinOnly",
     );
     check(
-      "Z12: the Arabic name takes Arabic letters and spaces only",
+      "Z12/AA1: the Arabic name takes Arabic letters, spaces and hyphens only",
       issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "Mona" }), "firstNameAr") === "nameArabicOnly" &&
         issue(studentCreateSchema.safeParse({ ...both, firstNameAr: "منى٢" }), "firstNameAr") === "nameArabicOnly" &&
         studentCreateSchema.safeParse({ ...both, firstNameAr: "عبد الرحمن" }).success &&
+        studentCreateSchema.safeParse({ ...both, lastNameAr: "أبو-زيد" }).success &&
+        nameScriptError("منى2", "arabic") === "nameArabicOnly" &&
+        nameScriptError("منى.", "arabic") === "nameArabicOnly" &&
         nameScriptError("مُنى", "arabic") === null,
     );
     check(

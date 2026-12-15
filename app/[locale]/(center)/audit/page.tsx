@@ -84,8 +84,8 @@ const MONEY_KEYS = new Set([
  * come from the records they name. Stacked cards at every width — nothing
  * scrolls sideways (docs/04 §6).
  *
- * Z10 (D-Z10): a Discounts tab; a person filter (this branch's staff and
- * teachers) and a date-and-time range in the branch's timezone, all in the
+ * Z10 (D-Z10): a Discounts tab; a person filter (this branch's staff —
+ * AA1: never its teachers, whose rows still show unfiltered) and a date-and-time range in the branch's timezone, all in the
  * URL and combined with the tab. With no From the trail shows the last 30
  * days; a From reaches further back, to what the retention prune kept
  * (routine rows 30 days, money and security rows 5 years). Reading the page

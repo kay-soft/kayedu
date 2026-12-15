@@ -7,6 +7,7 @@ import { DetailRow } from "@/components/shared/field";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { scopedIgnoringVisibilityWindow } from "@/lib/db/scoped";
 import { settlementSlip } from "@/lib/db/settlement-board";
@@ -55,7 +56,7 @@ export default async function SettlementSlipPage({
   const showBranchShare = ctxCan(ctx, "center.profit.view");
 
   const rows: { label: string; value: string }[] = [
-    { label: t("branch"), value: ctx.center.name },
+    { label: t("branch"), value: branchName(ctx.center, locale) },
     { label: t("teacher"), value: teacherName },
     { label: t("session"), value: className },
     { label: t("date"), value: formatDate(session.date, locale) },
@@ -82,7 +83,7 @@ export default async function SettlementSlipPage({
       <div className="mx-auto w-full max-w-3xl p-4 sm:p-8 print:max-w-none print:p-0">
         <header className="flex flex-col gap-2 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs text-text-secondary">{ctx.center.name}</p>
+            <p className="text-xs text-text-secondary">{branchName(ctx.center, locale)}</p>
             <h2 className="text-xl font-bold text-text-primary">{t("title")}</h2>
             <p className="mt-1 text-sm text-text-secondary">
               {className} · {formatDate(session.date, locale)}

@@ -1,8 +1,8 @@
 "use client";
 
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 
-import { Field, FieldGrid } from "@/components/shared/field";
+import { Field } from "@/components/shared/field";
 import { Input } from "@/components/ui/input";
 import { PERSON_NAME_MAX_LENGTH } from "@/lib/validation/person-name";
 
@@ -12,8 +12,11 @@ import { PERSON_NAME_MAX_LENGTH } from "@/lib/validation/person-name";
  * account, add/edit student and teacher, the class dialog's new teacher, a
  * drop-in, workspace students, the admin's profile edit, a parent's name.
  *
- * Two groups of first + last name, the page's language first. The English
- * inputs are `dir="ltr" lang="en"`, the Arabic ones `dir="rtl" lang="ar"`,
+ * **English first, in every locale (AA1, D-AA1):** First name (English), Last
+ * name (English), First name (Arabic), Last name (Arabic) — the order they are
+ * read, tabbed through and, on a phone, stacked in. From 24rem of its own
+ * container each Arabic field sits beside its English twin (the grid fills by
+ * column), and every label says its language. The English inputs are `dir="ltr" lang="en"`, the Arabic ones `dir="rtl" lang="ar"`,
  * whatever the page's direction, so each name is typed in its own direction.
  * Validated by `lib/validation/person-name.ts` on the client (the form's
  * `useKeptForm` / `useClientValidation`) and on the server alike; `error`
@@ -68,7 +71,6 @@ export function NamePairFields({
   hint?: string;
 }) {
   const t = useTranslations("PersonName");
-  const locale = useLocale();
 
   const posted = (field: NameField) => (parent ? PARENT_FIELD[field] : field);
   const message = (field: NameField): string | undefined => {
@@ -86,7 +88,7 @@ export function NamePairFields({
       <Field
         key={field}
         id={id}
-        label={t(isFirst ? "firstName" : "lastName")}
+        label={t(`${script}.${isFirst ? "firstName" : "lastName"}`)}
         error={message(field)}
       >
         <Input
@@ -106,25 +108,32 @@ export function NamePairFields({
     );
   };
 
-  const group = (script: "en" | "ar", first: boolean) => (
-    <fieldset key={script} className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-2 text-sm font-semibold text-text-primary">
-        {t(parent ? `${script}.parentLegend` : `${script}.legend`)}
-      </legend>
-      <FieldGrid>
-        {input(script === "en" ? "firstName" : "firstNameAr", script, Boolean(autoFocus && first))}
-        {input(script === "en" ? "lastName" : "lastNameAr", script, false)}
-      </FieldGrid>
-    </fieldset>
+  const fields = (
+    <div className="@container min-w-0">
+      <div className="grid items-start gap-3 @sm:grid-flow-col @sm:grid-cols-2 @sm:grid-rows-[auto_auto]">
+        {input("firstName", "en", Boolean(autoFocus))}
+        {input("lastName", "en", false)}
+        {input("firstNameAr", "ar", false)}
+        {input("lastNameAr", "ar", false)}
+      </div>
+    </div>
   );
+  const hintLine = hint ? <p className="text-xs text-text-secondary">{hint}</p> : null;
 
-  // The page's language first; both are always there.
-  const order: ("en" | "ar")[] = locale === "ar" ? ["ar", "en"] : ["en", "ar"];
-
+  // The labels name the language but not whose name it is, so a parent's block says so.
+  if (parent) {
+    return (
+      <fieldset className="flex min-w-0 flex-col gap-2">
+        <legend className="mb-2 text-sm font-semibold text-text-primary">{t("parentLegend")}</legend>
+        {fields}
+        {hintLine}
+      </fieldset>
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {order.map((script, index) => group(script, index === 0))}
-      {hint ? <p className="-mt-2 text-xs text-text-secondary">{hint}</p> : null}
+    <div className="flex min-w-0 flex-col gap-2">
+      {fields}
+      {hintLine}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import type {
   StudentProfile,
   User,
 } from "@prisma/client";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getActiveCenterId } from "@/lib/auth/active-center";
@@ -170,23 +171,28 @@ export const getOwnerOrgGroups = cache(
  */
 export const listExperiences = cache(
   async (userId: string): Promise<ExperienceEntry[]> =>
-    loadExperiences(prisma, userId, {
-      relations: getUserCenterRelations,
-      orgGroups: getOwnerOrgGroups,
-      hasLinkedChild: async (id) => (await getParentChildren(id)).linked.length > 0,
-      isPlatformAdmin: async (id) => {
-        const user = await getCurrentUser();
-        if (user?.id === id) return user.isPlatformAdmin;
-        const row = await prisma.user.findUnique({ where: { id }, select: { isPlatformAdmin: true } });
-        return row?.isPlatformAdmin ?? false;
+    loadExperiences(
+      prisma,
+      userId,
+      {
+        relations: getUserCenterRelations,
+        orgGroups: getOwnerOrgGroups,
+        hasLinkedChild: async (id) => (await getParentChildren(id)).linked.length > 0,
+        isPlatformAdmin: async (id) => {
+          const user = await getCurrentUser();
+          if (user?.id === id) return user.isPlatformAdmin;
+          const row = await prisma.user.findUnique({ where: { id }, select: { isPlatformAdmin: true } });
+          return row?.isPlatformAdmin ?? false;
+        },
+        // W7a: effective links only, premium worked out on this request.
+        assistantLinks: async (id) => assistantExperienceSources(prisma, id, new Date(), await getLocale()),
+        // W8a (D-W38 item 11): owning a workspace gives the Teacher entry.
+        ownsWorkspace: (id) => ownsAnyWorkspace(prisma, id),
+        // W8b (D-W39 item 9): a linked workspace profile gives the Student entry.
+        studentInWorkspace: (id) => hasWorkspaceStudentProfile(prisma, id),
       },
-      // W7a: effective links only, premium worked out on this request.
-      assistantLinks: async (id) => assistantExperienceSources(prisma, id, new Date(), await getLocale()),
-      // W8a (D-W38 item 11): owning a workspace gives the Teacher entry.
-      ownsWorkspace: (id) => ownsAnyWorkspace(prisma, id),
-      // W8b (D-W39 item 9): a linked workspace profile gives the Student entry.
-      studentInWorkspace: (id) => hasWorkspaceStudentProfile(prisma, id),
-    }),
+      await getLocale(),
+    ),
 );
 
 /** Z3 (D-Z03 item 1): whether "Join a private class" is offered to this account — see `offersPrivateClassJoin`. */
@@ -562,7 +568,7 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
       link.studentUser.studentProfiles.map((profile) => ({
         linkId: link.id,
         centerId: profile.center.id,
-        centerName: profile.center.name,
+        centerName: branchName(profile.center, locale),
         centerLogoUrl: centerLogoSrc(profile.center),
         centerThemeColor: profile.center.themeColor,
         studentProfileId: profile.id,
@@ -731,7 +737,7 @@ export const branchesWithPermission = cache(
   async (permission: Permission): Promise<BranchOption[]> => {
     const user = await getCurrentUser();
     if (!user) return [];
-    const relations = await getUserCenterRelations(user.id);
+    const [relations, locale] = await Promise.all([getUserCenterRelations(user.id), getLocale()]);
     const contexts = await Promise.all(
       relations
         .filter((relation) => relation.roles.some((role) => isCenterStaffRole(role)))
@@ -739,7 +745,7 @@ export const branchesWithPermission = cache(
     );
     return contexts
       .filter((ctx) => ctxCan(ctx, permission))
-      .map((ctx) => ({ id: ctx.center.id, name: ctx.center.name }));
+      .map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }));
   },
 );
 

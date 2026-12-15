@@ -234,22 +234,6 @@ function CatalogRow({
 
           <div className="grid gap-3 sm:basis-full sm:grid-cols-2">
             <Field
-              id={`edit-${item.selectionId}-name-ar`}
-              label={t("fields.displayNameAr")}
-              hint={t("fields.displayNameHint")}
-              optional
-            >
-              <Input
-                id={`edit-${item.selectionId}-name-ar`}
-                name="displayNameAr"
-                dir="rtl"
-                lang="ar"
-                defaultValue={item.displayNameAr ?? ""}
-                placeholder={item.nameAr}
-                maxLength={CATALOG_NAME_MAX}
-              />
-            </Field>
-            <Field
               id={`edit-${item.selectionId}-name-en`}
               label={t("fields.displayNameEn")}
               hint={t("fields.displayNameHint")}
@@ -262,6 +246,22 @@ function CatalogRow({
                 lang="en"
                 defaultValue={item.displayNameEn ?? ""}
                 placeholder={item.nameEn}
+                maxLength={CATALOG_NAME_MAX}
+              />
+            </Field>
+            <Field
+              id={`edit-${item.selectionId}-name-ar`}
+              label={t("fields.displayNameAr")}
+              hint={t("fields.displayNameHint")}
+              optional
+            >
+              <Input
+                id={`edit-${item.selectionId}-name-ar`}
+                name="displayNameAr"
+                dir="rtl"
+                lang="ar"
+                defaultValue={item.displayNameAr ?? ""}
+                placeholder={item.nameAr}
                 maxLength={CATALOG_NAME_MAX}
               />
             </Field>

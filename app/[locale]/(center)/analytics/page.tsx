@@ -22,6 +22,7 @@ import {
 } from "@/lib/auth/tenant";
 import { can } from "@/lib/auth/permissions";
 import { roleForExperience } from "@/lib/auth/relations";
+import { orgGroupName } from "@/lib/branch-name";
 import { loadPermissionGrants } from "@/lib/db/permissions";
 import {
   discountTotals,
@@ -248,7 +249,7 @@ export default async function AnalyticsPage({
             <div className="flex flex-wrap items-center gap-2">
               {orgGroup ? (
                 <Badge variant="brand">
-                  {t("rollup.badge", { organization: orgGroup.organizationName })}
+                  {t("rollup.badge", { organization: orgGroupName(orgGroup, locale) })}
                 </Badge>
               ) : null}
               {/* SEC-2b (D-06): voids, refunds and unpaid check-ins live here. */}

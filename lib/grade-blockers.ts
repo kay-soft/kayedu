@@ -15,6 +15,6 @@ export function presentGradeBlockers(blockers: readonly GradeChangeBlocker[], lo
     key: `${blocker.centerId}:${blocker.classGroupId}`,
     href: ROUTES.studentClass(blocker.centerId, blocker.classGroupId),
     className: sessionDisplayName(locale, { classGroup: blocker.classGroup }),
-    branch: branchName(locale, { name: blocker.centerName, nameEn: blocker.centerNameEn }),
+    branch: branchName({ name: blocker.centerName, nameEn: blocker.centerNameEn }, locale),
   }));
 }

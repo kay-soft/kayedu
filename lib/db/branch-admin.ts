@@ -433,7 +433,9 @@ export async function deleteBranch(
     if (!center || center.deletedAt || center.organizationId !== peek.organizationId) {
       return { ok: false, error: "notFound" };
     }
-    if (input.confirmName.trim() !== center.name.trim()) return { ok: false, error: "nameMismatch" };
+    // AA1: the dialog shows the name in the page's language, so either of the branch's own names confirms it.
+    const typed = input.confirmName.trim();
+    if (typed !== center.name.trim() && typed !== center.nameEn?.trim()) return { ok: false, error: "nameMismatch" };
     const blocker = await branchDeleteBlocker(tx, center, now);
     if (blocker) return { ok: false, error: blocker };
 

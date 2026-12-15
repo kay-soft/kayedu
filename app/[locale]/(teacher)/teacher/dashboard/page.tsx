@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { ownedWorkspaceSources, workspacesCollectedThisMonth } from "@/lib/db/teacher-earnings";
@@ -101,7 +102,7 @@ export default async function TeacherDashboardPage() {
         title={t("title")}
         description={
           scope.selected
-            ? t("subtitle", { center: scope.selected.center.name })
+            ? t("subtitle", { center: branchName(scope.selected.center, locale) })
             : t("subtitleAll", { count: contexts.length })
         }
         // A role is a fact, not an action — and not a status (docs/04 §14.1).
@@ -170,13 +171,13 @@ export default async function TeacherDashboardPage() {
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <BrandAvatar
-                    name={centerCtx.center.name}
+                    name={branchName(centerCtx.center, locale)}
                     logoUrl={centerLogoSrc(centerCtx.center)}
                     themeColor={centerCtx.center.themeColor}
                     size="lg"
                   />
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-text-primary">{centerCtx.center.name}</p>
+                    <p className="truncate text-sm font-semibold text-text-primary">{branchName(centerCtx.center, locale)}</p>
                     <p className="mt-1 text-xs text-text-secondary">
                       {t("centers.summary", {
                         // Formatted here: a plain ICU placeholder prints a raw

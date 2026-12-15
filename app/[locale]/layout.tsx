@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Cairo, Geist_Mono } from "next/font/google";
 import { notFound } from "next/navigation";
@@ -6,6 +7,7 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { UiDirection } from "@/components/shell/ui-direction";
 import { Toaster } from "@/components/ui/toast";
 import { AccessNoticeToasts } from "@/components/shell/access-notice-toasts";
+import { NavigationTrail } from "@/components/shell/navigation-trail";
 import { appOrigin } from "@/lib/app-origin";
 import { noIndexDemo } from "@/lib/auth/auth-config";
 import { FORMATS } from "@/lib/i18n/formats";
@@ -82,6 +84,10 @@ export default async function RootLayout({
             <Toaster />
             {/* Y2 (D-Y02): "your access changed" — toasted on the next click. */}
             <AccessNoticeToasts />
+            {/* AA1 (D-AA1): where the person came from, for the one Back control. */}
+            <Suspense fallback={null}>
+              <NavigationTrail />
+            </Suspense>
           </UiDirection>
         </NextIntlClientProvider>
       </body>

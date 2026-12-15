@@ -26,6 +26,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { emailChangeMode } from "@/lib/auth/auth-config";
 import { getAuthUser, getCurrentUser } from "@/lib/auth/session";
 import { offersPrivateClassJoinTo, resolveAccountExperience } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { recordsOnFile, type RecordOnFile } from "@/lib/db/account";
 import { prisma } from "@/lib/db/client";
 import { formatPhone } from "@/lib/phone";
@@ -120,7 +121,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
                   <li key={`${record.kind}-${record.id}`} className="min-w-0">
                     <RecordCard
                       record={record}
-                      title={tOnFile("title", { branch: record.centerName })}
+                      title={tOnFile("title", { branch: branchName({ name: record.centerName, nameEn: record.centerNameEn }, locale) })}
                       labels={{
                         role: tOnFile("role"),
                         name: tOnFile("name"),

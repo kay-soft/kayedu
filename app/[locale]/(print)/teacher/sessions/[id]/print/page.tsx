@@ -5,6 +5,7 @@ import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/re
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { SessionPrintSheet } from "@/components/shared/session-print-sheet";
 import { findInBranches, getTeacherScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -82,7 +83,7 @@ export default async function TeacherSessionPrintPage({
 
       <SessionPrintSheet
         teacherView
-        centerName={ctx.center.name}
+        centerName={branchName(ctx.center, locale)}
         className={className}
         session={session}
         contextRows={[

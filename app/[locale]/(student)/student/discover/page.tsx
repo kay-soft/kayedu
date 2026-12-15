@@ -13,10 +13,10 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { requireStudentUser } from "@/lib/auth/tenant";
+import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
 import { listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
-import { branchName } from "@/lib/branch-name";
 import { listAccessibleCenters } from "@/lib/db/platform";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE, dateKey, dayMarker, todayInTimezone } from "@/lib/scheduling";
@@ -264,7 +264,7 @@ async function RevisionsTab({
       <RevisionFilters
         branch={branchId}
         branches={centers
-          .map((center) => ({ value: center.id, label: branchName(locale, center) }))
+          .map((center) => ({ value: center.id, label: branchName(center, locale) }))
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
         grade={filters.gradeId ?? ""}
         subject={filters.subjectId ?? ""}

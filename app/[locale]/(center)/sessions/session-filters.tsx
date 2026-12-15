@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 
 import { DateFilter, type DateFilterValue } from "@/components/shared/date-filter";
 import { FilterBar, FilterField } from "@/components/shared/filter-bar";
-import { FilterSwitch, ListFilters } from "@/components/shared/list-filters";
+import { ListFilters } from "@/components/shared/list-filters";
 import { Select } from "@/components/ui/select";
 
 export type SelectOption = { value: string; label: string };
@@ -18,7 +18,7 @@ export type SelectOption = { value: string; label: string };
  * renders.
  *
  * Z17 (D-Z17): the date stays in view at every width — it is what the desk
- * changes most — and the four selects and **Show moved** are a `ListFilters`:
+ * changes most — and the four selects are a `ListFilters`:
  * inline from `md`, one **Filters · n** button opening a bottom sheet on a
  * phone (docs/04 §17.6). Two soft forms; each keeps the other's params
  * (`mergeFilterParams`), and the sheet's Reset keeps the chosen dates.
@@ -31,7 +31,6 @@ export function SessionFilters({
   subjectId,
   classGroupId,
   status,
-  moved,
   teachers,
   subjects,
   classes,
@@ -44,8 +43,6 @@ export function SessionFilters({
   subjectId: string;
   classGroupId: string;
   status: string;
-  /** U2 — "Show moved" (off by default): sessions rescheduled away, greyed. */
-  moved: boolean;
   teachers: SelectOption[];
   subjects: SelectOption[];
   classes: SelectOption[];
@@ -53,9 +50,9 @@ export function SessionFilters({
 }) {
   const t = useTranslations("Sessions.filters");
   const tStatus = useTranslations("Sessions.status");
-  const activeCount = [status, teacherId, subjectId, classGroupId].filter(Boolean).length + (moved ? 1 : 0);
+  const activeCount = [status, teacherId, subjectId, classGroupId].filter(Boolean).length;
 
-  // Reset clears the selects and the switch, not the dates the desk is looking at.
+  // Reset clears the selects, not the dates the desk is looking at.
   const keepDates = new URLSearchParams();
   for (const [key, value] of Object.entries(dateFilter)) if (value) keepDates.set(key, value);
   const selectsResetHref = keepDates.toString() ? `${resetHref}?${keepDates.toString()}` : resetHref;
@@ -95,9 +92,6 @@ export function SessionFilters({
             {select(prefix, "teacherId", t("teacher"), teacherId, teachers)}
             {select(prefix, "subjectId", t("subject"), subjectId, subjects)}
             {select(prefix, "classGroupId", t("class"), classGroupId, classes)}
-            <div className="md:col-span-full">
-              <FilterSwitch name="moved" defaultChecked={moved} label={t("showMoved")} />
-            </div>
           </>
         )}
       />

@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const locale = await getLocale();
   const t = await getTranslations("Explore.class");
   const subject = catalogLabelWithSelection(locale, found.item.subject) ?? t("untitled");
-  return { title: `${subject} · ${branchName(locale, found.branch)}` };
+  return { title: `${subject} · ${branchName(found.branch, locale)}` };
 }
 
 /**
@@ -55,7 +55,7 @@ export default async function ExploreClassPage({ params, searchParams }: Params)
   const locale = await getLocale();
   const t = await getTranslations("Explore");
   const user = await getCurrentUser();
-  const name = branchName(locale, branch);
+  const name = branchName(branch, locale);
   const subject = catalogLabelWithSelection(locale, item.subject) ?? t("class.untitled");
   const here = ROUTES.exploreClass(branch.slug, item.id);
   // Y16 (D-Y16): the teacher's profile, or (hidden) their page at this branch.

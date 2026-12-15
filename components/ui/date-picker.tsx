@@ -89,7 +89,9 @@ export function DatePicker({
   function commit(next: string) {
     setValue(next);
     onValueChange?.(next);
-    if (submitOnChange) pendingSubmit.current = true;
+    // Only for a real change (AA1): re-picking the same date renders nothing, so
+    // the armed flag would wait and submit on some later, unrelated re-seed.
+    if (submitOnChange && next !== value) pendingSubmit.current = true;
   }
 
   const parsed = value ? new Date(`${value}T00:00:00.000Z`) : null;

@@ -140,7 +140,7 @@ export async function loadDiscover({
 
   for (const { center, classes, teacherNames, photoKeys, pausedUntil, location } of perCenter) {
     const blocked = blockedByCenter.get(center.id);
-    const name = branchName(locale, center);
+    const name = branchName(center, locale);
     let openClasses = 0;
     for (const row of classes) {
       if (blocked?.teacherIds.has(row.teacherId)) continue;
@@ -199,7 +199,7 @@ export async function loadDiscover({
     cards,
     branches,
     allBranches: allCenters
-      .map((center) => ({ id: center.id, name: branchName(locale, center) }))
+      .map((center) => ({ id: center.id, name: branchName(center, locale) }))
       .sort((a, b) => a.name.localeCompare(b.name, locale)),
   };
 }
@@ -298,7 +298,7 @@ export async function loadDiscoverRevisions({
         return {
           id: row.id,
           centerId: center.id,
-          centerName: branchName(locale, center),
+          centerName: branchName(center, locale),
           classGroupId: row.classGroupId,
           date: row.date,
           startTime: row.startTime,

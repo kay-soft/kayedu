@@ -70,24 +70,12 @@ export function BranchEditForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="branch-edit-name">{t("name")}</Label>
-          <Input
-            id="branch-edit-name"
-            name="name"
-            dir="rtl"
-            required
-            maxLength={120}
-            defaultValue={name}
-            aria-invalid={fieldErrors?.name ? true : undefined}
-          />
-          {fieldErrors?.name ? <FieldError>{tErrors(fieldErrors.name)}</FieldError> : null}
-        </div>
-        <div className="flex flex-col gap-1.5">
           <Label htmlFor="branch-edit-name-en">{t("nameEn")}</Label>
           <Input
             id="branch-edit-name-en"
             name="nameEn"
             dir="ltr"
+            lang="en"
             maxLength={120}
             defaultValue={nameEn ?? ""}
             aria-describedby="branch-edit-name-en-hint"
@@ -97,6 +85,20 @@ export function BranchEditForm({
             {t("nameEnHint")}
           </p>
           {fieldErrors?.nameEn ? <FieldError>{tErrors(fieldErrors.nameEn)}</FieldError> : null}
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="branch-edit-name">{t("name")}</Label>
+          <Input
+            id="branch-edit-name"
+            name="name"
+            dir="rtl"
+            lang="ar"
+            required
+            maxLength={120}
+            defaultValue={name}
+            aria-invalid={fieldErrors?.name ? true : undefined}
+          />
+          {fieldErrors?.name ? <FieldError>{tErrors(fieldErrors.name)}</FieldError> : null}
         </div>
       </div>
 

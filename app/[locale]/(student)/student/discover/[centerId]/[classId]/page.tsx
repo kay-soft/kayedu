@@ -84,7 +84,7 @@ export default async function StudentDiscoverClassPage({
     isFull: !isEnrolled && isAtCapacity(row._count.enrollments, classSeatLimit(classRoomSetFrom(row).capacity, row)),
     requiresConfirmation: row.requiresConfirmation,
   });
-  const name = branchName(locale, center);
+  const name = branchName(center, locale);
   // U5: "Paused until <date>" — enrolment stays open while it is paused.
   const pause = await currentBranchPause(prisma, center.id);
   const subject = catalogLabelWithSelection(locale, row.subject) ?? tExplore("class.untitled");

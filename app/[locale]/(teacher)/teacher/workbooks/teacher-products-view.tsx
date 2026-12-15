@@ -8,6 +8,7 @@ import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { branchName, type BilingualName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { EMPTY_WORKBOOK_FIGURES, sumWorkbookFigures, workbookFigures } from "@/lib/db/workbooks";
@@ -16,13 +17,13 @@ import { sessionDisplayName } from "@/lib/session-label";
 
 /** One branch's products for the teacher, with their figures (the page reads them). */
 export type TeacherBranchProducts = {
-  center: { id: string; name: string };
+  center: { id: string } & BilingualName;
   books: Awaited<ReturnType<ReturnType<typeof scoped>["workbooks"]["list"]>>;
   figures: Awaited<ReturnType<typeof workbookFigures>>;
 };
 
 /** The figures of one branch's products (the pages' shared read after their own scoped list). */
-export async function withFigures(center: { id: string; name: string }, books: TeacherBranchProducts["books"]): Promise<TeacherBranchProducts> {
+export async function withFigures(center: { id: string } & BilingualName, books: TeacherBranchProducts["books"]): Promise<TeacherBranchProducts> {
   return { center, books, figures: await workbookFigures(prisma, center.id, books.map((book) => book.id)) };
 }
 
@@ -80,7 +81,7 @@ export async function TeacherProductsView({
             return (
               <Card key={center.id}>
                 <CardHeader>
-                  <CardTitle>{center.name}</CardTitle>
+                  <CardTitle>{branchName(center, locale)}</CardTitle>
                   <CardDescription>
                     {t("branchTotals", {
                       earned: formatMoney(total.teacherShare, locale),

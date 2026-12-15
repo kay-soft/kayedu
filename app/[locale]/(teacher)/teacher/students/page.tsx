@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
+import { branchName, type BilingualName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -72,7 +73,7 @@ export default async function TeacherStudentsPage({
   const total = perBranch.reduce((sum, entry) => sum + entry.count, 0);
 
   // The page window, placed across the branches in order.
-  const rows: { row: Awaited<ReturnType<ReturnType<typeof scoped>["students"]["search"]>>[number]; branch: { id: string; name: string } }[] = [];
+  const rows: { row: Awaited<ReturnType<ReturnType<typeof scoped>["students"]["search"]>>[number]; branch: BilingualName & { id: string } }[] = [];
   let skip = (page - 1) * pageSize;
   let take = pageSize;
   for (const entry of perBranch) {
@@ -119,7 +120,7 @@ export default async function TeacherStudentsPage({
 
           {withBranch ? (
             <BranchFilter
-              branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: ctx.center.name }))}
+              branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
               value={branchFilter ?? ""}
             />
           ) : null}
@@ -153,7 +154,7 @@ export default async function TeacherStudentsPage({
                           {localDisplayName(row, row.user, locale)}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-                          {withBranch ? <span className="font-medium text-text-secondary">{branch.name}</span> : null}
+                          {withBranch ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
                           <span dir="ltr">{row.studentCode}</span>
                           <span>{row.grade ? catalogLabelWithSelection(locale, row.grade) : tCommon("none")}</span>
                         </p>

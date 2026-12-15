@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
 
-import { LinkButton } from "@/components/shared/link-button";
+import { BackLink } from "@/components/shared/back-link";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,9 +14,9 @@ import { cn } from "@/lib/utils";
  * out here, so no page hand-rolls its own flex row beside the title.
  *
  * **Detail pages (R10b, §5 "Detail page")** add three optional slots so the
- * four of them open identically: `back` is the way to the list (a ghost
- * arrow-and-label above the title, mirrored in Arabic — navigation is not a
- * verb, so it stays out of the action bar), `leading` is an avatar beside the
+ * four of them open identically: `back` is the way to the list (`BackLink`, a
+ * ghost arrow-and-label above the title, mirrored in Arabic, returning to the
+ * list as it was left — navigation is not a verb, so it stays out of the action bar), `leading` is an avatar beside the
  * title, and `meta` is the row of status badges and key facts under the
  * description. The verbs go in `action` as one `ActionBar`.
  *
@@ -53,16 +52,7 @@ export function PageHeader({
   const Heading = headingLevel === 2 ? "h2" : "h1";
   return (
     <div className={cn("flex flex-col gap-1", className)}>
-      {back ? (
-        <LinkButton
-          href={back.href}
-          variant="ghost"
-          className="-ms-3 w-fit text-text-secondary hover:text-text-primary"
-        >
-          <ArrowLeft className="size-4 rtl:-scale-x-100" aria-hidden />
-          {back.label}
-        </LinkButton>
-      ) : null}
+      {back ? <BackLink href={back.href} label={back.label} /> : null}
 
       {/* A detail page's action bar (several verbs) sits beside the title only
           from lg — from sm it squeezed the title to a sliver at 768 (DES,

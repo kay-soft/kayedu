@@ -12,6 +12,7 @@ import { ResultsRegion } from "@/components/shared/results-region";
 import { Card, CardContent } from "@/components/ui/card";
 import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { firstGranting, getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
@@ -72,7 +73,7 @@ export default async function TeacherAssessmentsPage({
   const all = perBranch.flatMap(({ branch, rows, progress }) =>
     rows.map((row) => ({
       row,
-      branchName: branch.ctx.center.name,
+      branchName: branchName(branch.ctx.center, locale),
       branchZone: branch.zone,
       progress: progress.get(row.id),
       isPrivate: branch.ctx.center.kind === "PERSONAL",
@@ -111,7 +112,7 @@ export default async function TeacherAssessmentsPage({
             type={type ?? ""}
             classGroupId={classFilter}
             classes={classOptions}
-            branches={withSource ? granting.map((branch) => ({ id: branch.center.id, name: branch.center.name })) : []}
+            branches={withSource ? granting.map((branch) => ({ id: branch.center.id, name: branchName(branch.center, locale) })) : []}
             workspaces={withSource ? workspaceOptions : []}
             branch={branchFilter}
           />
