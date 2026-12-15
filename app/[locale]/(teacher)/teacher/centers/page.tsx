@@ -122,7 +122,7 @@ export default async function TeacherCentersPage() {
                 themeColor: branch.themeColor,
                 logoUrl: centerLogoSrc(branch),
                 member: branch.member,
-                trusted: branch.trusted,
+                trusted: branch.canRequest,
                 canRequest: branch.canRequest,
                 terms: extrasById.get(branch.id)?.terms ?? [],
                 rooms: extrasById.get(branch.id)?.rooms ?? [],

@@ -455,7 +455,47 @@ const Z17_LIST_FILTERS = [
   "app/[locale]/(center)/workbooks/workbook-filters.tsx",
   "app/[locale]/(teacher)/teacher/assessments/assessment-filters.tsx",
   "app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters.tsx",
+  // AA2 (T39)
+  "app/[locale]/(teacher)/teacher/students/student-filters.tsx",
 ];
+
+/** AA2 (D-AA2; docs/04 §5 "Filter row", §11.33). */
+function checkAA2Layouts() {
+  console.log("\nAA2 — the builder's side column, the filter row's action slot, the create dialogs");
+  const builder = stripComments(read("app/[locale]/(teacher)/teacher/assessments/builder.tsx"));
+  check(
+    "T44: from lg the builder's side column sticks, is never taller than what is above the action bar, and scrolls inside itself",
+    /lg:sticky lg:top-20/.test(builder) && /lg:max-h-\[calc\(100dvh-6rem-var\(--builder-bar,4\.5rem\)\)\]/.test(builder) && /lg:overflow-y-auto/.test(builder),
+  );
+  check(
+    "T44: the action bar measures itself into --builder-bar, and the page's scroll padding reads it",
+    /setProperty\("--builder-bar"/.test(builder) && /data-builder-bar/.test(builder) &&
+      /html:has\(\[data-builder-bar\]\)\s*\{\s*scroll-padding-bottom: calc\(var\(--builder-bar/.test(read("app/globals.css")),
+  );
+  check(
+    "T44: below lg Ready to publish folds behind one button (aria-expanded), and an early Publish opens it",
+    /aria-expanded=\{readyOpen\}/.test(builder) && /aria-controls="builder-ready"/.test(builder) && /setReadyOpen\(true\)/.test(builder),
+  );
+  const premium = stripComments(read("app/[locale]/(admin)/admin/teachers/premium-console.tsx"));
+  check(
+    "T34: Find and Grant / Extend sit in the filter row's action slot (44px, full width under the fields on a phone)",
+    (premium.match(/<FilterBarAction>/g) ?? []).length === 2 && (premium.match(/FILTER_ROW_CLASS/g) ?? []).length === 3 &&
+      /\[&>\*\]:h-11 \[&>\*\]:w-full sm:\[&>\*\]:w-auto/.test(read("components/shared/filter-bar.tsx")),
+  );
+  const create = stripComments(read("app/[locale]/(admin)/admin/centers/create-center-form.tsx"));
+  check(
+    "T56: Create center and Create branch open the form in the shared dialog, and it keeps what was typed on a refusal",
+    /<DialogLauncher/.test(create) && /<DialogShell/.test(create) && /startTransition\(\(\) => formAction\(formData\)\)/.test(create) &&
+      !/<Card\b/.test(create) && /<CreateCenterButtons/.test(read("app/[locale]/(admin)/admin/centers/page.tsx")),
+  );
+  for (const file of ["components/center/new-teacher-fields.tsx", "app/[locale]/(center)/teachers/[id]/teacher-profile-form.tsx"]) {
+    check(`T52: ${file} shows Trusted teacher on and read-only, with the hint, while the branch is open to any teacher`, /trusted\.openHint/.test(read(file)) && /disabled/.test(stripComments(read(file))));
+  }
+  check(
+    "T52: saving a teacher never rewrites the stored switch while it is read-only",
+    /openToTeacherRequests\(scope\.ctx\.settings\) \? \{\} : \{ isTrustedTeacher \}/.test(read("app/[locale]/(center)/teachers/actions.ts")),
+  );
+}
 
 function checkPageSweepZ17() {
   console.log("\nThe page sweep (Z17)");
@@ -1404,6 +1444,8 @@ const URL_STATE_CONTROLS = [
   // Y7 — the Students and Teachers list filters (ListFilters → FilterBar).
   "<StudentFilters",
   "<TeacherFilters",
+  // AA2 (T39) — the teacher's Students filters (ListFilters → FilterBar).
+  "<TeacherStudentFilters",
   // Y9 — the Approvals Teacher filter and sort (ListFilters → FilterBar).
   "<ApprovalFilters",
   "<DiscoverFilters",
@@ -1815,6 +1857,7 @@ checkDensity();
 checkLayoutZ15();
 checkMotion();
 checkPageSweepZ17();
+checkAA2Layouts();
 checkBrand();
 checkRtlCentring();
 console.log("\nFeedback (DES)");

@@ -8,6 +8,7 @@ import { centreTimeZone, monthRangeUtc, todayInTimezone, weekRangeUtc } from "..
 import { type DateRange, revenueTotals } from "./analytics.ts";
 import { teacherHistoryFloor } from "./visibility.ts";
 import { NOT_MOVED_SESSION, OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
+import { ownedWorkspaceWhere } from "./workspaces.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import { likeSearchToken } from "../like.ts";
 
@@ -156,6 +157,50 @@ export function combineTeacherSummaries(summaries: TeacherCenterSummary[]): {
   );
 }
 
+// ── Dashboard: students enrolled right now (AA2, T31) ───────────────────────
+
+/**
+ * How many distinct students are enrolled **now** with this teacher at one
+ * centre: profiles with an ACTIVE enrolment in a class of theirs that is active
+ * and has not ended (`endDate` on or after the centre's own `today`; a class
+ * that starts later counts — its students are enrolled). Neither attendance nor
+ * a past enrolment counts, so the teacher's history preference does not apply.
+ */
+export function enrolledNowCount(
+  db: Db,
+  centerId: string,
+  teacherId: string,
+  today: Date,
+): Promise<number> {
+  return db.studentProfile.count({
+    where: scopedWhere(centerId, {
+      enrollments: {
+        some: scopedWhere(centerId, {
+          status: "ACTIVE" as const,
+          classGroup: scopedWhere(centerId, { teacherId, active: true, endDate: { gte: today } }),
+        }),
+      },
+    }),
+  });
+}
+
+/**
+ * The same count over the teacher's own workspaces, one scoped read each,
+ * summed here; null when they run none. An archived workspace is read-only and
+ * holds nobody "now", so it is left out.
+ */
+export async function workspacesEnrolledNow(db: Db, teacherId: string, now: Date = new Date()): Promise<number | null> {
+  const workspaces = await db.center.findMany({
+    where: { ...ownedWorkspaceWhere(teacherId), archivedAt: null },
+    select: { id: true, settings: { select: { timezone: true } } },
+  });
+  if (workspaces.length === 0) return null;
+  const counts = await Promise.all(
+    workspaces.map((row) => enrolledNowCount(db, row.id, teacherId, todayInTimezone(centreTimeZone(row.settings), now))),
+  );
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
 // ── Sessions: search by student, filter by date/status/grade ───────────────
 
 /**
@@ -242,6 +287,32 @@ export async function teacherStudentProfileIds(
   return rows
     .map((row) => row.studentProfileId)
     .filter((id): id is string => id !== null);
+}
+
+/**
+ * The students with an ACTIVE enrolment in one class (AA2, T39 — the Students
+ * page's Class filter): exactly those, whether or not they have come yet. The
+ * caller has already found the class among the teacher's own at this centre.
+ */
+export function enrolledInClassWhere(centerId: string, classGroupId: string): Prisma.StudentProfileWhereInput {
+  return { enrollments: { some: scopedWhere(centerId, { classGroupId, status: "ACTIVE" as const }) } };
+}
+
+/** Every student with an ACTIVE enrolment in one of this teacher's active classes here — whoever the Class filter can show. */
+export function enrolledWithTeacherWhere(centerId: string, teacherId: string): Prisma.StudentProfileWhereInput {
+  return {
+    enrollments: {
+      some: scopedWhere(centerId, { status: "ACTIVE" as const, classGroup: scopedWhere(centerId, { teacherId, active: true }) }),
+    },
+  };
+}
+
+/** One student enrolled now (ACTIVE) in an active class of this teacher's here — who may open their page before the first session. */
+export async function enrolledWithTeacher(db: Db, centerId: string, teacherId: string, studentProfileId: string): Promise<boolean> {
+  const count = await db.studentProfile.count({
+    where: scopedWhere(centerId, { id: studentProfileId, ...enrolledWithTeacherWhere(centerId, teacherId) }),
+  });
+  return count > 0;
 }
 
 /**

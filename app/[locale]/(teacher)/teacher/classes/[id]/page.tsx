@@ -26,7 +26,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
-import { readEndClassRequest, readRescheduleRequest } from "@/lib/teacher-requests";
+import { readEndClassRequest, readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { displayName } from "@/lib/person-name";
 
 const STATUS_BADGE = {
@@ -71,7 +71,7 @@ export default async function TeacherClassPage({ params }: { params: Promise<{ i
   const tDays = await getTranslations("Classes");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
-  const canRequest = ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher ?? false);
+  const canRequest = ctxCan(ctx, "changeRequest.create") && requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings);
 
   const zone = centreTimeZone(ctx.settings);
   const now = new Date();

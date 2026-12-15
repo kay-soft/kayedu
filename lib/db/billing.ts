@@ -368,7 +368,7 @@ export type PremiumPaymentInput = Omit<PaymentInput, "periodFrom" | "periodTo"> 
  * the admin may change) covers from the day after the current premium's last
  * day (or today, when not premium) for `months` months, and premium is moved
  * to that period's last day **through the W6 writer** — `extendPremium` when
- * premium now, `grantPremium` otherwise — which re-checks the admin, the date
+ * a period has not ended (running, or starting later), `grantPremium` otherwise — which re-checks the admin, the date
  * (≤ 400 days ahead: `dateTooFar`) and the state, and audits
  * `platform.premium.*`. Then the payment and `platform.payment.record`, on the
  * same transaction: a refusal anywhere writes nothing.
@@ -542,6 +542,7 @@ export type TeacherBillingRow = {
   firstNameAr: string | null;
   lastNameAr: string | null;
   email: string | null;
+  premiumFrom: Date | null;
   premiumUntil: Date | null;
   premium: PremiumBilling | null;
   /** The latest period end of the teacher's live premium payments. */
@@ -579,7 +580,7 @@ async function collectedInMonth(db: Db, month: string): Promise<BillingOverview[
 async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> {
   const users = await db.user.findMany({
     where: { OR: [{ premiumUntil: { not: null } }, { platformPayments: { some: {} } }] },
-    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true },
     orderBy: [{ premiumUntil: "asc" }, { id: "asc" }],
     take: LIST_CAP,
   });
@@ -597,6 +598,7 @@ async function teacherRows(db: Db, today: string): Promise<TeacherBillingRow[]> 
     firstNameAr: user.firstNameAr,
     lastNameAr: user.lastNameAr,
     email: user.email,
+    premiumFrom: user.premiumFrom,
     premiumUntil: user.premiumUntil,
     premium: premiumBilling(user.premiumUntil, today),
     paidThrough: paid.get(user.id) ?? null,
@@ -789,7 +791,7 @@ export async function teacherBillingDetail(
   const now = input.now ?? new Date();
   const user = await db.user.findUnique({
     where: { id: input.userId },
-    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumUntil: true },
+    select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, email: true, premiumFrom: true, premiumUntil: true },
   });
   if (!user) return { ok: true, detail: null };
   const payments = await db.platformPayment.findMany({
@@ -809,6 +811,7 @@ export async function teacherBillingDetail(
         firstNameAr: user.firstNameAr,
         lastNameAr: user.lastNameAr,
         email: user.email,
+        premiumFrom: user.premiumFrom,
         premiumUntil: user.premiumUntil,
         premium: premiumBilling(user.premiumUntil, billingToday(now)),
         paidThrough: live.at(-1) ?? null,

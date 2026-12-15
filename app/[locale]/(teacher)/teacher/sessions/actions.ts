@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
 import { branchName } from "@/lib/branch-name";
 import { isPairLinked } from "@/lib/db/catalog";
-import { sessionRequestPayload } from "@/lib/teacher-requests";
+import { requestsAllowed, sessionRequestPayload } from "@/lib/teacher-requests";
 
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, teacherActionScope, teacherBranchContext } from "@/lib/auth/teacher-scope";
@@ -136,8 +136,9 @@ const REQUEST_NOT_FOUND: TeacherActionState = { error: "notFound" };
  * "Request new session" (spec §4.2 item 2): writes a `ChangeRequest` (type
  * `NEW_SESSION`, M10) at one branch — an extra session on one of the teacher's
  * own classes there, or (Y9) a one-time session with its own title, catalog
- * pick and proposed price — with an optional preferred room. Gated on
- * `Membership.isTrustedTeacher` exactly like `createClassRequestAction`.
+ * pick and proposed price — with an optional preferred room. Gated by
+ * `requestsAllowed` (trusted, or the branch open to any teacher — AA2) exactly
+ * like `createClassRequestAction`.
  * U7: the form's Branch is re-resolved here; its grant and trust are that
  * branch's own. Y9 (D-Y09): a branch where the teacher is not a member is the
  * teach-here path (`requestToTeachAction`, one-time sessions only).
@@ -153,7 +154,7 @@ export async function createSessionRequestAction(
   const ctx = await teacherBranchContext(centerId);
   if (!ctx) return requestToTeachAction(state, formData);
   if (!ctxCan(ctx, "changeRequest.create")) return FORBIDDEN;
-  if (!(ctx.membership?.isTrustedTeacher ?? false)) return NOT_TRUSTED;
+  if (!requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)) return NOT_TRUSTED;
   const db = scoped(ctx);
 
   if (mode === "class") {

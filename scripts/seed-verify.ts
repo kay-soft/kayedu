@@ -2240,7 +2240,7 @@ async function main() {
 const EXPECTED_FULL_GRANTS = ["assessments.review", "assessments.manage", "classes.view", "requests.manage", "checkin.workspace", "payments.workspace", "analytics.view"];
 const EXPECTED_CHECKIN_GRANTS = ["checkin.workspace", "payments.workspace"];
 
-type VerifyUser = { id: string; email: string | null; authId: string | null; premiumUntil: Date | null };
+type VerifyUser = { id: string; email: string | null; authId: string | null; premiumFrom: Date | null; premiumUntil: Date | null };
 
 async function verifyWWorld(input: {
   byEmail: Map<string | null, VerifyUser>;

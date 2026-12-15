@@ -37,6 +37,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { mediaUploadsEnabled } from "@/lib/media";
 import { ROUTES } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { centreTimeZone, dateKey, monthRangeUtc, todayInTimezone } from "@/lib/scheduling";
 import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
@@ -192,6 +193,7 @@ export default async function TeacherDetailPage({
                   altPhone: teacher.altPhone ?? "",
                 }}
                 isTrustedTeacher={teacher.isTrustedTeacher}
+                openToRequests={openToTeacherRequests(ctx.settings)}
               />
             </DetailCard>
 

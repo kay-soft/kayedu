@@ -46,6 +46,8 @@ import {
   readClassRequest,
   readRescheduleRequest,
   readSessionRequest,
+  openToTeacherRequests,
+  requestsAllowed,
   scheduleRequestTarget,
 } from "@/lib/teacher-requests";
 import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
@@ -244,6 +246,7 @@ export default async function ApprovalsPage({
       centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
       centerShareValue: ctx.settings?.defaultShareValue ?? 15,
       lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
+      openToRequests: openToTeacherRequests(ctx.settings),
     },
     todayIso: dateKey(today),
     noneLabel: tCommon("none"),
@@ -261,7 +264,8 @@ export default async function ApprovalsPage({
       {
         label: t("teacherRequests.here"),
         value: profile.member
-          ? profile.trusted
+          ? // AA2 (T52): the switch as it reads on the teacher's page — on while the branch is open to any teacher.
+            requestsAllowed(profile.trusted, ctx.settings)
             ? t("teacherRequests.memberTrusted")
             : t("teacherRequests.memberNotTrusted")
           : t("teacherRequests.notMember"),

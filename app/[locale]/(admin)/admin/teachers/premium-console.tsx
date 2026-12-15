@@ -17,8 +17,9 @@ import {
 } from "@/app/[locale]/(admin)/admin/teachers/actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { EmptyState } from "@/components/shared/empty-state";
-import { DetailRow, Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { DetailRow } from "@/components/shared/field";
+import { FILTER_ROW_CLASS, FilterBarAction, FilterField } from "@/components/shared/filter-bar";
+import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +29,15 @@ import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedba
 
 /**
  * The Teachers page's one control (W6, D-W35): an exact-email lookup, then the
- * matched account's status and its actions — Grant (not premium now), Extend
- * and Revoke (premium now). One state for the lookup and every write, so the
+ * matched account's status and its actions — Grant (no period now or ahead),
+ * Extend and Revoke (premium now, or starting later — AA2). One state for the lookup and every write, so the
  * card always shows the account as the server last answered it. No list, no
  * partial search: an unknown email gets the same neutral line every time.
+ *
+ * AA2 (T34, T57): both forms are the filter row (`FILTER_ROW_CLASS`) — Find and
+ * Grant / Extend sit in its action slot, level with the fields and as tall;
+ * the hint and any error go under the row. Grant and Extend take a **Start
+ * date** and an **End date**.
  */
 export function PremiumConsole({ todayIso, latestIso }: { todayIso: string; latestIso: string }) {
   const t = useTranslations("AdminPremium");
@@ -62,31 +68,33 @@ export function PremiumConsole({ todayIso, latestIso }: { todayIso: string; late
           <CardDescription>{t("lookup.description")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form action={dispatch} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <form action={dispatch} className="flex flex-col gap-2">
             <input type="hidden" name="intent" value="lookup" />
             <input type="hidden" name="locale" value={locale} />
-            <Field
-              id="premium-lookup-email"
-              label={t("lookup.label")}
-              hint={t("lookup.hint")}
-              error={lookupError ? t(`errors.${lookupError}`) : undefined}
-              className="flex-1"
-            >
-              <Input
-                id="premium-lookup-email"
-                name="email"
-                type="email"
-                inputMode="email"
-                autoComplete="off"
-                spellCheck={false}
-                dir="ltr"
-                required
-              />
-            </Field>
-            <SubmitButton className="sm:w-auto" pendingLabel={t("lookup.searching")}>
-              <Search className="size-4" aria-hidden />
-              {t("lookup.submit")}
-            </SubmitButton>
+            <div className={FILTER_ROW_CLASS}>
+              <FilterField label={t("lookup.label")} htmlFor="premium-lookup-email" className="sm:max-w-md sm:flex-1">
+                <Input
+                  id="premium-lookup-email"
+                  name="email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  dir="ltr"
+                  required
+                  aria-invalid={lookupError ? true : undefined}
+                  aria-describedby={lookupError ? "premium-lookup-error premium-lookup-hint" : "premium-lookup-hint"}
+                />
+              </FilterField>
+              <FilterBarAction>
+                <SubmitButton pendingLabel={t("lookup.searching")}>
+                  <Search className="size-4" aria-hidden />
+                  {t("lookup.submit")}
+                </SubmitButton>
+              </FilterBarAction>
+            </div>
+            <p id="premium-lookup-hint" className="text-xs text-text-secondary">{t("lookup.hint")}</p>
+            {lookupError ? <FieldError id="premium-lookup-error">{t(`errors.${lookupError}`)}</FieldError> : null}
           </form>
         </CardContent>
       </Card>
@@ -126,8 +134,12 @@ function AccountCard({
   const t = useTranslations("AdminPremium");
   const locale = useLocale();
   const { status } = account;
-  const active = status.kind === "active";
-  const dateError = state.fieldErrors?.endDay ?? state.fieldErrors?.userId;
+  // A period that has not ended — running, or starting later (AA2) — is extended, never granted over.
+  const held = status.kind === "active" || status.kind === "scheduled";
+  const startDay = (held ? status.startDay : null) ?? todayIso;
+  const max = premiumDayLabel(latestIso, locale);
+  const startError = state.fieldErrors?.startDay;
+  const endError = state.fieldErrors?.endDay ?? state.fieldErrors?.userId;
 
   return (
     <Card>
@@ -140,34 +152,56 @@ function AccountCard({
       <CardContent className="flex flex-col gap-5">
         <dl>
           <DetailRow label={t("account.email")} value={account.email} ltr />
+          {held && status.startDay ? <DetailRow label={t("account.from")} value={premiumDayLabel(status.startDay, locale)} /> : null}
+          {held ? <DetailRow label={t("account.until")} value={premiumDayLabel(status.endDay, locale)} /> : null}
         </dl>
 
-        {/* Grant (not premium now) or Extend (premium now): one end-date form. */}
-        <form action={dispatch} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <input type="hidden" name="intent" value={active ? "extend" : "grant"} />
+        {/* Grant or Extend: one form, a start and an end (AA2). Keyed on the
+            stored period, so the pickers start again from what was saved. */}
+        <form
+          key={held ? `${status.startDay}:${status.endDay}` : "grant"}
+          action={dispatch}
+          className="flex flex-col gap-2"
+        >
+          <input type="hidden" name="intent" value={held ? "extend" : "grant"} />
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="userId" value={account.userId} />
-          <Field
-            id="premium-end-day"
-            label={active ? t("extend.label") : t("grant.label")}
-            hint={t("endDayHint", { max: premiumDayLabel(latestIso, locale) })}
-            error={dateError ? t(`errors.${dateError}`, { max: premiumDayLabel(latestIso, locale) }) : undefined}
-            className="flex-1"
-          >
-            <DatePicker
-              id="premium-end-day"
-              name="endDay"
-              todayIso={todayIso}
-              required
-              aria-invalid={dateError ? true : undefined}
-            />
-          </Field>
-          <SubmitButton className="sm:w-auto">{active ? t("extend.submit") : t("grant.submit")}</SubmitButton>
+          <div className={FILTER_ROW_CLASS}>
+            <FilterField label={t("startLabel")} htmlFor="premium-start-day" className="sm:min-w-48 sm:max-w-64 sm:flex-1">
+              <DatePicker
+                id="premium-start-day"
+                name="startDay"
+                defaultValue={startDay}
+                todayIso={todayIso}
+                required
+                aria-invalid={startError ? true : undefined}
+              />
+            </FilterField>
+            <FilterField
+              label={held ? t("extend.label") : t("grant.label")}
+              htmlFor="premium-end-day"
+              className="sm:min-w-48 sm:max-w-64 sm:flex-1"
+            >
+              <DatePicker
+                id="premium-end-day"
+                name="endDay"
+                todayIso={todayIso}
+                required
+                aria-invalid={endError ? true : undefined}
+              />
+            </FilterField>
+            <FilterBarAction>
+              <SubmitButton>{held ? t("extend.submit") : t("grant.submit")}</SubmitButton>
+            </FilterBarAction>
+          </div>
+          <p className="text-xs text-text-secondary">{t("endDayHint", { max })}</p>
+          {startError ? <FieldError>{t(`errors.${startError}`, { max })}</FieldError> : null}
+          {endError ? <FieldError>{t(`errors.${endError}`, { max })}</FieldError> : null}
         </form>
 
         {state.error ? <FormMessage>{t(`errors.${state.error}`)}</FormMessage> : null}
 
-        {active ? (
+        {held ? (
           <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-text-secondary">{t("revoke.hint")}</p>
             <ConfirmAction

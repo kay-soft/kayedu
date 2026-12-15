@@ -12,7 +12,7 @@ import { WithdrawRequestButton } from "@/components/teacher/withdraw-request-but
 import { branchName } from "@/lib/branch-name";
 import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
-import { readRescheduleRequest } from "@/lib/teacher-requests";
+import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
@@ -180,7 +180,7 @@ export default async function TeacherSessionDetailPage({
   const todayIso = dateKey(todayInTimezone(timeZone, new Date()));
   const canRequest =
     ctxCan(ctx, "changeRequest.create") &&
-    (ctx.membership?.isTrustedTeacher ?? false) &&
+    requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings) &&
     !closed &&
     (displayStatus === "SCHEDULED" || displayStatus === "LIVE") &&
     dateKey(session.date) >= todayIso;

@@ -39,6 +39,9 @@
  * extending premium through the W6 writer (grant, extend, 400 days, a void
  * leaving premium alone), the month's collected total, and the statics.
  *
+ * AA2 (D-AA2) gives premium a start date (§9c2, §9i2): premium = (premiumFrom
+ * null or <= now) and premiumUntil > now.
+ *
  * W6 (D-W35) adds §9: premium — `isPremium` at the boundary instant, the
  * end-date rule in Cairo (past and 401 days refused, exactly 400 allowed),
  * every non-admin role refused on lookup, grant, extend and revoke by direct
@@ -69,7 +72,7 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
-import { type CenterLifecycleState } from "@prisma/client";
+import { type CenterLifecycleState, type Prisma } from "@prisma/client";
 import {
   ACCESSIBLE_LIFECYCLE_STATES,
   addBranchToOrganization,
@@ -104,6 +107,11 @@ import {
   isPremium,
   premiumEndDay,
   premiumEndDayError,
+  premiumFromForDay,
+  premiumNowWhere,
+  premiumScheduledWhere,
+  premiumStartDay,
+  premiumStartDayError,
   premiumStatus,
   premiumToday,
   premiumUntilForDay,
@@ -923,10 +931,10 @@ async function checkPremium(adminId: string, centerId: string) {
 
   // ── 9a. The predicate, at the boundary instant — no job involved ──────────
   const now = new Date("2026-11-07T10:00:00.000Z");
-  check("isPremium: premiumUntil equal to now is NOT premium", !isPremium({ premiumUntil: new Date(now) }, now));
-  check("isPremium: one millisecond after now is premium", isPremium({ premiumUntil: new Date(now.getTime() + 1) }, now));
-  check("isPremium: a past date is not premium", !isPremium({ premiumUntil: new Date(now.getTime() - 86_400_000) }, now));
-  check("isPremium: null (never premium) is not premium", !isPremium({ premiumUntil: null }, now) && !isPremium(null, now));
+  check("isPremium: premiumUntil equal to now is NOT premium", !isPremium({ premiumFrom: null, premiumUntil: new Date(now) }, now));
+  check("isPremium: one millisecond after now is premium", isPremium({ premiumFrom: null, premiumUntil: new Date(now.getTime() + 1) }, now));
+  check("isPremium: a past date is not premium", !isPremium({ premiumFrom: null, premiumUntil: new Date(now.getTime() - 86_400_000) }, now));
+  check("isPremium: null (never premium) is not premium", !isPremium({ premiumFrom: null, premiumUntil: null }, now) && !isPremium(null, now));
 
   // ── 9b. The end-date rule, in Cairo ───────────────────────────────────────
   const today = premiumToday(now);
@@ -953,15 +961,16 @@ async function checkPremium(adminId: string, centerId: string) {
     ["2026-01-01", "2026-04-24", "2026-07-15", "2026-10-30", "2026-12-31"].every((day) => premiumEndDay(premiumUntilForDay(day)) === day),
   );
   const endsToday = premiumUntilForDay(today);
-  check("The picked day itself is still premium at its last minute in Cairo", isPremium({ premiumUntil: endsToday }, new Date(endsToday.getTime() - 60_000)));
-  check("…and not at its end", !isPremium({ premiumUntil: endsToday }, endsToday));
+  check("The picked day itself is still premium at its last minute in Cairo", isPremium({ premiumFrom: null, premiumUntil: endsToday }, new Date(endsToday.getTime() - 60_000)));
+  check("…and not at its end", !isPremium({ premiumFrom: null, premiumUntil: endsToday }, endsToday));
 
   // ── 9c. What the card and the admin page show ─────────────────────────────
-  const soon = premiumStatus(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS)), now);
-  const notSoon = premiumStatus(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS + 1)), now);
-  const lastDay = premiumStatus(premiumUntilForDay(today), now);
-  const expired = premiumStatus(premiumUntilForDay(plus(-3)), now);
-  check("Status: null is Not premium", premiumStatus(null, now).kind === "none");
+  const statusUntil = (premiumUntil: Date | null) => premiumStatus({ premiumFrom: null, premiumUntil }, now);
+  const soon = statusUntil(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS)));
+  const notSoon = statusUntil(premiumUntilForDay(plus(PREMIUM_ENDING_SOON_DAYS + 1)));
+  const lastDay = statusUntil(premiumUntilForDay(today));
+  const expired = statusUntil(premiumUntilForDay(plus(-3)));
+  check("Status: null is Not premium", statusUntil(null).kind === "none");
   check(
     `Status: ${PREMIUM_ENDING_SOON_DAYS} days left is "ending soon", ${PREMIUM_ENDING_SOON_DAYS + 1} is not (one constant, 14)`,
     PREMIUM_ENDING_SOON_DAYS === 14 &&
@@ -971,6 +980,36 @@ async function checkPremium(adminId: string, centerId: string) {
   );
   check("Status: the last day reads 0 days left", lastDay.kind === "active" && lastDay.daysLeft === 0 && lastDay.endDay === today);
   check("Status: a past end is Expired on that day", expired.kind === "expired" && expired.endDay === plus(-3));
+
+  // ── 9c2. The start (AA2, D-AA2) — OLD "premium = premiumUntil > now" -> NEW
+  // "premium = (premiumFrom null or <= now) and premiumUntil > now" ──────────
+  const ahead = { premiumFrom: premiumFromForDay(plus(5)), premiumUntil: premiumUntilForDay(plus(40)) };
+  check("A start still ahead is not premium", !isPremium(ahead, now));
+  check("A start today is premium", isPremium({ premiumFrom: premiumFromForDay(today), premiumUntil: premiumUntilForDay(plus(1)) }, now));
+  check(
+    "The start is inclusive: premium at its instant, not 1 ms before",
+    isPremium(ahead, ahead.premiumFrom) && !isPremium(ahead, new Date(ahead.premiumFrom.getTime() - 1)),
+  );
+  check("A start alone gives nothing: no end is not premium", !isPremium({ premiumFrom: premiumFromForDay(plus(-5)), premiumUntil: null }, now));
+  check("A period that has ended is not premium whatever its start", !isPremium({ premiumFrom: premiumFromForDay(plus(-9)), premiumUntil: premiumUntilForDay(plus(-3)) }, now));
+  const scheduled = premiumStatus(ahead, now);
+  check(
+    "Status: a start ahead reads Premium from that day, with its end",
+    scheduled.kind === "scheduled" && scheduled.startDay === plus(5) && scheduled.endDay === plus(40),
+    JSON.stringify(scheduled),
+  );
+  check(
+    "A start day begins at that day's own Cairo midnight, and reads back as the picked day (clock changes included)",
+    premiumFromForDay("2026-12-31").toISOString() === "2026-12-30T22:00:00.000Z" &&
+      ["2026-01-01", "2026-04-24", "2026-07-15", "2026-10-30", "2026-12-31"].every((day) => premiumStartDay(premiumFromForDay(day)) === day),
+  );
+  check(
+    "Start day: after the end day is refused, the same day and a past day are not, a made-up day is",
+    premiumStartDayError(plus(2), plus(1)) === "endBeforeStart" && premiumStartDayError(plus(1), plus(1)) === null &&
+      premiumStartDayError(plus(-10), plus(1)) === null && premiumStartDayError("2026-02-30", plus(1)) === "invalidStartDate",
+  );
+  const nextPaid = premiumPaymentPeriod(ahead.premiumUntil, 1, now);
+  check("A premium payment on a period that starts later continues it (extend), never grants over it", nextPaid.extend && nextPaid.from === plus(41));
 
   // ── 9d. Fixtures: the account, and one actor per non-admin role ───────────
   const target = await prisma.user.create({
@@ -1074,7 +1113,7 @@ async function checkPremium(adminId: string, centerId: string) {
     "Grant stores the end of that day in Cairo, and the account is premium on the next read",
     granted.ok &&
       granted.account.premiumUntil?.toISOString() === premiumUntilForDay(realPlus(30)).toISOString() &&
-      isPremium({ premiumUntil: await premiumOf() }),
+      isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }),
     JSON.stringify(granted),
   );
   const grantAgain = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(60) });
@@ -1106,11 +1145,11 @@ async function checkPremium(adminId: string, centerId: string) {
   // An expired period: not premium, extend refused, a new grant allowed.
   await prisma.user.update({ where: { id: target.id }, data: { premiumUntil: new Date(realNow.getTime() - 60_000) } });
   const extendExpired = await extendPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(10) });
-  check("An expired account is not premium, and extend refuses it (notPremium)", !isPremium({ premiumUntil: await premiumOf() }) && !extendExpired.ok && extendExpired.error === "notPremium");
+  check("An expired account is not premium, and extend refuses it (notPremium)", !isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }) && !extendExpired.ok && extendExpired.error === "notPremium");
   const lapsedGate = await requirePremium(prisma, target.id);
   check("requirePremium refuses an expired account with premiumRequired", !lapsedGate.ok && lapsedGate.error === "premiumRequired");
   const renewed = await grantPremium(prisma, { actorUserId: adminId, userId: target.id, endDay: realPlus(5) });
-  check("Grant renews an expired account", renewed.ok && isPremium({ premiumUntil: await premiumOf() }));
+  check("Grant renews an expired account", renewed.ok && isPremium({ premiumFrom: null, premiumUntil: await premiumOf() }));
   const revokedAgain = await revokePremium(prisma, { actorUserId: adminId, userId: target.id });
   check("…and revoke ends it again", revokedAgain.ok);
 
@@ -1144,16 +1183,19 @@ async function checkPremium(adminId: string, centerId: string) {
     "Every row: no centre, the admin as actor, the User as entity",
     rows.length === 5 && rows.every((row) => row.centerId === null && row.actorUserId === adminId && row.entityType === "User" && row.entityId === target.id),
   );
+  // AA2 old -> new (the AA2 prompt's allowed change): a grant or extend row's
+  // after was { premiumUntil } -> { premiumFrom, premiumUntil }; a revoke's is unchanged.
+  const startedToday = premiumFromForDay(realPlus(0)).toISOString();
   const expectedAfter = [
-    premiumUntilForDay(realPlus(30)).toISOString(),
-    premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString(),
-    null,
-    premiumUntilForDay(realPlus(5)).toISOString(),
-    null,
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(30)).toISOString() },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(PREMIUM_MAX_DAYS_AHEAD)).toISOString() },
+    { premiumUntil: null },
+    { premiumFrom: startedToday, premiumUntil: premiumUntilForDay(realPlus(5)).toISOString() },
+    { premiumUntil: null },
   ];
   check(
-    "Every row carries the new end date only ({ premiumUntil }) and no before",
-    rows.every((row, index) => row.before === null && JSON.stringify(row.after) === JSON.stringify({ premiumUntil: expectedAfter[index] })),
+    "Every row carries the new instants only (grant and extend { premiumFrom, premiumUntil }, revoke { premiumUntil }) and no before",
+    rows.every((row, index) => row.before === null && JSON.stringify(row.after) === JSON.stringify(expectedAfter[index])),
     JSON.stringify(rows.map((row) => [row.before, row.after])),
   );
   const serialised = JSON.stringify(rows);
@@ -1162,6 +1204,51 @@ async function checkPremium(adminId: string, centerId: string) {
     !serialised.includes("@") && !serialised.toLowerCase().includes(PREMIUM_TARGET_EMAIL) && !serialised.includes("Premium Target") &&
       rows.every((row) => forbiddenAuditKey(row.after) === null && forbiddenAuditKey(row.before) === null),
   );
+
+  // ── 9i2. A start date through the real writers (AA2, T57) ─────────────────
+  const later = await makeUser("start");
+  const periodOf = () => prisma.user.findUniqueOrThrow({ where: { id: later.id }, select: { premiumFrom: true, premiumUntil: true } });
+  const future = await grantPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(7), endDay: realPlus(37) });
+  const futurePeriod = await periodOf();
+  const gateNow = await requirePremium(prisma, later.id);
+  const gateThen = await requirePremium(prisma, later.id, premiumFromForDay(realPlus(7)));
+  check(
+    "Grant with a later start stores both instants; requirePremium refuses today and passes from that day, with no job",
+    future.ok && futurePeriod.premiumFrom?.getTime() === premiumFromForDay(realPlus(7)).getTime() &&
+      futurePeriod.premiumUntil?.getTime() === premiumUntilForDay(realPlus(37)).getTime() && !gateNow.ok && gateThen.ok,
+  );
+  const listed = async (where: Prisma.UserWhereInput) => (await prisma.user.count({ where: { AND: [{ id: later.id }, where] } })) === 1;
+  check(
+    "The database filters agree: starting later, not premium now",
+    (await listed(premiumScheduledWhere(new Date()))) && !(await listed(premiumNowWhere(new Date()))) &&
+      (await listed(premiumNowWhere(premiumFromForDay(realPlus(7))))),
+  );
+  const over = await grantPremium(prisma, { actorUserId: adminId, userId: later.id, endDay: realPlus(60) });
+  check("Granting over a period that starts later is refused (alreadyPremium)", !over.ok && over.error === "alreadyPremium");
+  const unmoved = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(7), endDay: realPlus(37) });
+  const moved = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(0), endDay: realPlus(37) });
+  check(
+    "A period that starts later may move its start and keep its end; the same two dates again are notLater",
+    !unmoved.ok && unmoved.error === "notLater" && moved.ok && isPremium(await periodOf()),
+  );
+  const paused = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(3), endDay: realPlus(90) });
+  check("A later start on a running premium is refused (startWhileActive) and changes nothing", !paused.ok && paused.error === "startWhileActive" && isPremium(await periodOf()));
+  const backwards = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, startDay: realPlus(95), endDay: realPlus(90) });
+  check("A start after the end is refused (endBeforeStart)", !backwards.ok && backwards.error === "endBeforeStart");
+  const kept = await extendPremium(prisma, { actorUserId: adminId, userId: later.id, endDay: realPlus(90) });
+  check("Extending without a start keeps the stored one", kept.ok && (await periodOf()).premiumFrom?.getTime() === premiumFromForDay(realPlus(0)).getTime());
+  const cleared = await revokePremium(prisma, { actorUserId: adminId, userId: later.id });
+  const clearedPeriod = await periodOf();
+  check("Revoke clears the start with the end", cleared.ok && clearedPeriod.premiumFrom === null && clearedPeriod.premiumUntil === null);
+  check(
+    "The grant schema takes an optional start, refused after the end",
+    premiumGrantSchema.safeParse({ locale: "en", userId: later.id, startDay: realPlus(1), endDay: realPlus(2) }).success &&
+      !premiumGrantSchema.safeParse({ locale: "en", userId: later.id, startDay: realPlus(3), endDay: realPlus(2) }).success,
+  );
+  const compared = ["app", "components", "lib"]
+    .flatMap((dir) => sourceFiles(dir))
+    .filter((file) => file !== "lib/auth/premium.ts" && file !== "lib/db/premium.ts" && /premiumFrom:\s*\{|premiumFrom\??\.getTime\(\)/.test(stripComments(readSource(join(process.cwd(), file)))));
+  check("Nothing outside lib/auth/premium.ts and its writer compares premiumFrom with a time", compared.length === 0, compared.join(", "));
 
   // ── 9j. Statics: admin-only by nav and action, and nothing gated yet ──────
   const navKeys = navForExperience("admin", "PLATFORM_ADMIN").map((item) => item.labelKey);

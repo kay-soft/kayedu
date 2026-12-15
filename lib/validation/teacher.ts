@@ -63,8 +63,8 @@ const branchRef = { centerId: recordId };
 
 /**
  * Z9 (D-Z09 item 1): the teacher's Sessions page opens on their sessions with
- * nothing to set — Today, then Upcoming (the next `TEACHER_UPCOMING_DAYS`
- * days, today excluded), then Past (newest first, under the U6 history
+ * nothing to set — Today, then **Next 30 days** (key `upcoming`: the next
+ * `TEACHER_UPCOMING_DAYS` days, today excluded), then Past (newest first, under the U6 history
  * preference). The tab is in the URL (`?tab=`); an unknown value reads as
  * Today rather than failing the page. The old date, range, status, grade and
  * student-search filters are gone from this page.
@@ -72,8 +72,11 @@ const branchRef = { centerId: recordId };
 export const TEACHER_SESSION_TABS = ["today", "upcoming", "past"] as const;
 export type TeacherSessionTab = (typeof TEACHER_SESSION_TABS)[number];
 
-/** Upcoming = tomorrow through today + 14, each branch's own "today" (R7b). */
-export const TEACHER_UPCOMING_DAYS = 14;
+/**
+ * Tomorrow through today + 30, each branch's own "today" (R7b). AA2 (T30): a
+ * rolling 30 days, never the end of the calendar month — it was 14.
+ */
+export const TEACHER_UPCOMING_DAYS = 30;
 
 export const teacherSessionTabSchema = z.object({
   tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),

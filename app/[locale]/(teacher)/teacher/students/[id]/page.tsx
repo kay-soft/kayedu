@@ -1,7 +1,9 @@
 import { notFound } from "next/navigation";
+import { CalendarDays } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { StudentBlockForm } from "@/app/[locale]/(teacher)/teacher/students/[id]/block-form";
+import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -18,7 +20,7 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { sessionDisplayName } from "@/lib/session-label";
-import { studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
+import { enrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -38,7 +40,10 @@ const ATTENDANCE_BADGE = {
  * the student's full cross-teacher record, which would leak other teachers'
  * sessions. Access itself is scoped the same way: a student profile id this
  * teacher has never had an attendance record with 404s here, exactly like a
- * foreign center's id would.
+ * foreign center's id would — unless the student is enrolled now in one of
+ * their active classes (AA2, T39: the Class filter lists them before their
+ * first session). Then the page shows the name, code and grade that list
+ * already shows and no sessions; blocking still needs a student they taught.
  *
  * U7: a student profile belongs to one branch; it is found by the same scoped
  * lookup at each branch in view, and everything below reads at that branch.
@@ -58,7 +63,7 @@ export default async function TeacherStudentDetailPage({
 
   // U6: a student taught only before the teacher's history floor reads as not found.
   const sessions = await studentSessionsWithTeacher(prisma, ctx.center.id, ctx.user.id, id, teacherPortalHistoryFloor(ctx));
-  if (sessions.length === 0) notFound();
+  if (sessions.length === 0 && !(await enrolledWithTeacher(prisma, ctx.center.id, ctx.user.id, id))) notFound();
 
   const t = await getTranslations("TeacherStudents");
   const tAttendance = await getTranslations("Sessions.attendance");
@@ -73,6 +78,8 @@ export default async function TeacherStudentDetailPage({
   const activeBlock = blocks[0]
     ? { id: blocks[0].id, reason: blocks[0].reason }
     : null;
+  // The block action refuses a student this teacher has not taught yet.
+  const mayBlock = sessions.length > 0 || activeBlock !== null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -97,6 +104,7 @@ export default async function TeacherStudentDetailPage({
             <CardDescription>{t("sessionsDescription")}</CardDescription>
           </CardHeader>
           <CardContent>
+            {sessions.length === 0 ? <EmptyState compact icon={<CalendarDays />} title={t("sessionsEmpty")} /> : null}
             <ul className="flex flex-col gap-2">
               {sessions.map((attendee) => (
                 <li
@@ -137,7 +145,7 @@ export default async function TeacherStudentDetailPage({
           </Card>
 
           {/* SEC-15: shown only while the matrix grants TEACHER student.block. */}
-          {ctxCan(ctx, "student.block") ? (
+          {mayBlock && ctxCan(ctx, "student.block") ? (
             <Card>
               <CardHeader>
                 <CardTitle>{t("block.title")}</CardTitle>

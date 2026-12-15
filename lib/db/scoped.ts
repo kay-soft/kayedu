@@ -393,6 +393,25 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
           skip: args.skip,
         }),
 
+      /** The distinct grades on file among the matching students, with this centre's own names (AA2 — the teacher's Grade filter). */
+      gradesOf: (where: Prisma.StudentProfileWhereInput) =>
+        prisma.studentProfile
+          .findMany({
+            where: scopedWhere(centerId, { AND: [where, { gradeId: { not: null } }] }),
+            distinct: ["gradeId"],
+            select: {
+              grade: {
+                select: {
+                  id: true,
+                  nameAr: true,
+                  nameEn: true,
+                  selections: { where: { centerId }, select: { displayNameAr: true, displayNameEn: true }, take: 1 },
+                },
+              },
+            },
+          })
+          .then((rows) => rows.flatMap((row) => (row.grade ? [row.grade] : []))),
+
       findById: (id: string) =>
         scopedFindById(prisma.studentProfile, centerId, id),
 

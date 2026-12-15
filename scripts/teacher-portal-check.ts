@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
+import { requestsAllowed } from "../lib/teacher-requests.ts";
 import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
@@ -29,6 +30,9 @@ import {
 import { teacherCalendarTone } from "../lib/calendar.ts";
 import {
   combineTeacherSummaries,
+  enrolledInClassWhere,
+  enrolledNowCount,
+  enrolledWithTeacher,
   sessionAttendanceCounts,
   studentSessionsWithTeacher,
   teacherCenterSummary,
@@ -37,7 +41,7 @@ import {
 } from "../lib/db/teacher-portal.ts";
 import { can } from "../lib/auth/permissions.ts";
 import { teacherClassOverview } from "../lib/db/assistant-reads.ts";
-import { startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
+import { addDays, startOfUtcDay, weekRangeUtc } from "../lib/scheduling.ts";
 
 const prisma = await gatePrisma();
 
@@ -251,7 +255,7 @@ function checkRequestDirectoryAndForms(): void {
 /**
  * Z9 (D-Z09) — static (no database). Old -> new (allowed by Z9): the Sessions
  * page's student search and date / range / status / grade filters are removed;
- * it opens on Today, then Upcoming (14 days), then Past. The session page offers
+ * it opens on Today, then Next 30 days (key `upcoming`; 14 days until AA2), then Past. The session page offers
  * "Add exam for this session" beside "Add homework", under the same gate; the
  * nav item reads "Centers profile".
  */
@@ -260,9 +264,10 @@ function checkSessionsTabsAndSessionEntries(): void {
   const read = (path: string) => readFileSync(path, "utf8");
   const page = read("app/[locale]/(teacher)/teacher/sessions/page.tsx");
   check(
-    "Z9: the tabs are Today, Upcoming, Past in that order; no tab (or an unknown one) is Today; Upcoming is 14 days",
+    "Z9, AA2 (T30): the tabs are Today, Next 30 days, Past in that order; no tab (or an unknown one) is Today; the window is a rolling 30 days",
     TEACHER_SESSION_TABS.join(",") === "today,upcoming,past" && teacherSessionTabSchema.parse({}).tab === "today" &&
-      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 14,
+      teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 30 &&
+      /upcoming: \{ from: addDays\(today, 1\), to: addDays\(today, TEACHER_UPCOMING_DAYS\) \}/.test(page),
   );
   check(
     "Z9: the Sessions page has no student search and no date, range, status or grade filter",
@@ -293,6 +298,29 @@ function checkSessionsTabsAndSessionEntries(): void {
   check(
     "Z9: the teacher nav's Profile item reads Centers profile / ملف المراكز (same route)",
     profileItem?.labelKey === "profile" && en.Nav.profile === "Centers profile" && ar.Nav.profile === "ملف المراكز",
+  );
+  check(
+    "AA2 (T30): the second tab reads Next 30 days / الثلاثون يومًا القادمة",
+    en.TeacherSessions.tabs.upcoming === "Next 30 days" && ar.TeacherSessions.tabs.upcoming === "الثلاثون يومًا القادمة",
+  );
+  const studentsPage = read("app/[locale]/(teacher)/teacher/students/page.tsx");
+  check(
+    "AA2 (T39): the Students filters are the shared ListFilters (Branch, Grade, Class), and a workspace's students are searched on their own record only",
+    /<ListFilters/.test(read("app/[locale]/(teacher)/teacher/students/student-filters.tsx")) &&
+      /enrolledInClassWhere\(/.test(studentsPage) && /ownRecordOnly: workspace/.test(studentsPage),
+  );
+  const approvalsPage = read("app/[locale]/(teacher)/teacher/approvals/page.tsx");
+  const ownRequests = read("app/[locale]/(teacher)/teacher/approvals/own-requests.tsx");
+  check(
+    "AA2 (T54): Approvals lists the teacher's own pending requests, withdrawn by the Y10 action with its confirmation",
+    /<OwnPendingRequests teacherUserId=\{scope\.user\.id\}/.test(approvalsPage) && /WithdrawRequestButton/.test(ownRequests) && /withdrawRequestAction/.test(ownRequests),
+  );
+  const open = { openToTeacherRequests: true };
+  const closed = { openToTeacherRequests: false };
+  check(
+    "AA2 (T52): a branch's own teacher may send requests while it is open to any teacher, whatever their switch; with that off the switch decides; no membership is never enough",
+    requestsAllowed(false, open) && requestsAllowed(true, open) && requestsAllowed(false, null) &&
+      requestsAllowed(true, closed) && !requestsAllowed(false, closed) && !requestsAllowed(undefined, open),
   );
 }
 
@@ -411,6 +439,70 @@ async function main() {
     isDropIn: true,
     recordedBy: teacher.id,
   }, { historicalBackfill: true, status: "ABSENT" });
+
+  // ── 0. Enrolled now and the Class filter (AA2, T31, T39) ─────────────────
+  // A1 came and is enrolled; A2 came but was removed; A3 is enrolled and has
+  // never come; A4 is enrolled in a class that ended yesterday only.
+  const studentA3 = await makeStudent(centerA.id, "TPA003");
+  const studentA4 = await makeStudent(centerA.id, "TPA004");
+  const endedClass = await prisma.classGroup.create({
+    data: scopedData(centerA.id, {
+      startDate: new Date("2026-01-01"),
+      endDate: addDays(today, -1),
+      teacherId: teacher.id,
+      subjectId: subjectA.id,
+      price: 10_000,
+      centerShareType: "FIXED",
+      centerShareValue: 1_000,
+    }),
+  });
+  const secondClass = await prisma.classGroup.create({
+    data: scopedData(centerA.id, {
+      startDate: new Date("2026-01-01"),
+      endDate: today,
+      teacherId: teacher.id,
+      subjectId: subjectA.id,
+      price: 10_000,
+      centerShareType: "FIXED",
+      centerShareValue: 1_000,
+    }),
+  });
+  const enrol = (centerId: string, studentProfileId: string, classGroupId: string, status: "ACTIVE" | "REMOVED" = "ACTIVE") =>
+    prisma.enrollment.create({ data: scopedData(centerId, { studentProfileId, classGroupId, status }) });
+  await enrol(centerA.id, studentA1.profile.id, classA.id);
+  await enrol(centerA.id, studentA1.profile.id, secondClass.id);
+  await enrol(centerA.id, studentA2.profile.id, classA.id, "REMOVED");
+  await enrol(centerA.id, studentA3.profile.id, classA.id);
+  await enrol(centerA.id, studentA4.profile.id, endedClass.id);
+  await enrol(centerB.id, studentB1.profile.id, classB.id);
+  check(
+    "AA2: enrolled now counts each student once (two classes = one), never a removed enrolment or an ended class; a class ending today still counts",
+    (await enrolledNowCount(prisma, centerA.id, teacher.id, today)) === 2,
+  );
+  check("AA2: …and each branch counts its own students only", (await enrolledNowCount(prisma, centerB.id, teacher.id, today)) === 1);
+  check("AA2: …and only this teacher's classes", (await enrolledNowCount(prisma, centerA.id, studentA1.user.id, today)) === 0);
+  await prisma.classGroup.update({ where: { id: secondClass.id }, data: { active: false } });
+  check("AA2: …a deactivated class adds nobody", (await enrolledNowCount(prisma, centerA.id, teacher.id, today)) === 2);
+  const inClassA = await prisma.studentProfile.findMany({
+    where: scopedWhere(centerA.id, enrolledInClassWhere(centerA.id, classA.id)),
+    select: { studentCode: true },
+    orderBy: { studentCode: "asc" },
+  });
+  check(
+    "AA2: the Class filter lists exactly the ACTIVE enrolments of that class — with who has not come yet, without who was removed",
+    inClassA.map((row) => row.studentCode).join(",") === "TPA001,TPA003",
+    JSON.stringify(inClassA),
+  );
+  check(
+    "AA2: the Class filter never crosses a branch",
+    (await prisma.studentProfile.count({ where: scopedWhere(centerB.id, enrolledInClassWhere(centerB.id, classA.id)) })) === 0,
+  );
+  check(
+    "AA2: a student's page opens before their first session only while they are enrolled with this teacher",
+    (await enrolledWithTeacher(prisma, centerA.id, teacher.id, studentA3.profile.id)) &&
+      !(await enrolledWithTeacher(prisma, centerA.id, teacher.id, studentA2.profile.id)) &&
+      !(await enrolledWithTeacher(prisma, centerB.id, teacher.id, studentA3.profile.id)),
+  );
 
   // ── 1. Per-center session queries never cross ────────────────────────────
   const sessionsA = await prisma.session.findMany({

@@ -2,6 +2,7 @@ import { Prisma, type CenterLifecycleState, type PrismaClient } from "@prisma/cl
 
 // Relative imports on purpose: `check:admin` exercises this module directly,
 // outside the Next.js runtime.
+import { premiumNowWhere } from "../auth/premium.ts";
 import { BILLING_TIMEZONE, addMonthsToDay, billingMonthRange, billingToday, owedThrough, shiftDay } from "../billing.ts";
 import { dateKey, dayMarker, weekRangeUtc, zonedDateTimeToUtc } from "../scheduling.ts";
 import { activePlansMonthly, organizationStandings, premiumMonthlyPrice } from "./billing.ts";
@@ -83,7 +84,7 @@ export type PlatformDashboard = {
   overdue: { total: number; organizations: number };
   organizations: { total: number; byState: Record<OrganizationState, number> };
   branches: PlatformCenterCounts;
-  /** Accounts with an active TEACHER membership at a branch; premium = `premiumUntil` still ahead. */
+  /** Accounts with an active TEACHER membership at a branch; premium = premium now (`premiumNowWhere`; a start still ahead is not counted, AA2). */
   teachers: { total: number; premium: number };
   /** Active student records at branches (the M9 KPI). */
   students: number;
@@ -135,7 +136,7 @@ async function revenueByMonth(db: Db, months: readonly string[]): Promise<Revenu
 async function expectedMonthly(db: Db, now: Date): Promise<PlatformDashboard["expectedMonthly"]> {
   const [plans, premiumAccounts, premiumPrice] = await Promise.all([
     activePlansMonthly(db),
-    db.user.count({ where: { premiumUntil: { gt: now } } }),
+    db.user.count({ where: premiumNowWhere(now) }),
     premiumMonthlyPrice(db),
   ]);
   const premium = premiumPrice === null ? 0 : premiumPrice * premiumAccounts;
@@ -168,7 +169,7 @@ async function people(db: Db, now: Date) {
   const teacherAtBranch = { memberships: { some: { role: "TEACHER" as const, active: true, center: PLATFORM_CENTER } } };
   const [teachers, premiumTeachers, students, parents] = await Promise.all([
     db.user.count({ where: teacherAtBranch }),
-    db.user.count({ where: { ...teacherAtBranch, premiumUntil: { gt: now } } }),
+    db.user.count({ where: { ...teacherAtBranch, ...premiumNowWhere(now) } }),
     platformStudentCount(db),
     db.user.count({
       where: {

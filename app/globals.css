@@ -251,6 +251,15 @@
       padding-bottom: calc(4.25rem + env(safe-area-inset-bottom));
     }
   }
+
+  /* AA2 (T44; docs/04 §11.33): the exam and homework builder's action bar
+     sticks to the foot of the screen at every width. It is in the page's flow
+     (sticky, not fixed), so it keeps its own height free at the end of the form
+     and nothing ends under it; a field reached by keyboard or an error link
+     stops above it too. The bar measures itself into --builder-bar. */
+  html:has([data-builder-bar]) {
+    scroll-padding-bottom: calc(var(--builder-bar, 4.5rem) + 1rem);
+  }
 }
 
 /* Unlayered, so it wins over the viewport's own `bottom-4` utility (Z17). */

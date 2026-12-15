@@ -3,6 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import { assertSafeToWrite } from "../../scripts/lib/env";
 
 import { ACCOUNTS, SEED } from "./accounts";
+import { dayFromToday } from "./ui";
 
 /**
  * A one-time session (no class) the e2e suite inserts straight into the database
@@ -16,7 +17,12 @@ import { ACCOUNTS, SEED } from "./accounts";
  * title, its teacher, a price and both halves of its own cut. Price and cut are 0:
  * no payment is ever recorded against it.
  */
-export async function insertOneOffSession(db: PrismaClient, tag: string): Promise<{ id: string; title: string }> {
+export async function insertOneOffSession(
+  db: PrismaClient,
+  tag: string,
+  /** AA2 (T30): how many days ahead; a week unless the test needs an edge of the 30-day tab. */
+  daysAhead = 7,
+): Promise<{ id: string; title: string }> {
   assertSafeToWrite("the e2e session fixtures");
   const membership = await db.membership.findFirst({
     where: {
@@ -29,11 +35,10 @@ export async function insertOneOffSession(db: PrismaClient, tag: string): Promis
   });
   if (!membership) throw new Error("e2e: teacher.downtown has no active TEACHER membership at Downtown");
   const room = await db.room.findFirst({ where: { centerId: membership.centerId }, orderBy: { name: "asc" }, select: { id: true } });
-  // A week ahead, at midnight UTC (a session's calendar day): never closed, never
-  // outside the visibility window.
-  const today = new Date();
-  const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 7));
-  const title = `${tag}-one-off`;
+  // Days ahead of the branch's own (Cairo) day, at midnight UTC (a session's
+  // calendar day): never closed, never outside the visibility window.
+  const date = dayFromToday(daysAhead);
+  const title = daysAhead === 7 ? `${tag}-one-off` : `${tag}-one-off-${daysAhead}`;
   const session = await db.session.create({
     data: {
       centerId: membership.centerId,

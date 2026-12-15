@@ -32,7 +32,7 @@ function view(account: PremiumAccount, now: Date, locale: string): PremiumAccoun
     userId: account.userId,
     name: displayName(account, locale),
     email: account.email,
-    status: premiumStatus(account.premiumUntil, now),
+    status: premiumStatus(account, now),
   };
 }
 
@@ -43,6 +43,8 @@ async function current(adminId: string, userId: string, locale: string): Promise
 }
 
 const DATE_ERRORS = new Set(["invalidDate", "dateInPast", "dateTooFar", "notLater"]);
+/** AA2: what is wrong with the start day, said on that field. */
+const START_ERRORS = new Set(["invalidStartDate", "endBeforeStart", "startWhileActive"]);
 
 async function answer(
   adminId: string,
@@ -54,6 +56,7 @@ async function answer(
   if (!result.ok) {
     const account = await current(adminId, userId, locale);
     if (DATE_ERRORS.has(result.error)) return { account, fieldErrors: { endDay: result.error } };
+    if (START_ERRORS.has(result.error)) return { account, fieldErrors: { startDay: result.error } };
     return { account, error: result.error };
   }
   revalidatePath(`/${locale}${ROUTES.adminTeachers}`);
@@ -80,8 +83,8 @@ export async function grantPremiumAction(
   const admin = await requirePlatformAdmin();
   const parsed = premiumGrantSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { account: prevState.account, fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, endDay } = parsed.data;
-  const result = await grantPremium(prisma, { actorUserId: admin.id, userId, endDay });
+  const { locale, userId, startDay, endDay } = parsed.data;
+  const result = await grantPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay });
   return answer(admin.id, userId, locale, result, "granted");
 }
 
@@ -92,8 +95,8 @@ export async function extendPremiumAction(
   const admin = await requirePlatformAdmin();
   const parsed = premiumGrantSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { account: prevState.account, fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, userId, endDay } = parsed.data;
-  const result = await extendPremium(prisma, { actorUserId: admin.id, userId, endDay });
+  const { locale, userId, startDay, endDay } = parsed.data;
+  const result = await extendPremium(prisma, { actorUserId: admin.id, userId, startDay, endDay });
   return answer(admin.id, userId, locale, result, "extended");
 }
 

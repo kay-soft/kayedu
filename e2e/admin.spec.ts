@@ -40,7 +40,11 @@ test("the platform dashboard and branch health render", async ({ as, appLocale, 
   await expect(page.getByText(msg("AdminPlatform.organizationStates.NO_BRANCHES"), { exact: true })).toBeVisible();
   await page.goto(`/${appLocale}/admin/centers`);
   await expectHealthy(page, appLocale);
-  await expect(page.getByText(msg("AdminCenters.create.title"), { exact: true })).toBeVisible();
+  // AA2 (T56) old -> new: the create form is no longer on the page; two buttons open it in a dialog.
+  for (const key of ["centerButton", "branchButton"]) {
+    await expect(page.getByRole("button", { name: msg(`AdminCenters.create.${key}`), exact: true })).toBeVisible();
+  }
+  await expect(page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: tPattern(appLocale, "AdminCenters.health.attention") })).toBeVisible();
   await expect(page.getByText(msg("AdminCenters.health.figures.lastSession"), { exact: true }).first()).toBeVisible();
 });
@@ -51,12 +55,19 @@ test("@write provision a branch, move it ONBOARDING → ACTIVE → ARCHIVED, ove
   const name = `E2E Branch ${tag}`;
 
   await page.goto(`/${appLocale}/admin/centers`);
-  await page.getByLabel(msg("AdminCenters.create.fields.name"), { exact: true }).fill(name);
-  await page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true }).fill(tag);
-  await page.getByLabel(msg("AdminCenters.create.fields.ownerEmail"), { exact: true }).fill(`${tag}-owner@example.com`);
-  await page.getByRole("button", { name: msg("AdminCenters.create.submit"), exact: true }).click();
+  // AA2 (T56): Create center opens the form in a dialog; it closes on success,
+  // toasts, and the Owner's link follows in its own small dialog.
+  await page.getByRole("button", { name: msg("AdminCenters.create.centerButton"), exact: true }).click();
+  const create = openDialog(page);
+  await expect(create.getByRole("heading", { name: msg("AdminCenters.create.centerTitle"), exact: true })).toBeVisible();
+  await create.getByLabel(msg("AdminCenters.create.fields.name"), { exact: true }).fill(name);
+  await create.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true }).fill(tag);
+  await create.getByLabel(msg("AdminCenters.create.fields.ownerEmail"), { exact: true }).fill(`${tag}-owner@example.com`);
+  await create.getByRole("button", { name: msg("AdminCenters.create.submitCenter"), exact: true }).click();
   await expect(page.getByText(msg("AdminCenters.create.created"))).toBeVisible();
   await expect(page.getByLabel(msg("AdminCenters.create.inviteLinkLabel"))).toHaveValue(/\/invite\//);
+  await expect(page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
   // The new branch is listed; open its support view (it starts ONBOARDING).
   await page.getByRole("link", { name, exact: true }).click();
@@ -137,25 +148,30 @@ test("@write branch tools: add with copy setup, edit, pause (preview), end the p
 
   // A new organization allowed two branches…
   await page.goto(`/${appLocale}/admin/centers`);
+  // AA2 (T56): each in its own dialog — Create center, then Create branch.
+  await page.getByRole("button", { name: msg("AdminCenters.create.centerButton"), exact: true }).click();
   await page.getByLabel(msg("AdminCenters.create.fields.organizationName"), { exact: true }).fill(orgName);
   await page.getByLabel(msg("AdminCenters.create.fields.maxBranches"), { exact: true }).fill("2");
   await page.getByLabel(msg("AdminCenters.create.fields.name"), { exact: true }).fill(mainName);
   await page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true }).fill(`${tag}-main`);
   await page.getByLabel(msg("AdminCenters.create.fields.ownerEmail"), { exact: true }).fill(`${tag}-owner@example.com`);
-  await page.getByRole("button", { name: msg("AdminCenters.create.submit"), exact: true }).click();
+  await openDialog(page).getByRole("button", { name: msg("AdminCenters.create.submitCenter"), exact: true }).click();
   await expect(page.getByText(msg("AdminCenters.create.created"))).toBeVisible();
 
   // …and a second branch added to it, copying the first one's setup.
   await page.reload();
-  await page.getByRole("button", { name: msg("AdminCenters.create.modeExisting"), exact: true }).click();
+  await page.getByRole("button", { name: msg("AdminCenters.create.branchButton"), exact: true }).click();
   await page.getByLabel(field(msg("AdminCenters.create.fields.organization"))).first().fill(orgName);
   await page.getByRole("option", { name: new RegExp(orgName) }).first().click();
   await expect(page.getByText(msg("AdminCenters.create.copySetup.neverCopied"))).toBeVisible();
   await expect(page.getByRole("checkbox", { name: new RegExp(msg("AdminCenters.create.copySetup.keys.catalog.label")) })).toBeChecked();
   await page.getByLabel(msg("AdminCenters.create.fields.name"), { exact: true }).fill(secondName);
   await page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true }).fill(`${tag}-second`);
-  await page.getByRole("button", { name: msg("AdminCenters.create.submitExisting"), exact: true }).click();
+  await openDialog(page).getByRole("button", { name: msg("AdminCenters.create.submit"), exact: true }).click();
   await expect(page.getByText(msg("AdminCenters.create.branchAdded"))).toBeVisible();
+  // The dialog is closed and the list behind it already has the new branch.
+  await expect(page.getByLabel(msg("AdminCenters.create.fields.slug"), { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: secondName, exact: true })).toBeVisible();
 
   // Edit: the names and colour (the slug stays).
   await page.reload();
@@ -290,6 +306,16 @@ test("@write premium: grant to a date, the account's card shows it, revoke, Not 
     await page.reload();
     await expect(card).toContainText(msg("Premium.status.none"));
     await expect(card).not.toContainText(until);
+
+    // AA2 (T57): a start still ahead reads "Premium from <date>" in both places.
+    const start = dayFromToday(7);
+    const from = msg("Premium.status.scheduled", { date: formatDay(start, appLocale) });
+    await pickDate(admin, appLocale, msg("AdminPremium.startLabel"), start);
+    await pickDate(admin, appLocale, msg("AdminPremium.grant.label"), end);
+    await admin.getByRole("button", { name: msg("AdminPremium.grant.submit"), exact: true }).click();
+    await expect(match).toContainText(from);
+    await page.reload();
+    await expect(card).toContainText(from);
 
     // Not an admin: the page is not reachable by URL.
     await page.goto(`/${appLocale}/admin/teachers`);

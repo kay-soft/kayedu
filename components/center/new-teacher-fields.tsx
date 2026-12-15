@@ -35,7 +35,14 @@ export function NewTeacherFields({
   onPendingChange,
   pending,
   lookupBranchId,
+  openToRequests,
 }: {
+  /**
+   * AA2 (T52): the target branch takes requests from any teacher, so "Trusted
+   * teacher" shows on and cannot be changed here. What is stored is still the
+   * default (trusted), and decides once the setting is off.
+   */
+  openToRequests: boolean;
   /**
    * F1: the branch the Add teacher form targets, when it is not the active
    * one — the phone lookup runs there (the action re-resolves it).
@@ -120,9 +127,10 @@ export function NewTeacherFields({
           <ToggleRow
             name={`${idPrefix}-trusted`}
             label={t("trusted.createLabel")}
-            description={t("trusted.createDescription")}
-            checked={trusted}
+            description={openToRequests ? t("trusted.openHint") : t("trusted.createDescription")}
+            checked={openToRequests || trusted}
             onCheckedChange={setTrusted}
+            disabled={openToRequests}
           />
         </>
       )}

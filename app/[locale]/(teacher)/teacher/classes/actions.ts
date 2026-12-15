@@ -9,14 +9,15 @@ import { isPairLinked } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
-import { classRequestPayload } from "@/lib/teacher-requests";
+import { classRequestPayload, requestsAllowed } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { classRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
 
 /**
  * "Request a new class" (spec §4.2 item 4): writes a `ChangeRequest` at the
  * branch the form names (U7 — re-resolved here, its own grant and trust).
- * Gated on `Membership.isTrustedTeacher` (M10) for a member of the branch.
+ * A member of the branch is gated by `requestsAllowed`: trusted
+ * (`Membership.isTrustedTeacher`, M10), or the branch open to any teacher (AA2).
  *
  * Y9 (D-Y09): the form also lists branches where this teacher is **not** a
  * member (those open to requests); such a post is the teach-here path,
@@ -41,7 +42,7 @@ export async function createClassRequestAction(
   // Not a teacher here: the teach-here path decides (open, not blocked, D-18).
   if (!ctx) return requestToTeachAction(state, formData);
   if (!ctxCan(ctx, "changeRequest.create")) return FORBIDDEN;
-  if (!(ctx.membership?.isTrustedTeacher ?? false)) return NOT_TRUSTED;
+  if (!requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)) return NOT_TRUSTED;
   const db = scoped(ctx);
 
   // A request names only entries this branch has picked and the platform

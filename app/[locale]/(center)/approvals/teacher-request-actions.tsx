@@ -3,10 +3,9 @@
 import { startTransition, useEffect, useState, type FormEvent } from "react";
 import { Check, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import { declineTeacherRequestAction } from "@/app/[locale]/(center)/approvals/request-actions";
-import { NewClassDialogContent, type ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
+import { NewClassDialogContent, type ClassFormDefaults, type ClassRequestPrefill } from "@/app/[locale]/(center)/classes/class-form";
 import {
   NewSessionDialogContent,
   type NewSessionClassOption,
@@ -32,7 +31,7 @@ export type ApproveDialogData = {
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
   classes: NewSessionClassOption[];
-  defaults: { centerShareType: ShareType; centerShareValue: number; lateThresholdMinutes: number };
+  defaults: ClassFormDefaults;
   todayIso: string;
   noneLabel: string;
 };

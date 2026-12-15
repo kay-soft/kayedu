@@ -29,11 +29,14 @@ export function TeacherProfileForm({
   name,
   contact,
   isTrustedTeacher,
+  openToRequests,
 }: {
   membershipId: string;
   name: PersonValues;
   contact: ContactValues;
   isTrustedTeacher: boolean;
+  /** AA2 (T52): the branch takes requests from any teacher — the switch shows on, read-only, and the stored value is kept. */
+  openToRequests: boolean;
 }) {
   const t = useTranslations("Teachers");
   const tSections = useTranslations("Teachers.addSections");
@@ -74,12 +77,21 @@ export function TeacherProfileForm({
       </FormGroup>
 
       <FormGroup title={t("settingsTitle")}>
-        <ToggleRow
-          name="isTrustedTeacher"
-          label={t("trusted.label")}
-          description={t("trusted.description")}
-          defaultChecked={isTrustedTeacher}
-        />
+        {openToRequests ? (
+          <>
+            {/* The stored value travels unchanged: if the setting was turned off
+                since this page was drawn, saving must not switch the teacher off. */}
+            <input type="hidden" name="isTrustedTeacher" value={isTrustedTeacher ? "true" : "false"} />
+            <ToggleRow name="trusted-open" label={t("trusted.label")} description={t("trusted.openHint")} checked disabled />
+          </>
+        ) : (
+          <ToggleRow
+            name="isTrustedTeacher"
+            label={t("trusted.label")}
+            description={t("trusted.description")}
+            defaultChecked={isTrustedTeacher}
+          />
+        )}
       </FormGroup>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

@@ -113,7 +113,7 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
     { label: t("lastSignIn"), value: account.authId ? (signedIn ? when(signedIn) : t("unknown")) : t("noLogin") },
     { label: t("language"), value: t(`languages.${account.locale === "ar" ? "ar" : "en"}`) },
     { label: t("grade"), value: grade },
-    { label: t("premium"), value: <PremiumStatusBadge status={premiumStatus(account.premiumUntil, now)} /> },
+    { label: t("premium"), value: <PremiumStatusBadge status={premiumStatus(account, now)} /> },
   ];
 
   const relationList = (

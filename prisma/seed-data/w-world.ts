@@ -144,7 +144,7 @@ async function hasLogin(ctx: Ctx, userId: string): Promise<boolean> {
  * — never re-granted, and no payment is invented for it.
  */
 async function ensureSeedPremium(ctx: Ctx, userId: string): Promise<string> {
-  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumUntil: true } });
+  const user = await ctx.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { premiumFrom: true, premiumUntil: true } });
   if (user.premiumUntil !== null) {
     return `premium already set (until ${dateKey(user.premiumUntil)}${isPremium(user, ctx.now) ? "" : ", lapsed"}) — left as it is`;
   }
@@ -1298,7 +1298,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
   const tick = (minutes: number) => new Date(clock.getTime() + minutes * MINUTE);
   const clockDay = todayInTimezone(TZ, clock);
 
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: expiredId }, select: { premiumUntil: true } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: expiredId }, select: { premiumFrom: true, premiumUntil: true } });
   const ownsOne = (await prisma.center.count({ where: ownedWorkspaceWhere(expiredId) })) > 0;
   let premiumState: string;
   if (user.premiumUntil === null && !ownsOne) {

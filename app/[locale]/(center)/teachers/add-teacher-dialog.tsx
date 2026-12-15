@@ -18,7 +18,7 @@ export function AddTeacherDialog({
   activeBranchId,
 }: {
   /** F1: where the actor may add a teacher (teacher.manage there). */
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; openToRequests: boolean }[];
   activeBranchId: string;
 }) {
   const t = useTranslations("Teachers");

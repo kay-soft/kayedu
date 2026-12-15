@@ -1,10 +1,15 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import {
+  hasPremiumPeriod,
   isPremium,
   premiumEndDayError,
+  premiumFromForDay,
+  premiumStartDayError,
+  premiumToday,
   premiumUntilForDay,
   type PremiumDateError,
+  type PremiumStartError,
 } from "../auth/premium.ts";
 import { normalizeEmail } from "../identity.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -13,7 +18,7 @@ import { runInTransaction } from "./session-lifecycle.ts";
 
 /**
  * The platform admin's premium control (W6, D-W14, D-W35) — **the only code
- * that writes `User.premiumUntil`**. Every function starts by loading the
+ * that writes `User.premiumUntil` and `User.premiumFrom`**. Every function starts by loading the
  * acting user fresh and refusing `forbidden` unless they are a platform admin,
  * whatever the caller checked first: a centre owner, a teacher or anyone else
  * calling it directly gets nothing, not even whether the email exists. The
@@ -25,15 +30,21 @@ import { runInTransaction } from "./session-lifecycle.ts";
  *   `normalizeEmail`, the rule every stored email was written under). No list,
  *   no partial match, no browsing. An unknown email is `account: null`, one
  *   neutral answer.
- * - **Grant** (not premium now — never premium, or expired), **Extend**
- *   (premium now, and the new end strictly later than the current one) and
- *   **Revoke** (any stored end → null). The end date follows
- *   `premiumEndDayError` (today or later, ≤ 400 days ahead, Cairo).
+ * - **Grant** (no period now or ahead — never premium, or expired), **Extend**
+ *   (a period that has not ended, and the new end strictly later than the
+ *   current one) and **Revoke** (any stored end → both columns null). The end
+ *   date follows `premiumEndDayError` (today or later, ≤ 400 days ahead,
+ *   Cairo).
+ * - **The start (AA2, D-AA2)** is optional on both: a grant without one starts
+ *   today; an extension without one keeps the stored start. A future start on
+ *   a **running** premium is refused (`startWhileActive`): one account holds
+ *   one period, so it would switch premium off until that day. A period that
+ *   has not started yet may move its start and keep its end.
  * - Each write is one transaction: re-check → conditional update (lost to a
  *   concurrent change → `stale`, nothing written) → `AuditLog`
  *   `platform.premium.grant|extend|revoke`, no centre (premium belongs to no
- *   tenant), carrying the user's id and the new end instant only — never the
- *   email or a name (D-20).
+ *   tenant), carrying the user's id and the new instants only (grant and
+ *   extend: start and end; revoke: the end) — never the email or a name (D-20).
  */
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -46,6 +57,7 @@ export type PremiumAccount = {
   firstNameAr: string | null;
   lastNameAr: string | null;
   email: string | null;
+  premiumFrom: Date | null;
   premiumUntil: Date | null;
 };
 
@@ -57,8 +69,10 @@ export type PremiumWriteError =
   | "alreadyPremium"
   | "notPremium"
   | "notLater"
+  | "startWhileActive"
   | "stale"
-  | PremiumDateError;
+  | PremiumDateError
+  | PremiumStartError;
 
 export type PremiumWriteResult = { ok: true; account: PremiumAccount } | { ok: false; error: PremiumWriteError };
 
@@ -75,6 +89,7 @@ const ACCOUNT_SELECT = {
   firstNameAr: true,
   lastNameAr: true,
   email: true,
+  premiumFrom: true,
   premiumUntil: true,
 } as const;
 
@@ -85,9 +100,10 @@ function toAccount(row: {
   firstNameAr: string | null;
   lastNameAr: string | null;
   email: string | null;
+  premiumFrom: Date | null;
   premiumUntil: Date | null;
 }): PremiumAccount {
-  return { userId: row.id, firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr, email: row.email, premiumUntil: row.premiumUntil };
+  return { userId: row.id, firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr, email: row.email, premiumFrom: row.premiumFrom, premiumUntil: row.premiumUntil };
 }
 
 /** One account by its exact email, for a platform admin; `null` for no match (or a blank email). */
@@ -117,7 +133,7 @@ type Kind = keyof typeof PREMIUM_AUDIT_ACTIONS;
 async function writePremium(
   db: Db,
   kind: Kind,
-  input: { actorUserId: string | null | undefined; userId: string; endDay?: string; now?: Date },
+  input: { actorUserId: string | null | undefined; userId: string; startDay?: string; endDay?: string; now?: Date },
 ): Promise<PremiumWriteResult> {
   const now = input.now ?? new Date();
   return runInTransaction(db, async (tx): Promise<PremiumWriteResult> => {
@@ -128,22 +144,33 @@ async function writePremium(
       const dateError = premiumEndDayError(input.endDay ?? "", now);
       if (dateError) return { ok: false, error: dateError };
       next = premiumUntilForDay(input.endDay!);
+      const startError = input.startDay ? premiumStartDayError(input.startDay, input.endDay!) : null;
+      if (startError) return { ok: false, error: startError };
     }
 
-    const current = await tx.user.findUnique({ where: { id: input.userId }, select: { premiumUntil: true } });
+    const current = await tx.user.findUnique({ where: { id: input.userId }, select: { premiumFrom: true, premiumUntil: true } });
     if (!current) return { ok: false, error: "accountNotFound" };
-    const active = isPremium(current, now);
-    if (kind === "grant" && active) return { ok: false, error: "alreadyPremium" };
+    // Running, or granted and starting later (AA2): either is extended, never granted over.
+    const held = hasPremiumPeriod(current, now);
+    const running = isPremium(current, now);
+    if (kind === "grant" && held) return { ok: false, error: "alreadyPremium" };
+
+    let nextFrom: Date | null = null;
+    if (kind === "grant") nextFrom = premiumFromForDay(input.startDay || premiumToday(now));
     if (kind === "extend") {
-      if (!active) return { ok: false, error: "notPremium" };
-      if (next!.getTime() <= current.premiumUntil!.getTime()) return { ok: false, error: "notLater" };
+      if (!held) return { ok: false, error: "notPremium" };
+      nextFrom = input.startDay ? premiumFromForDay(input.startDay) : current.premiumFrom;
+      if (running && nextFrom !== null && nextFrom.getTime() > now.getTime()) return { ok: false, error: "startWhileActive" };
+      const later = next!.getTime() - current.premiumUntil!.getTime();
+      const startMoved = nextFrom?.getTime() !== current.premiumFrom?.getTime();
+      if (later < 0 || (later === 0 && (running || !startMoved))) return { ok: false, error: "notLater" };
     }
     if (kind === "revoke" && current.premiumUntil === null) return { ok: false, error: "notPremium" };
 
-    // Conditional on the value just read: a concurrent change makes this a no-op.
+    // Conditional on the values just read: a concurrent change makes this a no-op.
     const { count } = await tx.user.updateMany({
-      where: { id: input.userId, premiumUntil: current.premiumUntil },
-      data: { premiumUntil: next },
+      where: { id: input.userId, premiumFrom: current.premiumFrom, premiumUntil: current.premiumUntil },
+      data: { premiumFrom: nextFrom, premiumUntil: next },
     });
     if (count !== 1) return { ok: false, error: "stale" };
 
@@ -153,7 +180,10 @@ async function writePremium(
       action: PREMIUM_AUDIT_ACTIONS[kind],
       entityType: "User",
       entityId: input.userId,
-      after: { premiumUntil: next ? next.toISOString() : null },
+      after: {
+        ...(kind === "revoke" ? {} : { premiumFrom: nextFrom ? nextFrom.toISOString() : null }),
+        premiumUntil: next ? next.toISOString() : null,
+      },
     });
 
     const row = await tx.user.findUniqueOrThrow({ where: { id: input.userId }, select: ACCOUNT_SELECT });
@@ -161,23 +191,23 @@ async function writePremium(
   });
 }
 
-/** Grant premium to an account that is not premium now, until the end of `endDay` (Cairo). */
+/** Grant premium to an account with no current period, from `startDay` (today when omitted) to the end of `endDay` (Cairo). */
 export function grantPremium(
   db: Db,
-  input: { actorUserId: string | null | undefined; userId: string; endDay: string; now?: Date },
+  input: { actorUserId: string | null | undefined; userId: string; startDay?: string; endDay: string; now?: Date },
 ): Promise<PremiumWriteResult> {
   return writePremium(db, "grant", input);
 }
 
-/** Move a premium account's end to a strictly later `endDay`. */
+/** Move a premium period's end to a later `endDay`, and its start when `startDay` is given. */
 export function extendPremium(
   db: Db,
-  input: { actorUserId: string | null | undefined; userId: string; endDay: string; now?: Date },
+  input: { actorUserId: string | null | undefined; userId: string; startDay?: string; endDay: string; now?: Date },
 ): Promise<PremiumWriteResult> {
   return writePremium(db, "extend", input);
 }
 
-/** End premium now: `premiumUntil` → null. */
+/** End premium now (or call off one that has not started): both columns → null. */
 export function revokePremium(
   db: Db,
   input: { actorUserId: string | null | undefined; userId: string; now?: Date },

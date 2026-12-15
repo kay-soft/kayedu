@@ -37,7 +37,7 @@ export function TeacherForm({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** F1: the branches where the actor holds teacher.manage; a select appears with more than one. */
-  branches: { id: string; name: string }[];
+  branches: { id: string; name: string; openToRequests: boolean }[];
   activeBranchId: string;
 }) {
   const t = useTranslations("Teachers");
@@ -125,6 +125,7 @@ export function TeacherForm({
               // branch change starts the person afresh.
               key={branchId}
               lookupBranchId={branchId !== activeBranchId ? branchId : undefined}
+              openToRequests={branches.find((branch) => branch.id === branchId)?.openToRequests ?? true}
               idPrefix="teacher-create"
               showHeader={false}
               fieldErrors={fieldErrors}

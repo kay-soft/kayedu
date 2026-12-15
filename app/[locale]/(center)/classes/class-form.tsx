@@ -41,6 +41,8 @@ export type ClassFormDefaults = {
   centerShareType: ShareType;
   centerShareValue: number;
   lateThresholdMinutes: number;
+  /** AA2 (T52): "Any teacher can send class and session requests" — the inline New teacher's switch reads on. */
+  openToRequests: boolean;
 };
 
 /** Errors the conflict notice already lists — shown in the banner as a pointer, not twice. */
@@ -289,6 +291,7 @@ export function NewClassDialogContent({
           </div>
         ) : null}
         <NewTeacherFields
+          openToRequests={defaults.openToRequests}
           idPrefix="class-teacher"
           fieldErrors={state.teacherFieldErrors}
           serverMatch={state.status === "matchFound" ? (state.match ?? null) : null}

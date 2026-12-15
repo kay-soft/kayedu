@@ -1,0 +1,104 @@
+import type { ChangeRequestStatus, Prisma, PrismaClient } from "@prisma/client";
+
+// Relative imports on purpose — `npm run check:approvals` calls this module
+// directly, outside the Next.js runtime.
+import type { SessionLabelSource } from "../session-label.ts";
+import { isScheduleRequestType, readClassRequest, readSessionRequest, scheduleRequestTarget } from "../teacher-requests.ts";
+import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { withoutAssistantId } from "./request-view.ts";
+import { scheduleRequestTargets } from "./schedule-requests.ts";
+import { scopedWhere } from "./tenant-scope.ts";
+
+/**
+ * AA2 (T54) — a teacher's **own pending requests at every branch**: new class,
+ * new session, reschedule, cancel and end class, newest first, at the branches
+ * they teach at and the ones they only asked (a teach-here request). The
+ * teacher's Approvals page lists them, each with the Y10 Withdraw.
+ *
+ * Which branches: the ones holding a PENDING request **by this account** — its
+ * own rows, the shape `listRequestBranches` already reads. Everything about a
+ * request is then read one branch at a time (`centerId` on every read) and
+ * joined in memory (rule 1). The assistant who filed one is never returned,
+ * only that an assistant did (D-W37).
+ */
+
+type Db = PrismaClient | Prisma.TransactionClient;
+
+const PENDING: ChangeRequestStatus = "PENDING";
+/** More than any teacher keeps waiting at one branch; a flood never grows the page. */
+const PER_BRANCH = 100;
+
+export async function ownPendingRequests(db: Db, teacherUserId: string) {
+  const branches = await db.center.findMany({
+    where: { ...ACCESSIBLE_CENTER, changeRequests: { some: { requestedBy: teacherUserId, status: PENDING } } },
+    select: { id: true, name: true, nameEn: true },
+  });
+  const perBranch = await Promise.all(branches.map((branch) => pendingAt(db, branch, teacherUserId)));
+  return perBranch.flat().sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
+}
+
+export type OwnPendingRequest = Awaited<ReturnType<typeof ownPendingRequests>>[number];
+
+async function pendingAt(db: Db, branch: { id: string; name: string; nameEn: string | null }, teacherUserId: string) {
+  const rows = (
+    await db.changeRequest.findMany({
+      where: scopedWhere(branch.id, { requestedBy: teacherUserId, status: PENDING }),
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: PER_BRANCH,
+    })
+  ).map(withoutAssistantId);
+
+  // What the requests name at this branch: sessions and classes, and the
+  // catalog entries of a proposal — with this branch's own names.
+  const ids = { sessionIds: [] as string[], classGroupIds: [] as string[] };
+  const subjectIds = new Set<string>();
+  const gradeIds = new Set<string>();
+  for (const row of rows) {
+    if (isScheduleRequestType(row.type)) {
+      const target = scheduleRequestTarget(row.type, row.payload);
+      if (target.sessionId) ids.sessionIds.push(target.sessionId);
+      if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
+      continue;
+    }
+    const details = row.type === "NEW_CLASS" ? readClassRequest(row.payload) : readSessionRequest(row.payload);
+    if ("classGroupId" in details && details.classGroupId) ids.classGroupIds.push(details.classGroupId);
+    if (details.subjectId) subjectIds.add(details.subjectId);
+    if (details.gradeId) gradeIds.add(details.gradeId);
+  }
+  const catalog = {
+    id: true,
+    nameAr: true,
+    nameEn: true,
+    selections: { where: { centerId: branch.id }, select: { displayNameAr: true, displayNameEn: true }, take: 1 },
+  } as const;
+  const [targets, subjects, grades] = await Promise.all([
+    scheduleRequestTargets(db, branch.id, ids),
+    subjectIds.size > 0 ? db.catalogSubject.findMany({ where: { id: { in: [...subjectIds] } }, select: catalog }) : [],
+    gradeIds.size > 0 ? db.catalogGrade.findMany({ where: { id: { in: [...gradeIds] } }, select: catalog }) : [],
+  ]);
+  const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
+  const gradeById = new Map(grades.map((grade) => [grade.id, grade]));
+
+  return rows.map((row) => {
+    /** What `sessionDisplayName` names a proposal by; null for a schedule change (its target names it). */
+    let proposal: SessionLabelSource | null = null;
+    if (row.type === "NEW_CLASS") {
+      const details = readClassRequest(row.payload);
+      proposal = {
+        subject: details.subjectId ? subjectById.get(details.subjectId) : null,
+        grade: details.gradeId ? gradeById.get(details.gradeId) : null,
+      };
+    } else if (row.type === "NEW_SESSION") {
+      const details = readSessionRequest(row.payload);
+      const classGroup = details.classGroupId ? targets.classes.get(details.classGroupId) : undefined;
+      proposal = classGroup
+        ? { title: details.title, classGroup }
+        : {
+            title: details.title,
+            subject: details.subjectId ? subjectById.get(details.subjectId) : null,
+            grade: details.gradeId ? gradeById.get(details.gradeId) : null,
+          };
+    }
+    return { ...row, branch, targets, proposal };
+  });
+}

@@ -125,6 +125,12 @@ export function phoneContains(token: string): { contains: string } | null {
  */
 export function studentSearchWhere(
   query: string,
+  /**
+   * AA2 — the record's own fields only. For a PERSONAL workspace: its teacher
+   * never sees the account behind a linked student (W8b), so a search must not
+   * confirm that account's name either.
+   */
+  { ownRecordOnly = false }: { ownRecordOnly?: boolean } = {},
 ): Prisma.StudentProfileWhereInput | undefined {
   // SEC-61: LIKE pattern characters removed — Prisma cannot escape them. A
   // query that was only such characters matches nobody, never everyone.
@@ -146,10 +152,14 @@ export function studentSearchWhere(
           { lastName: contains },
           { firstNameAr: contains },
           { lastNameAr: contains },
-          { user: { firstName: contains } },
-          { user: { lastName: contains } },
-          { user: { firstNameAr: contains } },
-          { user: { lastNameAr: contains } },
+          ...(ownRecordOnly
+            ? []
+            : [
+                { user: { firstName: contains } },
+                { user: { lastName: contains } },
+                { user: { firstNameAr: contains } },
+                { user: { lastNameAr: contains } },
+              ]),
           { parentFirstName: contains },
           { parentLastName: contains },
           { parentFirstNameAr: contains },

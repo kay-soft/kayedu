@@ -10,7 +10,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | Prompt | Items | What changed (one line) | Migration | Assertions changed | Status |
 |---|---|---|---|---|---|
 | AA1 | T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41 | English-first name fields, notice delete and toast timing, date filter re-apply, one branch and center name resolver, one Back control, small branch fixes | `20261215090000_aa1_notice_dismiss_expense_names` (staging + dev) | Z13's branch-link notice (listed OLD -> NEW); four stale wording or layout ones | done |
-| AA2 | T30 T31 T34 T39 T44 T52 T54 T56 T57 | — | — | — | pending |
+| AA2 | T30 T31 T34 T39 T44 T52 T54 T56 T57 | Next-30-days sessions, enrolled-now card, student filters, own pending requests, trusted switch read-only while open, builder side column, admin create dialogs, premium start date | `20261215120000_aa2_premium_from` (staging + dev) | Premium and its audit row (listed OLD -> NEW); two stale window or layout ones; five trusted-teacher ones need approval | done |
 | AA3 | T19 T33(spelling) T45 | — | — | — | pending |
 | AA4 | T11 T20 T35 T55 | — | — | — | pending |
 | AA5 | T4 T13 T42 T53 | — | — | — | pending |
@@ -58,21 +58,21 @@ The user's wording, copied word for word (nothing fixed).
 | T27 | in audit trail make me filter by users of the center as like recepioniests and so on not teachers remove teachers from the filter by who in center | AA1 | done |
 | T28 | when adding new codes to sell, add the quantity as well so i can add quantity overall while adding it without having to go inside of it | AA8 | pending |
 | T29 | add digital signature in users tab to each user when finishing settlement from his device his digital signature adds to the paid by (signature) by default or empty if he doesn't have one, and leave teacher empty to do by hand if needed, i want the receipt of session to be simple like that not so many pages and details make it way smaller like this | AA7 | pending |
-| T30 | okay now im teacher portal and here is the edits i want beginning from now, first i want in sessions to have filter by upcoming this month not upcoming only because we said we will have the upcoming till month ahead only not the end of the month be careful | AA2 | pending |
-| T31 | also add to the teacher dashboard his students how many enrolled right now not attended only or previous enroll and class is over enrolled currently only | AA2 | pending |
+| T30 | okay now im teacher portal and here is the edits i want beginning from now, first i want in sessions to have filter by upcoming this month not upcoming only because we said we will have the upcoming till month ahead only not the end of the month be careful | AA2 | done |
+| T31 | also add to the teacher dashboard his students how many enrolled right now not attended only or previous enroll and class is over enrolled currently only | AA2 | done |
 | T32 | add in sessions tab of teacher to filter by center or his private classes if he is premium and filter by grade and if choosen all show all his sessions either his private workspace ones or the center ones in the sessions tab, and link the workspace to the calendar and so on and make him while creating a workspace to give it a color to differentiate them, also give him little warning while creating a class or session if its conflicting with a current session or class he has in a different center or so on in his calendar that he can proceed but just a little warning while creaing a private workspace session or class thats conflicting | AA10 | pending |
 | T33 | when making a premium session make me have a link for the premium session or class that i make that i can send to my students overall so if it was session link they become as students in it but still not paid its just like registration for the session or class depending on what link i sent, session or class, and if class make student decide if its one time or enrollement and change the word enrol or enrolment in the whole website to enroll and enrollment i want it with double l | AA3 (spelling), AA10 (links) | pending |
-| T34 | in teachers tab in admin portal the extend and find button are not next to the filter tab make it next to it same level of height | AA2 | pending |
+| T34 | in teachers tab in admin portal the extend and find button are not next to the filter tab make it next to it same level of height | AA2 | done |
 | T35 | make teachers while registring or in his profile setting to choose default subject that he gives, when making new class or session its choosen by default but can be changed | AA4 | pending |
 | T36 | make inside session details in note make the note for students not branch so that students can see that i've written in the note and only for next sessions like i can write in the note there is exam in the next session and the note doesn't change and gets closed when the session starts and will be read only after session starts, and the students will have like a mark on their sessions tab that marks that this session has a note you can click on the session to see the note written but not a notification or so on just a mark or a dot on the session repersenting there is a note but homeworks and exams give notifications for students that there is exam upcoming or homework if it isn't made | AA12 | pending |
 | T37 | give the admin access to see the private premium teacher workspaces without them knowing by accessing it in teachers tab so i can see his work space with its details and don't add it in audit trails and anything the admin does shouldn't show in any audit trail for center owners or teachers or so on just us admin see it | AA10 | pending |
 | T38 | in students details tab in teacher portal add back button same as sessions and so on any tab make sure in the details of them there is back button in workspace as well and classes and so on all roles pages as well | AA1 | done |
-| T39 | add in teacher portal studnets tab filter by grade and filter by class as well as which students are in this class that i give either private or normal in center | AA2 | pending |
+| T39 | add in teacher portal studnets tab filter by grade and filter by class as well as which students are in this class that i give either private or normal in center | AA2 | done |
 | T40 | in the setup of center remove the last one which is hold a session for it to show in explore remove that from the setup make it when i make it active to show always without having to complete the setup stuff only from center settings control it shows or not | AA1 | done |
 | T41 | make sure when i switch langauge to arabic to show everything in arabic that have arabic name like center names or student names or teachers and so on in any portal because right now in branches page of admin if im in english i see arabic names and english names and when i switch to arabic  nothing changes | AA1 | done |
 | T42 | add request class like the request session available in sessions tab make one for request class in classes tab of teacher portal with pop up and choosing center and so on | AA5 | pending |
 | T43 | in exmas and homework add new button for new homework i don't have to add it from sessions tab i can select session from here the exams and home work tab to add homework by selecting which class session i want the homework for it to be, and next to each class or session while adding exam or homework show more info about it like this class from which center or private workspace and so on open all of them available | AA12 | pending |
-| T44 | in making new exam the area on the right showing ready to publish is not showing fully i have to zoom out to see it fully fix it because the pop up publish and save is draft is on top of it i have to scroll all the way down to see it fully or at least make it more good while scrolling like to show good | AA2 | pending |
+| T44 | in making new exam the area on the right showing ready to publish is not showing fully i have to zoom out to see it fully fix it because the pop up publish and save is draft is on top of it i have to scroll all the way down to see it fully or at least make it more good while scrolling like to show good | AA2 | done |
 | T45 | make sure when changing to arabic or english while in any mode to not reset the page and refresh and remove all the data i entered because i was making a long exam and when i switched to arabic it deleted all the data i had entered because it refreshed make sure that doesn't happen in any page again every and make the toggle update in frontend not requiring refresh | AA3 | pending |
 | T46 | make sure homework and exams can have essay questions not only choose from multiple choices and these can not make the exam auto score or see correct answers and the teacher while making exam doesn't have to add correct answer for the essay questions, but when the teachers wants to review exam submits or homeworks he goes in and gives mark for the questions and the teacher while making exams should choose if he want it 100% based exam or homeworks which sees perecentage of the exam solved or homework or points based on how many correct answers he gives to the homework or exam so if it has essay questions the teacher or assistant will review it and gives marks for the qeustions and can give for essay questions multiple points like 1 essay can be equivelent to 5 points for example and can give 3/5 for that questions and so on at the end he has the option while making the exam or homework as we said to make it point based or percentage based, and the limit for the essay answer is default in the exam header that the teacher can it it can hold how many words the essay quesitons make it default for now 200 and he can change it but for the whole exam answers not for every question to edit it just header number for all essay. | AA11 | pending |
 | T47 | make me able to see the settlements recipect preview and print if i want from my settlements as teacher | AA7 | pending |
@@ -80,12 +80,12 @@ The user's wording, copied word for word (nothing fixed).
 | T49 | make me connect student parent to workspace studnets as well like parents can see their child workspace sessions and so on as well and teacher is able to connect parent if he wants because currently adding a student to a workspace doesn't have parent info | AA9 | pending |
 | T50 | as a parent i want to be able to see my child homeworks and exams and track his results and attendances make sure i have access to his homeworks and exams and results but i can't do it for them just check results | AA12 | pending |
 | T51 | in my schedule as student or parent watching his student i want to show the current session is he present in it or not and if a session ends earlier than when it should end it should show in past sessions because i can't see live sessions anywhere other than calendar its not showing in upcoming or past at least make it show in past even if its live and his status, and also make like a tab to show summary or his last 10 sessions overall and last 5 exams and last 5 homeworks and his results and avg results and comparsion to the last 5 before them for the student and parent to access this tab to see the son performance | AA12 | pending |
-| T52 | if i have the general setting on Teacher requests — Who can ask this branch for a new class or session. Any teacher can send class and session requests — then by default any teacher i have off or on as trusted should automatically have it as read only not a toggle since any teacher can request anyways until its turned off then we can toggle again the trusted teacher part, but if i have it off keep it as read only even if its off or on and let him able to request | AA2 | pending |
+| T52 | if i have the general setting on Teacher requests — Who can ask this branch for a new class or session. Any teacher can send class and session requests — then by default any teacher i have off or on as trusted should automatically have it as read only not a toggle since any teacher can request anyways until its turned off then we can toggle again the trusted teacher part, but if i have it off keep it as read only even if its off or on and let him able to request | AA2 | done |
 | T53 | make teacher can not request sessions in a previous date or time like i can't request a session yesterday or in today in a date already past, but make the center able to do such thing normally but with a warning like for example they can add a session for yesterday that they forgot to add or the system was down so they can add students and their payments and the session in old date but all with warning other than that don't | AA5 | pending |
-| T54 | in the approvals tab of teacher show the pending requests i made so i can cancel them if i want | AA2 | pending |
+| T54 | in the approvals tab of teacher show the pending requests i made so i can cancel them if i want | AA2 | done |
 | T55 | make me required to set price for the session as teacher that the price for example 200 and when the center approves it it adds the share or cut of center which is for example 50 so the teacher will take 150, make it required when making new class or session to add the price as teacher | AA4 | pending |
-| T56 | in admin portal branches page i want the create branch or create center as buttons to open a pop up external but the main page shows the branches at the bottom but these keep them as buttons next to centers and branch limits | AA2 | pending |
-| T57 | add in teachers area to add start date for the premium and end date. | AA2 | pending |
+| T56 | in admin portal branches page i want the create branch or create center as buttons to open a pop up external but the main page shows the branches at the bottom but these keep them as buttons next to centers and branch limits | AA2 | done |
+| T57 | add in teachers area to add start date for the premium and end date. | AA2 | done |
 
 ## Decisions register
 
@@ -107,10 +107,40 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA1-14 — Explore already ignored the checklist: nothing to remove but the item.
 - D-AA1-15 — `branchName` / `orgName` everywhere; either of a branch's names confirms its deletion.
 - D-AA1-16 — A branch's or a center's English name stays optional.
+- D-AA2-1 — "Any teacher can send requests" on: every teacher of the branch may, the trusted switch reads on and read-only, and its stored value is kept for when the setting is off. (Reading given)
+- D-AA2-2 — "Next 30 days" = tomorrow through today + 30; the URL stays `?tab=upcoming`.
+- D-AA2-3 — Enrolled now: ACTIVE enrolment, active class ending today or later; archived workspaces left out; a picked branch counts alone.
+- D-AA2-4 — Students: Class lists active classes; workspace students show only through their class, on the workspace's own record.
+- D-AA2-5 — A student enrolled but not yet seen can be opened by their teacher; blocking still needs one they taught.
+- D-AA2-6 — Builder: Ready to publish first, the column scrolls inside itself; the bar's height goes to scroll padding, not page padding.
+- D-AA2-7 — My pending requests sits above the queue, three then "Show more", at every branch whatever the filter.
+- D-AA2-8 — Create center / Create branch are the form's two modes; the Owner's link opens in its own dialog after the form closes.
+- D-AA2-9 — `User.premiumFrom`: inclusive Cairo midnight, null = already started; decided only in `isPremium`.
+- D-AA2-10 — A start may be past, never after the end; a later start on a running premium is refused.
+- D-AA2-11 — Payments and reminders follow the end date; counts take premium now; Users gains the filter "Starts later".
+- D-AA2-12 — `FilterBar` has an action slot; hints and errors go under the row.
 
 ## Needs your approval
 
 Protected assertions (money, permissions, tenant isolation, reveal rules, audit content) a prompt's change made stale but which it was not given as OLD -> NEW: file, test, old text, proposed new text, and why.
+
+**From AA2 (T52, D-AA2-1).** All five say a teacher whose "Trusted teacher" switch is off is refused. That is now true only while the branch's "Any teacher can send class and session requests" is off, and these fixtures leave it on (the default). Until they are changed, `check:approvals`, `check:assistants` and `check:teacher-portal` fail; in `check:approvals` the second one also files a request, so the checks after it fail too. New assertions for the rule itself are already in `check:approvals` and `check:teacher-portal`.
+
+1. `scripts/approvals-check.ts`, checkOpenRequests.
+   - Old: "An untrusted member is refused (notTrusted)", with the setting on.
+   - New: "An untrusted member may ask while the branch is open to any teacher" — `requestRefusal(…) === null`. The refusal with the setting off is already asserted just below ("AA2: Off: …").
+2. `scripts/approvals-check.ts`, checkScheduleRequests.
+   - Old: "An untrusted teacher can't file a schedule request (notTrusted)", with the setting on.
+   - New: "An untrusted teacher can't file a schedule request while the branch is closed to other teachers (notTrusted)" — the same call, with `openToTeacherRequests: false` set on centerE before it and `true` after.
+3. `scripts/assistants-check.ts`, the `requests.manage` refusals.
+   - Old: "the teacher not trusted there", with the setting on.
+   - New: "the teacher not trusted there, the branch closed to other teachers" — the same check, with `openToTeacherRequests: false` on b1 around it.
+4. `scripts/assistants-check.ts`, requests on behalf.
+   - Old: "Refused: a Grader, another teacher's class, another centre, a swapped teacher, the teacher not trusted", with the setting on.
+   - New: the same text and result, with `openToTeacherRequests: false` on b1 around the last call.
+5. `scripts/teacher-portal-check.ts`, "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag".
+   - Old: the source matches `ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher`.
+   - New: it matches `ctxCan(ctx, "changeRequest.create") && requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)`, and the name ends "… only with the cell and the trusted rule (requestsAllowed)".
 
 ## For the reviewer
 
@@ -189,3 +219,52 @@ Questions and doubts a prompt could not settle.
   - The badge on a moved session still reads "Rescheduled" (with "Moved to …" under the name); the item calls it "Moved". Say if the badge itself should be renamed.
   - After a pause a toast keeps its remaining time rather than starting again (D-AA1-7).
   - "Who" leaves out an Owner or a manager who reaches this branch from a sibling branch with no membership here, as it did before.
+
+---
+
+## AA2 — Teacher and admin fixes, premium start date
+- Status: done
+- Testing items: T30 T31 T34 T39 T44 T52 T54 T56 T57
+- Items: all 9 done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **Teacher Sessions (T30).** The second tab is "Next 30 days": tomorrow through today + 30, and its count follows.
+  - **Teacher dashboard (T31).** New card "Students enrolled now", with "of which n in your workspaces" for a teacher who has workspaces.
+  - **Teacher Students (T39).** Filters Branch, Grade and Class, in one Filters button on a phone. A class shows exactly its enrolled students, at a branch or in a workspace.
+  - **Teacher Approvals (T54).** "My pending requests" at the top: every class, session, reschedule, cancel and end-class request still waiting at any branch, newest first, with Withdraw.
+  - **Trusted teacher (T52).** While "Any teacher can send class and session requests" is on, the switch shows on and read-only with the hint, and every teacher of the branch can send requests. Turning the setting off brings back each teacher's own choice.
+  - **Exam and homework builder (T44).** "Ready to publish" is first in the side column, which scrolls inside itself above the Publish bar. On a phone it is a folded line ("3 of 5") just above the bar.
+  - **Admin → Teachers (T34, T57).** Find and Grant / Extend stand level with their fields. Premium takes a Start date and an End date; a later start reads "Premium from <date>" for the admin and in the teacher's account, and switches itself on that day.
+  - **Admin → Branches (T56).** The page is the list. Create center and Create branch are header buttons that open the form in a dialog.
+- Cause of T34: the button lined up with the hint under the field, not with the field. Hints and errors now sit under the row.
+- Decisions taken (D-AA2): 1–12, in the register above; full text in `docs/00` §5.1 "AA-batch". 1 was given by the prompt.
+- Migration: `20261215120000_aa2_premium_from` — applied to staging and dev. One nullable column, `User.premiumFrom`; no backfill, no data changed. Existing rows stay null (= already started).
+- Seed: none needed. `prisma/seed-data/w-world.ts` only reads the new column; its premium grants start on the day they are made. No reseed on staging or dev.
+- Checks run: `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid. Also, in scratch scripts: the new reads against staging, read-only (the enrolled, class-filter, pending-request and premium queries ran; the class filter matched a direct count for every teacher tried), the start-day rule across the clock changes, and the new static assertions (all pass). Not run: every `check:*` gate and the e2e suite (AA-FINAL), and `npm run build`.
+- Tests written (not run):
+  - `check:admin` (it holds the premium checks; there is no `check:premium`): a start ahead is not premium, a start today is, the instant is inclusive; status, start-day rule and payments on a later start; grant, extend and revoke with a start through the real writers; the database filters.
+  - `check:teacher-portal`: the 30-day window and its label; enrolled now (two classes count once; removed, ended, deactivated and other branches do not); the Class filter; who may open a student; the trusted rule.
+  - `check:approvals`: setting off and on for an untrusted teacher; My pending requests before and after a withdraw.
+  - `check:design`: the builder's column and bar, the filter row's action slot, the create dialogs, the read-only switch.
+  - e2e: `teacher.spec.ts` (@write: day 30 in and day 31 out; @write: withdraw from Approvals; the Class filter against the database; the Grade filter and Reset), `admin.spec.ts` (both create dialogs; a premium that starts later).
+- Assertions changed:
+  - `scripts/admin-check.ts` §9: "premium = premiumUntil > now" -> "premium = (premiumFrom null or <= now) and premiumUntil > now" (the old cases now pass a null start); §9i: a grant or extend row's after `{ premiumUntil }` -> `{ premiumFrom, premiumUntil }`. Both listed in the prompt.
+  - `scripts/teacher-portal-check.ts` (Z9): "Upcoming is 14 days" -> "Next 30 days, a rolling 30" (T30). Not protected.
+  - `scripts/design-check.ts`: the two lists of filter components gain the Students filters. Not protected.
+  - `e2e/admin.spec.ts`: the create form is looked for in its dialogs (T56). Not protected.
+  - Five protected ones are stale and were **not** edited: see "Needs your approval".
+- Docs changed: 00 (§4.1, §4.2, §4.4, §5.1 "AA-batch", notes on D-W35, D-Y09 and D-Z09), 01, 02, 03, 04, this log.
+- Manual checks (each in EN and AR, at 375px and 1280px):
+  1. Teacher → Sessions: the tabs read Today, Next 30 days, Past. A session 30 days ahead is listed, one 31 days ahead is not.
+  2. Teacher → Dashboard: "Students enrolled now". Add up the students of the teacher's running classes; someone in two of them counts once. With a workspace, the second line shows. Pick one branch in the header: only that branch's number, no second line.
+  3. Teacher → Students: pick a class, and compare with the class page's students. Pick a workspace class: its students show and open the workspace's Students tab. Pick a grade, then Reset filters. Open a student who has not come yet: "No sessions with you yet".
+  4. Teacher → Approvals: send a class request and a reschedule request, and have an assistant send one ("Via assistant"). All three are on top, newest first. Withdraw one: it asks, then leaves the list and the branch's queue.
+  5. Settings → General: turn "Any teacher can send class and session requests" on. In Add teacher, a teacher's page and New class → New teacher, the switch is on, greyed, with the hint. Switch a teacher off first, turn the setting on, save that teacher, turn it off again: the switch is still off.
+  6. As that teacher: with the setting on, Request a class and Request a session work; with it off, the buttons are gone.
+  7. New exam at 1280×720 and 1440×900: "Ready to publish" shows whole without zooming, and the side column scrolls by itself. At 375: the folded line above the bar opens on tap, and opens by itself when Publish is pressed too early. Open a draft too, and scroll to Delete draft: nothing is hidden under the bar.
+  8. Admin → Teachers: Find is level with the email field (under it, full width, at 375). Grant with a start next week: "Premium from <date>" here, on Users, on the user's page and in that person's Account; Workspaces stays closed. Extend it with today as the start: premium now. Try a later start on a running premium: refused, with the reason.
+  9. Admin → Branches: Create center (with a logo) closes, toasts, the branch is in the list, and the Owner's link opens with Copy. Create branch on a center at its limit is refused and keeps what was typed; on another center it is added.
+- For review:
+  - **The prompt's bottom padding (T44) was not added as padding.** The bar is in the page's flow, so it already keeps its own height free at the end; padding on top of that would leave a blank band. The scroll padding grows by the bar's height instead (D-AA2-6).
+  - **T52 lets more people send requests than before:** a teacher whose switch is off could not, even with the setting on. The hint and the testing item both say they should, so the rule changed with the switch (D-AA2-1).
+  - The prompt names a trusted switch on the Teachers page. The list has none; the page's Add teacher dialog does.
+  - Extending an old premium with no stored start fills today in as its start unless the admin picks another day (D-AA2-10).

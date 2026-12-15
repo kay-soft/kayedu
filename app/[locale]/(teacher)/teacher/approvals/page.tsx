@@ -6,6 +6,7 @@ import {
   approveOwnBookingAction,
   declineOwnBookingAction,
 } from "@/app/[locale]/(teacher)/teacher/approvals/actions";
+import { OwnPendingRequests } from "@/app/[locale]/(teacher)/teacher/approvals/own-requests";
 import { BookingActions } from "@/components/center/booking-actions";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -46,6 +47,10 @@ type TeacherApprovalsTab = (typeof TEACHER_APPROVALS_TABS)[number];
  * gate refused before — one scoped read per branch, unioned oldest first.
  * Each card names its branch and carries it to the action, which re-resolves
  * it and re-checks the grant there.
+ *
+ * AA2 (T54): above the queue, the teacher's **own** pending requests at every
+ * branch, each with Withdraw (`OwnPendingRequests`) — theirs to take back, so
+ * no grant is asked for and the Branch filter does not touch them.
  */
 export default async function TeacherApprovalsPage({
   searchParams,
@@ -100,6 +105,8 @@ export default async function TeacherApprovalsPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader title={t("title")} description={t("subtitle", { count: counts.total })} />
+
+      <OwnPendingRequests teacherUserId={scope.user.id} />
 
       <QueueTabs
         tabs={TEACHER_APPROVALS_TABS.map((key) => ({

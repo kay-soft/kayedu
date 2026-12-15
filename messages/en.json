@@ -634,7 +634,8 @@
       "label": "Trusted teacher",
       "createLabel": "Trusted teacher — can request new classes and sessions",
       "createDescription": "You can change this later on the teacher's page.",
-      "description": "Lets this teacher request a new class or session from their portal at this branch. Off hides those request forms for them."
+      "description": "Lets this teacher request a new class or session from their portal at this branch. Off hides those request forms for them.",
+      "openHint": "Every teacher can send requests while 'Any teacher can send requests' is on"
     },
     "emptyHint": "Teachers you add appear here, with the classes and blocks attached to them.",
     "noMatchesHint": "Check the spelling, or search by phone number or email.",
@@ -2796,7 +2797,9 @@
       "sessionsThisWeek": "Sessions this week",
       "earningsThisMonth": "Earnings this month",
       "rating": "Your rating",
-      "ratingNone": "No ratings yet"
+      "ratingNone": "No ratings yet",
+      "enrolledNow": "Students enrolled now",
+      "enrolledInWorkspaces": "of which {count} in your workspaces"
     },
     "centers": {
       "title": "Your branches",
@@ -2960,20 +2963,20 @@
       "label": "Sessions",
       "selectLabel": "Show",
       "today": "Today",
-      "upcoming": "Upcoming",
+      "upcoming": "Next 30 days",
       "past": "Past",
       "description": {
         "today": "Your sessions today. A live session is highlighted.",
-        "upcoming": "Your sessions in the next 14 days.",
+        "upcoming": "Your sessions from tomorrow through the next 30 days.",
         "past": "Your past sessions, newest first, as far back as your history setting allows."
       },
       "empty": {
         "today": "No sessions today",
-        "upcoming": "No sessions in the next 14 days",
+        "upcoming": "No sessions in the next 30 days",
         "past": "No past sessions"
       },
       "emptyHint": {
-        "today": "Upcoming shows what's next.",
+        "today": "Next 30 days shows what's next.",
         "upcoming": "New sessions appear here once the branch schedules them.",
         "past": "Your history setting on Centers profile decides how far back this goes."
       }
@@ -3112,7 +3115,10 @@
       "missing": "not yet",
       "allDone": "Everything is ready.",
       "notYet": "Some items still need attention.",
-      "windowEndInFuture": "The closing time is in the future"
+      "windowEndInFuture": "The closing time is in the future",
+      "progress": "{done} of {total}",
+      "show": "Show what publishing needs",
+      "hide": "Hide what publishing needs"
     },
     "errors": {
       "forbidden": "You can't manage exams and homework at this branch.",
@@ -3344,7 +3350,16 @@
     },
     "emptyHint": "Students enrolled in the classes you teach appear here.",
     "noMatchesHint": "Check the spelling, or search by student code.",
-    "subtitleAll": "{count, plural, =0 {You have not taught any students yet.} one {# student you have taught, across your branches.} other {# students you have taught, across your branches.}}"
+    "subtitleAll": "{count, plural, =0 {You have not taught any students yet.} one {# student you have taught, across your branches.} other {# students you have taught, across your branches.}}",
+    "filters": {
+      "grade": "Grade",
+      "allGrades": "All grades",
+      "class": "Class",
+      "allClasses": "All classes"
+    },
+    "noFilterMatches": "No students match these filters.",
+    "noFilterMatchesHint": "Choose another grade or class, or reset the filters.",
+    "sessionsEmpty": "No sessions with you yet."
   },
   "TeacherClasses": {
     "title": "Classes",
@@ -3450,7 +3465,14 @@
     "bookingKindLabel": "One session",
     "bookingHeadline": "Wants to attend one session",
     "bookingDate": "Date",
-    "bookingTime": "Time"
+    "bookingTime": "Time",
+    "own": {
+      "title": "My pending requests",
+      "description": "What you asked a branch for and is still waiting. Withdraw one if you no longer need it.",
+      "empty": "You have no requests waiting.",
+      "sentOn": "Sent {date}",
+      "showMore": "{count, plural, one {Show # more} other {Show # more}}"
+    }
   },
   "TeacherCenters": {
     "title": "Find a centre to teach at",
@@ -3805,7 +3827,6 @@
     "openDetail": "Open",
     "create": {
       "title": "Create a branch",
-      "description": "Provisions the Branch and its default settings in one step, and invites its founding Owner — the same invite link mechanism as any other staff invite.",
       "fields": {
         "name": "Branch name (Arabic)",
         "nameEn": "Branch name (English)",
@@ -3813,7 +3834,7 @@
         "slugHint": "Lowercase letters, digits and hyphens only. Used as this branch's identifier.",
         "themeColor": "Theme color",
         "ownerEmail": "Founding owner's email",
-        "ownerEmailHint": "They accept the invite link below to become this branch's first Owner.",
+        "ownerEmailHint": "They accept the invite link you get after creating, and become this branch's first Owner.",
         "logo": "Logo",
         "logoHint": "PNG, JPEG or WebP, up to 512 KB. Stored privately for this branch.",
         "organizationName": "Center name (Arabic)",
@@ -3826,20 +3847,16 @@
         "nameEnHint": "Optional. Shown in the English interface when set."
       },
       "submit": "Create branch",
-      "created": "Branch created. Share the owner invite link below.",
+      "created": "The center and its first branch are ready. Share this link with the founding Owner — it isn't shown again.",
       "inviteLinkLabel": "Owner invitation link",
       "inviteLinkHint": "Email delivery is not part of Phase 1, so send this link yourself. It expires in 7 days.",
       "copy": "Copy",
       "copied": "Copied",
       "copyFailed": "Couldn't copy. Select the link and copy it.",
-      "modeLabel": "Which center does this branch belong to?",
-      "modeNew": "New center",
-      "modeExisting": "Add to an existing center",
       "modeNewHint": "The branch founds a new center (the paying customer), and its founding Owner is invited.",
       "modeExistingHint": "The branch joins a center that already exists, within that center's branch limit. Nobody is invited: the center's Owner already reaches every branch.",
       "organizationUsage": "{used} of {max} branches",
       "organizationFull": "{usage} — limit reached",
-      "submitExisting": "Add branch",
       "branchAdded": "Branch added. The center's Owner sees it in their branch switcher.",
       "organizationPicker": {
         "placeholder": "Search centers",
@@ -3879,7 +3896,14 @@
           }
         },
         "neverCopied": "Never copied: rooms, classes, sessions, staff, teachers, students, money, the ID-card layout and the logo."
-      }
+      },
+      "centerButton": "Create center",
+      "branchButton": "Create branch",
+      "centerTitle": "Create a center",
+      "submitCenter": "Create center",
+      "centerCreated": "Center created.",
+      "inviteTitle": "Invite the Owner",
+      "logoNotSaved": "The branch was created, but its logo wasn't saved: {reason}"
     },
     "detail": {
       "subtitle": "/{slug}",
@@ -4727,7 +4751,8 @@
         "workspaces": "Personal workspaces for your own classes",
         "assessments": "Exams and homework inside your workspaces"
       },
-      "contact": "Contact KayEdu to subscribe or renew."
+      "contact": "Contact KayEdu to subscribe or renew.",
+      "scheduledNote": "Your premium starts on {start} and runs to the end of {end}, Cairo time."
     },
     "assistant": {
       "title": "Assistant roles",
@@ -5415,7 +5440,8 @@
       "none": "Not premium",
       "active": "Premium until {date}",
       "expired": "Expired on {date}",
-      "endsIn": "{count, plural, =0 {Ends today} one {Ends in # day} other {Ends in # days}}"
+      "endsIn": "{count, plural, =0 {Ends today} one {Ends in # day} other {Ends in # days}}",
+      "scheduled": "Premium from {date}"
     }
   },
   "AdminPremium": {
@@ -5431,17 +5457,19 @@
     },
     "noMatch": "No account with that email",
     "account": {
-      "email": "Email"
+      "email": "Email",
+      "from": "Premium from",
+      "until": "Premium until"
     },
     "grant": {
-      "label": "Premium until",
+      "label": "End date",
       "submit": "Grant premium"
     },
     "extend": {
       "label": "New end date",
       "submit": "Extend"
     },
-    "endDayHint": "Premium runs to the end of this day, Cairo time. Today or later, up to {max}.",
+    "endDayHint": "Both days are included, Cairo time. The end is today or later, up to {max}. A start still ahead switches premium on by itself that day.",
     "revoke": {
       "hint": "Ending premium takes effect at once.",
       "trigger": "Revoke premium",
@@ -5458,15 +5486,19 @@
       "emailRequired": "Enter an email address.",
       "forbidden": "Only a KayEdu platform admin can do this.",
       "accountNotFound": "No account with that email",
-      "alreadyPremium": "This account is already premium. Extend it instead.",
+      "alreadyPremium": "This account already has premium, or it starts later. Extend it instead.",
       "notPremium": "This account is not premium right now.",
       "notLater": "Choose a date later than the current end date.",
       "stale": "This account just changed. Find it again and retry.",
       "required": "Choose a date.",
       "invalidDate": "Choose a valid date.",
       "dateInPast": "Choose today or a later date.",
-      "dateTooFar": "Choose a date no later than {max}."
-    }
+      "dateTooFar": "Choose a date no later than {max}.",
+      "invalidStartDate": "Choose a valid start date.",
+      "endBeforeStart": "The start date can't be after the end date.",
+      "startWhileActive": "This account is premium now, so a later start would switch it off until that day. Choose today or an earlier start, or revoke premium and grant it again."
+    },
+    "startLabel": "Start date"
   },
   "AdminUsers": {
     "title": "Users",
@@ -5503,7 +5535,8 @@
         "active": "Premium now",
         "endingSoon": "Ending within 15 days",
         "expired": "Expired",
-        "never": "Never premium"
+        "never": "Never premium",
+        "scheduled": "Starts later"
       },
       "createdFrom": "Created from",
       "createdTo": "Created to"

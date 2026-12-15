@@ -72,7 +72,7 @@ export default async function TeacherAssistantsPage() {
 
   const overview = await teacherAssistantsOverview(prisma, user.id, now, locale);
   const slotsFull = overview.slotsUsed >= ASSISTANT_LIMITS.slotsPerTeacher;
-  const status = premiumStatus(user.premiumUntil, now);
+  const status = premiumStatus(user, now);
   // Without premium only what reduces access is offered, and only when there is something to reduce.
   const showLists = premium || overview.pendingInvites.length > 0 || overview.assistants.length > 0;
 

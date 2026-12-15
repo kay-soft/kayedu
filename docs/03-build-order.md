@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1341,6 +1341,14 @@ Items T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41.
 **Built:** migration `20261215090000_aa1_notice_dismiss_expense_names` (`Notification.dismissedAt`, `ExpenseCategory.nameEn`/`nameAr` and their backfill), applied to staging and dev. `NamePairFields` English first with labelled languages, the script rule in `lib/validation/person-name.ts`; sign-up cards without descriptions; the inbox's Delete and Delete all read; toasts that close by themselves; `lib/term-options.ts` (a class starts today when its term has begun); the `DateFilter` re-apply fix; moved sessions always listed; bilingual expense categories (`lib/expense-category.ts`); the audit picker without teachers; `BackLink` and `lib/ui/nav-trail.ts`; `lib/branch-name.ts` as the one branch and center name resolver, on every page.
 
 **Done when:** every item works in EN and AR at 375 and 1280 (the log's manual checks); `tsc`, `eslint` and `prisma validate` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA2 — Teacher and admin fixes, premium start date (delivered 15 Dec 2026)
+
+Items T30 T31 T34 T39 T44 T52 T54 T56 T57.
+
+**Built:** migration `20261215120000_aa2_premium_from` (`User.premiumFrom`, nullable, no backfill), applied to staging and dev. `isPremium` reads the start; grant and extend take Start and End dates; "Premium from <date>" for the admin and the account. The teacher's Sessions tab is a rolling **Next 30 days**; the dashboard's **Students enrolled now** (`enrolledNowCount`, `workspacesEnrolledNow`); Students filters Branch, Grade and Class (`student-filters.tsx`); **My pending requests** on Approvals (`lib/db/own-requests.ts`). `requestsAllowed` (`lib/teacher-requests.ts`) — every teacher may ask while the branch is open to any teacher, the trusted switch read-only. The builder's side column scrolls inside itself above the measured action bar. `FilterBar`'s action slot; **Create center** and **Create branch** as dialogs on `/admin/centers`.
+
+**Done when:** every item works in EN and AR at 375 and 1280 (the log's manual checks); `tsc`, `eslint` and `prisma validate` pass. The gates and e2e specs written for it run at AA-FINAL; five trusted-teacher assertions wait for approval (the log, "Needs your approval").
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

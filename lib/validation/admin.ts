@@ -11,7 +11,7 @@ import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { BRANCH_COPY_KEYS, BRANCH_PAUSE_REASON_MAX, MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { dateKeyField } from "./class-period.ts";
 import { AUDIT_CATEGORIES, type AuditCategory } from "../audit-categories.ts";
-import { premiumEndDayError } from "../auth/premium.ts";
+import { premiumEndDayError, premiumStartDayError } from "../auth/premium.ts";
 import { SUPPORT_REASON_MAX } from "../support-mode.ts";
 import { visibilityWindowField } from "./settings.ts";
 import {
@@ -326,11 +326,27 @@ export const premiumLookupSchema = z.object({
   email: z.string({ error: "emailRequired" }).trim().min(1, "emailRequired").max(254, "emailRequired"),
 });
 
-export const premiumGrantSchema = z.object({
-  locale: localeSchema,
-  userId: premiumUserId,
-  endDay: premiumEndDay,
-});
+/**
+ * Grant and Extend. `startDay` (AA2) is optional: left out, a grant starts
+ * today and an extension keeps the stored start. The rule beside the end day is
+ * `premiumStartDayError`, the writer's own.
+ */
+export const premiumGrantSchema = z
+  .object({
+    locale: localeSchema,
+    userId: premiumUserId,
+    startDay: z
+      .string()
+      .trim()
+      .max(10, "invalidStartDate")
+      .optional()
+      .transform((value) => value || undefined),
+    endDay: premiumEndDay,
+  })
+  .superRefine((value, ctx) => {
+    const error = value.startDay ? premiumStartDayError(value.startDay, value.endDay) : null;
+    if (error) ctx.addIssue({ code: "custom", path: ["startDay"], message: error });
+  });
 
 export const premiumRevokeSchema = z.object({
   locale: localeSchema,

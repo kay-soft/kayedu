@@ -8,6 +8,7 @@ import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { prisma } from "@/lib/db/client";
 import { fileScheduleRequest, withdrawChangeRequest } from "@/lib/db/schedule-requests";
 import { ROUTES } from "@/lib/routes";
+import { requestsAllowed } from "@/lib/teacher-requests";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import { scheduleRequestSchema, withdrawRequestSchema, type TeacherActionState } from "@/lib/validation/teacher";
 
@@ -43,7 +44,7 @@ export async function fileScheduleRequestAction(
 
   const ctx = await teacherBranchContext(centerId);
   if (!ctx || !ctxCan(ctx, "changeRequest.create")) return FORBIDDEN;
-  if (!(ctx.membership?.isTrustedTeacher ?? false)) return NOT_TRUSTED;
+  if (!requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)) return NOT_TRUSTED;
 
   const result = await fileScheduleRequest(prisma, {
     centerId: ctx.center.id,

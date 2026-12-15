@@ -33,6 +33,7 @@ import { classRoomSetFrom } from "@/lib/db/room-sets";
 import { scoped } from "@/lib/db/scoped";
 import { formatDayRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import { buildCatalogFilter, buildCatalogPicker } from "@/lib/catalog-picker";
@@ -189,6 +190,7 @@ export default async function ClassesPage({
               centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
               centerShareValue: ctx.settings?.defaultShareValue ?? 15,
               lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
+              openToRequests: openToTeacherRequests(ctx.settings),
             }}
           />
           </BottomActionBar>

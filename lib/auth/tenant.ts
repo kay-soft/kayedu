@@ -44,6 +44,7 @@ import {
   type AccountOrigin,
   type ShellExperience,
 } from "@/lib/routes";
+import { openToTeacherRequests } from "@/lib/teacher-requests";
 import { centerLogoSrc } from "@/lib/storage-paths";
 import { displayName, localDisplayName } from "@/lib/person-name";
 
@@ -725,7 +726,12 @@ export async function getTenantContextForBranch(
   return ctx;
 }
 
-export type BranchOption = { id: string; name: string };
+export type BranchOption = {
+  id: string;
+  name: string;
+  /** "Any teacher can send class and session requests" there (AA2, T52) — what Add teacher shows for that branch. */
+  openToRequests: boolean;
+};
 
 /**
  * The branches where this user holds `permission` as centre staff (F1) —
@@ -745,7 +751,11 @@ export const branchesWithPermission = cache(
     );
     return contexts
       .filter((ctx) => ctxCan(ctx, permission))
-      .map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }));
+      .map((ctx) => ({
+        id: ctx.center.id,
+        name: branchName(ctx.center, locale),
+        openToRequests: openToTeacherRequests(ctx.settings),
+      }));
   },
 );
 

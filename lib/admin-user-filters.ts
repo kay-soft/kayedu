@@ -6,7 +6,7 @@
  */
 export const USER_KINDS = ["staff", "teacher", "student", "parent", "admin", "none"] as const;
 export type UserKind = (typeof USER_KINDS)[number];
-export const PREMIUM_FILTERS = ["active", "endingSoon", "expired", "never"] as const;
+export const PREMIUM_FILTERS = ["active", "scheduled", "endingSoon", "expired", "never"] as const;
 export type PremiumFilter = (typeof PREMIUM_FILTERS)[number];
 export const BAN_FILTERS = ["banned", "notBanned"] as const;
 export type BanFilter = (typeof BAN_FILTERS)[number];

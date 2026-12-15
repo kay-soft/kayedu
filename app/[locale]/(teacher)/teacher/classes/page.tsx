@@ -31,7 +31,7 @@ import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { sessionDisplayName } from "@/lib/session-label";
-import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, scheduleRequestTarget } from "@/lib/teacher-requests";
+import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, requestsAllowed, scheduleRequestTarget } from "@/lib/teacher-requests";
 import {
   branchRequestExtras,
   globalRequestCatalog,
@@ -266,7 +266,7 @@ export default async function TeacherClassesPage({
   // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
   // they teach at that trust them (their own picks), and every other branch
   // open to requests (the global catalog; the branch decides at approval).
-  const trusted = perBranch.filter((entry) => entry.branch.membership?.isTrustedTeacher ?? false);
+  const trusted = perBranch.filter((entry) => requestsAllowed(entry.branch.membership?.isTrustedTeacher, entry.branch.settings));
   const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
   const others = (await listRequestBranches(prisma, scope.user.id)).filter(
     (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),

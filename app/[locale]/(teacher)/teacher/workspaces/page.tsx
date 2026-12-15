@@ -36,7 +36,7 @@ export default async function TeacherWorkspacesPage() {
   const [t, locale] = await Promise.all([getTranslations("Workspaces.list"), getLocale()]);
   const now = new Date();
   const premium = isPremium(session.user, now);
-  const status = premiumStatus(session.user.premiumUntil, now);
+  const status = premiumStatus(session.user, now);
   const [rows, cap] = await Promise.all([listOwnedWorkspaces(prisma, session.user.id), limitValue("workspaceActive")]);
   const active = rows.filter((row) => row.archivedAt === null).length;
   const full = active >= cap;

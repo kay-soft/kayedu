@@ -1,4 +1,4 @@
-import { Building2, CalendarClock, CalendarDays, Coins, Star } from "lucide-react";
+import { Building2, CalendarClock, CalendarDays, Coins, Star, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { PageHeader } from "@/components/shared/page-header";
@@ -20,9 +20,11 @@ import { teacherRatingAverage } from "@/lib/db/ratings";
 import { ownedWorkspaceSources, workspacesCollectedThisMonth } from "@/lib/db/teacher-earnings";
 import {
   combineTeacherSummaries,
+  enrolledNowCount,
   teacherCenterSummary,
   teacherDashboardAnchors,
   teacherPortalHistoryFloor,
+  workspacesEnrolledNow,
 } from "@/lib/db/teacher-portal";
 import { formatMoney, formatNumber, formatRating } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -90,6 +92,19 @@ export default async function TeacherDashboardPage() {
   const workspaceMonth =
     workspaceSources.length > 0 ? await workspacesCollectedThisMonth(prisma, user.id, workspaceSources, now) : 0;
 
+  // AA2 (T31): students enrolled now — per branch in view, each with its own
+  // "today" (R7b), summed here. Under All branches the teacher's workspaces
+  // count too, named on their own line; a picked branch shows that branch only.
+  const [enrolledPerBranch, enrolledInWorkspaces] = await Promise.all([
+    Promise.all(
+      contexts.map((ctx) =>
+        enrolledNowCount(prisma, ctx.center.id, user.id, teacherDashboardAnchors(centreTimeZone(ctx.settings), now).today),
+      ),
+    ),
+    scope.selected ? null : workspacesEnrolledNow(prisma, user.id, now),
+  ]);
+  const enrolledNow = enrolledPerBranch.reduce((sum, count) => sum + count, 0) + (enrolledInWorkspaces ?? 0);
+
   // M17, spec §5 "Teacher ratings": the same average-out-of-5-only shape
   // every other reader of this aggregate gets — a teacher reading their own
   // rating is never shown a count either, and there is no separate,
@@ -109,11 +124,21 @@ export default async function TeacherDashboardPage() {
         meta={<Badge variant="neutral">{tRoles("TEACHER")}</Badge>}
       />
 
-      <StatGrid count={earningsVisibleAt.size > 0 ? 5 : 4}>
+      <StatGrid count={earningsVisibleAt.size > 0 ? 6 : 5}>
         <StatCard
           label={t("stats.centers")}
           value={formatNumber(combined.centerCount, locale)}
           icon={<Building2 className="size-4" />}
+        />
+        <StatCard
+          label={t("stats.enrolledNow")}
+          value={formatNumber(enrolledNow, locale)}
+          hint={
+            enrolledInWorkspaces !== null
+              ? t("stats.enrolledInWorkspaces", { count: formatNumber(enrolledInWorkspaces, locale) })
+              : undefined
+          }
+          icon={<Users className="size-4" />}
         />
         <StatCard
           label={t("stats.sessionsToday")}

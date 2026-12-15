@@ -51,6 +51,7 @@ import { navForExperience, withPendingCount } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { ownPendingRequests } from "../lib/db/own-requests.ts";
 import { fileScheduleRequest, withdrawChangeRequest } from "../lib/db/schedule-requests.ts";
 import { createClassWithSessions } from "../lib/db/class-sessions.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -575,7 +576,16 @@ async function checkOpenRequests(managerId: string): Promise<void> {
     requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider.id)) === "closed" &&
       requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null,
   );
+  // AA2 (T52, D-AA2-1): the branch-wide setting covers the branch's own teachers too.
+  await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: false } });
+  check("AA2: Off: an untrusted member is refused (notTrusted)", requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === "notTrusted");
   await prisma.centerSettings.update({ where: { centerId: centerC.id }, data: { openToTeacherRequests: true } });
+  const keptSwitch = await prisma.membership.findFirstOrThrow({ where: { centerId: centerC.id, userId: member.id }, select: { isTrustedTeacher: true } });
+  check(
+    "AA2: On: the same member may ask, and their stored switch is untouched",
+    requestRefusal(await teacherRequestStanding(prisma, centerC.id, member.id)) === null && keptSwitch.isTrustedTeacher === false,
+  );
+  await prisma.membership.updateMany({ where: { centerId: centerC.id, userId: member.id }, data: { isTrustedTeacher: true } });
 
   // ── Approve with an edit: a non-member's class request ──
   const asked = await prisma.changeRequest.create({
@@ -1268,6 +1278,15 @@ async function checkScheduleRequests(managerId: string, otherCenterId: string): 
 
   // ── Withdraw ──
   if (!filed.ok) throw new Error("Y10 fixture request refused");
+  // AA2 (T54): what the teacher's Approvals page lists.
+  const own = await ownPendingRequests(prisma, teacher.id);
+  check(
+    "AA2: the teacher's own pending requests list it, at its branch, newest first, with no assistant's id",
+    own.some((row) => row.id === filed.id && row.branch.id === centerE.id && row.type === "RESCHEDULE_SESSION" && row.viaAssistant === false) &&
+      own.every((row, index) => index === 0 || own[index - 1].createdAt >= row.createdAt) && own.every((row) => !("viaAssistantUserId" in row)),
+    JSON.stringify(own.map((row) => [row.type, row.branch.name])),
+  );
+  check("AA2: …and nobody else's", (await ownPendingRequests(prisma, other.id)).every((row) => row.requestedBy === other.id));
   const notMine = await withdrawChangeRequest(prisma, { centerId: centerE.id, requestId: filed.id, teacherUserId: other.id, actor: { kind: "teacher" } });
   check("Another teacher can't withdraw it (notFound)", !notMine.ok && notMine.error === "notFound");
   const wrongBranch = await withdrawChangeRequest(prisma, { centerId: otherCenterId, requestId: filed.id, teacherUserId: teacher.id, actor: { kind: "teacher" } });
@@ -1281,6 +1300,7 @@ async function checkScheduleRequests(managerId: string, otherCenterId: string): 
   );
   const queue = await scopedWith(prisma, managerCtxE).changeRequests.list({ status: "PENDING" });
   check("A withdrawn request leaves the queue and every count", queue.length === 0 && (await counts()) === 0);
+  check("AA2: …and the teacher's own pending list", (await ownPendingRequests(prisma, teacher.id)).every((row) => row.id !== filed.id));
   const again = await withdrawChangeRequest(prisma, { centerId: centerE.id, requestId: filed.id, teacherUserId: teacher.id, actor: { kind: "teacher" } });
   check("Withdrawing twice is notPending", !again.ok && again.error === "notPending");
   const approveWithdrawn = await approveRescheduleRequest(

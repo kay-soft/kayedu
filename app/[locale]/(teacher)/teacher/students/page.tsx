@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { SearchX, Users } from "lucide-react";
 
 import { searchTaughtStudentsTypeAheadAction } from "@/app/[locale]/(teacher)/teacher/students/actions";
+import { TeacherStudentFilters, type FilterOption } from "@/app/[locale]/(teacher)/teacher/students/student-filters";
 import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { PageHeader } from "@/components/shared/page-header";
@@ -13,19 +14,27 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
-import { BranchFilter } from "@/components/teacher/branch-filter";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
+import type { TenantContext } from "@/lib/auth/tenant";
 import { branchName, type BilingualName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
+import { assistantClassList, type AssistantClassListRow } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { studentSearchWhere } from "@/lib/db/students";
-import { teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
+import { enrolledInClassWhere, enrolledWithTeacherWhere, teacherPortalHistoryFloor, teacherStudentProfileIds } from "@/lib/db/teacher-portal";
+import { listOwnedWorkspaces } from "@/lib/db/workspaces";
+import { formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
-import { localDisplayName } from "@/lib/person-name";
+import { displayName, localDisplayName } from "@/lib/person-name";
+import { sessionDisplayName } from "@/lib/session-label";
+
+/** One class the Class filter offers, with where it is. */
+type ClassChoice = { row: AssistantClassListRow; ctx: TenantContext; workspace: boolean };
 
 /**
  * Every student this teacher has ever taught (spec §4.2 item 3) — never a
@@ -38,6 +47,15 @@ import { localDisplayName } from "@/lib/person-name";
  * runs over the branches in order (branch name): a per-branch count places
  * the page window, then only the rows on the page are read — never every
  * branch's whole roster at once.
+ *
+ * AA2 (T39): filters **Branch**, **Grade** and **Class** in the URL (the shared
+ * `ListFilters`). Class offers the teacher's own active classes at the branches
+ * in view and in their workspaces, each naming its place; choosing one shows
+ * **exactly** the students with an ACTIVE enrolment in it — whether or not they
+ * have come yet — instead of the taught list, and is the only way a workspace's
+ * students appear here. A class or grade that is not on offer filters nothing.
+ * A workspace's student shows the workspace's own record (never the account
+ * behind it, W8b) and opens its Students tab.
  */
 export default async function TeacherStudentsPage({
   searchParams,
@@ -55,47 +73,110 @@ export default async function TeacherStudentsPage({
 
   const t = await getTranslations("TeacherStudents");
   const tCommon = await getTranslations("Settings.common");
+  const tDays = await getTranslations("Classes");
   const locale = await getLocale();
+  const dayNames = tDays.raw("dayNames") as string[];
+
+  // Every place the Class filter lists: the branches in view and, unless one
+  // branch is picked, the teacher's workspaces — each read on its own (rule 1).
+  const workspaceContexts =
+    scope.selected || branchFilter
+      ? []
+      : (await Promise.all((await listOwnedWorkspaces(prisma, scope.user.id)).map((row) => getWorkspaceContext(row.id)))).filter(
+          (ctx) => ctx !== null,
+        );
+  const choices: ClassChoice[] = (
+    await Promise.all(
+      [...branches.map((ctx) => ({ ctx, workspace: false })), ...workspaceContexts.map((ctx) => ({ ctx, workspace: true }))].map(
+        async (place) =>
+          (await assistantClassList(prisma, { centerId: place.ctx.center.id, teacherUserId: scope.user.id }))
+            .filter((row) => row.active)
+            .map((row) => ({ row, ...place })),
+      ),
+    )
+  ).flat();
+  const chosen = choices.find((choice) => choice.row.id === rawParams.class) ?? null;
 
   const perBranch = await Promise.all(
     branches.map(async (ctx) => {
       // U6: within the teacher's own history preference (all history by default).
       const studentIds = await teacherStudentProfileIds(prisma, ctx.center.id, ctx.user.id, teacherPortalHistoryFloor(ctx));
-      const where = {
-        id: { in: studentIds },
-        ...(query ? studentSearchWhere(query) : {}),
-      };
-      const count = studentIds.length > 0 ? await scoped(ctx).students.count(where) : 0;
-      return { ctx, rosterSize: studentIds.length, where, count };
+      return { ctx, studentIds };
     }),
   );
-  const rosterSize = perBranch.reduce((sum, entry) => sum + entry.rosterSize, 0);
-  const total = perBranch.reduce((sum, entry) => sum + entry.count, 0);
+  const rosterSize = perBranch.reduce((sum, entry) => sum + entry.studentIds.length, 0);
+
+  // The grades on offer: those of everyone this page can show — the students
+  // taught, and the ones enrolled in a class the filter lists.
+  const gradeRows = await Promise.all([
+    ...perBranch.map(({ ctx, studentIds }) =>
+      scoped(ctx).students.gradesOf({ OR: [{ id: { in: studentIds } }, enrolledWithTeacherWhere(ctx.center.id, scope.user.id)] }),
+    ),
+    ...workspaceContexts.map((ctx) => scoped(ctx).students.gradesOf(enrolledWithTeacherWhere(ctx.center.id, scope.user.id))),
+  ]);
+  const gradeNames = new Map<string, string>();
+  for (const grade of gradeRows.flat()) {
+    const label = catalogLabelWithSelection(locale, grade);
+    if (label && !gradeNames.has(grade.id)) gradeNames.set(grade.id, label);
+  }
+  const gradeOptions: FilterOption[] = [...gradeNames]
+    .map(([value, label]) => ({ value, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true }));
+  const grade = gradeOptions.some((option) => option.value === rawParams.grade) ? rawParams.grade! : "";
+
+  const gradeWhere = grade ? { gradeId: grade } : {};
+  const sources = await Promise.all(
+    (chosen
+      ? [{ ctx: chosen.ctx, workspace: chosen.workspace, base: enrolledInClassWhere(chosen.ctx.center.id, chosen.row.id) }]
+      : perBranch.map(({ ctx, studentIds }) => ({ ctx, workspace: false, base: { id: { in: studentIds } } }))
+    ).map(async ({ ctx, workspace, base }) => {
+      const where = { AND: [base, gradeWhere, query ? (studentSearchWhere(query, { ownRecordOnly: workspace }) ?? {}) : {}] };
+      return { ctx, workspace, where, count: await scoped(ctx).students.count(where) };
+    }),
+  );
+  const total = sources.reduce((sum, entry) => sum + entry.count, 0);
 
   // The page window, placed across the branches in order.
-  const rows: { row: Awaited<ReturnType<ReturnType<typeof scoped>["students"]["search"]>>[number]; branch: BilingualName & { id: string } }[] = [];
+  const rows: { row: Awaited<ReturnType<ReturnType<typeof scoped>["students"]["search"]>>[number]; branch: BilingualName & { id: string }; workspace: boolean }[] = [];
   let skip = (page - 1) * pageSize;
   let take = pageSize;
-  for (const entry of perBranch) {
+  for (const entry of sources) {
     if (take <= 0) break;
     if (skip >= entry.count) {
       skip -= entry.count;
       continue;
     }
     const found = await scoped(entry.ctx).students.search({ where: entry.where, take: Math.min(take, entry.count - skip), skip });
-    rows.push(...found.map((row) => ({ row, branch: entry.ctx.center })));
+    rows.push(...found.map((row) => ({ row, branch: entry.ctx.center, workspace: entry.workspace })));
     take -= found.length;
     skip = 0;
   }
 
-  const buildHref = (targetPage: number) => {
+  const listHref = (state: { filters: boolean; page?: number }) => {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
-    if (branchFilter) params.set("branch", branchFilter);
-    if (targetPage > 1) params.set("page", String(targetPage));
+    if (state.filters) {
+      if (branchFilter) params.set("branch", branchFilter);
+      if (grade) params.set("grade", grade);
+      if (chosen) params.set("class", chosen.row.id);
+    }
+    if (state.page && state.page > 1) params.set("page", String(state.page));
     const qs = params.toString();
     return qs ? `${ROUTES.teacherStudents}?${qs}` : ROUTES.teacherStudents;
   };
+  const buildHref = (targetPage: number) => listHref({ filters: true, page: targetPage });
+
+  // "Class · Branch" / "Class · Workspace"; two classes that would read the same
+  // at one place also say when they meet.
+  const classLabel = ({ row, ctx }: ClassChoice) => {
+    const name = sessionDisplayName(locale, { classGroup: row });
+    const place = branchName(ctx.center, locale);
+    const twins = choices.filter((other) => other.ctx === ctx && sessionDisplayName(locale, { classGroup: other.row }) === name);
+    const when = row.schedules.map((slot) => `${dayNames[slot.dayOfWeek]} ${formatTimeRange(slot.startTime, slot.endTime, locale)}`).join(locale === "ar" ? "، " : ", ");
+    return [name, twins.length > 1 && when ? when : null, place].filter(Boolean).join(" · ");
+  };
+  const filtered = query !== "" || grade !== "" || chosen !== null;
+  const showPlace = withBranch || (chosen?.workspace ?? false);
 
   return (
     <div className="flex flex-col gap-6">
@@ -118,21 +199,24 @@ export default async function TeacherStudentsPage({
             search={searchTaughtStudentsTypeAheadAction}
           />
 
-          {withBranch ? (
-            <BranchFilter
-              branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
-              value={branchFilter ?? ""}
-            />
-          ) : null}
+          <TeacherStudentFilters
+            branch={branchFilter ?? ""}
+            branches={withBranch ? scope.inView.map((ctx) => ({ value: ctx.center.id, label: branchName(ctx.center, locale) })) : []}
+            grade={grade}
+            grades={gradeOptions}
+            classId={chosen?.row.id ?? ""}
+            classes={choices.map((choice) => ({ value: choice.row.id, label: classLabel(choice) }))}
+            resetHref={listHref({ filters: false })}
+          />
 
           <ResultsRegion className="flex flex-col gap-4">
             {rows.length === 0 ? (
-              query ? (
+              filtered ? (
                 <EmptyState
                   icon={<SearchX />}
                   tone="warning"
-                  title={t("noMatches")}
-                  description={t("noMatchesHint")}
+                  title={query ? t("noMatches") : t("noFilterMatches")}
+                  description={query ? t("noMatchesHint") : t("noFilterMatchesHint")}
                 />
               ) : (
                 <EmptyState
@@ -143,18 +227,18 @@ export default async function TeacherStudentsPage({
               )
             ) : (
               <ul className="flex flex-col gap-2">
-                {rows.map(({ row, branch }) => (
+                {rows.map(({ row, branch, workspace }) => (
                   <li key={row.id}>
                     <Link
-                      href={ROUTES.teacherStudent(row.id)}
+                      href={workspace ? ROUTES.teacherWorkspaceStudents(branch.id) : ROUTES.teacherStudent(row.id)}
                       className="flex flex-col gap-1 rounded-xl border border-border p-3 transition-ui hover:border-border-strong hover:shadow-card-hover sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-text-primary">
-                          {localDisplayName(row, row.user, locale)}
+                          {workspace ? displayName(row, locale) : localDisplayName(row, row.user, locale)}
                         </p>
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-                          {withBranch ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
+                          {showPlace ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
                           <span dir="ltr">{row.studentCode}</span>
                           <span>{row.grade ? catalogLabelWithSelection(locale, row.grade) : tCommon("none")}</span>
                         </p>

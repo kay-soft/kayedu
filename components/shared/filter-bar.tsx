@@ -19,21 +19,34 @@ import { cn } from "@/lib/utils";
  */
 export function FilterBar({
   children,
+  action,
   className,
 }: {
   children: ReactNode;
+  /** A button that belongs to the row — see `FilterBarAction`. */
+  action?: ReactNode;
   className?: string;
 }) {
   return (
-    <UrlFilterForm
-      className={cn(
-        "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-3 sm:gap-y-4",
-        className,
-      )}
-    >
+    <UrlFilterForm className={cn(FILTER_ROW_CLASS, className)}>
       {children}
+      {action ? <FilterBarAction>{action}</FilterBarAction> : null}
     </UrlFilterForm>
   );
+}
+
+/**
+ * The row itself, for a form that looks like a filter bar but posts to a Server
+ * Action instead of the URL (AA2 — the admin's Teachers page: an email never
+ * goes in an address bar). Nothing but fields and the action sits in the row:
+ * a hint or an error goes **under** it, or the button lines up with the hint
+ * instead of the control.
+ */
+export const FILTER_ROW_CLASS = "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-3 sm:gap-y-4";
+
+/** The row's action slot (AA2): 44px like every control beside it; under the fields and full width below `sm`. */
+export function FilterBarAction({ children }: { children: ReactNode }) {
+  return <div className="flex shrink-0 flex-col sm:flex-row [&>*]:h-11 [&>*]:w-full sm:[&>*]:w-auto">{children}</div>;
 }
 
 export function FilterField({

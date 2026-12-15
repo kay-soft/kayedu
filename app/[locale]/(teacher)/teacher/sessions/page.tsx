@@ -30,6 +30,7 @@ import { teacherPortalHistoryFloor, teacherSessionListWhere } from "@/lib/db/tea
 import { formatDate, formatDay, formatTime, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
+import { requestsAllowed } from "@/lib/teacher-requests";
 import { addDays, centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { prisma } from "@/lib/db/client";
@@ -59,7 +60,7 @@ const BEGINNING = new Date("2000-01-01T00:00:00.000Z");
  * The teacher's own session list (spec §4.2 item 2). Z9 (D-Z09 item 1): it
  * opens on the teacher's sessions with **nothing to set** — three tabs in the
  * URL (`?tab=`): **Today** (the default, a Live session highlighted), then
- * **Upcoming** (tomorrow through the next 14 days), then **Past** (newest
+ * **Next 30 days** (`upcoming`: tomorrow through today + 30, AA2), then **Past** (newest
  * first, under the teacher's own U6 history preference — never a centre
  * window). Each tab shows its count. The Branch filter stays (All branches by
  * default); the old date, range, status, grade and student-search filters are
@@ -137,12 +138,12 @@ export default async function TeacherSessionsPage({
   );
 
   // "Request a session" goes to one branch (U7). Y9 (D-Y09): the branches this
-  // teacher teaches at that grant `changeRequest.create` and trust them (M10),
-  // each with its own classes, picks and rooms; and every other branch open to
+  // teacher teaches at that grant `changeRequest.create` and take their
+  // requests (`requestsAllowed`: trusted, or open to any teacher — AA2), each with its own classes, picks and rooms; and every other branch open to
   // requests (a one-time session only, the global catalog). The action
   // re-resolves the branch it is sent.
   const requestBranches = scope.inView.filter(
-    (ctx) => ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher ?? false),
+    (ctx) => ctxCan(ctx, "changeRequest.create") && requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings),
   );
   const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
   const others = (await listRequestBranches(prisma, scope.user.id)).filter(
@@ -185,7 +186,7 @@ export default async function TeacherSessionsPage({
         direction * a.row.startTime.localeCompare(b.row.startTime) ||
         branchName(a.branch, locale).localeCompare(branchName(b.branch, locale), locale),
     );
-  // Today and Upcoming are whole (a day, two weeks); Past is the merge of
+  // Today and Next 30 days are read whole (bounded); Past is the merge of
   // each branch's newest page × size rows, so its total is the counted one.
   const total = tab === "past" ? counts.past : merged.length;
   const pageEntries = merged.slice((page - 1) * pageSize, page * pageSize);

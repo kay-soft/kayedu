@@ -1,6 +1,6 @@
 // Relative imports on purpose: `check:admin`, `check:notifications` and the
 // seed run this module directly, outside the Next.js runtime.
-import { isPremium, premiumEndDay } from "./auth/premium.ts";
+import { hasPremiumPeriod, premiumEndDay } from "./auth/premium.ts";
 import { DEFAULT_TIMEZONE, addDays, dateKey, dayMarker, daysBetween, todayInTimezone } from "./scheduling.ts";
 
 /**
@@ -214,7 +214,8 @@ export function defaultOrganizationPeriod(plan: BillingPlan, due: OrganizationDu
 
 /**
  * What a premium payment of `months` covers: from the day after the current
- * premium's last day when it is still premium, otherwise from today; to the
+ * period's last day when it has not ended (running, or — AA2 — granted and
+ * starting later), otherwise from today; to the
  * day before the same date `months` later. Its `to` is the new last premium
  * day the W6 writer is asked for (`grantPremium` / `extendPremium`).
  */
@@ -224,8 +225,8 @@ export function premiumPaymentPeriod(
   now: Date = new Date(),
 ): { from: string; to: string; extend: boolean } {
   const today = billingToday(now);
-  // The one premium rule (lib/auth/premium.ts) — never a second comparison here.
-  const active = isPremium({ premiumUntil }, now);
+  // The one premium module (lib/auth/premium.ts) — never a second comparison here.
+  const active = hasPremiumPeriod({ premiumUntil }, now);
   const from = active ? shiftDay(premiumEndDay(premiumUntil!), 1) : today;
   return { from, to: shiftDay(addMonthsToDay(from, months), -1), extend: active };
 }

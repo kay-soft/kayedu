@@ -283,14 +283,15 @@ export async function TeacherHistorySection({ user }: AccountSectionProps) {
 /**
  * Account → Premium (W6, D-W35, docs/04 §11.36): every account, whatever its
  * role — premium belongs to the person, not a branch. The status (Not premium,
- * Premium until <date>, Expired on <date>, and "Ends in n days" within
+ * Premium until <date>, Premium from <date> (AA2 — a start still ahead),
+ * Expired on <date>, and "Ends in n days" within
  * `PREMIUM_ENDING_SOON_DAYS`), what premium adds, and how to get it: by
  * contacting KayEdu. No payment and no self-serve in v1. Worked out from
  * `User.premiumUntil` on this request (`premiumStatus`), never stored.
  */
 export async function PremiumSection({ user }: AccountSectionProps) {
   const [t, locale] = await Promise.all([getTranslations("Account.premium"), getLocale()]);
-  const status = premiumStatus(user.premiumUntil, new Date());
+  const status = premiumStatus(user, new Date());
   const features = ["assistants", "workspaces", "assessments"] as const;
 
   // Y21 (D-Y21): `#premium` — where the "Premium ends / ended" reminders open.
@@ -306,9 +307,11 @@ export async function PremiumSection({ user }: AccountSectionProps) {
           <CardDescription>
             {status.kind === "active"
               ? t("activeNote", { date: premiumDayLabel(status.endDay, locale) })
-              : status.kind === "expired"
-                ? t("expiredNote", { date: premiumDayLabel(status.endDay, locale) })
-                : t("noneNote")}
+              : status.kind === "scheduled"
+                ? t("scheduledNote", { start: premiumDayLabel(status.startDay, locale), end: premiumDayLabel(status.endDay, locale) })
+                : status.kind === "expired"
+                  ? t("expiredNote", { date: premiumDayLabel(status.endDay, locale) })
+                  : t("noneNote")}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

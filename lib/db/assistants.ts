@@ -519,7 +519,7 @@ export type EffectiveAssistantLink = {
 };
 
 const LINK_INCLUDE = {
-  teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, premiumUntil: true } },
+  teacher: { select: { id: true, firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, premiumFrom: true, premiumUntil: true } },
   grants: { select: { permission: true } },
 } as const;
 

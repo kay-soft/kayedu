@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Circle, Eye, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Circle, Eye, Plus, Trash2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantSaveAssessmentAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TimePicker } from "@/components/ui/time-picker";
 import { ASSESSMENT_LIMITS, isReady, newDraftQuestion, readiness, totalPoints, type DraftError } from "@/lib/assessments";
 import { TEACHER_SURFACE, assessmentRoutes, surfaceFields, type AssessmentSurface } from "@/lib/routes";
+import { formatNumber } from "@/lib/format";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import {
   IDLE_ASSESSMENT_STATE,
@@ -75,6 +76,14 @@ function toPayload(state: EditState): AssessmentPayload {
  * publishes in one action; **Save as draft** only saves. A first save creates
  * the row and lands on its page. Leaving with unsaved changes asks the
  * browser to confirm.
+ *
+ * Layout (AA2, T44; docs/04 §11.33): from `lg` the side column sticks under the
+ * page header and is never taller than what is left above the action bar — it
+ * scrolls inside itself, with "Ready to publish" first. Below `lg` that panel
+ * is the last thing before the bar, folded to one line ("3 of 5") until it is
+ * opened or Publish is pressed too early. The bar's height changes (a message,
+ * wrapped buttons), so it is measured into `--builder-bar`, which the column
+ * and the page's scroll padding (`globals.css`) both subtract.
  */
 export function AssessmentBuilder({
   mode,
@@ -132,6 +141,20 @@ export function AssessmentBuilder({
   // Z3 (D-Z03 item 5): which of the two buttons was pressed, and whether Publish was pressed while the list was incomplete.
   const [pressed, setPressed] = useState<"publish" | "draft">("publish");
   const [triedPublish, setTriedPublish] = useState(false);
+  // AA2 (T44): the panel's fold below lg, and the action bar's measured height.
+  const [readyOpen, setReadyOpen] = useState(false);
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty("--builder-bar", `${bar.offsetHeight}px`));
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--builder-bar");
+    };
+  }, []);
 
   useEffect(() => {
     if (!dirty) return;
@@ -201,6 +224,7 @@ export function AssessmentBuilder({
       };
     });
 
+  const readyDone = items.filter((item) => item.ok).length;
   const total = totalPoints(toPayload(edit).questions.map((question) => ({ points: Math.max(0, question.points) })));
 
   const dateTimeRow = (field: DateField, label: string) => (
@@ -544,7 +568,9 @@ export function AssessmentBuilder({
           </section>
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-20">
+        {/* 5rem = the shell's 4rem header and a 1rem gap; 1rem more above the bar.
+            The small inset keeps focus rings and card shadows from being clipped. */}
+        <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-20 lg:-m-1 lg:max-h-[calc(100dvh-6rem-var(--builder-bar,4.5rem))] lg:overflow-y-auto lg:overscroll-contain lg:p-1">
           <Card>
             <CardHeader>
               <CardTitle>{t("settings")}</CardTitle>
@@ -555,12 +581,31 @@ export function AssessmentBuilder({
               {toggle("showCorrectAnswers", t("showCorrect"), t("showCorrectHint"))}
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{tReady("title")}</CardTitle>
-              <CardDescription>{tReady("description")}</CardDescription>
+          {/* First in the column on a desk, last before the action bar on a phone. */}
+          <Card className="lg:order-first">
+            <CardHeader className="relative">
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle>{tReady("title")}</CardTitle>
+                <span className="flex shrink-0 items-center gap-2">
+                  <span className="text-sm tabular-nums text-text-secondary">
+                    {tReady("progress", { done: formatNumber(readyDone, locale), total: formatNumber(items.length, locale) })}
+                  </span>
+                  {/* The whole header is the target (after:inset-0). */}
+                  <button
+                    type="button"
+                    className="flex size-11 items-center justify-center rounded-lg text-text-muted focus-ring after:absolute after:inset-0 lg:hidden"
+                    aria-expanded={readyOpen}
+                    aria-controls="builder-ready"
+                    aria-label={tReady(readyOpen ? "hide" : "show")}
+                    onClick={() => setReadyOpen((current) => !current)}
+                  >
+                    <ChevronDown className={cn("size-5 transition-ui", readyOpen && "rotate-180")} aria-hidden />
+                  </button>
+                </span>
+              </div>
+              <CardDescription className={cn(!readyOpen && "hidden lg:block")}>{tReady("description")}</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent id="builder-ready" className={cn(!readyOpen && "hidden lg:block")}>
               <ul className="flex flex-col gap-2">
                 {items.map((item) => (
                   <li key={item.key} className="flex items-start gap-2 text-sm">
@@ -584,7 +629,11 @@ export function AssessmentBuilder({
         </aside>
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div
+        ref={barRef}
+        data-builder-bar=""
+        className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-border bg-surface px-4 py-3 shadow-card sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+      >
         <div className="flex min-w-0 flex-col" aria-live="polite">
           <span className="text-sm font-medium text-text-primary">{t("totalPoints", { count: total })}</span>
           <span className="text-xs text-text-secondary">
@@ -633,6 +682,7 @@ export function AssessmentBuilder({
               if (!isReady(items)) {
                 event.preventDefault();
                 setTriedPublish(true);
+                setReadyOpen(true);
               }
             }}
           >

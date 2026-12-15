@@ -22,6 +22,27 @@ import type { WeeklySlotRow } from "./scheduling.ts";
 
 export const REQUEST_PAYLOAD_VERSION = 2;
 
+/** The branch-wide "Any teacher can send class and session requests" — on when a branch has no settings row (the column's default). */
+export function openToTeacherRequests(settings: { openToTeacherRequests: boolean } | null | undefined): boolean {
+  return settings?.openToTeacherRequests ?? true;
+}
+
+/**
+ * AA2 (T52, D-AA2-1) — may a teacher **of this branch** send it requests?
+ * While the branch is open to any teacher, every one of its own may, whatever
+ * their "Trusted teacher" switch holds; with that off, the switch decides.
+ * The stored switch is never changed by the setting, so turning it off brings
+ * each teacher's own choice back. No membership (`undefined`) is false: an
+ * outsider's standing is `requestRefusal`'s.
+ */
+export function requestsAllowed(
+  isTrustedTeacher: boolean | null | undefined,
+  settings: { openToTeacherRequests: boolean } | null | undefined,
+): boolean {
+  if (isTrustedTeacher === null || isTrustedTeacher === undefined) return false;
+  return isTrustedTeacher || openToTeacherRequests(settings);
+}
+
 export type RequestBookingMode = "OFF" | "INSTANT" | "APPROVAL";
 
 export type ClassRequestDetails = {
