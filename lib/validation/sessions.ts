@@ -243,6 +243,11 @@ export const sessionRoomsSchema = z.object({
 /** A manual session needs a primary room in both modes (R3 room set). */
 const requiredSessionRoom = z.string().trim().min(1, "roomRequired").max(64, "notFound");
 
+const checkbox = z
+  .string()
+  .optional()
+  .transform((value) => value === "on" || value === "true");
+
 const newSessionSlotFields = {
   ...base,
   teacherId: z.string().trim().min(1, "teacherRequired").max(64, "notFound"),
@@ -252,6 +257,8 @@ const newSessionSlotFields = {
   // clock and is decided by the data layer (lib/db/class-sessions.ts), so a
   // direct call is refused exactly like the form.
   date: sessionDate,
+  /** AA5 (D-AA5-2) — posted only while the form shows "This session is in the past". */
+  backdate: checkbox,
   startTime: sessionTime,
   endTime: sessionTime,
   confirmConflicts: confirmConflictsField,
@@ -259,11 +266,6 @@ const newSessionSlotFields = {
 
 const timeOrder = <T extends { startTime: string; endTime: string }>(value: T) =>
   value.startTime < value.endTime;
-
-const checkbox = z
-  .string()
-  .optional()
-  .transform((value) => value === "on" || value === "true");
 
 /** A revision's seat limit or booking cap: blank = none, else a whole number 1–10000. */
 const optionalSeats = (message: string) =>
@@ -347,6 +349,7 @@ export const newClassSessionSchema = z
       roomId: value.roomId,
       extraRoomIds: value.extraRoomIds,
       date: value.date,
+      backdate: value.backdate,
       startTime: value.startTime,
       endTime: value.endTime,
       confirmConflicts: value.confirmConflicts,
@@ -405,6 +408,7 @@ export const newOneOffSessionSchema = z
       roomId: value.roomId,
       extraRoomIds: value.extraRoomIds,
       date: value.date,
+      backdate: value.backdate,
       startTime: value.startTime,
       endTime: value.endTime,
       price,
@@ -497,6 +501,12 @@ export const receptionCheckInSchema = z.object({
   studentProfileId: recordId,
   /** Decided server-side from the clock (R2) — a client-sent status is refused. */
   status: noClientStatus,
+  /**
+   * AA5 (D-AA5-4) — "Arrived late", on a session added after its date: the
+   * clock cannot tell there, so everyone is Present unless this says so. The
+   * data layer ignores it on every other session.
+   */
+  arrivedLate: checkbox,
   /** No method = check in without recording a payment (spec §5 "No debt"). */
   paymentMethodId: optionalRef,
   /** Y8 — "This session only" (default) or "Enrol in the class". Ignored for an enrolled student. */

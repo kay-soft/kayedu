@@ -96,6 +96,20 @@ export async function pickDate(scope: Page | Locator, locale: AppLocale, label: 
   await cell.click();
 }
 
+/**
+ * Opens the DatePicker labelled `label` and returns the cell of a day up to a
+ * week back (AA5), stepping to the month before when it is not shown.
+ */
+export async function pastDateCell(scope: Page | Locator, locale: AppLocale, label: string, daysBack: number): Promise<Locator> {
+  const page = "page" in scope ? scope.page() : scope;
+  await scope.getByLabel(field(label)).first().click();
+  const cell = page.getByRole("gridcell", { name: formatFullDate(dayFromToday(-daysBack), locale), exact: true });
+  await expect(page.getByRole("grid")).toBeVisible();
+  if (!(await cell.isVisible())) await page.getByRole("button", { name: t(locale, "Shared.calendar.previousMonth") }).click();
+  await expect(cell).toBeVisible();
+  return cell;
+}
+
 /** The list row (an `li`) that contains `text`. */
 export function rowWith(scope: Page | Locator, text: string): Locator {
   return scope.getByRole("listitem").filter({ hasText: text }).first();

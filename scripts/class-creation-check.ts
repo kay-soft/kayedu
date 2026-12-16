@@ -241,6 +241,12 @@ function staticChecks() {
       /NewTeacherFields/.test(read("app/[locale]/(center)/classes/class-form.tsx")) &&
       !/PersonFields|ContactFields/.test(read("app/[locale]/(center)/classes/class-form.tsx")),
   );
+  const teacherPage = read("app/[locale]/(center)/teachers/[id]/page.tsx");
+  check(
+    "AA5 (T4): a teacher's page opens the same dialog with that teacher chosen and not changeable, for class.manage only",
+    /canAddClass = ctxCan\(ctx, "class\.manage"\)/.test(teacherPage) && /<AddClassDialog\s+lockedTeacher=\{/.test(teacherPage) &&
+      /requestTeacherSection \?\? lockedTeacherSection \?\?/.test(read("app/[locale]/(center)/classes/class-form.tsx")),
+  );
   check(
     "The new-teacher fields are validated by the same teacherCreateSchema as the Add teacher form",
     /teacherCreateSchema\.safeParse/.test(classActions) && /teacherCreateSchema\.safeParse/.test(teacherActions),

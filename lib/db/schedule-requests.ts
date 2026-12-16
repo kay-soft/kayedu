@@ -5,6 +5,7 @@ import type { ChangeRequestStatus, Prisma, PrismaClient } from "@prisma/client";
 import { dateKey, isValidTimeRange, zonedClock } from "../scheduling.ts";
 import {
   SCHEDULE_REQUEST_TYPES,
+  pastRequestRefusal,
   requestsAllowed,
   scheduleRequestPayload,
   scheduleRequestTarget,
@@ -51,7 +52,10 @@ export type FileScheduleRequestError =
   | "notFound"
   | "sessionUnavailable"
   | "classInactive"
+  /** END_CLASS: a last date before the branch's today. */
   | "pastDate"
+  /** AA5 (T53) — RESCHEDULE_SESSION: a new day and time that have already passed. */
+  | "pastDateNotAllowed"
   | "invalidTimeRange"
   | "sameSlot"
   | "notBeforeEnd"
@@ -113,7 +117,8 @@ export async function fileScheduleRequest(
     const lockKey = `schedule-request:${centerId}:${target.sessionId ?? target.classGroupId}`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
 
-    const todayKey = zonedClock(now, await centerTimeZone(tx, centerId)).dayKey;
+    const timeZone = await centerTimeZone(tx, centerId);
+    const todayKey = zonedClock(now, timeZone).dayKey;
     let classGroupId: string | null = null;
     let sessionId: string | null = null;
 
@@ -150,7 +155,8 @@ export async function fileScheduleRequest(
       if (request.type === "RESCHEDULE_SESSION") {
         const next = request.details;
         if (!isValidTimeRange(next.startTime, next.endTime)) return { ok: false, error: "invalidTimeRange" };
-        if (next.date < todayKey) return { ok: false, error: "pastDate" };
+        const past = pastRequestRefusal({ day: next.date, startTime: next.startTime }, now, timeZone);
+        if (past) return { ok: false, error: past };
         if (next.date === dateKey(session.date) && next.startTime === session.startTime && next.endTime === session.endTime) {
           return { ok: false, error: "sameSlot" };
         }

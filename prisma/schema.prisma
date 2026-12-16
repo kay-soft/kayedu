@@ -1329,11 +1329,18 @@ model ClassGroup {
   maxStudents          Int?
   // R4 — the class's period, inclusive at both ends. Date-only, stored as a
   // UTC-midnight day marker exactly like Session.date / Holiday.date. Either
-  // typed by hand or COPIED from a CenterTerm preset — there is no FK to the
-  // term, so editing a term never moves a class. Sessions exist for every
-  // matching weekday in this range from "now" on (lib/db/class-sessions.ts).
+  // typed by hand or COPIED from a CenterTerm preset, so editing a term never
+  // moves a class. Sessions exist for every matching weekday in this range
+  // from "now" on (lib/db/class-sessions.ts).
   startDate            DateTime
   endDate              DateTime
+  // AA5 (D-AA5-1) — the term the dates were copied from: a link for GROUPING
+  // only (copy a term's classes, end a term's classes). Set when the class is
+  // created from a term or copied into one, cleared when its dates are edited
+  // away from the term's; a deleted term leaves it null. Nothing reads a
+  // class's period through it (lib/db/terms.ts `classTermLink`).
+  termId               String?
+  term                 CenterTerm?             @relation(fields: [termId], references: [id], onDelete: SetNull)
   active               Boolean                 @default(true)
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
@@ -1351,6 +1358,7 @@ model ClassGroup {
 
   @@index([centerId])
   @@index([centerId, teacherId])
+  @@index([termId])
 }
 
 model ClassSchedule {
@@ -1602,6 +1610,13 @@ model Session {
   // no resync, period change, holiday or class edit deletes or rewrites it
   // (lib/db/class-sessions.ts).
   isManual         Boolean           @default(false)
+  // AA5 (D-AA5-2) — when staff added this session after its own date (up to 7
+  // days back; a manual or one-time session only — a hand-written CHECK). Null
+  // for every other session. Its record is open on the day it was ADDED, in
+  // its own timezone, not on its date: the end-of-day close, "is it today" and
+  // the displayed status read `sessionOpenDay` (lib/scheduling.ts), and a
+  // check-in is Present unless staff say Late.
+  backdatedAt      DateTime?
   // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
   // enum). The three booking fields below apply to a revision only — a
   // hand-written CHECK keeps them null on a REGULAR session, and a revision
@@ -2062,9 +2077,10 @@ model Holiday {
 // Vodafone Cash (`DEFAULT_PAYMENT_METHOD_NAMES`).
 // R4 — a centre's own term presets ("Semester 1", "Full year"). A preset only
 // FILLS a class's startDate/endDate when the class form picks it; the dates
-// are copied, never linked, so renaming or redating a term moves no class and
-// a term can always be hard-deleted. Terms may overlap. The name is one
-// centre-entered string (like Room.name), unique per centre case-insensitively
+// are copied, so renaming or redating a term moves no class and a term can
+// always be hard-deleted. AA5: the class also remembers which term it came
+// from (`ClassGroup.termId`, SET NULL) — for grouping only. Terms may overlap.
+// The name is one centre-entered string (like Room.name), unique per centre case-insensitively
 // — enforced by lib/db/terms.ts, not by a database index.
 model CenterTerm {
   id        String   @id @default(uuid())
@@ -2076,6 +2092,9 @@ model CenterTerm {
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  // AA5 — the classes created from this term or copied into it (grouping only).
+  classGroups ClassGroup[]
 
   @@index([centerId])
 }

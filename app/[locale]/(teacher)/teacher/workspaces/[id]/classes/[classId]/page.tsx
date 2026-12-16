@@ -30,7 +30,8 @@ import { catalogLabel } from "@/lib/catalog";
 import { formatDayRange, formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { DEFAULT_CENTER_VISIBILITY_DAYS } from "@/lib/db/visibility";
+import { centreTimeZone, dateKey, earliestBackdate, todayInTimezone } from "@/lib/scheduling";
 import { displayName } from "@/lib/person-name";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -198,6 +199,7 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
               catalog={catalog}
               noneLabel={tCommon("none")}
               todayIso={dateKey(today)}
+              earliestIso={dateKey(earliestBackdate(today, ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS))}
               defaultClassId={row.id}
             />
           ) : undefined

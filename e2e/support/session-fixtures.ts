@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 
+import { deleteAuditRows } from "../../scripts/lib/audit-maintenance";
 import { assertSafeToWrite } from "../../scripts/lib/env";
 
 import { ACCOUNTS, SEED } from "./accounts";
@@ -57,4 +58,71 @@ export async function insertOneOffSession(
     select: { id: true },
   });
   return { id: session.id, title };
+}
+
+/**
+ * A small class at Downtown for "Copy to next term" (AA5): teacher.downtown's,
+ * Fridays at 05:00 (a time no seeded class uses), no subject and no grade, with
+ * one student enrolled. Returns what the test needs and `remove`, which deletes
+ * it, every class copied from it, and their audit rows.
+ */
+export async function insertCopyableClass(db: PrismaClient) {
+  assertSafeToWrite("the e2e class fixtures");
+  const membership = await db.membership.findFirstOrThrow({
+    where: {
+      role: "TEACHER",
+      active: true,
+      user: { email: ACCOUNTS.teacherDowntown.email },
+      center: { kind: "BRANCH", name: SEED.downtown },
+    },
+    select: { centerId: true, userId: true },
+  });
+  const { centerId, userId: teacherId } = membership;
+  const [room, system, student] = await Promise.all([
+    db.room.findFirstOrThrow({ where: { centerId, active: true, capacity: { gt: 0 } }, orderBy: { name: "asc" } }),
+    db.centerCatalogSelection.findFirstOrThrow({
+      where: { centerId, kind: "EDUCATION_SYSTEM", active: true },
+      orderBy: { createdAt: "asc" },
+      select: { educationSystemId: true },
+    }),
+    db.studentProfile.findFirstOrThrow({ where: { centerId, active: true }, orderBy: { studentCode: "asc" }, select: { id: true } }),
+  ]);
+  const target = await db.centerTerm.findFirstOrThrow({
+    where: { centerId, active: true, endDate: { gte: dayFromToday(14) } },
+    orderBy: { startDate: "desc" },
+  });
+  const source = await db.classGroup.create({
+    data: {
+      centerId,
+      teacherId,
+      roomId: room.id,
+      educationSystemId: system.educationSystemId,
+      price: 5_000,
+      centerShareType: "FIXED",
+      centerShareValue: 1_000,
+      startDate: dayFromToday(-30),
+      endDate: dayFromToday(1),
+      schedules: { create: { centerId, dayOfWeek: 5, startTime: "05:00", endTime: "05:30" } },
+      enrollments: { create: { centerId, studentProfileId: student.id, status: "ACTIVE" } },
+    },
+    select: { id: true },
+  });
+  const copies = () =>
+    db.classGroup.findMany({
+      where: { centerId, teacherId, id: { not: source.id }, schedules: { some: { dayOfWeek: 5, startTime: "05:00", endTime: "05:30" } } },
+      include: { enrollments: true, _count: { select: { sessions: true } } },
+    });
+  return {
+    centerId,
+    classId: source.id,
+    studentId: student.id,
+    target,
+    copies,
+    remove: async () => {
+      const ids = [source.id, ...(await copies()).map((row) => row.id)];
+      const enrolments = await db.enrollment.findMany({ where: { classGroupId: { in: ids } }, select: { id: true } });
+      await deleteAuditRows(db, { centerId, entityId: { in: [...ids, ...enrolments.map((row) => row.id)] } });
+      await db.classGroup.deleteMany({ where: { id: { in: ids } } });
+    },
+  };
 }

@@ -11,6 +11,7 @@ import { requestsAllowed, sessionRequestPayload } from "@/lib/teacher-requests";
 import { ctxCan } from "@/lib/auth/tenant";
 import { branchesInView, teacherActionScope, teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { branchPauseRefusal } from "@/lib/db/branch-pauses";
+import { newRequestPastRefusal } from "@/lib/db/teacher-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { sessionTimeZone } from "@/lib/db/session-lifecycle";
@@ -171,6 +172,9 @@ export async function createSessionRequestAction(
     const room = await db.rooms.findById(details.preferredRoomId);
     if (!room || !room.active) return { fieldErrors: { preferredRoomId: "notFound" } };
   }
+  // AA5 (T53): never a day and time that have already passed at the branch.
+  const past = await newRequestPastRefusal(prisma, ctx.center.id, details);
+  if (past) return { fieldErrors: { date: past } };
   // U5: never a request for a date inside a branch pause (approval re-checks).
   if (await branchPauseRefusal(prisma, ctx.center.id, { date: dayMarker(details.date) })) {
     return { error: "branchPaused" };

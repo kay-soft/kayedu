@@ -7,7 +7,8 @@ import { teacherRatingAverages } from "./ratings.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { scopedData, scopedWhere } from "./tenant-scope.ts";
 import { displayName, localPersonName } from "../person-name.ts";
-import { openToTeacherRequests } from "../teacher-requests.ts";
+import { openToTeacherRequests, pastRequestRefusal, type PastRequestRefusal } from "../teacher-requests.ts";
+import { centerTimeZone } from "./session-lifecycle.ts";
 
 /**
  * Y9 (D-Y09) — **who may send a branch a class or session request**, the
@@ -79,6 +80,27 @@ export function requestRefusal(standing: RequestStanding | null): RequestRefusal
   if (!standing.open) return "closed";
   if (standing.blocked) return "blocked";
   return null;
+}
+
+/**
+ * AA5 (T53, D-AA5-5) — a `NEW_SESSION` or `NEW_CLASS` request dated in the
+ * branch's past is refused (`pastRequestRefusal`, the one rule). Every path
+ * that files one asks here: the teacher's own forms, "teach here" and an
+ * assistant. A class request with no period proposed has nothing to check.
+ */
+export async function newRequestPastRefusal(
+  db: Db,
+  centerId: string,
+  details: { date: string; startTime: string } | { startDate: string | null },
+  now: Date = new Date(),
+): Promise<PastRequestRefusal | null> {
+  const when =
+    "date" in details
+      ? { day: details.date, startTime: details.startTime }
+      : details.startDate
+        ? { day: details.startDate, startTime: null }
+        : null;
+  return when ? pastRequestRefusal(when, now, await centerTimeZone(db, centerId)) : null;
 }
 
 export type RequestBranch = {

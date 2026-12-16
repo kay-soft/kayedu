@@ -4,7 +4,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 // directly, outside the Next.js runtime (same reasoning as lib/db/sessions.ts).
 // The Prisma client is injected for the same reason.
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
-import { dateKey, todayInTimezone, zonedClock } from "../scheduling.ts";
+import { dateKey, sessionOpenDay, todayInTimezone, zonedClock } from "../scheduling.ts";
 import { effectiveCapacity } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
@@ -219,8 +219,8 @@ export type ReceptionSessionCheck =
 /**
  * Session mode lives in the URL (`?session=<id>`), so the id is **untrusted
  * input on every request** and is re-validated here every time: it must be a
- * session of this centre, dated today in the centre's timezone, and not
- * cancelled, rescheduled or closed. A session id from another centre is
+ * session of this centre, dated today in the centre's timezone (or added
+ * today after its own date — AA5), and not cancelled, rescheduled or closed. A session id from another centre is
  * indistinguishable from one that does not exist (`notFound`).
  */
 export async function validateReceptionSession(
@@ -244,6 +244,7 @@ export async function validateReceptionSession(
       kind: true,
       priceSnapshot: true,
       timezone: true,
+      backdatedAt: true,
       gradeId: true,
       classGroup: { select: { active: true, gradeId: true } },
     },
@@ -254,8 +255,11 @@ export async function validateReceptionSession(
   if (row.closedAt || deriveSessionDisplayStatus(row, now, timeZone) === "COMPLETED") {
     return { ok: false, reason: "closed" };
   }
-  // "Today" for this session is its own frozen timezone's day (D-14).
-  if (dateKey(row.date) !== zonedClock(now, sessionTimeZone(row, timeZone)).dayKey) {
+  // "Today" for this session is its own frozen timezone's day (D-14); a
+  // backdated one is today's on the day it was added (AA5), so its students
+  // and payments are recorded from the session's page.
+  const zone = sessionTimeZone(row, timeZone);
+  if (dateKey(sessionOpenDay(row, zone)) !== zonedClock(now, zone).dayKey) {
     return { ok: false, reason: "notToday" };
   }
   if (row.classGroup && !row.classGroup.active) return { ok: false, reason: "inactive" };

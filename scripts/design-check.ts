@@ -866,6 +866,7 @@ const DRAFTED_FORMS: [string, RegExp][] = [
   ["app/[locale]/(teacher)/teacher/assessments/builder.tsx", /<FormDraft form=\{`assessment-/],
   ["app/[locale]/(center)/classes/add-class-dialog.tsx", /draft="new-class"/],
   ["app/[locale]/(center)/classes/[id]/class-profile-form.tsx", /draft="edit-class"/],
+  ["app/[locale]/(center)/classes/copy-to-term-dialog.tsx", /draft="copy-to-term"/],
   ["app/[locale]/(center)/sessions/new-session-dialog.tsx", /draft="new-session"/],
   ["app/[locale]/(center)/approvals/teacher-request-actions.tsx", /draft=\{`approve-/],
   ["app/[locale]/(center)/students/add-student-dialog.tsx", /draft="new-student"/],

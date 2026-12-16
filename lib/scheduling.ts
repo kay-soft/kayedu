@@ -774,7 +774,33 @@ export function zonedDateTimeToUtc(dayKey: string, minutes: number, timeZone: st
   return new Date(guess);
 }
 
-/** True once the session's calendar day has ended in the centre's timezone. */
+/** AA5 (D-AA5-2): how many days back staff may add a session that already happened. */
+export const BACKDATE_MAX_DAYS = 7;
+
+/**
+ * The earliest date staff may add a session for: `BACKDATE_MAX_DAYS` back, or
+ * the branch's data window if that is shorter (rule 9 — never a session the
+ * branch could not see).
+ */
+export function earliestBackdate(today: Date, windowDays: number): Date {
+  return addDays(today, -Math.min(BACKDATE_MAX_DAYS, Math.max(0, windowDays)));
+}
+
+/**
+ * The calendar day a session's record is open (AA5, D-AA5-2): its own date —
+ * or, for a session staff added after its date (`backdatedAt`), the day it
+ * was **added**, in the session's timezone, so there is a day to record its
+ * attendance and payments on. The one owner of that exception: the end-of-day
+ * close, "is it today", the displayed status and the desk's check all ask here.
+ */
+export function sessionOpenDay(session: { date: Date; backdatedAt?: Date | null }, timeZone: string): Date {
+  return session.backdatedAt ? todayInTimezone(timeZone, session.backdatedAt) : session.date;
+}
+
+/**
+ * True once the session's calendar day has ended in the centre's timezone.
+ * Pass `sessionOpenDay(…)`, never a session's bare `date`.
+ */
 export function isSessionDayOver(sessionDate: Date, now: Date, timeZone: string): boolean {
   return zonedClock(now, timeZone).dayKey > dateKey(sessionDate);
 }
@@ -819,13 +845,17 @@ export function resolveLateThreshold(
  * threshold is still PRESENT), LATE from the minute after. Checking in
  * before the session's day counts as on time; any time on a later day is
  * late. Compared in the centre's timezone, at minute precision.
+ *
+ * AA5 (D-AA5-4): a session added after its date (`backdatedAt`) says nothing
+ * about when anyone arrived — everyone is PRESENT, unless staff say Late.
  */
 export function checkInStatus(
-  session: { date: Date; startTime: string },
+  session: { date: Date; startTime: string; backdatedAt?: Date | null },
   thresholdMinutes: number,
   now: Date,
   timeZone: string,
 ): "PRESENT" | "LATE" {
+  if (session.backdatedAt) return "PRESENT";
   const clock = zonedClock(now, timeZone);
   const sessionDay = dateKey(session.date);
   if (clock.dayKey < sessionDay) return "PRESENT";

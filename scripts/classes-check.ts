@@ -25,6 +25,10 @@
  * isolation — plus a spot-check that a fresh `Membership` defaults
  * `isTrustedTeacher=true`.
  *
+ * AA5 (T13): a class's link to its term, "Copy to next term" (students moved
+ * through `enrolStudent`, seats respected, the old class untouched) and "End
+ * this term's classes now" — `scripts/lib/aa5-cases.ts`.
+ *
  * It needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
@@ -56,6 +60,7 @@ import {
 import { cancelSession, rescheduleSession } from "../lib/db/sessions.ts";
 import { inClassTransaction, materializeClassSessions } from "../lib/db/class-sessions.ts";
 import { catalogLabel } from "../lib/catalog.ts";
+import { termClassesCases } from "./lib/aa5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -886,6 +891,9 @@ async function main() {
   );
   const classesInB = await prisma.classGroup.findMany({ where: scopedWhere(centerB.id) });
   check("A scoped class list for Center B contains none of Center A's classes", classesInB.length === 0);
+
+  // ── 10. A class and its term (AA5) ───────────────────────────────────────
+  await termClassesCases(prisma, check);
 }
 
 main()

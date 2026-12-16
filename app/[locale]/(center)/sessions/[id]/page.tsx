@@ -19,6 +19,7 @@ import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-wo
 import { PayTeacherButton } from "@/app/[locale]/(center)/settlements/pay-teacher-button";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
+import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
@@ -471,6 +472,7 @@ export default async function SessionDetailPage({
           <>
             <SessionKindBadge kind={kind} />
             <Badge variant={STATUS_BADGE[displayStatus]}>{tStatus(displayStatus)}</Badge>
+            {session.backdatedAt ? <Badge variant="warning">{t("backdated.badge")}</Badge> : null}
             {session.priceSnapshot === 0 ? <Badge variant="warning">{t("zeroPriced")}</Badge> : null}
             {sessionDiscount ? <SessionDiscountBadge discount={sessionDiscount} /> : null}
             <span className="inline-flex items-center gap-1.5 tabular-nums">
@@ -567,6 +569,9 @@ export default async function SessionDetailPage({
             <p className="text-text-secondary">{tClosure("locked")}</p>
           </div>
         </div>
+      ) : session.backdatedAt && !rosterReadOnly ? (
+        // AA5 (D-AA5-2) — open because it was added today, not because it is today's.
+        <FormMessage tone="warning">{t("backdated.notice")}</FormMessage>
       ) : canEnd || canDelete ? (
         // What the bar's destructive verbs do, in one place under the header.
         <div className="flex flex-col gap-1 text-xs text-text-muted">
@@ -593,6 +598,7 @@ export default async function SessionDetailPage({
             canBook={canBook}
             discount={discountSetup}
             workbooks={purchaseOffers}
+            backdated={session.backdatedAt !== null}
           >
           <BranchWorkbookScope>
           <DetailCard title={t("roster.title")} description={t("roster.description")}>

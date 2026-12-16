@@ -580,6 +580,7 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       closeMode: true,
       closedBy: true,
       timezone: true,
+      backdatedAt: true,
       title: true,
       isManual: true,
       classGroupId: true,

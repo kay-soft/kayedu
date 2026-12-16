@@ -59,6 +59,7 @@ export function SessionCheckInProvider({
   canBook,
   discount,
   workbooks,
+  backdated = false,
   children,
 }: {
   sessionId: string;
@@ -81,6 +82,8 @@ export function SessionCheckInProvider({
   discount?: PaymentDiscountSetup;
   /** Y14 — the workbooks the session offers (absent without workbook.sell + payment.record). */
   workbooks?: WorkbookOffer[];
+  /** AA5 — the session was added after its date: the panel offers "Arrived late". */
+  backdated?: boolean;
   children: React.ReactNode;
 }) {
   const t = useTranslations("Reception");
@@ -163,6 +166,7 @@ export function SessionCheckInProvider({
               defaultMethodId={lastMethodId}
               discount={discount}
               workbooks={workbooks}
+              backdated={backdated}
               onSaved={(result, methodId) => saved(result, methodId, target.name)}
               onCancel={cancel}
             />

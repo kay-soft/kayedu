@@ -34,13 +34,14 @@ import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { deriveSessionDisplayStatus, expectedCountsForSessions, sessionListWhere } from "@/lib/db/sessions";
 import { classDisplayName, sessionDisplayName, sessionKind } from "@/lib/session-label";
-import { clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
+import { DEFAULT_CENTER_VISIBILITY_DAYS, clampRangeToVisibility, visibilityWindowFloor } from "@/lib/db/visibility";
 import { formatDay, formatMoney, formatNumber, formatTime } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import {
   centreTimeZone,
   dateKey,
   resolveSharedDateFilter,
+  earliestBackdate,
   todayInTimezone,
 } from "@/lib/scheduling";
 import { closeEndedSessions } from "@/lib/db/session-lifecycle";
@@ -276,6 +277,12 @@ export default async function SessionsPage({
               rooms={newSession.rooms}
               roomLinks={newSession.roomLinks}
               todayIso={todayIso}
+              earliestIso={dateKey(
+                earliestBackdate(
+                  todayInTimezone(timeZone, now),
+                  ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS,
+                ),
+              )}
               noneLabel={tCommon("none")}
             />
             </BottomActionBar>

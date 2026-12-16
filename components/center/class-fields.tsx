@@ -52,6 +52,8 @@ export type ClassFieldsValues = {
   /** R4 — the class's period, "YYYY-MM-DD" ("" on a new class). */
   startDate: string;
   endDate: string;
+  /** AA5 — the term those dates came from ("" or absent = none). */
+  termId?: string;
 };
 
 /**
@@ -233,10 +235,10 @@ export function ClassFields({
       <ClassPeriodFields
         idPrefix={idPrefix}
         terms={terms}
-        defaultValue={{ startDate: values.startDate, endDate: values.endDate }}
+        defaultValue={{ startDate: values.startDate, endDate: values.endDate, termId: values.termId }}
         startError={error("startDate")}
         endError={error("endDate")}
-        onChange={(next) => changePlacement(next)}
+        onChange={({ startDate, endDate }) => changePlacement({ startDate, endDate })}
       />
 
       {placementNotice ? <div className="empty:hidden @3xl:col-span-2">{placementNotice}</div> : null}

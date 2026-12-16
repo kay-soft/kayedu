@@ -84,6 +84,7 @@ export async function assistantCreateSessionRequestAction(
     centerId: branch.centerId,
     request: { type: "NEW_SESSION", details },
   });
+  if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
@@ -116,6 +117,7 @@ export async function assistantCreateClassRequestAction(
     centerId: branch.centerId,
     request: { type: "NEW_CLASS", details },
   });
+  if (!result.ok && result.error === "pastDateNotAllowed") return { fieldErrors: { startDate: result.error } };
   if (!result.ok) return { error: result.error };
   revalidatePath(`/${locale}${ROUTES.assistantRequests(teacherId)}`);
   return { status: "created" };
@@ -167,9 +169,8 @@ export async function assistantFileScheduleRequestAction(
     request,
   });
   if (!result.ok) {
-    if (result.error === "pastDate") {
-      return { fieldErrors: { [request.type === "END_CLASS" ? "lastDate" : "date"]: "pastDate" } };
-    }
+    if (result.error === "pastDate") return { fieldErrors: { lastDate: "pastDate" } };
+    if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
     return { error: result.error };

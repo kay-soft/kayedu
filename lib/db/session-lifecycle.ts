@@ -19,6 +19,7 @@ import {
   isSessionDayOver,
   centreTimeZone as safeZone,
   parseTimeToMinutes,
+  sessionOpenDay,
   todayInTimezone,
   zonedClock,
 } from "../scheduling.ts";
@@ -52,6 +53,10 @@ import { localPersonName, type PersonNameValues } from "../person-name.ts";
  * - "The end of the day" is the session's **own frozen timezone**
  *   (`Session.timezone`, set at creation — SEC-2b D-14), so editing the
  *   centre's timezone never reopens, or closes early, a session already made.
+ * - **A backdated session** (AA5, D-AA5-2 — staff added it after its own date,
+ *   `Session.backdatedAt`) is open on the day it was **added**: it closes when
+ *   staff end it, or at the end of that day. `sessionOpenDay`
+ *   (lib/scheduling.ts) is the one place that says so; every rule here asks it.
  *
  * Every write path calls `ensureSessionOpenOrAutoClose` first:
  * `changeAttendanceStatus`/`updateAttendanceStatus` (lib/db/attendance.ts),
@@ -175,13 +180,15 @@ export function isSessionClosed(
   session: {
     closedAt: Date | null;
     date: Date;
+    backdatedAt?: Date | null;
     timezone?: string | null;
   },
   now: Date,
   centreZone: string,
 ): boolean {
   if (session.closedAt) return true;
-  return isSessionDayOver(session.date, now, sessionTimeZone(session, centreZone));
+  const timeZone = sessionTimeZone(session, centreZone);
+  return isSessionDayOver(sessionOpenDay(session, timeZone), now, timeZone);
 }
 
 /**
@@ -201,6 +208,8 @@ export type GateSession = {
   kind: SessionKind;
   teacherId: string;
   date: Date;
+  /** AA5 — when staff added it after its own date; null for every other session. */
+  backdatedAt: Date | null;
   startTime: string;
   endTime: string;
   status: SessionStatus;
@@ -220,7 +229,7 @@ export type GateSession = {
 };
 
 const GATE_COLUMNS = Prisma.sql`s."id", s."centerId", s."classGroupId", s."kind", s."teacherId", s."date",
-  s."startTime", s."endTime", s."status", s."rescheduledToId", s."closedAt", s."closedBy",
+  s."backdatedAt", s."startTime", s."endTime", s."status", s."rescheduledToId", s."closedAt", s."closedBy",
   s."closeMode", s."priceSnapshot", s."centerShareType", s."centerShareValue",
   cg."lateThresholdMinutes" AS "classLateThresholdMinutes",
   cg."centerShareType" AS "classCenterShareType",
@@ -425,7 +434,7 @@ export async function ensureSessionOpenOrAutoClose(
   const dueForAutoClose =
     !options.historicalBackfill &&
     !peek.closedAt &&
-    isSessionDayOver(peek.date, now, timeZone);
+    isSessionDayOver(sessionOpenDay(peek, timeZone), now, timeZone);
 
   const session = await lockAndLoadSession(
     tx,
@@ -453,7 +462,7 @@ export async function ensureSessionOpenOrAutoClose(
     const { closed } = await closeLockedSession(tx, session, {
       mode: "AUTO",
       closedBy: null,
-      closedAt: endOfSessionDay(session.date, timeZone),
+      closedAt: endOfSessionDay(sessionOpenDay(session, timeZone), timeZone),
     });
     return { status: "refused", reason: "sessionClosed", autoClosed: closed };
   }
@@ -596,18 +605,21 @@ export async function closeSession(
     if (session.closedAt) return { ok: false, error: "alreadyClosed" };
 
     const timeZone = gateTimeZone(session);
-    if (isSessionDayOver(session.date, now, timeZone)) {
+    const openDay = sessionOpenDay(session, timeZone);
+    if (isSessionDayOver(openDay, now, timeZone)) {
       await closeLockedSession(tx, session, {
         mode: "AUTO",
         closedBy: null,
-        closedAt: endOfSessionDay(session.date, timeZone),
+        closedAt: endOfSessionDay(openDay, timeZone),
       });
       return { ok: false, error: "alreadyClosed" };
     }
 
     const clock = zonedClock(now, timeZone);
     const beforeDay = clock.dayKey < dateKey(session.date);
-    if (beforeDay || clock.minutes < parseTimeToMinutes(session.startTime)) {
+    // A backdated session's start is days behind, whatever the hour now.
+    const beforeStart = !session.backdatedAt && clock.minutes < parseTimeToMinutes(session.startTime);
+    if (beforeDay || beforeStart) {
       return { ok: false, error: "notStarted" };
     }
 
@@ -653,8 +665,8 @@ export type EndedSessionScope = { from?: Date; to?: Date; teacherId?: string; cl
 
 /**
  * Every un-closed session of this centre whose day has ended **in its own
- * frozen timezone** (D-14) — CANCELLED and rescheduled ones included (D-07) —
- * oldest first, optionally narrowed to an inclusive date range, a teacher or a
+ * frozen timezone** (D-14; a backdated one's is the day it was added, AA5) —
+ * CANCELLED and rescheduled ones included (D-07) — oldest first, optionally narrowed to an inclusive date range, a teacher or a
  * class. One indexed query; whether a day is over is decided by
  * `isSessionDayOver` (lib/scheduling.ts), the one owner of "today".
  */
@@ -676,7 +688,7 @@ export async function sessionsDueForAutoClose(
       ...(scope.teacherId ? { teacherId: scope.teacherId } : {}),
       ...(scope.classGroupId ? { classGroupId: scope.classGroupId } : {}),
     },
-    select: { id: true, date: true, timezone: true },
+    select: { id: true, date: true, backdatedAt: true, timezone: true },
     orderBy: { date: "asc" },
     take,
   });
@@ -685,7 +697,10 @@ export async function sessionsDueForAutoClose(
     ? await centerTimeZone(db, centerId)
     : DEFAULT_TIMEZONE;
   return candidates
-    .filter((row) => isSessionDayOver(row.date, now, sessionTimeZone(row, centreZone)))
+    .filter((row) => {
+      const timeZone = sessionTimeZone(row, centreZone);
+      return isSessionDayOver(sessionOpenDay(row, timeZone), now, timeZone);
+    })
     .map((row) => row.id);
 }
 

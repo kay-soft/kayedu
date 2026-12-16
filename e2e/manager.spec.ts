@@ -8,7 +8,8 @@ import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t, tPattern } from "./support/i18n";
-import { SYSTEM_NAME, choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
+import { insertCopyableClass } from "./support/session-fixtures";
+import { SYSTEM_NAME, choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pastDateCell, pickDate, selectBranch, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -496,4 +497,94 @@ test("@write expense: add one, then void it with a reason", async ({ as, appLoca
   await row.getByLabel(msg("Expenses.voidReason"), { exact: true }).fill("e2e clean-up");
   await row.getByRole("button", { name: msg("Expenses.voidYes"), exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: note }).first()).toContainText(msg("Expenses.voidedBadge"));
+});
+
+// AA5 (T13): Copy to next term — choose, check, copy. The class is made again at
+// the term's dates with its student; the old one is not touched.
+test("@write Classes: Copy to next term makes the class again with its student", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  let fixture: Awaited<ReturnType<typeof insertCopyableClass>> | null = null;
+  try {
+    fixture = await insertCopyableClass(db);
+    const { classId, target, studentId } = fixture;
+    const before = await db.classGroup.findUniqueOrThrow({ where: { id: classId }, include: { enrollments: true } });
+
+    const page = await as("manager");
+    await page.goto(`/${appLocale}/classes`);
+    await page.getByRole("button", { name: msg("Classes.copy.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    const check = dialog.getByRole("button", { name: msg("Classes.copy.check"), exact: true });
+    await expect(check).toBeDisabled();
+    await choose(dialog, msg("Classes.period.term"), new RegExp(`^${escapeRegExp(target.name)} ·`));
+    await dialog.locator(`label[for="copy-class-${classId}"]`).click();
+    await check.click();
+
+    // One class, nothing in its way: the button says how many go.
+    const copy = dialog.getByRole("button", { name: t(appLocale, "Classes.copy.copy", { count: 1 }), exact: true });
+    await expect(copy).toBeEnabled();
+    expect(await fixture.copies(), "checking writes nothing").toHaveLength(0);
+    await copy.click();
+    await expect(dialog.getByText(t(appLocale, "Classes.copy.finished", { done: 1, total: 1 }), { exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: msg("Classes.copy.close"), exact: true }).click();
+
+    const made = await fixture.copies();
+    expect(made).toHaveLength(1);
+    expect(made[0].termId).toBe(target.id);
+    expect(made[0].endDate.getTime()).toBe(target.endDate.getTime());
+    expect(made[0].price).toBe(5_000);
+    expect(made[0].enrollments.map((row) => [row.studentProfileId, row.status])).toEqual([[studentId, "ACTIVE"]]);
+    const after = await db.classGroup.findUniqueOrThrow({ where: { id: classId }, include: { enrollments: true } });
+    expect(after, "the old class is as it was").toEqual(before);
+  } finally {
+    try {
+      await fixture?.remove();
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA5 (T4): the same New class dialog from a teacher's page, with that teacher fixed. Nothing is saved.
+test("A teacher's page: Add class opens the class dialog with the teacher chosen and not changeable", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/teachers`);
+  const link = await firstDetailLink(page, "/teachers");
+  await link.click();
+  await expect(page).toHaveURL(/\/teachers\/[^/]+$/);
+  const name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
+  await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
+  const dialog = openDialog(page);
+  await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+  await expect(dialog.locator('input[type="hidden"][name="teacherId"]')).toHaveCount(1);
+  await expect(dialog.locator("#class-create-teacherId")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: msg("Classes.newTeacher.modeNew"), exact: true })).toHaveCount(0);
+});
+
+// AA5 (T53): yesterday can be picked, with a red warning; more than 7 days back cannot. Nothing is saved.
+test("New session: a past day shows the red warning, and 8 days back cannot be picked", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/sessions`);
+  await page.getByRole("button", { name: msg("Sessions.newSession.button"), exact: true }).click();
+  const dialog = openDialog(page);
+  const warning = dialog.getByText(msg("Sessions.newSession.backdateWarning"), { exact: true });
+  await expect(warning).toHaveCount(0);
+  const tooEarly = await pastDateCell(dialog, appLocale, msg("Sessions.newSession.date"), 8);
+  await expect(tooEarly).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await (await pastDateCell(dialog, appLocale, msg("Sessions.newSession.date"), 1)).click();
+  await expect(warning).toBeVisible();
+});
+
+// AA5 (T13): the confirmation counts the term's active classes and can be left. Nothing is ended.
+test("Settings → Terms: End its classes asks first, with the count", async ({ as, appLocale, msg }) => {
+  const page = await as("owner");
+  await selectBranch(page, appLocale);
+  await page.goto(`/${appLocale}/settings/terms`);
+  await expectHealthy(page, appLocale);
+  await page.getByRole("button", { name: msg("Settings.terms.endClasses.trigger"), exact: true }).and(page.locator(":enabled")).first().click();
+  const dialog = openDialog(page);
+  // "End 3 classes" — a number, whatever the seed holds.
+  await expect(dialog.locator('button[type="submit"]')).toHaveText(/[0-9٠-٩]|مجموعة|مجموعتين/);
+  await dialog.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
+  await expect(dialog).toHaveCount(0);
 });

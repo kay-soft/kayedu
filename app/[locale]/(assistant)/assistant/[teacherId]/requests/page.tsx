@@ -120,6 +120,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 classes: entry.classes,
                 catalog: entry.catalog,
                 rooms: entry.extras.rooms,
+                todayIso: entry.extras.todayIso,
               }))}
             />
           </CardContent>
@@ -138,6 +139,7 @@ export default async function AssistantRequestsPage({ params }: { params: Promis
                 member: true,
                 catalog: entry.catalog,
                 terms: entry.extras.terms,
+                todayIso: entry.extras.todayIso,
               }))}
             />
           </CardContent>

@@ -11,7 +11,8 @@ import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } f
 import { prisma } from "@/lib/db/client";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceClasses, workspaceSessions } from "@/lib/db/workspaces";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { DEFAULT_CENTER_VISIBILITY_DAYS } from "@/lib/db/visibility";
+import { centreTimeZone, dateKey, earliestBackdate, todayInTimezone } from "@/lib/scheduling";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Workspaces.sessions");
@@ -62,6 +63,7 @@ export default async function WorkspaceSessionsPage({ params }: { params: Promis
             noneLabel={tCommon("none")}
             defaultSubjectId={ctx.user.defaultSubjectId}
             todayIso={dateKey(today)}
+            earliestIso={dateKey(earliestBackdate(today, ctx.settings?.centerDataVisibilityDays ?? DEFAULT_CENTER_VISIBILITY_DAYS))}
           />
         ) : undefined
       }

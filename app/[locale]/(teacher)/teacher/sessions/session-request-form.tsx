@@ -40,6 +40,8 @@ export type RequestBranchOption = {
   catalog: CatalogPickerData;
   /** The branch's active rooms — a preferred room is optional and only a wish. */
   rooms: { value: string; label: string }[];
+  /** AA5 — the branch's today: no earlier day can be picked (and the server refuses a time already past). */
+  todayIso: string;
 };
 
 type Mode = "class" | "oneOff";
@@ -240,7 +242,13 @@ export function SessionRequestForm({
 
         <FieldGrid cols={3}>
           <Field id="session-request-date" label={t("date")} error={error("date")}>
-            <DatePicker id="session-request-date" name="date" required />
+            <DatePicker
+              id="session-request-date"
+              name="date"
+              todayIso={branch?.todayIso}
+              minIso={branch?.todayIso}
+              required
+            />
           </Field>
           <TimeRangeFields
             idPrefix="session-request-time"

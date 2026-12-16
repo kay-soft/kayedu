@@ -1225,6 +1225,7 @@ export async function updateSessionShareOverrideAction(
 /** Which form field a manual-session refusal belongs to. */
 const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
   pastDate: "date",
+  backdateTooFar: "date",
   invalidTimeRange: "endTime",
   classNotFound: "classGroupId",
   teacherNotFound: "teacherId",
@@ -1250,7 +1251,8 @@ const NEW_SESSION_FIELD_ERRORS: Record<string, string> = {
  * Two modes (the dialog's segmented control posts `mode`): **for a class**
  * (`lib/db/class-sessions.ts`'s `createManualSession` — price and cut stay
  * the class's) or **one-time** (`createOneOffSession` — its own title,
- * price and cut). Both refuse a past date by the centre's clock, take the
+ * price and cut). Both refuse a past date by the centre's clock unless the
+ * form showed its red warning (`backdate`, AA5 — up to 7 days back), take the
  * R3 confirmation contract (the refusal carries the conflict list), and
  * write their own `session.create` audit row in the same transaction.
  */
@@ -1293,7 +1295,7 @@ export async function createSessionAction(
         centerShareValue: value.centerShareValue,
         revision: value.revision,
       },
-      { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
+      { confirmConflicts: value.confirmConflicts, backdate: value.backdate, actorUserId: ctx.user.id, locale },
     );
   } else {
     const parsed = newClassSessionSchema.safeParse(raw);
@@ -1313,7 +1315,7 @@ export async function createSessionAction(
         endTime: value.endTime,
         revision: value.revision,
       },
-      { confirmConflicts: value.confirmConflicts, actorUserId: ctx.user.id, locale },
+      { confirmConflicts: value.confirmConflicts, backdate: value.backdate, actorUserId: ctx.user.id, locale },
     );
   }
 

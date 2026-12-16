@@ -32,7 +32,7 @@ import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES, assessmentRoutes } from "@/lib/routes";
-import { dateKey, todayInTimezone } from "@/lib/scheduling";
+import { dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 const STATUS_BADGE = {
@@ -107,7 +107,8 @@ export default async function AssistantWorkspaceSessionPage({
   const canCheckIn = scopeCan(scope, "checkin.workspace", centerId);
   const canPay = scopeCan(scope, "payments.workspace", centerId);
   const withPhones = scopeCan(scope, "students.phones", centerId);
-  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  // AA5: a session added after its date is "today's" on the day it was added.
+  const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const canSellWorkbooks = writable && canPay && !readOnly && sessionToday;
   const [rows, offered, workbookSales] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly, { withPhones }),

@@ -898,8 +898,17 @@ function sameYear(
   return a.gradeId === b.gradeId && a.educationSystemId === b.educationSystemId;
 }
 
+/** A centre's terms by name (AA5 — `ClassInput.termId`). */
+async function termIdsByName(centerId: string): Promise<Map<string, string>> {
+  const rows = await prisma.centerTerm.findMany({ where: { centerId }, select: { id: true, name: true } });
+  return new Map(rows.map((row) => [row.name, row.id]));
+}
+
 async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKey, TermWindow>, today: Date, historyStart: Date) {
   const centerId = ctx.center.id;
+  // AA5: the class form posts the term it took the dates from; the writer keeps
+  // it only while the dates are the term's (a class older than its term has none).
+  const termIds = await termIdsByName(centerId);
   for (const def of ctx.branch.classes) {
     const { subjectId, gradeId, educationSystemId } = catalog.place(def.system, def.grade, def.subject);
     const term = terms[def.term];
@@ -932,6 +941,7 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       maxStudents: def.overCapacity?.maxStudents ?? null,
       startDate,
       endDate: term.endDate,
+      termId: termIds.get(term.name) ?? null,
     };
     const options = { confirmConflicts: true, actorUserId: ctx.actorId, now: new Date() };
     // AA4: the same subject and grade in two systems are two classes.
@@ -2709,6 +2719,7 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
       maxStudents: null,
       startDate: addDays(today, 1),
       endDate: terms.FULL.endDate,
+      termId: (await termIdsByName(centerId)).get(terms.FULL.name) ?? null,
       slots: [{ dayOfWeek: DEV_Y_CLASH.day, startTime: DEV_Y_CLASH.start, endTime: DEV_Y_CLASH.end }],
     },
     { confirmConflicts: true, actorUserId: ctx.actorId, now: new Date() },

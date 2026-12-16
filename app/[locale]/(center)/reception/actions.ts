@@ -326,7 +326,7 @@ export async function checkInAction(
   const fields = Object.fromEntries(formData);
   const parsed = receptionCheckInSchema.safeParse(fields);
   if (!parsed.success) return NOT_FOUND;
-  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision, moveClassIds } = parsed.data;
+  const { locale, sessionId, studentProfileId, paymentMethodId, joinAs, gradeDecision, moveClassIds, arrivedLate } = parsed.data;
   // Y20 (D-Y20): a check-in with a payment is money — read-only in support
   // mode, refused before anything is written. A check-in alone is allowed.
   if (paymentMethodId && moneyReadOnly(ctx)) return SUPPORT_READ_ONLY_MONEY;
@@ -414,6 +414,7 @@ export async function checkInAction(
       paymentMethodId,
       discount,
       purchases,
+      arrivedLate,
       ...(enrolMove ? { move: enrolMove.plan } : {}),
     });
     revalidateReception(locale);
@@ -454,11 +455,11 @@ export async function checkInAction(
     if (await isStudentBlockedFromSession(prisma, centerId, session, student.userId)) {
       return { error: "studentBlocked" };
     }
-    const rechecked = await recheckInAttendee(prisma, {
-      centerId,
-      attendeeId: attendee.id,
-      recordedBy: ctx.user.id,
-    });
+    const rechecked = await recheckInAttendee(
+      prisma,
+      { centerId, attendeeId: attendee.id, recordedBy: ctx.user.id },
+      { arrivedLate },
+    );
     if (!rechecked.ok) {
       if (rechecked.error === "notFound") return NOT_FOUND;
       if (rechecked.error !== "alreadyCheckedIn") return { error: rechecked.error };
@@ -509,7 +510,7 @@ export async function checkInAction(
           { centerId, studentProfileId, actorUserId: ctx.user.id, plan: move.plan },
           async (tx) => {
             try {
-              return { ok: true as const, attendee: await createAttendance(tx, checkInParams) };
+              return { ok: true as const, attendee: await createAttendance(tx, checkInParams, { arrivedLate }) };
             } catch (error) {
               if (error instanceof SessionClosedError) return { ok: false as const, error: error.reason };
               throw error;
@@ -521,7 +522,7 @@ export async function checkInAction(
         gradeChanged = movedNote(move, moved.move);
         for (const leftId of move.plan.classGroupIds) revalidatePath(`/${locale}${ROUTES.centerClass(leftId)}`);
       } else {
-        attendee = await createAttendance(prisma, checkInParams);
+        attendee = await createAttendance(prisma, checkInParams, { arrivedLate });
       }
     } catch (error) {
       // Cancelled, rescheduled or closed session (M15/R2) — refused

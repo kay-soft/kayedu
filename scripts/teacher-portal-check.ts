@@ -187,6 +187,45 @@ function checkClassesTabsAndScheduleRequests(): void {
   );
 }
 
+/**
+ * AA5 (T42, T53) — static: "Request a class" on both Classes tabs, and no
+ * request path that skips the past-date rule (`newRequestPastRefusal`,
+ * `pastRequestRefusal` — their cases are check:approvals').
+ */
+function checkRequestButtonAndPastDates(): void {
+  console.log("\nAA5 — Request a class on the Classes tab; no request for the past (static)");
+  const read = (path: string) => readFileSync(path, "utf8");
+  const page = read("app/[locale]/(teacher)/teacher/classes/page.tsx");
+  check(
+    "The Classes page offers Request a class on My classes and on My requests (one action, both headers)",
+    (page.match(/action=\{requestAction\}/g) ?? []).length === 2 && (page.match(/<ClassRequestDialog/g) ?? []).length === 1,
+  );
+  const newRequests = [
+    "app/[locale]/(teacher)/teacher/classes/actions.ts",
+    "app/[locale]/(teacher)/teacher/sessions/actions.ts",
+    "app/[locale]/(teacher)/teacher/centers/actions.ts",
+    "lib/db/assistant-requests.ts",
+  ];
+  const unguarded = newRequests.filter((file) => {
+    const source = read(file);
+    const guard = source.search(/await newRequestPastRefusal\(/);
+    const write = source.search(/changeRequests?\.create\(/);
+    return guard === -1 || write === -1 || guard > write;
+  });
+  check("Every path that files a new class or session request refuses a past date first", unguarded.length === 0, unguarded.join(", "));
+  check("Moving a session through a request asks the same rule", /pastRequestRefusal\(/.test(read("lib/db/schedule-requests.ts")));
+  const pickers = [
+    "app/[locale]/(teacher)/teacher/classes/class-request-form.tsx",
+    "app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx",
+    "components/teacher/schedule-request-dialog.tsx",
+  ];
+  check("Every request form's date picker stops at the branch's today (minIso)", pickers.every((file) => /minIso=\{/.test(read(file))));
+  check(
+    "Approving a request never backdates: no approval passes `backdate`",
+    !/backdate/.test(read("lib/db/approvals.ts")) && !/backdate/.test(read("app/[locale]/(center)/approvals/request-actions.ts")),
+  );
+}
+
 function checkRequestDirectoryAndForms(): void {
   console.log("\nY9 — the directory for every teacher; the full request forms");
   const read = (path: string) => readFileSync(path, "utf8");
@@ -371,6 +410,7 @@ async function main() {
   checkSessionsTabsAndSessionEntries();
   checkRequestDirectoryAndForms();
   checkClassesTabsAndScheduleRequests();
+  checkRequestButtonAndPastDates();
   await cleanup();
 
   // The seeded baseline a fresh center's TEACHER matrix rows carry

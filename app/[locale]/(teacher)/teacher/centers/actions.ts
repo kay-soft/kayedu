@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
 import { scopedWhere } from "@/lib/db/tenant-scope";
-import { requestRefusal, teacherRequestStanding } from "@/lib/db/teacher-requests";
+import { newRequestPastRefusal, requestRefusal, teacherRequestStanding } from "@/lib/db/teacher-requests";
 import { checkRateLimits } from "@/lib/rate-limit";
 import { ROUTES } from "@/lib/routes";
 import { classRequestPayload, sessionRequestPayload } from "@/lib/teacher-requests";
@@ -74,6 +74,10 @@ export async function requestToTeachAction(
   // approval.
   const refused = await requestCatalogRefusal(prisma, null, parsed.data.details);
   if (refused) return { fieldErrors: refused };
+
+  // AA5 (T53): nothing is asked for in the branch's past, from any form.
+  const past = await newRequestPastRefusal(prisma, centerId, parsed.data.details);
+  if (past) return { fieldErrors: { ["mode" in parsed.data ? "date" : "startDate"]: past } };
 
   let type: "NEW_CLASS" | "NEW_SESSION";
   let payload: Record<string, unknown>;

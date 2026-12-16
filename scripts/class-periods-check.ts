@@ -72,6 +72,8 @@ import { confirmReservation, reserveOrEnroll } from "../lib/db/reservations.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
 import { revenueTotals } from "../lib/db/analytics.ts";
 import { termOption } from "../lib/term-options.ts";
+import { MAX_CLASSES_PER_COPY } from "../lib/db/term-classes.ts";
+import { COPY_CLASSES_LIMIT } from "../lib/validation/class-copy.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -218,17 +220,25 @@ function staticChecks() {
     loose.map(([file, name]) => `${file} → ${name}`).join("; "),
   );
 
-  // Terms are a tenant table like any other; classes copy dates, never link.
+  // Terms are a tenant table like any other; classes copy the dates. AA5
+  // (D-AA5-1) re-decided "and NO term reference": the class also keeps the
+  // term's id, SET NULL, for grouping — its cases are check:classes'.
   const schema = readSource("prisma/schema.prisma");
   // The block ends at the first line that is only "}" — NOT the first "}",
   // which a field comment can contain (U9's `{centerId}/` cut it short).
   const classGroupModel = /^model ClassGroup \{[\s\S]*?^\}/m.exec(schema)?.[0];
   if (!classGroupModel) throw new Error("class-periods-check: could not find `model ClassGroup { … }` in prisma/schema.prisma");
   check(
-    "ClassGroup has startDate/endDate and NO term reference (dates are copied, not linked)",
+    "ClassGroup has its own startDate/endDate; its term is an optional link for grouping (SET NULL), never where the dates come from",
     /^\s*startDate\s+DateTime\s*$/m.test(classGroupModel) &&
       /^\s*endDate\s+DateTime\s*$/m.test(classGroupModel) &&
-      !/term/i.test(classGroupModel.replace(/\/\/.*$/gm, "")),
+      /^\s*termId\s+String\?\s*$/m.test(classGroupModel) &&
+      /^\s*term\s+CenterTerm\?\s+@relation\([^)]*onDelete: SetNull\)/m.test(classGroupModel) &&
+      !/term: \{ select|term\.(startDate|endDate)/.test(readSource("lib/db/class-sessions.ts")),
+  );
+  check(
+    "AA5: the copy dialog and its actions take the same number of classes at most",
+    COPY_CLASSES_LIMIT === MAX_CLASSES_PER_COPY,
   );
   check("CenterTerm is exposed through lib/db/scoped.ts", /terms:\s*\{/.test(readSource("lib/db/scoped.ts")));
   // SEC-30 (SEC-2a): the hand-listed M10 script is gone — it named tables

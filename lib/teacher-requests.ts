@@ -1,6 +1,6 @@
 // Relative imports on purpose: the gates read these payloads outside the
 // Next.js runtime (`check:approvals`, `check:teacher-portal`, the seed).
-import type { WeeklySlotRow } from "./scheduling.ts";
+import { parseTimeToMinutes, zonedClock, type WeeklySlotRow } from "./scheduling.ts";
 
 /**
  * Y9 (D-Y09) — what a teacher's class or session request carries, and the one
@@ -41,6 +41,26 @@ export function requestsAllowed(
 ): boolean {
   if (isTrustedTeacher === null || isTrustedTeacher === undefined) return false;
   return isTrustedTeacher || openToTeacherRequests(settings);
+}
+
+/**
+ * AA5 (T53, D-AA5-5) — **a teacher never asks for the past.** A session
+ * request (new, or an existing one moved) names a day and a start time that
+ * have not come yet in the branch's timezone; a class request starts today or
+ * later. Only the branch adds a session that already happened. `day` is
+ * "YYYY-MM-DD"; `startTime` null = the day alone (a class's start date).
+ */
+export type PastRequestRefusal = "pastDateNotAllowed";
+
+export function pastRequestRefusal(
+  when: { day: string; startTime: string | null },
+  now: Date,
+  timeZone: string,
+): PastRequestRefusal | null {
+  const clock = zonedClock(now, timeZone);
+  if (when.day !== clock.dayKey) return when.day < clock.dayKey ? "pastDateNotAllowed" : null;
+  if (when.startTime === null) return null;
+  return parseTimeToMinutes(when.startTime) <= clock.minutes ? "pastDateNotAllowed" : null;
 }
 
 export type RequestBookingMode = "OFF" | "INSTANT" | "APPROVAL";

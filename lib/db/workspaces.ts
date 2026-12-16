@@ -534,7 +534,7 @@ async function workspaceCatalogError(
   return null;
 }
 
-type EngineOptions = { confirmConflicts: boolean; locale?: string; now?: Date };
+type EngineOptions = { confirmConflicts: boolean; locale?: string; now?: Date; /** AA5 — a session only: the teacher saw "This session is in the past". */ backdate?: boolean };
 
 function priceError(price: number): "invalidPrice" | null {
   return Number.isInteger(price) && price >= 0 && price <= MAX_PRICE_PIASTRES ? null : "invalidPrice";
@@ -711,7 +711,8 @@ export async function createWorkspaceSession(
     startTime: input.startTime,
     endTime: input.endTime,
   };
-  const engine = { confirmConflicts: options.confirmConflicts, actorUserId, now, locale: options.locale };
+  // AA5 (D-AA5-2): the workspace is the teacher's own, so they may backdate like a branch.
+  const engine = { confirmConflicts: options.confirmConflicts, backdate: options.backdate, actorUserId, now, locale: options.locale };
   if (input.kind === "extra") {
     return createManualSession(db, gate.access.centerId, { ...slot, classGroupId: input.classGroupId }, engine);
   }
@@ -896,6 +897,7 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
       rescheduledToId: true,
       closedAt: true,
       timezone: true,
+      backdatedAt: true,
       title: true,
       isManual: true,
       classGroupId: true,

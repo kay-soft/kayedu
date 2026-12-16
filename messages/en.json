@@ -1229,6 +1229,70 @@
       "submit": "Create class and approve",
       "teacherMember": "Teaches at this branch",
       "teacherNew": "New to this branch — saving also adds them here as a trusted teacher."
+    },
+    "copy": {
+      "button": "Copy to next term",
+      "title": "Copy classes to the next term",
+      "description": "Choose where the classes go and which ones. You see every new class before anything is created.",
+      "checkDescription": "New period: {period}. Nothing is created yet.",
+      "classesTitle": "Classes to copy",
+      "classesHint": "Each one is created again with the same teacher, weekly times, rooms, price and cut.",
+      "filterTerm": "Term",
+      "chosen": "{count, plural, =0 {No class chosen} one {# class chosen} other {# classes chosen}}",
+      "selectListed": "{count, plural, one {Select the # listed} other {Select all # listed}}",
+      "clearListed": "Clear the listed ones",
+      "tooMany": "Copy at most {max} classes at a time.",
+      "loading": "Loading the classes…",
+      "none": "No class matches these filters.",
+      "students": "{count, plural, =0 {no students} one {# student} other {# students}}",
+      "moveStudents": "Move the students",
+      "moveStudentsHint": "Every student enrolled now is enrolled in the new class too. Seats and blocks are checked again: anyone who does not fit is left out and listed.",
+      "oldStay": "The classes you copy stay as they are and keep running until their own end date.",
+      "check": "Check the new classes",
+      "back": "Back",
+      "copy": "{count, plural, =0 {Nothing to copy} one {Copy # class} other {Copy # classes}}",
+      "waiting": "{count, plural, one {# class double-books a room or a teacher. Tick it to copy it, or it is left out.} other {# classes double-book a room or a teacher. Tick the ones to copy; the others are left out.}}",
+      "sessions": "{count, plural, =0 {No sessions} one {# session} other {# sessions}}",
+      "studentsMove": "{count, plural, =0 {no students to move} one {# student moves} other {# students move}}",
+      "studentsStay": "students stay out",
+      "studentsMoved": "{count, plural, =0 {no students enrolled} one {# student enrolled} other {# students enrolled}}",
+      "noSessions": "No weekly time falls in this period, so the new class would have no sessions.",
+      "seatsShort": "It seats {seats} and {students} students are enrolled. The last to join are left out and listed.",
+      "confirmConflicts": "I understand, copy it anyway",
+      "moreConflicts": "{count, plural, one {And # more clash in this period.} other {And # more clashes in this period.}}",
+      "progress": "Copying… {done} of {total}",
+      "finished": "{done} of {total} copied.",
+      "skipped": "{count, plural, one {# student was not moved} other {# students were not moved}}",
+      "close": "Done",
+      "reasons": {
+        "failed": "Something went wrong. Nothing was created for this class. Try again.",
+        "forbidden": "You are not allowed to do this.",
+        "periodRequired": "Choose a term, or a start and an end date.",
+        "termNotFound": "That term is no longer available. Choose another.",
+        "targetOver": "That period is already over. Choose a later one.",
+        "endBeforeStart": "The end date cannot be before the start date.",
+        "periodTooLong": "A class period can be at most 400 days long. Check the year.",
+        "notFound": "This class is no longer at this branch.",
+        "alreadyInTerm": "This class is already in that term.",
+        "systemRequired": "This class has no education system. Edit it and choose one first.",
+        "notOffered": "This branch no longer teaches this subject in that grade and system. Change the class or the academic catalog first.",
+        "teacherInactive": "Its teacher is no longer active at this branch.",
+        "slotsRequired": "This class has no weekly times, so there is nothing to copy.",
+        "slotOverlap": "Two of its weekly times overlap. Fix its schedule first.",
+        "noPrimary": "This class has no room. Choose one on its page first.",
+        "roomNotFound": "One of its rooms no longer exists.",
+        "roomInactive": "One of its rooms is deactivated. Choose another on the class page first.",
+        "notLinked": "Its rooms can no longer be combined. Choose them again on the class page first.",
+        "maxStudentsBelowRoom": "Its maximum number of students is lower than its rooms hold. Edit the class first.",
+        "fixedAbovePrice": "Its fixed cut is more than its price. Edit the class first.",
+        "conflicts": "New clashes appeared since you checked. Go back and check this class again.",
+        "classFull": "the new class is full",
+        "sessionFull": "one of its sessions is full",
+        "studentBlocked": "blocked from this class or teacher",
+        "studentInactive": "deactivated at this branch",
+        "alreadyEnrolled": "already enrolled",
+        "classInactive": "the class is deactivated"
+      }
     }
   },
   "RoomSets": {
@@ -1581,7 +1645,8 @@
       "invalidBookingMode": "Pick how online booking works.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
       "systemRequired": "Choose an education system.",
-      "educationSystemNotFound": "Choose an education system this branch offers."
+      "educationSystemNotFound": "Choose an education system this branch offers.",
+      "backdateTooFar": "That is too far back. A session can be added up to 7 days late, within the days this branch can see."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -1665,7 +1730,9 @@
         "priceHint": "Leave blank to charge the class's price.",
         "classNote": "The branch's cut is the class's; change it for this session on its page after saving.",
         "oneOffNote": "Its price and branch cut are set under Price below."
-      }
+      },
+      "dateHintBackdate": "Today or later — or up to 7 days back, for a session you forgot to add.",
+      "backdateWarning": "This session is in the past. You can record attendance and payments for it; it closes when you end it, or at the end of today."
     },
     "deleteSession": {
       "button": "Delete session",
@@ -1707,6 +1774,10 @@
       "seatsRooms": "Seats: what the rooms hold",
       "booking": "Online booking: {mode}",
       "cap": "at most {count} booked online"
+    },
+    "backdated": {
+      "badge": "Added late",
+      "notice": "This session was added after its date. Record its attendance and payments now; it closes when you end it, or at the end of the day it was added."
     }
   },
   "Reception": {
@@ -1844,7 +1915,9 @@
       "changedAskAccount": "{name}'s grade here was changed. Ask {name} to update their own grade in Account → Study details.",
       "moved": "{name} moved up here and left {count, plural, one {# class} other {# classes}}.",
       "movedAskAccount": "{name} moved up here and left {count, plural, one {# class} other {# classes}}. Ask {name} to update their own grade in Account → Study details."
-    }
+    },
+    "arrivedLate": "Arrived late",
+    "arrivedLateHint": "This session was added after its date, so everyone is marked Present unless you tick this."
   },
   "Analytics": {
     "title": "Analytics",
@@ -2637,7 +2710,7 @@
     },
     "terms": {
       "title": "Terms",
-      "description": "Term presets for this branch, like \"Semester 1\" or \"Full year\". Picking a term on a class copies its dates onto the class — editing or deleting a term later never moves a class. Terms may overlap.",
+      "description": "Term presets for this branch, like \"Semester 1\" or \"Full year\". Picking a term on a class copies its dates onto the class — editing or deleting a term later never moves a class. The class remembers its term, so you can copy a term's classes to the next one or end them together. Terms may overlap.",
       "addTitle": "Add a term",
       "addDescription": "A name and the dates it covers. The end date can be the same day as the start, never before it.",
       "listTitle": "Terms",
@@ -2649,6 +2722,22 @@
         "namePlaceholder": "e.g. Semester 1",
         "startDate": "Starts",
         "endDate": "Ends"
+      },
+      "endClasses": {
+        "trigger": "End its classes",
+        "title": "End {term}'s classes now?",
+        "body": "{count, plural, one {# active class belongs to this term.} other {# active classes belong to this term.}} They stop today: coming sessions are removed, or cancelled if something is recorded on them. Past sessions, payments and enrollments stay, and you can reactivate a class later.",
+        "confirm": "{count, plural, =0 {Nothing to end} one {End # class} other {End # classes}}",
+        "doneTitle": "Classes ended",
+        "doneBody": "{count, plural, =0 {No class was active any more.} one {# class was deactivated.} other {# classes were deactivated.}}",
+        "sessions": "Sessions removed: {deleted}. Sessions cancelled: {cancelled}.",
+        "withPayments": "{count, plural, one {# session was kept because it holds a payment.} other {# sessions were kept because they hold payments.}} Void or refund the payments, then cancel the session.",
+        "close": "Done",
+        "errors": {
+          "forbidden": "You are not allowed to do this.",
+          "notFound": "This term no longer exists.",
+          "failed": "Something went wrong before every class was ended. Try again: it carries on with the ones left."
+        }
       }
     },
     "card": {
@@ -4441,7 +4530,8 @@
         "reactivate": "Class reactivated",
         "sessions": {
           "resync": "Class sessions updated"
-        }
+        },
+        "copyToTerm": "Class copied to another term"
       },
       "session": {
         "create": "Session added by hand",
@@ -4561,7 +4651,8 @@
       "term": {
         "create": "Term added",
         "delete": "Term deleted",
-        "update": "Term changed"
+        "update": "Term changed",
+        "endClasses": "A term's classes ended"
       },
       "workbook": {
         "create": "Workbook added",
@@ -6599,7 +6690,8 @@
       "rateLimited": "Too many requests. Try again later.",
       "branchPaused": "The branch is paused on that date. Choose another date.",
       "systemRequired": "Choose an education system.",
-      "priceRequired": "Enter your price per session, above 0."
+      "priceRequired": "Enter your price per session, above 0.",
+      "pastDateNotAllowed": "That has already passed. Choose a later day or time — only the branch can add a past session."
     },
     "terms": {
       "chooseFirst": "Choose the branch and the education system to see the branch's cut.",
@@ -6677,7 +6769,8 @@
       "notPending": "The branch has already decided this request.",
       "required": "This field is required.",
       "tooLong": "This is too long.",
-      "failed": "Something went wrong. Try again."
+      "failed": "Something went wrong. Try again.",
+      "pastDateNotAllowed": "That day and time have already passed. Choose a later one."
     }
   },
   "Discounts": {

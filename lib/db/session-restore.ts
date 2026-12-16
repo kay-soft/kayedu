@@ -41,6 +41,7 @@ export const RESTORE_SESSION_SELECT = {
   rescheduledToId: true,
   closedAt: true,
   timezone: true,
+  backdatedAt: true,
   updatedAt: true,
   title: true,
   extraRooms: { select: { roomId: true } },

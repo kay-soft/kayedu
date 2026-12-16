@@ -7,7 +7,7 @@ import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import { t } from "./support/i18n";
 import { insertOneOffSession } from "./support/session-fixtures";
-import { SYSTEM_NAME, choose, escapeRegExp, openDialog } from "./support/ui";
+import { SYSTEM_NAME, choose, escapeRegExp, openDialog, pastDateCell } from "./support/ui";
 
 /**
  * Journey 6 — the teacher at one centre, at two centres and at none (SYS
@@ -378,6 +378,46 @@ test("@write a teacher asks to cancel a session from the class page, then withdr
   } finally {
     try {
       await db.changeRequest.deleteMany({ where: { payload: { path: ["reason"], equals: reason } } });
+    } finally {
+      await db.$disconnect();
+    }
+  }
+});
+
+// AA5 (T42, T53): the Classes tab's own "Request a class" — the teacher picks the
+// branch, then the usual form; a day already past cannot be picked.
+test("@write Classes: Request a class from My classes sends the request to the chosen branch", async ({ as, appLocale, msg }) => {
+  const db = new PrismaClient();
+  const note = `e2e ${uniqueTag(E2E_USER_PREFIX).toLowerCase()}`;
+  try {
+    const page = await as("teacherDowntown");
+    await page.goto(`/${appLocale}/teacher/classes`);
+    await page.getByRole("button", { name: msg("TeacherClasses.request.button"), exact: true }).click();
+    const dialog = openDialog(page);
+    // Their branches and every other branch open to requests: more than one, so the branch is asked first.
+    await choose(dialog, msg("TeacherScope.branch"), SEED.downtown);
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+    const start = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.start"))}`)).first();
+    await start.fill("16:00");
+    await start.press("Tab");
+    const end = dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
+    await end.fill("18:00");
+    await end.press("Tab");
+    const yesterday = await pastDateCell(dialog, appLocale, msg("Classes.period.startDate"), 1);
+    await expect(yesterday).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    await dialog.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
+    await dialog.getByRole("button", { name: msg("TeacherRequests.class.submit"), exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const stored = await db.changeRequest.findFirst({
+      where: { payload: { path: ["note"], equals: note } },
+      include: { center: { select: { name: true } } },
+    });
+    expect([stored?.type, stored?.status, stored?.center.name]).toEqual(["NEW_CLASS", "PENDING", SEED.downtown]);
+  } finally {
+    try {
+      await db.changeRequest.deleteMany({ where: { payload: { path: ["note"], equals: note } } });
     } finally {
       await db.$disconnect();
     }

@@ -18,6 +18,7 @@ import {
   decideConflicts,
   findSessionConflicts,
   parseTimeToMinutes,
+  sessionOpenDay,
   startOfUtcDay,
   zonedClock,
   type ScheduleConflict,
@@ -177,8 +178,9 @@ export async function cancelSession(
     });
     // W1: enrolled students and confirmed bookers are told, in this
     // transaction — read before the bookings below are cancelled. A branch
-    // pause and a class deactivation cancel through here too.
-    await notifySessionCancelled(tx, centerId, sessionId);
+    // pause and a class deactivation cancel through here too. AA5: not for a
+    // backdated session — its day is over, so there is nothing to tell them.
+    if (!gate.session.backdatedAt) await notifySessionCancelled(tx, centerId, sessionId);
     // F6: its open bookings are cancelled with it, in this transaction.
     const bookingsCancelled = await cancelSessionBookings(tx, centerId, sessionId, "SESSION_CANCELLED", options.now);
     return { ok: true, session: updated, bookingsCancelled };
@@ -648,6 +650,8 @@ export function sessionListSelect(centerId: string) {
     status: true,
     rescheduledToId: true,
     closedAt: true,
+    // AA5 — a session added after its date is open on the day it was added.
+    backdatedAt: true,
     priceSnapshot: true,
     teacherId: true,
     classGroupId: true,
@@ -800,6 +804,10 @@ export type SessionDisplayStatus =
  *   attendance corrections and payments; "Live" is what tells staff it is
  *   still open.
  *
+ * AA5 (D-AA5-2): a backdated session is LIVE through the day it was **added**
+ * (`sessionOpenDay`), then COMPLETED — pass `backdatedAt` wherever the row can
+ * be one, or it reads as COMPLETED while it is still open.
+ *
  * `date` is a UTC-midnight calendar-day marker and `startTime` a bare
  * "HH:MM" wall-clock string in the session's timezone — its own frozen one
  * when the row carries it (SEC-2b, D-14), else `timeZone` (the centre's) — so
@@ -813,6 +821,7 @@ export function deriveSessionDisplayStatus(
     endTime: string;
     rescheduledToId?: string | null;
     closedAt?: Date | null;
+    backdatedAt: Date | null;
     timezone?: string | null;
   },
   now: Date,
@@ -822,11 +831,12 @@ export function deriveSessionDisplayStatus(
   if (session.status === CANCELLED_STATUS) return "CANCELLED";
   if (session.closedAt || session.status === "COMPLETED") return "COMPLETED";
 
-  const clock = zonedClock(now, sessionTimeZone(session, timeZone));
-  const dayKey = dateKey(session.date);
+  const zone = sessionTimeZone(session, timeZone);
+  const clock = zonedClock(now, zone);
+  const dayKey = dateKey(sessionOpenDay(session, zone));
   if (dayKey > clock.dayKey) return "SCHEDULED";
   if (dayKey < clock.dayKey) return "COMPLETED";
-  if (clock.minutes < parseTimeToMinutesSafe(session.startTime)) return "SCHEDULED";
+  if (!session.backdatedAt && clock.minutes < parseTimeToMinutesSafe(session.startTime)) return "SCHEDULED";
   return "LIVE";
 }
 

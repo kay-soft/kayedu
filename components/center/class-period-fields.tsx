@@ -16,7 +16,12 @@ import { cn } from "@/lib/utils";
 
 export type { TermOption };
 
-export type ClassPeriodValue = { startDate: string; endDate: string };
+export type ClassPeriodValue = {
+  startDate: string;
+  endDate: string;
+  /** AA5 — the term these dates are ("" = typed by hand). */
+  termId?: string;
+};
 
 /**
  * "Class period" (R4, docs/04-design-system.md §11.13) — the start and end
@@ -24,9 +29,10 @@ export type ClassPeriodValue = { startDate: string; endDate: string };
  *
  * - **Choose a term** lists the centre's active terms; picking one COPIES
  *   its dates into the two date fields below — the start no earlier than the
- *   branch's today (`classStart`, lib/term-options.ts; AA1). The term itself is never
- *   posted — the class only ever stores dates, so editing the term later
- *   moves no class.
+ *   branch's today (`classStart`, lib/term-options.ts; AA1). The class stores
+ *   the dates, so editing the term later moves no class; since AA5 the term's
+ *   id is posted too (`termId`), for grouping only — it is emptied as soon as a
+ *   date is edited, and the server links it only while the dates are the term's.
  * - **Custom dates** — the two shared `DatePicker`s on their own.
  *
  * The dates stay editable after a term fills them; touching either switches
@@ -42,6 +48,7 @@ export function ClassPeriodFields({
   endError,
   onChange,
   withTerms = true,
+  minIso,
 }: {
   idPrefix: string;
   terms: TermOption[];
@@ -54,15 +61,19 @@ export function ClassPeriodFields({
    * its class form shows the two dates only — no mode control, no link.
    */
   withTerms?: boolean;
+  /** AA5 — the earliest start (a teacher's request never starts in the past). */
+  minIso?: string;
 }) {
   const t = useTranslations("Classes.period");
   const locale = useLocale();
   const hasTerms = terms.length > 0;
+  // A class already in a term opens on it — while the term still has the class's last day.
+  const linkedTermShown = terms.some((term) => term.id === defaultValue.termId && term.endDate === defaultValue.endDate);
   const [mode, setMode] = useDraftState<"term" | "custom">(
     `${idPrefix}.periodMode`,
-    hasTerms && !defaultValue.startDate ? "term" : "custom",
+    hasTerms && (!defaultValue.startDate || linkedTermShown) ? "term" : "custom",
   );
-  const [termId, setTermId] = useDraftState(`${idPrefix}.termId`, "");
+  const [termId, setTermId] = useDraftState(`${idPrefix}.termId`, defaultValue.termId ?? "");
   const [dates, setDates] = useDraftState(`${idPrefix}.dates`, defaultValue);
   // Bumped when a term fills the dates, so the pickers remount on them.
   const [fillCount, setFillCount] = useState(0);
@@ -76,12 +87,12 @@ export function ClassPeriodFields({
     setTermId(id);
     const term = terms.find((row) => row.id === id);
     if (!term) return;
-    update({ startDate: term.classStart, endDate: term.endDate });
+    update({ startDate: term.classStart, endDate: term.endDate, termId: id });
     setFillCount((count) => count + 1);
   }
 
   function editDate(field: keyof ClassPeriodValue, value: string) {
-    update({ ...dates, [field]: value });
+    update({ ...dates, [field]: value, termId: "" });
     if (termId) {
       setTermId("");
       setMode("custom");
@@ -97,6 +108,7 @@ export function ClassPeriodFields({
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3 rounded-xl border border-border p-3">
+      {withTerms ? <input type="hidden" name="termId" value={termId} /> : null}
       {/* Title and mode control side by side only when the card is 28rem wide
           (a container query, Y4): the card is half a dialog, and the segments had
           wrapped inside their track. */}
@@ -165,6 +177,7 @@ export function ClassPeriodFields({
             id={`${idPrefix}-startDate`}
             name="startDate"
             defaultValue={dates.startDate}
+            minIso={minIso}
             required
             onValueChange={(value) => editDate("startDate", value)}
             aria-invalid={startError ? true : undefined}
@@ -176,6 +189,7 @@ export function ClassPeriodFields({
             id={`${idPrefix}-endDate`}
             name="endDate"
             defaultValue={dates.endDate}
+            minIso={minIso}
             required
             onValueChange={(value) => editDate("endDate", value)}
             aria-invalid={endError ? true : undefined}

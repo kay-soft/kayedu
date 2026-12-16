@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, type FormEvent } from "react";
+import { startTransition, useState, type FormEvent } from "react";
 import { Ban, CalendarPlus, CalendarSync, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -50,6 +50,7 @@ export function NewWorkspaceSessionButton({
   noneLabel,
   defaultSubjectId,
   todayIso,
+  earliestIso,
   defaultClassId,
 }: {
   workspaceId: string;
@@ -59,6 +60,8 @@ export function NewWorkspaceSessionButton({
   noneLabel: string;
   defaultSubjectId?: string | null;
   todayIso: string;
+  /** AA5 — the earliest date a session may be added for (7 days back). */
+  earliestIso: string;
   defaultClassId?: string;
 }) {
   const t = useTranslations("Workspaces.sessions");
@@ -80,6 +83,7 @@ export function NewWorkspaceSessionButton({
           noneLabel={noneLabel}
           defaultSubjectId={defaultSubjectId}
           todayIso={todayIso}
+          earliestIso={earliestIso}
           defaultClassId={defaultClassId}
         />
       )}
@@ -96,6 +100,7 @@ function NewSessionDialog({
   noneLabel,
   defaultSubjectId,
   todayIso,
+  earliestIso,
   defaultClassId,
 }: {
   open: boolean;
@@ -106,9 +111,11 @@ function NewSessionDialog({
   noneLabel: string;
   defaultSubjectId?: string | null;
   todayIso: string;
+  earliestIso: string;
   defaultClassId?: string;
 }) {
   const t = useTranslations("Workspaces.sessions");
+  const tNew = useTranslations("Sessions.newSession");
   const tFields = useTranslations("Classes.fields");
   const message = useWorkspaceMessage();
   const locale = useLocale();
@@ -116,6 +123,12 @@ function NewSessionDialog({
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
   const errors = state.fieldErrors ?? {};
+  // AA5 (D-AA5-2): the teacher's own workspace may be backdated like a branch,
+  // after the same red warning; a page older than the day still warns.
+  const [date, setDate] = useDraftState("sessionDate", "");
+  const [sentDate, setSentDate] = useState("");
+  const refusedAsPast = errors.date === "pastDate" && date === sentDate;
+  const past = date !== "" && (date < todayIso || refusedAsPast);
   useActionFeedback(state, {
     success: (status) => {
       if (status !== "created") return null;
@@ -126,6 +139,7 @@ function NewSessionDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSentDate(date);
     startTransition(() => dispatch(new FormData(event.currentTarget)));
   }
 
@@ -197,8 +211,16 @@ function NewSessionDialog({
           </FieldGrid>
         ) : null}
         <FieldGrid cols={3}>
-        <Field id="ws-session-date" label={t("date")} error={message(errors.date)}>
-          <DatePicker id="ws-session-date" name="date" todayIso={todayIso} required />
+        <Field id="ws-session-date" label={t("date")} error={refusedAsPast ? undefined : message(errors.date)}>
+          <DatePicker
+            id="ws-session-date"
+            name="date"
+            defaultValue={date}
+            todayIso={todayIso}
+            minIso={earliestIso}
+            onValueChange={setDate}
+            required
+          />
         </Field>
         <TimeRangeFields
           idPrefix="ws-session"
@@ -209,6 +231,12 @@ function NewSessionDialog({
           className="@lg:col-span-2"
         />
         </FieldGrid>
+        {past ? (
+          <>
+            <input type="hidden" name="backdate" value="true" />
+            <FormMessage>{tNew("backdateWarning")}</FormMessage>
+          </>
+        ) : null}
         <SlotConflictNotice
           workspaceId={workspaceId}
           idPrefix="ws-session"

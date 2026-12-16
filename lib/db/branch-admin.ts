@@ -167,6 +167,7 @@ async function pauseCandidates(db: Db, centerId: string, startKey: string, endKe
       rescheduledToId: true,
       closedAt: true,
       timezone: true,
+      backdatedAt: true,
       _count: { select: { payments: { where: { voided: false, refunded: false } } } },
     },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
@@ -389,7 +390,7 @@ async function hasLiveSession(db: Db, centerId: string, now: Date): Promise<bool
       // A frozen timezone may put "today" a day either side of the branch's.
       date: { gte: addDays(today, -1), lte: addDays(today, 1) },
     },
-    select: { status: true, date: true, startTime: true, endTime: true, rescheduledToId: true, closedAt: true, timezone: true },
+    select: { status: true, date: true, startTime: true, endTime: true, rescheduledToId: true, closedAt: true, timezone: true, backdatedAt: true },
   });
   return rows.some((row) => deriveSessionDisplayStatus(row, now, timeZone) === "LIVE");
 }

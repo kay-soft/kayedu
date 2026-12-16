@@ -6,6 +6,7 @@ import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/a
 import { ctxCan } from "@/lib/auth/tenant";
 import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
+import { newRequestPastRefusal } from "@/lib/db/teacher-requests";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
@@ -50,6 +51,9 @@ export async function createClassRequestAction(
   // pickable (R8) — and a subject only where the branch teaches it (AA4).
   const refused = await requestCatalogRefusal(prisma, ctx.center.id, details);
   if (refused) return { fieldErrors: refused };
+  // AA5 (T53): a class asked for starts today or later.
+  const past = await newRequestPastRefusal(prisma, ctx.center.id, details);
+  if (past) return { fieldErrors: { startDate: past } };
 
   // A member's contact is on their membership here — the request carries no phone.
   await db.changeRequests.create({

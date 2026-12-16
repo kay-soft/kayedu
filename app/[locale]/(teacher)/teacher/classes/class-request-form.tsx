@@ -36,6 +36,8 @@ export type ClassRequestBranch = {
   catalog: CatalogPickerData;
   /** The branch's active term presets — a term only fills the two dates. */
   terms: TermOption[];
+  /** AA5 — the branch's today: a class asked for starts then or later. */
+  todayIso: string;
 };
 
 /**
@@ -167,6 +169,7 @@ export function ClassRequestForm({
             terms={branch?.terms ?? []}
             withTerms={(branch?.terms.length ?? 0) > 0}
             defaultValue={{ startDate: "", endDate: "" }}
+            minIso={branch?.todayIso}
             startError={error("startDate")}
             endError={error("endDate")}
           />
@@ -242,7 +245,7 @@ export function ClassRequestForm({
 }
 
 /**
- * The Classes page's request dialog (CP-B). The page is a Server Component
+ * The Classes page's request dialog (CP-B; on both tabs since AA5, T42). The page is a Server Component
  * and cannot hand `RequestDialog` its function child, so this client wrapper
  * does: the page passes data only.
  */

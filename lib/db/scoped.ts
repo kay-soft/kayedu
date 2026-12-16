@@ -1148,6 +1148,48 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         }),
 
       /**
+       * AA5 (T13) — every class "Copy to next term" can pick, deactivated ones
+       * included: its name's parts, teacher, term, period and roster size.
+       */
+      listForTermCopy: () =>
+        prisma.classGroup.findMany({
+          where: scopedWhere(centerId),
+          orderBy: [{ startDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            active: true,
+            teacherId: true,
+            gradeId: true,
+            educationSystemId: true,
+            termId: true,
+            startDate: true,
+            endDate: true,
+            subject: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            grade: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            educationSystem: {
+              select: {
+                nameAr: true,
+                nameEn: true,
+                selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+              },
+            },
+            _count: { select: { enrollments: { where: { status: "ACTIVE" } } } },
+          },
+        }),
+
+      /**
        * R5 — what the "New session" dialog's "For a class" mode defaults
        * from: every **active** class (a deactivated one takes no new
        * session) with its teacher, room set and weekly slots.

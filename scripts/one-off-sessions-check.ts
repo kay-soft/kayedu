@@ -490,7 +490,9 @@ async function main() {
   );
 
   // ── 2. Past dates: injectable now, centre timezone ───────────────────────
-  console.log("\n2. No backdating");
+  // AA5: staff may add one up to 7 days back when their form says so (`backdate`
+  // — check:session-lifecycle); every caller that does not is refused as before.
+  console.log("\n2. No backdating without saying so");
   const pastWithNow = await createOneOffSession(prisma, A, oneOff(slot(t5.id, r5.id, "2026-10-11", "10:00", "11:00")), { confirmConflicts: false, now: NOW });
   check("Yesterday (centre time) is refused as pastDate by direct call", !pastWithNow.ok && pastWithNow.error === "pastDate", JSON.stringify(pastWithNow));
   const pastExtra = await createManualSession(prisma, A, { classGroupId: C1, ...slot(t1.id, r1.id, "2026-10-08", "10:00", "11:00") }, { confirmConflicts: false, now: NOW });

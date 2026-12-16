@@ -39,7 +39,7 @@ import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 
 /** The teacher's own six actions (W8d: the roster takes its actions from the page). */
@@ -106,7 +106,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   const readOnly = closed || displayStatus === "CANCELLED" || displayStatus === "RESCHEDULED";
   const writable = workspaceOffersWrites(ctx);
   const canManageWorkbooks = writable && !readOnly && workspaceCan(ctx, "workspace.workbooks.manage");
-  const sessionToday = dateKey(session.date) === dateKey(todayInTimezone(timeZone));
+  // AA5: a session added after its date is "today's" on the day it was added.
+  const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const canSellWorkbooks = writable && !readOnly && sessionToday && workspaceCan(ctx, "workspace.payments.manage");
   const [rows, receipt, offered, workbookSales, ownProducts] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),

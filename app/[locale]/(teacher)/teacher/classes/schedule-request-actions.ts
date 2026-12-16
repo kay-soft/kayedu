@@ -53,9 +53,8 @@ export async function fileScheduleRequestAction(
     request,
   });
   if (!result.ok) {
-    if (result.error === "pastDate") {
-      return { fieldErrors: { [request.type === "END_CLASS" ? "lastDate" : "date"]: "pastDate" } };
-    }
+    if (result.error === "pastDate") return { fieldErrors: { lastDate: "pastDate" } };
+    if (result.error === "pastDateNotAllowed") return { fieldErrors: { date: result.error } };
     if (result.error === "notBeforeEnd") return { fieldErrors: { lastDate: "notBeforeEnd" } };
     if (result.error === "sameSlot" || result.error === "invalidTimeRange") return { fieldErrors: { endTime: result.error } };
     return { error: result.error };

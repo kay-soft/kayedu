@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, ClipboardList } from "lucide-react";
 
 import { ClassRequestDialog, type ClassRequestBranch } from "@/app/[locale]/(teacher)/teacher/classes/class-request-form";
 import { withdrawRequestAction } from "@/app/[locale]/(teacher)/teacher/classes/schedule-request-actions";
+import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { ResultsRegion } from "@/components/shared/results-region";
@@ -20,7 +21,6 @@ import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teach
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { branchName } from "@/lib/branch-name";
 import { scoped } from "@/lib/db/scoped";
-import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { prisma } from "@/lib/db/client";
 import { teacherClassOverview } from "@/lib/db/assistant-reads";
 import { scheduleRequestTargets } from "@/lib/db/schedule-requests";
@@ -33,6 +33,7 @@ import { summarizeScheduleRequest } from "@/lib/schedule-request-view";
 import { sessionDisplayName } from "@/lib/session-label";
 import { SCHEDULE_REQUEST_TYPES, isScheduleRequestType, readClassRequest, requestsAllowed, scheduleRequestTarget } from "@/lib/teacher-requests";
 import {
+  branchRequestCatalog,
   branchRequestExtras,
   globalRequestCatalog,
   requestContactFor,
@@ -67,8 +68,10 @@ const TABS = ["classes", "requests"] as const;
  *   branches — class requests and the Y10 schedule requests — each with its
  *   status and, while pending, **Withdraw**.
  *
- * The form's Branch select lists the branches that grant the cell and trust
- * the teacher, plus (Y9) every other branch open to requests.
+ * **Request a class** (AA5, T42) is the page's main action on **both** tabs,
+ * as "Request a session" is on Sessions. Its Branch select lists the branches
+ * that grant the cell and take this teacher's requests (their own picks),
+ * plus (Y9) every other branch open to requests (the global catalog).
  */
 export default async function TeacherClassesPage({
   searchParams,
@@ -154,10 +157,61 @@ export default async function TeacherClassesPage({
     />
   ) : null;
 
+  // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
+  // they teach at that take their requests, and every other branch open to
+  // requests (the branch decides at approval). The action re-resolves it.
+  const trusted = granting.filter((ctx) => requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings));
+  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
+  const others = (await listRequestBranches(prisma, scope.user.id)).filter(
+    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
+  );
+  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
+  const requestBranches: ClassRequestBranch[] = [
+    ...(await Promise.all(
+      trusted.map(async (ctx) => {
+        const { terms, todayIso } = await branchRequestExtras(ctx.center.id);
+        return {
+          id: ctx.center.id,
+          name: branchName(ctx.center, locale),
+          member: true,
+          catalog: await branchRequestCatalog(ctx, tCommon("inactive")),
+          terms,
+          todayIso,
+        };
+      }),
+    )),
+    ...(await Promise.all(
+      others.map(async (branch) => {
+        const { terms, todayIso } = await branchRequestExtras(branch.id);
+        return { id: branch.id, name: branchName(branch, locale), member: false, catalog: globalCatalog!, terms, todayIso };
+      }),
+    )),
+  ];
+  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
+  const requestAction =
+    requestBranches.length > 0 ? (
+      // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
+      <BottomActionBar>
+        <ClassRequestDialog
+          label={t("request.button")}
+          title={t("request.title")}
+          description={t("request.description")}
+          cancelLabel={tCommon("cancel")}
+          branches={requestBranches}
+          defaultSubjectId={scope.user.defaultSubjectId}
+          contact={contact}
+        />
+      </BottomActionBar>
+    ) : undefined;
+
   if (tab === "classes") {
     return (
       <div className="flex flex-col gap-6">
-        <PageHeader title={t("title")} description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: branchName(scope.inView[0].center, locale) })} />
+        <PageHeader
+          title={t("title")}
+          description={withBranch ? t("classesSubtitleAll") : t("classesSubtitle", { center: branchName(scope.inView[0].center, locale) })}
+          action={requestAction}
+        />
         {tabs}
         {branchFilterControl}
         <ResultsRegion>
@@ -248,13 +302,11 @@ export default async function TeacherClassesPage({
         if (target.classGroupId) ids.classGroupIds.push(target.classGroupId);
       }
       const targets = await scheduleRequestTargets(prisma, branch.center.id, ids);
-      // The form offers only entries still on offer — system → grade → subject, a
-      // subject only under a grade it links to (U3); a past request keeps naming
-      // the entry it asked for even if the platform has since deactivated it (R8),
-      // so the history lookup reads the full lists — each branch's own names.
+      // A past request keeps naming the entry it asked for even if the platform
+      // has since deactivated it (R8), so this reads the full lists — each
+      // branch's own names. (The form above offers only what is still on offer.)
       return {
         branch,
-        catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
         subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
         gradeNameById: new Map(grades.map((grade) => [grade.id, grade.name])),
         systemNameById: new Map(systems.map((system) => [system.id, system.name])),
@@ -264,36 +316,6 @@ export default async function TeacherClassesPage({
     }),
   );
 
-  // Y9 (D-Y09): the form lists every branch this teacher may ask — the branches
-  // they teach at that trust them (their own picks), and every other branch
-  // open to requests (the global catalog; the branch decides at approval).
-  const trusted = perBranch.filter((entry) => requestsAllowed(entry.branch.membership?.isTrustedTeacher, entry.branch.settings));
-  const memberIds = new Set(scope.contexts.map((branch) => branch.center.id));
-  const others = (await listRequestBranches(prisma, scope.user.id)).filter(
-    (branch) => branch.canRequest && !branch.member && !memberIds.has(branch.id),
-  );
-  const globalCatalog = others.length > 0 ? await globalRequestCatalog(locale) : null;
-  const requestBranches: ClassRequestBranch[] = [
-    ...(await Promise.all(
-      trusted.map(async (entry) => ({
-        id: entry.branch.center.id,
-        name: branchName(entry.branch.center, locale),
-        member: true,
-        catalog: entry.catalog,
-        terms: (await branchRequestExtras(entry.branch.center.id)).terms,
-      })),
-    )),
-    ...(await Promise.all(
-      others.map(async (branch) => ({
-        id: branch.id,
-        name: branchName(branch, locale),
-        member: false,
-        catalog: globalCatalog!,
-        terms: (await branchRequestExtras(branch.id)).terms,
-      })),
-    )),
-  ];
-  const contact = others.length > 0 ? await requestContactFor(scope.user.id, locale) : undefined;
   const requests = perBranch
     .flatMap((entry) => entry.requests.map((request) => ({ request, entry })))
     .sort((a, b) => b.request.createdAt.getTime() - a.request.createdAt.getTime());
@@ -304,19 +326,7 @@ export default async function TeacherClassesPage({
       <PageHeader
         title={t("title")}
         description={withBranch ? t("subtitleAll") : t("subtitle", { center: branchName(scope.inView[0].center, locale) })}
-        action={
-          requestBranches.length > 0 ? (
-            <ClassRequestDialog
-              label={t("request.button")}
-              title={t("request.title")}
-              description={t("request.description")}
-              cancelLabel={tCommon("cancel")}
-              branches={requestBranches}
-              defaultSubjectId={scope.user.defaultSubjectId}
-              contact={contact}
-            />
-          ) : undefined
-        }
+        action={requestAction}
       />
       {tabs}
 

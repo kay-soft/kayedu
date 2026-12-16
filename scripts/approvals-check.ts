@@ -36,6 +36,7 @@ import {
 } from "../lib/db/approvals.ts";
 import {
   listRequestBranches,
+  newRequestPastRefusal,
   removeTeacherRequestBlock,
   requestRefusal,
   teacherRequestStanding,
@@ -50,7 +51,7 @@ import { pendingApprovalCounts, pendingTeacherApprovalCounts } from "../lib/db/a
 import { navForExperience, withPendingCount } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
-import { addDays, dateKey, todayInTimezone } from "../lib/scheduling.ts";
+import { addDays, dateKey, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { ownPendingRequests } from "../lib/db/own-requests.ts";
 import { fileScheduleRequest, withdrawChangeRequest } from "../lib/db/schedule-requests.ts";
 import { createClassWithSessions } from "../lib/db/class-sessions.ts";
@@ -1304,7 +1305,29 @@ async function checkScheduleRequests(managerId: string, otherCenterId: string): 
     actor: { kind: "teacher" },
     request: reschedule(first.id, addDays(FIXTURE_TODAY, -1)),
   });
-  check("Asking to move a session into the past is refused (pastDate)", !past.ok && past.error === "pastDate");
+  // AA5 (T53): the refusal a teacher's request gets is `pastDateNotAllowed` (it was pastDate), and it counts the hour too.
+  check("Asking to move a session into the past is refused (pastDateNotAllowed)", !past.ok && past.error === "pastDateNotAllowed");
+  const thisMorning = await fileScheduleRequest(prisma, {
+    centerId: centerE.id,
+    teacherUserId: teacher.id,
+    actor: { kind: "teacher" },
+    request: reschedule(first.id, FIXTURE_TODAY, "08:00", "09:00"),
+    now: zonedDateTimeToUtc(dateKey(FIXTURE_TODAY), 12 * 60, "Africa/Cairo"),
+  });
+  check("AA5: …and to a time that has already passed today", !thisMorning.ok && thisMorning.error === "pastDateNotAllowed", JSON.stringify(thisMorning));
+  const noon = zonedDateTimeToUtc("2027-03-10", 12 * 60, "Africa/Cairo");
+  const asked = (details: Parameters<typeof newRequestPastRefusal>[2]) => newRequestPastRefusal(prisma, centerE.id, details, noon);
+  check(
+    "AA5: a new session is never asked for in the branch's past (yesterday, this morning, this minute); later today and tomorrow are fine",
+    (await asked({ date: "2027-03-09", startTime: "18:00" })) === "pastDateNotAllowed" &&
+      (await asked({ date: "2027-03-10", startTime: "09:00" })) === "pastDateNotAllowed" &&
+      (await asked({ date: "2027-03-10", startTime: "12:00" })) === "pastDateNotAllowed" &&
+      (await asked({ date: "2027-03-10", startTime: "12:01" })) === null && (await asked({ date: "2027-03-11", startTime: "00:00" })) === null,
+  );
+  check(
+    "AA5: a new class starts today or later; with no period proposed there is nothing to refuse",
+    (await asked({ startDate: "2027-03-09" })) === "pastDateNotAllowed" && (await asked({ startDate: "2027-03-10" })) === null && (await asked({ startDate: null })) === null,
+  );
   await prisma.membership.updateMany({ where: { centerId: centerE.id, userId: teacher.id }, data: { isTrustedTeacher: false } });
   const untrusted = await fileScheduleRequest(prisma, {
     centerId: centerE.id,

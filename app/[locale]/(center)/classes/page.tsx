@@ -2,6 +2,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { BookOpen, SearchX } from "lucide-react";
 
 import { AddClassDialog } from "@/app/[locale]/(center)/classes/add-class-dialog";
+import { CopyToTermDialog } from "@/app/[locale]/(center)/classes/copy-to-term-dialog";
 import {
   ClassRow,
   type ClassRowData,
@@ -81,7 +82,7 @@ export default async function ClassesPage({
     educationSystemId: educationSystemId || null,
   });
 
-  const [classes, total, teachers, subjects, grades, educationSystems, rooms, roomLinks, holidays, terms] =
+  const [classes, total, teachers, subjects, grades, educationSystems, rooms, roomLinks, holidays, allTerms] =
     await Promise.all([
       db.classGroups.search({
         where,
@@ -96,8 +97,9 @@ export default async function ClassesPage({
       db.rooms.list(),
       db.roomLinks.list(),
       db.holidays.list(),
-      db.terms.listActive(),
+      db.terms.list(),
     ]);
+  const terms = allTerms.filter((term) => term.active);
   const sessionCounts = await classSessionCounts(
     prisma,
     ctx.center.id,
@@ -175,6 +177,14 @@ export default async function ClassesPage({
               date: dateKey(holiday.date),
               name: holiday.name,
             }))}
+            todayIso={dateKey(today)}
+          />
+          {/* AA5 (T13): the classes that go on next term, made again there with their students. */}
+          <CopyToTermDialog
+            teachers={teacherOptions}
+            catalog={filterCatalog}
+            allTerms={allTerms.map((term) => ({ value: term.id, label: term.name }))}
+            targetTerms={terms.filter((term) => term.endDate >= today).map((term) => termOption(term, today))}
             todayIso={dateKey(today)}
           />
           {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}

@@ -79,6 +79,8 @@ async function refusal(
   if (PERIOD_ERRORS.has(result.error)) return { fieldErrors: { endDate: result.error } };
   if (result.error === "invalidPrice") return { fieldErrors: { price: "invalidAmount" } };
   if (SLOT_ERRORS.has(result.error)) return { fieldErrors: { slots: result.error } };
+  // AA5: shown on the date, where the form also draws its red warning.
+  if (result.error === "pastDate" || result.error === "backdateTooFar") return { fieldErrors: { date: result.error } };
   const catalogField = CATALOG_FIELDS[result.error];
   if (catalogField) return { fieldErrors: { [catalogField]: result.error === "subjectNotInGrade" ? "subjectNotInGrade" : "notFound" } };
   if (result.error === "workspaceCapReached") return { error: result.error, errorValues: { active: result.active ?? 0 } };
@@ -314,7 +316,7 @@ export async function createWorkspaceSessionAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceSessionCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, confirmConflicts } = parsed.data;
+  const { locale, workspaceId, confirmConflicts, backdate } = parsed.data;
   const input =
     parsed.data.kind === "extra"
       ? { kind: "extra" as const, classGroupId: parsed.data.classId, date: parsed.data.date, startTime: parsed.data.startTime, endTime: parsed.data.endTime }
@@ -329,7 +331,7 @@ export async function createWorkspaceSessionAction(
           startTime: parsed.data.startTime,
           endTime: parsed.data.endTime,
         };
-  const result = await createWorkspaceSession(prisma, user.id, workspaceId, input, { confirmConflicts, locale });
+  const result = await createWorkspaceSession(prisma, user.id, workspaceId, input, { confirmConflicts, backdate, locale });
   if (!result.ok) return refusal(workspaceId, result);
   revalidateWorkspace(locale, workspaceId, parsed.data.kind === "extra" ? parsed.data.classId : undefined);
   return { status: "created" };

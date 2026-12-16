@@ -177,7 +177,8 @@ export async function checkSlotConflictsAction(
         startTime: value.startTime,
         endTime: value.endTime,
       },
-      { locale },
+      // AA5: a past date's clashes show too; the save decides whether it is allowed.
+      { locale, backdate: true },
     );
     return {
       conflicts: await describeConflicts(prisma, centerId, preview.conflicts.slice(0, MAX_SHOWN_CONFLICTS), await getLocale()),

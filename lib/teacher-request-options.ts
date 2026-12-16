@@ -10,7 +10,7 @@ import { scopedWhere } from "@/lib/db/tenant-scope";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { classDisplayName } from "@/lib/session-label";
-import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
+import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { termOption, type TermOption } from "@/lib/term-options";
 import { displayName } from "@/lib/person-name";
 
@@ -61,10 +61,10 @@ export async function branchRequestCatalog(ctx: TenantContext, inactiveLabel: st
   return buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${inactiveLabel}`);
 }
 
-/** One branch's active terms and rooms — the period presets and the preferred-room list. */
+/** One branch's active terms and rooms — the period presets and the preferred-room list — and its today (AA5: no earlier day can be picked). */
 export async function branchRequestExtras(
   centerId: string,
-): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[] }> {
+): Promise<{ terms: TermOption[]; rooms: { value: string; label: string }[]; todayIso: string }> {
   const [terms, rooms, settings] = await Promise.all([
     listCenterTerms(prisma, centerId, { activeOnly: true }),
     prisma.room.findMany({
@@ -78,6 +78,7 @@ export async function branchRequestExtras(
   return {
     terms: terms.map((term) => termOption(term, today)),
     rooms: rooms.map((room) => ({ value: room.id, label: room.name })),
+    todayIso: dateKey(today),
   };
 }
 

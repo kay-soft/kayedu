@@ -21,6 +21,7 @@ import { WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/wo
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
 import { useRouter } from "@/lib/i18n/navigation";
@@ -96,6 +97,7 @@ export function CheckInConfirmPanel({
   canBook = true,
   discount,
   workbooks = [],
+  backdated = false,
   onSaved,
   onCancel,
   controlRef,
@@ -122,6 +124,8 @@ export function CheckInConfirmPanel({
   discount?: PaymentDiscountSetup;
   /** Y14 — the workbooks the session offers (absent or empty: no "Bought" rows). */
   workbooks?: WorkbookOffer[];
+  /** AA5 — the session was added after its date: everyone is Present unless "Arrived late" is ticked. */
+  backdated?: boolean;
   /** The write succeeded. `methodId` is what was chosen ("" when none), for "last used". */
   onSaved: (result: SessionActionState, methodId: string) => void;
   onCancel: () => void;
@@ -328,7 +332,20 @@ export function CheckInConfirmPanel({
                   ) : null}
                 </>
               ) : null}
-              <p className="text-xs text-text-muted">{t("statusAuto")}</p>
+              {backdated ? (
+                <label
+                  htmlFor="check-in-arrived-late"
+                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 py-1 hover:bg-surface-hover"
+                >
+                  <Checkbox id="check-in-arrived-late" name="arrivedLate" />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-sm font-medium text-text-primary">{t("arrivedLate")}</span>
+                    <span className="text-xs text-text-muted">{t("arrivedLateHint")}</span>
+                  </span>
+                </label>
+              ) : (
+                <p className="text-xs text-text-muted">{t("statusAuto")}</p>
+              )}
             </div>
           )}
 

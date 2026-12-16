@@ -144,6 +144,7 @@ export async function approveClassRequestAction(
       maxStudents: value.maxStudents,
       startDate: value.startDate,
       endDate: value.endDate,
+      termId: value.termId,
       slots: slots.data,
     },
     {

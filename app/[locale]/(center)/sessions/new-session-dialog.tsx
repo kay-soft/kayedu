@@ -110,6 +110,8 @@ type NewSessionProps = {
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   todayIso: string;
+  /** AA5 — the earliest date staff may add a session for (7 days back, within the data window). Absent: today. */
+  earliestIso?: string;
   noneLabel: string;
 };
 
@@ -127,8 +129,9 @@ type NewSessionProps = {
  *   cut (both filled in from the system's defaults). Everyone attending is a
  *   drop-in.
  *
- * Date defaults to today; a past date is refused by the server in the
- * centre's timezone. Conflicts preview live in `SlotConflictNotice` — right
+ * Date defaults to today. AA5 (D-AA5-2): staff may pick one of the last 7
+ * days, with a red warning that says when the session closes; a teacher's
+ * request never goes back (the server refuses it too). Conflicts preview live in `SlotConflictNotice` — right
  * under the teacher, time and room cards they concern, with the create button
  * held until a WARN list is ticked — and a holiday shows a non-blocking
  * notice. The form keeps everything typed after a refusal.
@@ -159,6 +162,7 @@ export function NewSessionDialogContent({
   roomLinks,
   systemDefaults,
   todayIso,
+  earliestIso,
   noneLabel,
   request,
 }: NewSessionProps & {
@@ -219,6 +223,14 @@ export function NewSessionDialogContent({
     request?.revision && request.mode === "class" ? request.price : "",
   );
 
+  // AA5: a date before today is allowed, after the red warning. The page may be
+  // older than the day: a date the server calls past is a past date here too.
+  const [sentDate, setSentDate] = useState("");
+  const past =
+    !request &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    (date < todayIso || (state.fieldErrors?.date === "pastDate" && date === sentDate));
+
   // Open the new session once — a re-render while the dialog closes must not
   // navigate twice.
   const opened = useRef<string | null>(null);
@@ -250,6 +262,7 @@ export function NewSessionDialogContent({
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
+    setSentDate(date);
     startTransition(() => formAction(formData));
   }
 
@@ -576,12 +589,18 @@ export function NewSessionDialogContent({
 
           <FormSection title={tSections("whenWhere")} icon={<CalendarClock />} wide>
             <FieldGrid cols={3}>
-            <Field id="new-session-date" label={t("date")} hint={t("dateHint")} error={error("date")}>
+            <Field
+              id="new-session-date"
+              label={t("date")}
+              hint={request ? t("dateHint") : t("dateHintBackdate")}
+              error={past && state.fieldErrors?.date === "pastDate" ? undefined : error("date")}
+            >
               <DatePicker
                 id="new-session-date"
                 name="date"
                 defaultValue={request?.date || todayIso}
                 todayIso={todayIso}
+                minIso={request ? todayIso : (earliestIso ?? todayIso)}
                 onValueChange={setDate}
                 required
                 aria-invalid={state.fieldErrors?.date ? true : undefined}
@@ -600,6 +619,12 @@ export function NewSessionDialogContent({
               className="@lg:col-span-2"
             />
             </FieldGrid>
+            {past ? (
+              <>
+                <input type="hidden" name="backdate" value="true" />
+                <FormMessage>{t("backdateWarning")}</FormMessage>
+              </>
+            ) : null}
             <RoomSetPicker
               key={roomKey}
               idPrefix="new-session"

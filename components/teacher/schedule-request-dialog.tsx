@@ -134,7 +134,7 @@ function RequestForm({
     fields = (
       <FieldGrid cols={3}>
         <Field id="schedule-request-date" label={t("reschedule.date")} error={fieldError("date")}>
-          <DatePicker id="schedule-request-date" name="date" defaultValue={target.date} todayIso={todayIso} required />
+          <DatePicker id="schedule-request-date" name="date" defaultValue={target.date} todayIso={todayIso} minIso={todayIso} required />
         </Field>
         <TimeRangeFields
           idPrefix="schedule-request-time"
@@ -152,7 +152,7 @@ function RequestForm({
   } else if (target.kind === "endClass") {
     fields = (
       <Field id="schedule-request-last" label={t("endClass.lastDate")} hint={t("endClass.lastDateHint", { end: target.endDateLabel })} error={fieldError("lastDate")}>
-        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} required />
+        <DatePicker id="schedule-request-last" name="lastDate" todayIso={todayIso} minIso={todayIso} required />
       </Field>
     );
   }

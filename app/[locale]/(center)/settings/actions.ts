@@ -631,8 +631,9 @@ export async function deletePaymentMethodAction(
 
 // ── Terms (R4) ─────────────────────────────────────────────────────────────
 // Same gate as rooms and payment methods (`center.settings.edit`). A term is
-// a preset whose dates a class COPIES — nothing references it — so renaming
-// or redating one moves no class and a delete is always a hard delete. The
+// a preset whose dates a class COPIES (AA5: the class also keeps the term's id,
+// for grouping only), so renaming or redating one moves no class and a delete is
+// always a hard delete. "End this term's classes now" is terms/actions.ts. The
 // case-insensitive name rule and the period rule live in lib/db/terms.ts.
 // Every change is audited.
 

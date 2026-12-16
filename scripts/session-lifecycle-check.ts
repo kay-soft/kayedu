@@ -13,6 +13,10 @@
  * clock-dependent assertion injects `now`, so the gate means the same thing
  * whatever day or hour it runs. Needs a reachable database and cleans up
  * after itself.
+ *
+ * AA5 (T53), OLD -> NEW (listed): "auto-close at the end of the session's own
+ * day" -> "…except a backdated session: the end of the day it was added"
+ * (`scripts/lib/aa5-cases.ts`, and the pure `sessionOpenDay` below).
  */
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -72,9 +76,11 @@ import {
   dateKey,
   endOfSessionDay,
   isSessionDayOver,
+  sessionOpenDay,
   resolveLateThreshold,
 } from "../lib/scheduling.ts";
 import { readSource } from "./lib/source.ts";
+import { backdatedSessionCases } from "./lib/aa5-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -286,7 +292,14 @@ function checkStatic() {
     "endOfSessionDay is local midnight after the session's day (22:00Z in Cairo winter)",
     endOfSessionDay(D, TZ).toISOString() === "2026-12-07T22:00:00.000Z",
   );
-  const base = { status: "SCHEDULED" as const, date: D, startTime: "16:00", endTime: "18:00", rescheduledToId: null };
+  check(
+    "AA5: a session is open on its own day; one added late, on the day it was added in its timezone (00:30 Cairo is already the next day)",
+    sessionOpenDay({ date: D }, TZ) === D && sessionOpenDay({ date: D, backdatedAt: null }, TZ) === D &&
+      sessionOpenDay({ date: D, backdatedAt: new Date("2026-12-09T22:30:00.000Z") }, TZ).toISOString() === "2026-12-10T00:00:00.000Z" &&
+      !isSessionClosed({ closedAt: null, date: D, backdatedAt: cairo(10, 9, 0) }, cairo(10, 23, 59), TZ) &&
+      isSessionClosed({ closedAt: null, date: D, backdatedAt: cairo(10, 9, 0) }, cairo(11, 0, 0), TZ),
+  );
+  const base = { status: "SCHEDULED" as const, date: D, startTime: "16:00", endTime: "18:00", rescheduledToId: null, backdatedAt: null };
   check(
     "Display status agrees with the stored close: closedAt → COMPLETED even mid-day",
     deriveSessionDisplayStatus({ ...base, closedAt: cairo(7, 16, 30) }, cairo(7, 16, 45), TZ) === "COMPLETED",
@@ -1365,6 +1378,7 @@ async function main() {
 
   await checkRescheduleFreesSlot(centerA.id, s6);
   await checkLeftStudentNotAbsent(centerA.id, teacher.id, staff.id);
+  await backdatedSessionCases(prisma, check);
 }
 
 /**

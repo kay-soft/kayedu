@@ -130,6 +130,8 @@ export default async function TeacherCentersPage() {
                 canRequest: branch.canRequest,
                 terms: extrasById.get(branch.id)?.terms ?? [],
                 rooms: extrasById.get(branch.id)?.rooms ?? [],
+                // Only a branch that takes requests opens a form, and it has its extras.
+                todayIso: extrasById.get(branch.id)?.todayIso ?? "",
               }}
               catalog={catalog}
               defaultSubjectId={session.user.defaultSubjectId}

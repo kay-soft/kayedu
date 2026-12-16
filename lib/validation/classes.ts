@@ -153,9 +153,17 @@ const classGroupFields = {
   overCapacityEnabled: checkbox,
   maxStudents,
   // R4 — the class's period, required on every new and edited class. A term
-  // preset only fills these two; nothing about the term is posted.
+  // preset only fills these two. AA5: its id comes with them, for grouping —
+  // stored only while the dates are the term's (`classTermLink`); a form that
+  // posts none leaves the class's link to the data layer.
   startDate: dateOnlyField,
   endDate: dateOnlyField,
+  termId: z
+    .string()
+    .trim()
+    .max(64, "notFound")
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value || null)),
   confirmConflicts: confirmConflictsField,
 };
 
@@ -208,6 +216,7 @@ export const classGroupSchema = z
       maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
       endDate: value.endDate,
+      termId: value.termId,
       confirmConflicts: value.confirmConflicts,
     };
   });
@@ -240,6 +249,7 @@ export const classGroupUpdateSchema = z
       maxStudents: value.overCapacityEnabled ? value.maxStudents : null,
       startDate: value.startDate,
       endDate: value.endDate,
+      termId: value.termId,
       confirmConflicts: value.confirmConflicts,
     };
   });

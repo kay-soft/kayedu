@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1365,6 +1365,14 @@ Items T11 T20 T35 T55.
 **Built:** migration `20261216150000_aa4_shared_grades_systems_scopes`, applied to staging and dev: the twelve shared grades, every reference moved to them, the old grade's system copied onto what named it; `StudentProfile` / `Session` / `User.educationSystemId`, `User.defaultSubjectId`, `CenterSubjectScope`, the default cut on `CenterCatalogSelection`. `isOffered` (`lib/db/catalog.ts`) replaces the linked pair; `systemDefaults` and `useSystemDefaults` fill in the price and the cut; `requestTerms` (`lib/db/request-terms.ts`) shows a teacher the branch's cut and the split. **Where we teach it**, **Default price** and **Branch cut** on Settings → Catalog; the default cut left Settings → General. The system is in every class and session name, in every form that names one, and a filter wherever Grade is. The seed's catalog is rewritten; **a reseed is needed** for its demo cut, limit and grade names.
 
 **Done when:** one list of grades; a class, a one-time session and a student carry a system; a subject is offered everywhere unless the branch limits it; the branch's price and cut per system fill in forms; a teacher's request shows the cut and needs a price; a teacher's subject pre-selects; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA5 — Classes and terms, class requests, past dates (delivered 16 Dec 2026)
+
+Items T4 T13 T42 T53.
+
+**Built:** migration `20261216180000_aa5_class_term_backdated` (`ClassGroup.termId` and its backfill, `Session.backdatedAt` and its CHECK), applied to staging and dev. **Add class** on a teacher's page, the New class dialog with that teacher fixed. **Copy to next term** on Classes (`lib/db/term-classes.ts`, `copy-to-term-dialog.tsx`): choose, check, copy, one transaction per class, students moved through `enrolStudent`. **End its classes** on Settings → Terms, through `deactivateClass`. **Request a class** on the teacher's My classes tab too. Requests refuse a past day and time; staff, and a teacher in their workspace, may add a session up to 7 days late, open until they end it or the day ends (`sessionOpenDay`), with "Arrived late" at check-in. `DatePicker` gained `minIso`.
+
+**Done when:** a term's classes can be copied with their students, seats respected and the old classes untouched; a term's classes end together, with the sessions that hold payments listed; a teacher asks for a class from My classes and never for the past; a forgotten session can be added, worked and closed the same day; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

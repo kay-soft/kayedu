@@ -13,7 +13,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA2 | T30 T31 T34 T39 T44 T52 T54 T56 T57 | Next-30-days sessions, enrolled-now card, student filters, own pending requests, trusted switch read-only while open, builder side column, admin create dialogs, premium start date | `20261215120000_aa2_premium_from` (staging + dev) | Premium and its audit row (listed OLD -> NEW); two stale window or layout ones; five trusted-teacher ones need approval | done |
 | AA3 | T19 T33(spelling) T45 | Switching language keeps what was typed (drafts in every long form, the question for the rest), dark mode with a toggle in every shell, English texts say enroll and enrollment | `20261216090000_aa3_user_theme` (staging + dev) | None protected; two design-check lists extended | done |
 | AA4 | T11 T20 T35 T55 | One list of grades 1–12, the education system on class, session and student, subjects offered everywhere unless a branch limits them, the branch's price and cut per system, teacher price required, teacher's default subject | `20261216150000_aa4_shared_grades_systems_scopes` (staging + dev) | Catalog, default cut, request price and year-end system (listed OLD -> NEW); two audit-content ones need approval | done |
-| AA5 | T4 T13 T42 T53 | — | — | — | pending |
+| AA5 | T4 T13 T42 T53 | Add class from a teacher's page, copy classes to the next term with their students, end a term's classes, Request a class on My classes, no requests for the past, sessions added up to 7 days late | `20261216180000_aa5_class_term_backdated` (staging + dev) | Term link, backdating and the request refusal (listed OLD -> NEW, or their direct consequence); none protected | done |
 | AA6 | T17 T21 | — | — | — | pending |
 | AA7 | T18 T22 T29 T47 | — | — | — | pending |
 | AA8 | T24 T25 T26 T28 T48 | — | — | — | pending |
@@ -32,7 +32,7 @@ The user's wording, copied word for word (nothing fixed).
 | T1 | in reception desk when entering a code show the grade as well and the phone number and is registered to kayedu or not that means if he used his account and registered and there is a connected user to this student not just student on my dashboard and pre made by center only, also add this info to students details tab when inside student. | AA9 | pending |
 | T2 | in all pages that require entering name make the first one (english) and second one (arabic) because it only shows right now first name without arabic next to it and second one is name (english) i don't want that i want english first then arabic and having arabic next to it, and make sure that he entered the english in english one make validations and so on for arabic and also after the first name center name we have the second name not showing branch name i didn't understand it till i tried it make sure to show that its branch name not name only and make sure to update all names english first then arabic and show (english) and (arabic) next to them | AA1 | done |
 | T3 | add import from excel to import a template to add teachers, and another one for students with all the needed data for their profiles only without classes and so on | AA9 | pending |
-| T4 | add button inside teacher details classes card to add class which opens a pop up to add class to this teacher while he is chosen and can not be changed in it | AA5 | pending |
+| T4 | add button inside teacher details classes card to add class which opens a pop up to add class to this teacher while he is chosen and can not be changed in it | AA5 | done |
 | T5 | View own analytics for permissions of center should be for teacher only right and other roles disbaled since what own analytics will they see? if so not needed remove it from them same as submit class/session requests also manage own class reservation | AA9 | pending |
 | T6 | in registeration remove the desciprtion under student and parent and teacher keep them alligned and same size | AA1 | done |
 | T7 | remove that student have profile photo and remove it from student tab | AA9 | pending |
@@ -41,7 +41,7 @@ The user's wording, copied word for word (nothing fixed).
 | T10 | add option to delete notification, also the notification pop ups that show with dismiss button make them disappear after a bit if im not standing at them with the cursor | AA1 | done |
 | T11 | make grades in global catalog add to all education systems not grade for a single educational system like i want to have from grade 1 to 12 in all 3 of the educational systems and also when adding new center make it have the 12 grades by default, and make me choose class educational type that would differ classes from each other not using the grade educational type, also make the student choose his educational system while registring and the ability to change it and while entering the student as new student in center or so on choose his educational system and sessions as well and make the subjects by default available in all edu systems and centers can manage them by setting them to grades or edu systems or so on. | AA4 | done |
 | T12 | while making new class when choosing term make the start date today not behind so it doesn't add sessions in the past for no reason and begin sessions from the date it should start for example Friday is next Friday next session it doesn't do that already but i want the default start to be today anyways while making new session after choosing semester | AA1 | done |
-| T13 | add option in classes tab to bulk add classes to second term for example if i choose 15 classes at semester 1 and then the semester is almost about to end or so on i can go to this setting or button to choose classes which are going to be in second semester as well so i don't have to add new classes for each one and also transfer the students to the next class not empty, and keep the old classes active till the term ends and when second term begins add option for them in terms tab to inactive all classes or sessions in first term so it stops them whenever needed | AA5 | pending |
+| T13 | add option in classes tab to bulk add classes to second term for example if i choose 15 classes at semester 1 and then the semester is almost about to end or so on i can go to this setting or button to choose classes which are going to be in second semester as well so i don't have to add new classes for each one and also transfer the students to the next class not empty, and keep the old classes active till the term ends and when second term begins add option for them in terms tab to inactive all classes or sessions in first term so it stops them whenever needed | AA5 | done |
 | T14 | when selecting allow more student than the room holds automatically make maximum students 0 when means unlimited while making new class | AA1 | done |
 | T15 | in sessions and any other filters choosing dates when i choose date for example 1/12 to 10/12 and then apply it works fine but then when i make the same filter which is from 1/12 to 10/12 change to 12/12 to 30/12 for example it doesn't change i have to reset the filter then make another filter its in sessions tab make sure its not in other tabs as well and fix it globally if it has same issue | AA1 | done |
 | T16 | remove show moved sessions button in sessions tab and make it default on | AA1 | done |
@@ -70,7 +70,7 @@ The user's wording, copied word for word (nothing fixed).
 | T39 | add in teacher portal studnets tab filter by grade and filter by class as well as which students are in this class that i give either private or normal in center | AA2 | done |
 | T40 | in the setup of center remove the last one which is hold a session for it to show in explore remove that from the setup make it when i make it active to show always without having to complete the setup stuff only from center settings control it shows or not | AA1 | done |
 | T41 | make sure when i switch langauge to arabic to show everything in arabic that have arabic name like center names or student names or teachers and so on in any portal because right now in branches page of admin if im in english i see arabic names and english names and when i switch to arabic  nothing changes | AA1 | done |
-| T42 | add request class like the request session available in sessions tab make one for request class in classes tab of teacher portal with pop up and choosing center and so on | AA5 | pending |
+| T42 | add request class like the request session available in sessions tab make one for request class in classes tab of teacher portal with pop up and choosing center and so on | AA5 | done |
 | T43 | in exmas and homework add new button for new homework i don't have to add it from sessions tab i can select session from here the exams and home work tab to add homework by selecting which class session i want the homework for it to be, and next to each class or session while adding exam or homework show more info about it like this class from which center or private workspace and so on open all of them available | AA12 | pending |
 | T44 | in making new exam the area on the right showing ready to publish is not showing fully i have to zoom out to see it fully fix it because the pop up publish and save is draft is on top of it i have to scroll all the way down to see it fully or at least make it more good while scrolling like to show good | AA2 | done |
 | T45 | make sure when changing to arabic or english while in any mode to not reset the page and refresh and remove all the data i entered because i was making a long exam and when i switched to arabic it deleted all the data i had entered because it refreshed make sure that doesn't happen in any page again every and make the toggle update in frontend not requiring refresh | AA3 | done (see AA3 "For review" 1) |
@@ -81,7 +81,7 @@ The user's wording, copied word for word (nothing fixed).
 | T50 | as a parent i want to be able to see my child homeworks and exams and track his results and attendances make sure i have access to his homeworks and exams and results but i can't do it for them just check results | AA12 | pending |
 | T51 | in my schedule as student or parent watching his student i want to show the current session is he present in it or not and if a session ends earlier than when it should end it should show in past sessions because i can't see live sessions anywhere other than calendar its not showing in upcoming or past at least make it show in past even if its live and his status, and also make like a tab to show summary or his last 10 sessions overall and last 5 exams and last 5 homeworks and his results and avg results and comparsion to the last 5 before them for the student and parent to access this tab to see the son performance | AA12 | pending |
 | T52 | if i have the general setting on Teacher requests — Who can ask this branch for a new class or session. Any teacher can send class and session requests — then by default any teacher i have off or on as trusted should automatically have it as read only not a toggle since any teacher can request anyways until its turned off then we can toggle again the trusted teacher part, but if i have it off keep it as read only even if its off or on and let him able to request | AA2 | done |
-| T53 | make teacher can not request sessions in a previous date or time like i can't request a session yesterday or in today in a date already past, but make the center able to do such thing normally but with a warning like for example they can add a session for yesterday that they forgot to add or the system was down so they can add students and their payments and the session in old date but all with warning other than that don't | AA5 | pending |
+| T53 | make teacher can not request sessions in a previous date or time like i can't request a session yesterday or in today in a date already past, but make the center able to do such thing normally but with a warning like for example they can add a session for yesterday that they forgot to add or the system was down so they can add students and their payments and the session in old date but all with warning other than that don't | AA5 | done |
 | T54 | in the approvals tab of teacher show the pending requests i made so i can cancel them if i want | AA2 | done |
 | T55 | make me required to set price for the session as teacher that the price for example 200 and when the center approves it it adds the share or cut of center which is for example 50 so the teacher will take 150, make it required when making new class or session to add the price as teacher | AA4 | done |
 | T56 | in admin portal branches page i want the create branch or create center as buttons to open a pop up external but the main page shows the branches at the bottom but these keep them as buttons next to centers and branch limits | AA2 | done |
@@ -147,6 +147,12 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA4-14 — The default subject pre-selects, never over a subject already picked.
 - D-AA4-15 — Only new branches start with the twelve grades; a branch with no system picked cannot add a class until it picks one.
 - D-AA4-16 — System is a filter wherever Grade is, and on Teachers and Promote students; Sessions gained both; Analytics has neither.
+- D-AA5-1 — A class remembers its term for grouping only; the dates stay copied; typing over a date clears the link. (Given)
+- D-AA5-2 — A session may be added up to 7 days late and is open until the end of the day it was added. (Given) "Late" means dated before today; one earlier today is an ordinary session.
+- D-AA5-3 — Copy one class per write, at most 60 at a time, deactivated ones too, without the cover image; a clash needs its own tick, and students who do not fit are left out by name. Ending a term's classes needs both permissions and lists the sessions kept for their payments.
+- D-AA5-4 — On a session added late everyone is Present unless staff tick "Arrived late"; the tick is ignored on every other session.
+- D-AA5-5 — A teacher never asks for a day and time already past at the branch, from any form; a class starts today or later. Approving never backdates.
+- D-AA5-6 — A teacher's page offers Add class only while that teacher is active.
 
 ## Needs your approval
 
@@ -450,3 +456,65 @@ No grade maps to nothing, so none stays outside the twelve.
 | Requests naming a grade · a system | 2 · 2 | 2 · 2 |
 | Promotion batches · items | 0 · 0 | 1 · 1 (now Grade 10 → Grade 11) |
 | Payments · amount / branch / teacher share | unchanged, to the piastre | unchanged, to the piastre |
+
+---
+
+## AA5 — Classes and terms, class requests, past dates
+- Status: done
+- Testing items: T4 T13 T42 T53
+- Items: T4 done, T13 done, T42 done, T53 done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **Add class on a teacher's page.** The Classes card has **Add class**. It opens the usual New class dialog with that teacher shown and not changeable, and their default subject already chosen.
+  - **Copy to next term**, on Classes. Choose a term or type the dates, tick classes (filters by term, teacher, education system, grade and status; select all), and press **Check the new classes**. Each one shows its sessions, its students against its seats, and any room or teacher clash with its own tick. **Copy** then makes them one by one and says what happened to each. Students come along by default; anyone who does not fit is left out and named. The old classes stay as they are until their own end date.
+  - **End its classes**, on Settings → Terms. It asks first, with the number of classes, then deactivates them. Coming sessions that hold a payment are kept and listed with a link.
+  - **Request a class** is now on the teacher's **My classes** tab as well as My requests.
+  - **Teachers cannot ask for the past.** Earlier days cannot be picked, and a time already past today is refused, for a new session, a moved session and a class's start date.
+  - **The branch can add a forgotten session**, up to 7 days back, after a red warning. So can a teacher in their own workspace. The session stays open until someone ends it or that day ends. Everyone checked in is Present unless "Arrived late" is ticked. Payments work as usual. The session is marked **Added late**.
+- Decisions taken (D-AA5): 1–6, in the register above; full text in `docs/00` §5.1 "AA-batch".
+- Migration: `20261216180000_aa5_class_term_backdated` — applied to staging and dev. Counts:
+
+| Count | staging, before | staging, after | dev, before | dev, after |
+|---|---|---|---|---|
+| Classes · active | 32 · 31 | 32 · 31 | 33 · 32 | 33 · 32 |
+| Active terms | 12 | 12 | 11 | 11 |
+| Classes whose dates are exactly an active term's | 25 | 25 | 26 | 26 |
+| Classes linked to a term | — | 25 | — | 26 |
+| …linked to another branch's term | — | 0 | — | 0 |
+| Sessions · added late | 722 · — | 722 · 0 | 707 · — | 707 · 0 |
+
+- Seed: a seeded class keeps its term (`ClassInput.termId`). **Reseed needed: no** — the backfill linked the classes already there.
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid; `npm run build` -> pass.
+  - The schema on staging after the migration differs from `schema.prisma` in nothing (read-only diff).
+  - The new database cases (`scripts/lib/aa5-cases.ts`), run from a scratch script on a throwaway local database with every migration applied: 25 of 25 pass. The gates that import them were not run.
+  - Not run: every `check:*` gate, `seed:verify` and the e2e suite (AA-FINAL).
+- Tests written (not run). There is no `check:teacher-requests`: requests are in `check:approvals` and `check:teacher-portal`.
+  - `check:classes`: the term link; the preview writes nothing; a copy has the old class's settings at the term's dates; students moved through `enrolStudent`, seats, blocks and deactivated students respected; the old class unchanged to the byte; a second copy meets the clash; the refusals; ending a term's classes, with a paid session kept.
+  - `check:session-lifecycle`: the engine never creates a past session; the 7-day and data-window limits; open all the day it was added, then closed at that day's end with absences; Present or Late; a payment; ending and cancelling one; the database's own rule.
+  - `check:approvals`: yesterday, this morning and this minute are refused; a class starts today or later. `check:teacher-portal`: the button on both tabs; every request path asks the rule; no approval backdates.
+  - `check:class-creation` (the teacher's page), `check:class-periods` (the copy limit), `check:design` (the copy dialog keeps a draft).
+  - e2e: Copy to next term (@write); a teacher's Request a class from My classes (@write); Add class on a teacher's page; the red warning and the 7-day limit in New session; End its classes asks first.
+- Assertions changed:
+  - `class-periods-check`: "ClassGroup has … NO term reference" -> the term is an optional link, SET NULL, and the engine never reads dates through it. The prompt reverses this rule (DOCS); it was not in its OLD -> NEW list.
+  - `approvals-check`: moving a session into the past is refused as `pastDateNotAllowed` (it was `pastDate`).
+  - `session-lifecycle-check`: one fixture gained `backdatedAt: null` (input only; the result is the same).
+  - `one-off-sessions-check`: a section heading. Its refusals still hold, because only a form that showed the warning may backdate.
+  - Nothing protected.
+- Docs changed: 00 (§2 "Class periods & sessions", §4.2 item 4, §5.1 "Class periods and centre terms", "Manual and one-time sessions", "Session lifecycle" and "AA-batch"), 01, 02 (§3, §11), 03, 04 (§5, §11.13, §11.14, §11.15), 05 (entry 11), this log.
+- Manual checks (each in EN and AR, at 375px and 1280px, light and dark):
+  1. Teachers → open one → Classes → **Add class**: the teacher is shown and cannot be changed; their subject is chosen. Save: the class appears on the card. Deactivate the teacher: the button goes.
+  2. Classes → **Copy to next term** → choose Term 2 → filter by Term 1 → Select all → Check. Read the cards, tick one clash, leave another: the button counts only the ready ones. Copy, then open a new class: same schedule, rooms, price and cut, its students enrolled.
+  3. In the same dialog, switch language after ticking classes: they stay ticked. Type dates instead of a term. Press Back from the check.
+  4. Put a class of 5 students in a room of 2 and copy it: two move, three are named.
+  5. Edit a class from a term: the term is shown. Change its end date: the control moves to Custom dates.
+  6. Settings → Terms → **End its classes**: the count is right. Confirm on a term with a paid session later today: it is listed with a link. Reactivate one class.
+  7. As a teacher: Classes → My classes → **Request a class** → choose a branch → send. On a phone the button sits at the bottom.
+  8. As a teacher: Request a session. Yesterday cannot be picked; today with an earlier time is refused with a message on the date. The same in Ask to reschedule.
+  9. Sessions → New session → pick yesterday: the red warning shows; 8 days back cannot be picked. Save: the page says Added late and that it closes today. Check in two students, one with **Arrived late**; take a payment; end it.
+  10. Leave another one open and look at it the next day: closed automatically, the missing students Absent.
+  11. The same New session in a workspace.
+- For review:
+  1. **"Refused for a session holding active payments — list those"** was read as: the class is still deactivated, and that one session stays and is listed. This is what Deactivate already does today. The other reading, refusing the whole class, would need a change to `deactivateClass`.
+  2. **A session kept for its payment leaves the reception desk and the dashboard**, as every session of a deactivated class does. It is still on the Sessions tab, and the dialog links to it.
+  3. **A session added for earlier today** is an ordinary one, so its check-ins are marked Late by the clock, as before. If staff often add this morning's sessions in the afternoon, the "Present unless ticked" rule could cover those too.
+  4. **The reception desk does not list a session added late**; students are checked in from the session's own page.

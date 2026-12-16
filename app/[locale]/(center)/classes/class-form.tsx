@@ -26,7 +26,7 @@ import { useBusyTimes } from "@/components/center/use-busy-times";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
-import { FormMessage } from "@/components/shared/form-message";
+import { FieldError, FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -96,11 +96,17 @@ export function NewClassDialogContent({
   noneLabel,
   defaults,
   request,
+  lockedTeacher,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Y9 — approve a teacher's request with this class (see `ClassRequestPrefill`). */
   request?: ClassRequestPrefill;
+  /**
+   * AA5 (T4) — opened from a teacher's own page: the class is theirs. They are
+   * shown, not picked, and "New teacher" is not offered.
+   */
+  lockedTeacher?: { userId: string; name: string };
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
@@ -132,7 +138,7 @@ export function NewClassDialogContent({
   const pending = selectPending || newPending || approvePending;
 
   const [mode, setMode] = useDraftState<TeacherMode>("teacherMode", "select");
-  const [teacherId, setTeacherId] = useDraftState("teacherId", "");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", lockedTeacher?.userId ?? "");
   const [rows, setRows] = useDraftState<WeeklySlotRow[]>(
     "rows",
     request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
@@ -214,6 +220,13 @@ export function NewClassDialogContent({
     : null;
   const classFailed = state.part === "class" || Object.keys(state.fieldErrors ?? {}).length > 0;
   const classReason = classFailed ? (state.error ? tErrors(state.error) : tNew("checkFields")) : null;
+  const requestTerm = request
+    ? terms.find(
+        (term) =>
+          term.endDate === request.values.endDate &&
+          (term.startDate === request.values.startDate || term.classStart === request.values.startDate),
+      )
+    : undefined;
   const plainError =
     state.error && !state.part && !CONFLICT_ERRORS.has(state.error) ? tErrors(state.error) : null;
 
@@ -232,7 +245,18 @@ export function NewClassDialogContent({
     </div>
   ) : null;
 
-  const teacherSection = requestTeacherSection ?? (
+  const lockedTeacherSection = lockedTeacher ? (
+    <div className="flex flex-col gap-1">
+      <input type="hidden" name="teacherId" value={lockedTeacher.userId} />
+      <div className="flex flex-col gap-1 rounded-lg border border-border bg-surface-subtle p-3 text-sm">
+        <span className="text-xs font-medium text-text-muted">{t("fields.teacher")}</span>
+        <span className="font-medium text-text-primary">{lockedTeacher.name}</span>
+      </div>
+      {fieldError("teacherId") ? <FieldError>{fieldError("teacherId")}</FieldError> : null}
+    </div>
+  ) : null;
+
+  const teacherSection = requestTeacherSection ?? lockedTeacherSection ?? (
     <div className="flex flex-col gap-3">
       <div
         role="group"
@@ -350,6 +374,8 @@ export function NewClassDialogContent({
             endDate: "",
             // Y9: what the teacher proposed; staff edit any of it.
             ...request?.values,
+            // AA5: a teacher who asked for a term's dates asked for that term.
+            ...(requestTerm ? { termId: requestTerm.id } : {}),
           }}
           catalog={catalog}
           systemDefaults={systemDefaults}

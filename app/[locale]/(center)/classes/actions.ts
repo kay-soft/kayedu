@@ -341,6 +341,7 @@ export async function createClassAction(
     maxStudents,
     startDate,
     endDate,
+    termId,
     confirmConflicts,
   } = parsed.data;
 
@@ -378,6 +379,7 @@ export async function createClassAction(
       maxStudents,
       startDate,
       endDate,
+      termId,
       slots: parsed.slots,
     },
     { confirmConflicts, actorUserId: scope.ctx.user.id, locale },
@@ -388,6 +390,8 @@ export async function createClassAction(
   }
 
   revalidateClassList(locale);
+  // AA5: "Add class" on the teacher's own page lists it there at once.
+  revalidatePath(`/${locale}${ROUTES.centerTeacher(teacher.id)}`);
   return { status: "created", ...(await sessionsOutcome(scope.ctx, result.report)) };
 }
 
@@ -454,6 +458,7 @@ export async function createClassWithNewTeacherAction(
         maxStudents: classData.maxStudents,
         startDate: classData.startDate,
         endDate: classData.endDate,
+        termId: classData.termId,
       },
       slots: parsedClass.slots,
     },
@@ -518,6 +523,7 @@ export async function updateClassAction(
     maxStudents,
     startDate,
     endDate,
+    termId,
     confirmConflicts,
   } = parsed.data;
 
@@ -577,6 +583,7 @@ export async function updateClassAction(
       maxStudents,
       startDate,
       endDate,
+      termId,
     },
     { confirmConflicts, actorUserId: scope.ctx.user.id, locale },
   );

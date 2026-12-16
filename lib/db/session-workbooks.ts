@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient, WorkbookBuyerRule, WorkbookKind, WorkbookSal
 
 // Relative imports on purpose — `npm run check:workbooks` exercises this
 // module directly, outside the Next.js runtime (the lib/db/payments.ts rule).
-import { dateKey, zonedClock } from "../scheduling.ts";
+import { dateKey, sessionOpenDay, zonedClock } from "../scheduling.ts";
 import { sessionDisplayName, sessionLabelSelect } from "../session-label.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { moneyNumber } from "./money-sums.ts";
@@ -349,7 +349,7 @@ export async function sellSessionWorkbooksOrThrow(
   });
   if (gate.status === "missing") throw new SessionWorkbookRefusal("sessionNotFound");
   if (gate.status === "refused") throw new SessionWorkbookRefusal(gate.reason);
-  if (!input.historicalBackfill && dateKey(gate.session.date) !== zonedClock(now, gate.timeZone).dayKey) {
+  if (!input.historicalBackfill && dateKey(sessionOpenDay(gate.session, gate.timeZone)) !== zonedClock(now, gate.timeZone).dayKey) {
     throw new SessionWorkbookRefusal("sessionNotToday");
   }
 

@@ -31,6 +31,7 @@ export function DatePicker({
   name,
   defaultValue = "",
   todayIso,
+  minIso,
   required,
   disabled,
   clearable,
@@ -53,6 +54,8 @@ export function DatePicker({
    * cause a hydration mismatch.
    */
   todayIso?: string;
+  /** AA5 — the earliest day the calendar lets someone pick; the server decides anyway. */
+  minIso?: string;
   required?: boolean;
   disabled?: boolean;
   /** Adds an inline clear affordance for a filter that has an "any date" state. */
@@ -135,6 +138,7 @@ export function DatePicker({
               setOpen(false);
             }}
             todayIso={todayIso ?? fallbackToday}
+            minIso={minIso}
           />
         </PopoverContent>
       </Popover>

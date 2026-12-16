@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useState } from "react";
+import { startTransition, useEffect, useState, type ReactNode } from "react";
 import { Inbox, Pencil, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -46,6 +46,8 @@ export type EntityRecord = {
    * server action still refuses what it must.
    */
   deletable?: boolean;
+  /** AA5 — a control of this record's own, after Edit and Deactivate (a term's "End its classes"). */
+  extraAction?: ReactNode;
 };
 
 export type EntityAction = (
@@ -516,6 +518,7 @@ function EntityRow({
               </Button>
             </form>
           )}
+          {record.extraAction}
         </>
       }
       notice={

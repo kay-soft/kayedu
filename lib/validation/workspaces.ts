@@ -122,6 +122,11 @@ export const workspaceSlotRemoveSchema = z.object({
 
 const sessionSlot = {
   date: dateOnlyField,
+  /** AA5 (D-AA5-2) — posted only while the form shows "This session is in the past". */
+  backdate: z
+    .string()
+    .optional()
+    .transform((value) => value === "on" || value === "true"),
   startTime: time,
   endTime: time,
   confirmConflicts: confirmConflictsField,

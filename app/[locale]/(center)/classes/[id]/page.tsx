@@ -276,6 +276,7 @@ export default async function ClassDetailPage({
                 maxStudents: classGroup.maxStudents === null ? "" : String(classGroup.maxStudents),
                 startDate: dateKey(classGroup.startDate),
                 endDate: dateKey(classGroup.endDate),
+                termId: classGroup.termId ?? "",
               }}
               teachers={teacherOptions}
               catalog={catalog}
