@@ -26,6 +26,8 @@ import { formatPhone } from "@/lib/phone";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { accountProfileSchema, changeEmailSchema, changePasswordSchema } from "@/lib/validation/account";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const IDLE: AccountFormState = {};
 
@@ -36,7 +38,7 @@ function useErrorText() {
 }
 
 /** Name, the account's phone (Z13) and preferred language — the `User` row only (F2). */
-export function AccountProfileForm({
+function AccountProfileFormFields({
   firstName,
   lastName,
   firstNameAr,
@@ -73,6 +75,7 @@ export function AccountProfileForm({
         {/* Y4 (docs/04 §15): the fields sit two by two — name beside name (each
             language its own pair, Z12), phone beside language. */}
         <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
+          <DraftNote />
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
 
@@ -127,12 +130,21 @@ export function AccountProfileForm({
   );
 }
 
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function AccountProfileForm(props: Parameters<typeof AccountProfileFormFields>[0]) {
+  return (
+    <FormDraft form="account-profile">
+      <AccountProfileFormFields {...props} />
+    </FormDraft>
+  );
+}
+
 /**
  * The sign-in email. `mode` is the server's `emailChangeMode()`: `off` shows
  * the address read-only with "coming soon"; `direct` and `confirm` take the
  * new address and the current password.
  */
-export function AccountEmailForm({
+function AccountEmailFormFields({
   currentEmail,
   pendingEmail,
   mode,
@@ -146,6 +158,7 @@ export function AccountEmailForm({
   const errorText = useErrorText();
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(changeEmailAction, IDLE);
+  useDraftSaved(state.status ? state : null);
   const form = useKeptForm({ schema: changeEmailSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
   useActionFeedback(state, {
     success: (status) => (status === "emailChanged" ? t("changed") : null),
@@ -175,6 +188,7 @@ export function AccountEmailForm({
           <FormMessage tone="info">{t("comingSoon")}</FormMessage>
         ) : (
           <form onSubmit={form.onSubmit} className="flex flex-col gap-3" noValidate>
+            <DraftNote />
             <input type="hidden" name="locale" value={locale} />
             {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
             {state.status === "emailChangeRequested" ? (
@@ -216,6 +230,15 @@ export function AccountEmailForm({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function AccountEmailForm(props: Parameters<typeof AccountEmailFormFields>[0]) {
+  return (
+    <FormDraft form="account-email">
+      <AccountEmailFormFields {...props} />
+    </FormDraft>
   );
 }
 

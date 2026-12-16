@@ -36,6 +36,7 @@ export function ExpenseCategoriesDialog({
 
   return (
     <DialogLauncher
+      draft="expense-categories"
       button={(openDialog) => (
         <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={openDialog}>
           <Tags className="size-4" aria-hidden />

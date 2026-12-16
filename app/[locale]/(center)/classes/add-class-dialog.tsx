@@ -40,6 +40,7 @@ export function AddClassDialog({
 
   return (
     <DialogLauncher
+      draft="new-class"
       button={(openDialog) => (
         <Button className="h-11 px-4" onClick={openDialog}>
           <Plus className="size-4" />

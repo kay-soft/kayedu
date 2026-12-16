@@ -22,10 +22,12 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { inviteSignUpSchema, signUpSchema } from "@/lib/validation/auth";
 import { GuestLink } from "@/components/shared/guest-link";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const initialState: AuthFormState = {};
 
-export function RegisterForm({
+function RegisterFormFields({
   next,
   defaultEmail,
   defaultIntent = null,
@@ -46,6 +48,7 @@ export function RegisterForm({
   const tRoles = useTranslations("Roles");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signUpAction, initialState);
+  useDraftSaved(state.status ? state : null);
   const [intent, setIntent] = useState<SignupIntentValue | null>(defaultIntent);
   // Y1: validated on the client with the server's own schema, submitted through
   // startTransition — a refusal (either side) keeps every field as typed.
@@ -69,6 +72,7 @@ export function RegisterForm({
 
   return (
     <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
       {invite ? <input type="hidden" name="invite" value={invite.token} /> : null}
@@ -180,5 +184,14 @@ export function RegisterForm({
         </Link>
       </p>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function RegisterForm(props: Parameters<typeof RegisterFormFields>[0]) {
+  return (
+    <FormDraft form="register">
+      <RegisterFormFields {...props} />
+    </FormDraft>
   );
 }

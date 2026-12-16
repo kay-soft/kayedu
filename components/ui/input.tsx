@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { useDraftText } from "@/lib/client/form-draft";
 import { toAsciiDigits } from "@/lib/digits";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -29,15 +30,29 @@ function showNormalised(element: HTMLInputElement, type: string | undefined, inp
   if (shown !== typed) element.value = shown;
 }
 
-function Input({ className, type, onBlur, ...props }: React.ComponentProps<"input">) {
+/** AA3: inside a `FormDraft`, a named field the form leaves uncontrolled keeps what was typed (docs/02 §8). */
+function Input({ className, type, onBlur, onInput, defaultValue, ...props }: React.ComponentProps<"input">) {
+  const draft = useDraftText({
+    name: props.name,
+    id: props.id,
+    type,
+    controlled: props.value !== undefined,
+    defaultValue,
+  });
   return (
     <input
       type={type}
       data-slot="input"
       onBlur={(event) => {
         if (props.value === undefined) showNormalised(event.currentTarget, type, props.inputMode);
+        draft.changed(event.currentTarget);
         onBlur?.(event);
       }}
+      onInput={(event) => {
+        draft.changed(event.currentTarget);
+        onInput?.(event);
+      }}
+      {...(props.value === undefined ? { defaultValue: draft.defaultValue } : {})}
       className={cn(
         // 44px min touch target (docs/04 §6) — inputs are used at the desk; 40px from md
         // inside a dense surface (docs/04 §15).

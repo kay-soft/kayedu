@@ -4,6 +4,7 @@ import * as React from "react";
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { Check, ChevronDown } from "lucide-react";
 
+import { draftName, useDraftState } from "@/lib/client/form-draft";
 import { useUrlFilterSync } from "@/lib/ui/url-filter-sync";
 import { cn } from "@/lib/utils";
 
@@ -99,7 +100,11 @@ function Select({
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
-  const [uncontrolled, setUncontrolled] = React.useState(defaultValue);
+  // AA3: keeps its choice inside a `FormDraft` (docs/02 §8).
+  const [uncontrolled, setUncontrolled] = useDraftState(
+    controlledValue === undefined && name ? draftName(name, id) : null,
+    defaultValue,
+  );
   // Inside a URL filter form the control re-seeds from the server's value
   // whenever the URL moves (Back, a reset) — see `lib/ui/url-filter-sync.ts`.
   const urlSync = useUrlFilterSync();

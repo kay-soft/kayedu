@@ -4,6 +4,7 @@ import * as React from "react";
 import { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
 import { Check, Minus } from "lucide-react";
 
+import { draftName, useDraftForm, useDraftState } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
 /**
@@ -20,8 +21,14 @@ import { cn } from "@/lib/utils";
 function Checkbox({
   className,
   indeterminate,
+  checked,
+  defaultChecked,
+  onCheckedChange,
   ...props
 }: React.ComponentProps<typeof CheckboxPrimitive.Root>) {
+  // AA3: an uncontrolled, named box keeps its tick inside a `FormDraft` (docs/02 §8).
+  const kept = useDraftForm() !== null && checked === undefined && props.name !== undefined;
+  const [on, setOn] = useDraftState(kept ? draftName(props.name!, props.id) : null, defaultChecked ?? false);
   return (
     <CheckboxPrimitive.Root
       indeterminate={indeterminate}
@@ -38,6 +45,12 @@ function Checkbox({
         className,
       )}
       {...props}
+      checked={kept ? on : checked}
+      defaultChecked={kept ? undefined : defaultChecked}
+      onCheckedChange={(next, details) => {
+        if (kept) setOn(next);
+        onCheckedChange?.(next, details);
+      }}
     >
       <CheckboxPrimitive.Indicator className="flex items-center justify-center">
         {indeterminate ? (

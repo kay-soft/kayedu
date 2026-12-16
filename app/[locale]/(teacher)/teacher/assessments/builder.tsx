@@ -28,6 +28,8 @@ import {
   type DateTimeFields,
 } from "@/lib/validation/assessments";
 import { cn } from "@/lib/utils";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 type Type = "EXAM" | "HOMEWORK";
 type DateField = "windowStart" | "windowEnd" | "deadline";
@@ -40,6 +42,18 @@ type EditState = Omit<AssessmentPayload, "questions"> & { questions: EditQuestio
 
 let keySeed = 0;
 const nextKey = () => `k${(keySeed += 1)}`;
+
+/** AA3: a restored draft gets new React keys — after a reload the counter starts over and would repeat them. */
+function withFreshKeys(stored: EditState): EditState {
+  return {
+    ...stored,
+    questions: stored.questions.map((question) => ({
+      ...question,
+      key: nextKey(),
+      options: question.options.map((option) => ({ ...option, key: nextKey() })),
+    })),
+  };
+}
 
 function toEdit(payload: AssessmentPayload): EditState {
   return {
@@ -85,7 +99,7 @@ function toPayload(state: EditState): AssessmentPayload {
  * wrapped buttons), so it is measured into `--builder-bar`, which the column
  * and the page's scroll padding (`globals.css`) both subtract.
  */
-export function AssessmentBuilder({
+function AssessmentBuilderFields({
   mode,
   centerId,
   assessmentId,
@@ -126,7 +140,8 @@ export function AssessmentBuilder({
     surface.kind === "assistant" ? assistantSaveAssessmentAction : saveAssessmentAction,
     IDLE_ASSESSMENT_STATE,
   );
-  const [edit, setEdit] = useState<EditState>(() => toEdit(initial));
+  // AA3 (T45): the whole question set is one draft, so a language switch never loses an exam.
+  const [edit, setEdit] = useDraftState<EditState>("assessment", () => toEdit(initial), withFreshKeys);
   const payloadJson = JSON.stringify(toPayload(edit));
 
   // The last saved version: the initial one, then whatever was posted when a save answered "saved".
@@ -137,6 +152,7 @@ export function AssessmentBuilder({
     setSeenSave(state.savedAt);
     setBaseline(posted);
   }
+  useDraftSaved(state.savedAt ?? null);
   const dirty = payloadJson !== baseline;
   // Z3 (D-Z03 item 5): which of the two buttons was pressed, and whether Publish was pressed while the list was incomplete.
   const [pressed, setPressed] = useState<"publish" | "draft">("publish");
@@ -278,6 +294,7 @@ export function AssessmentBuilder({
       onSubmit={() => setPosted(payloadJson)}
       className="flex flex-col gap-6"
     >
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="centerId" value={centerId} />
       {Object.entries(surfaceFields(surface)).map(([name, value]) => (
@@ -691,5 +708,14 @@ export function AssessmentBuilder({
         </div>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function AssessmentBuilder(props: Parameters<typeof AssessmentBuilderFields>[0]) {
+  return (
+    <FormDraft form={`assessment-${props.assessmentId ?? `${props.type}-${props.classGroupId ?? props.sessionId ?? ""}`}`}>
+      <AssessmentBuilderFields {...props} />
+    </FormDraft>
   );
 }

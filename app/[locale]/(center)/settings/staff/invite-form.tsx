@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const initialState: InviteFormState = {};
 
@@ -55,7 +57,7 @@ function InviteLink({ token, branchName }: { token: string; branchName?: string 
  * `membership.role.assign` there); with more than one, a Branch select
  * appears, defaulting to the active branch. The action re-checks the target.
  */
-export function InviteForm({
+function InviteFormFields({
   branches,
   activeBranchId,
 }: {
@@ -70,10 +72,12 @@ export function InviteForm({
     createInvitationAction,
     initialState,
   );
+  useDraftSaved(state.token ? state : null);
 
   return (
     <div className="flex flex-col gap-4">
       <form action={formAction} className="flex flex-col gap-4" noValidate>
+        <DraftNote />
         <input type="hidden" name="locale" value={locale} />
 
         {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
@@ -138,5 +142,14 @@ export function InviteForm({
 
       {state.token ? <InviteLink token={state.token} branchName={state.branchName} /> : null}
     </div>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function InviteForm(props: Parameters<typeof InviteFormFields>[0]) {
+  return (
+    <FormDraft form="invite-staff">
+      <InviteFormFields {...props} />
+    </FormDraft>
   );
 }

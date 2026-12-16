@@ -101,6 +101,15 @@ export async function saveUserLocale(db: Db, userId: string, locale: "ar" | "en"
   await db.user.updateMany({ where: { id: userId, NOT: { locale } }, data: { locale } });
 }
 
+/**
+ * The light/dark toggle's write (AA3, D-AA3-8): the person's own `User.theme`
+ * alone — null for `system`, which follows the device. Own row only, never
+ * audited, like `saveUserLocale`.
+ */
+export async function saveUserTheme(db: Db, userId: string, theme: "light" | "dark" | "system"): Promise<void> {
+  await db.user.updateMany({ where: { id: userId }, data: { theme: theme === "system" ? null : theme } });
+}
+
 /** One branch's record of this person — read-only on the account page. */
 export type RecordOnFile = {
   id: string;

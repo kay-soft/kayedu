@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
  * tile and the product name) so the real artwork lands by replacing three
  * files in `public/brand/`, with no code change:
  *
- *  - `kayedu-logo.svg`          — the full logo, for light backgrounds
+ *  - `kayedu-logo.svg`          — the full logo, for light backgrounds (light mode, and paper)
  *  - `kayedu-logo-on-dark.svg`  — the full logo, for the navy sidebar / auth panel
  *  - `kayedu-mark.svg`          — the icon alone, square
  *
@@ -16,6 +16,10 @@ import { cn } from "@/lib/utils";
  * `variant="mark"` is the icon alone (an icon rail, a footer) and has one file
  * for both tones. A *branch's* own logo is `BrandAvatar` — never this — and the
  * ID card carries neither: it is the branch's.
+ *
+ * AA3: `tone="light"` means "on the page's own surface", which is navy in dark
+ * mode — both files are there and the theme shows one, so it is right on the
+ * first paint; a print and a print page keep the light one.
  *
  * The alt text is a message (`Shell.logoAlt`), so it reads in the page's
  * language. SVGs are served as static files: `next/image` has nothing to
@@ -43,7 +47,7 @@ export function KayEduLogo({
   className,
 }: {
   variant?: "full" | "mark";
-  /** `light`: on a light background. `dark`: on the navy sidebar or panel. */
+  /** `light`: on the page's own surface, either theme. `dark`: on the navy sidebar or panel. */
   tone?: "light" | "dark";
   size?: KayEduLogoSize;
   /** Beside text that already says "KayEdu" (the credit line): no alt, hidden from assistive tech. */
@@ -53,9 +57,7 @@ export function KayEduLogo({
   const t = useTranslations("Shell");
   const height = HEIGHT[size];
   const width = variant === "mark" ? height : Math.round(height * FULL_ASPECT);
-  const src = variant === "mark" ? FILES.mark : FILES[tone];
-
-  return (
+  const image = (src: string, shown: string) => (
     // eslint-disable-next-line @next/next/no-img-element -- a static brand SVG
     <img
       src={src}
@@ -64,8 +66,17 @@ export function KayEduLogo({
       width={width}
       height={height}
       draggable={false}
-      className={cn("block shrink-0 select-none", className)}
+      className={cn("shrink-0 select-none", shown, className)}
     />
+  );
+
+  if (variant === "mark") return image(FILES.mark, "block");
+  if (tone === "dark") return image(FILES.dark, "block");
+  return (
+    <>
+      {image(FILES.light, "block dark:hidden")}
+      {image(FILES.dark, "hidden dark:block")}
+    </>
   );
 }
 

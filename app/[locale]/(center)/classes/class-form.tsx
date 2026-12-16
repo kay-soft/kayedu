@@ -30,6 +30,7 @@ import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
+import { useDraftState } from "@/lib/client/form-draft";
 import { piastresToInputValue } from "@/lib/money";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
@@ -132,12 +133,13 @@ export function NewClassDialogContent({
   const state: ClassActionState = request ? approveState : submittedMode === "new" ? newState : selectState;
   const pending = selectPending || newPending || approvePending;
 
-  const [mode, setMode] = useState<TeacherMode>("select");
-  const [teacherId, setTeacherId] = useState("");
-  const [rows, setRows] = useState<WeeklySlotRow[]>(
+  const [mode, setMode] = useDraftState<TeacherMode>("teacherMode", "select");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", "");
+  const [rows, setRows] = useDraftState<WeeklySlotRow[]>(
+    "rows",
     request && request.rows.length > 0 ? request.rows : [{ dayOfWeek: 6, startTime: "", endTime: "" }],
   );
-  const [placement, setPlacement] = useState<ClassPlacementInputs>({
+  const [placement, setPlacement] = useDraftState<ClassPlacementInputs>("placement", {
     roomId: null,
     extraRoomIds: [],
     startDate: request?.values.startDate ?? "",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useDraftState } from "@/lib/client/form-draft";
 import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
@@ -53,9 +53,9 @@ export function CatalogPickerFields({
   onSystemChange?: (educationSystemId: string) => void;
 }) {
   const t = useTranslations("CatalogPicker");
-  const [systemId, setSystemId] = useState(defaultValues?.educationSystemId ?? "");
-  const [gradeId, setGradeId] = useState(defaultValues?.gradeId ?? "");
-  const [subjectId, setSubjectId] = useState(defaultValues?.subjectId ?? "");
+  const [systemId, setSystemId] = useDraftState(`${idPrefix}.systemId`, defaultValues?.educationSystemId ?? "");
+  const [gradeId, setGradeId] = useDraftState(`${idPrefix}.gradeId`, defaultValues?.gradeId ?? "");
+  const [subjectId, setSubjectId] = useDraftState(`${idPrefix}.subjectId`, defaultValues?.subjectId ?? "");
 
   const narrowed = gradesForSystem(data.grades, systemId);
   // A record whose grade sits outside its system (pre-U3 data) still shows it.

@@ -112,6 +112,17 @@ check(
 console.log("\nThe account writes only its own User");
 const profileWrite = exportedBody("lib/db/account.ts", "updateAccountProfile");
 check("updateAccountProfile writes the user row only", /tx\.user\.update\(/.test(profileWrite) && !/membership|studentProfile/i.test(profileWrite));
+// AA3 (D-AA3-8): the light/dark pick, like the language: own row, one column, no audit.
+const themeWrite = exportedBody("lib/db/account.ts", "saveUserTheme");
+check(
+  "AA3: saveUserTheme writes the person's own User.theme alone — null for system — and no audit row",
+  /user\.updateMany\(\{ where: \{ id: userId \}, data: \{ theme: theme === "system" \? null : theme \} \}\)/.test(themeWrite) && !/audit/i.test(themeWrite),
+);
+const themeAction = exportedBody("app/[locale]/account/theme-actions.ts", "saveOwnThemeAction");
+check(
+  "AA3: the toggle's action takes the person from the session, never the client, and a guest saves nothing",
+  /themeSchema\.safeParse\(theme\)/.test(themeAction) && /getCurrentUser\(\)/.test(themeAction) && /if \(!user\) return \{ saved: false \}/.test(themeAction) && /saveUserTheme\(prisma, user\.id,/.test(themeAction),
+);
 check("updateAccountProfile never writes email or altPhone", !/\b(altPhone|email)\s*:/.test(profileWrite));
 check(
   "Z13: updateAccountProfile writes User.phone, refusing one another person holds (phoneInUse)",

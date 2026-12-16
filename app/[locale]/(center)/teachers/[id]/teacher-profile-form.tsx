@@ -11,6 +11,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * Edit one teacher's record at this center.
@@ -24,7 +26,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * are two titled groups of the one form, saved together by the one Save; the
  * Delete control moved to the page's danger zone (`DeleteRecordCard`).
  */
-export function TeacherProfileForm({
+function TeacherProfileFormFields({
   membershipId,
   name,
   contact,
@@ -48,9 +50,11 @@ export function TeacherProfileForm({
     updateTeacherAction,
     IDLE_PEOPLE_STATE,
   );
+  useDraftSaved(state.status ? state : null);
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="membershipId" value={membershipId} />
 
@@ -100,5 +104,14 @@ export function TeacherProfileForm({
         </SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function TeacherProfileForm(props: Parameters<typeof TeacherProfileFormFields>[0]) {
+  return (
+    <FormDraft form="teacher-profile">
+      <TeacherProfileFormFields {...props} />
+    </FormDraft>
   );
 }

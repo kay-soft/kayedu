@@ -1,11 +1,26 @@
+"use client";
+
 import * as React from "react";
 
+import { useDraftText } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
-function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
+/** AA3: inside a `FormDraft`, a named field the form leaves uncontrolled keeps what was typed (docs/02 §8). */
+function Textarea({ className, onInput, defaultValue, ...props }: React.ComponentProps<"textarea">) {
+  const draft = useDraftText({
+    name: props.name,
+    id: props.id,
+    controlled: props.value !== undefined,
+    defaultValue,
+  });
   return (
     <textarea
       data-slot="textarea"
+      onInput={(event) => {
+        draft.changed(event.currentTarget);
+        onInput?.(event);
+      }}
+      {...(props.value === undefined ? { defaultValue: draft.defaultValue } : {})}
       className={cn(
         "flex min-h-24 w-full min-w-0 rounded-lg border border-border-control bg-surface px-3 py-2 text-sm text-foreground shadow-xs transition-ui outline-none hover:border-border-control-hover",
         "placeholder:text-text-placeholder",

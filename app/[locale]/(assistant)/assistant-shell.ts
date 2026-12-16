@@ -43,6 +43,7 @@ export async function assistantShell(teacherUserId: string): Promise<ShellFrame>
       nav: assistantNavItems(teacherUserId, session.acting),
       brand: PLATFORM_BRAND,
       user: {
+        id: session.user.id,
         name: displayName(session.user, locale),
         email: session.user.email,
         initials: displayInitials(session.user, locale),

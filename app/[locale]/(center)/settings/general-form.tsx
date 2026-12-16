@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState } from "react";
+import { startTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ShareType } from "@prisma/client";
 
@@ -28,6 +28,8 @@ import { MAX_EDIT_DEADLINE_HOURS, MAX_LATE_THRESHOLD, MAX_TIMEOUT_DAYS, generalS
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { MAX_CENTER_VISIBILITY_DAYS, MAX_TEACHER_VISIBILITY_DAYS } from "@/lib/db/visibility";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 /** The session price the cut preview is worked out against: 120.00 EGP. */
 const PREVIEW_AMOUNT = 12_000;
@@ -52,7 +54,7 @@ export type GeneralSettingsValues = {
   mapUrl: string;
 };
 
-export function GeneralSettingsForm({
+function GeneralSettingsFormFields({
   values,
 }: {
   values: GeneralSettingsValues;
@@ -69,16 +71,22 @@ export function GeneralSettingsForm({
   const { clientErrors, check } = useClientValidation(generalSettingsSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
 
-  const [shareType, setShareType] = useState<ShareType>(values.defaultShareType);
-  const [shareValue, setShareValue] = useState(
+  // AA3: the save answers with `state.status`, shown in the bar — the draft starts over from it.
+  useDraftSaved(state.status === "saved" ? state : null);
+
+  const [shareType, setShareType] = useDraftState<ShareType>("shareType", values.defaultShareType);
+  const [shareValue, setShareValue] = useDraftState(
+    "shareValue",
     values.defaultShareType === "FIXED"
       ? piastresToInputValue(values.defaultShareValue)
       : String(values.defaultShareValue),
   );
-  const [timeoutEnabled, setTimeoutEnabled] = useState(
+  const [timeoutEnabled, setTimeoutEnabled] = useDraftState(
+    "timeoutEnabled",
     values.teacherTimeoutDays !== null,
   );
-  const [editDeadlineEnabled, setEditDeadlineEnabled] = useState(
+  const [editDeadlineEnabled, setEditDeadlineEnabled] = useDraftState(
+    "editDeadlineEnabled",
     values.teacherEditDeadlineHours !== null,
   );
 
@@ -105,6 +113,7 @@ export function GeneralSettingsForm({
       className="@container flex flex-col gap-6"
       noValidate
     >
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
@@ -447,5 +456,14 @@ export function GeneralSettingsForm({
         <SubmitButton className="w-full sm:w-auto">{tCommon("save")}</SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function GeneralSettingsForm(props: Parameters<typeof GeneralSettingsFormFields>[0]) {
+  return (
+    <FormDraft form="general-settings">
+      <GeneralSettingsFormFields {...props} />
+    </FormDraft>
   );
 }

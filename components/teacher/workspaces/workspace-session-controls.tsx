@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, type FormEvent } from "react";
 import { Ban, CalendarPlus, CalendarSync, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * A workspace's session controls (W8a, docs/04 §11.37) — the engine's own
@@ -54,6 +55,7 @@ export function NewWorkspaceSessionButton({
   const t = useTranslations("Workspaces.sessions");
   return (
     <DialogLauncher
+      draft="new-session"
       button={(open) => (
         <Button type="button" variant={defaultClassId ? "outline" : "default"} onClick={open} className="h-11 w-full px-4 sm:w-fit">
           <CalendarPlus className="size-4" aria-hidden />
@@ -86,7 +88,7 @@ function NewSessionDialog({
   const tFields = useTranslations("Classes.fields");
   const message = useWorkspaceMessage();
   const locale = useLocale();
-  const [kind, setKind] = useState<"extra" | "oneOff">(defaultClassId || classes.length > 0 ? "extra" : "oneOff");
+  const [kind, setKind] = useDraftState<"extra" | "oneOff">("kind", defaultClassId || classes.length > 0 ? "extra" : "oneOff");
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
   const errors = state.fieldErrors ?? {};
@@ -193,6 +195,7 @@ export function RescheduleWorkspaceSessionButton({
   const t = useTranslations("Workspaces.sessions");
   return (
     <DialogLauncher
+      draft={`reschedule-${sessionId}`}
       button={(open) => (
         <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
           <CalendarSync className="size-4" aria-hidden />

@@ -340,7 +340,7 @@ function staticChecks() {
       checkIn.lastIndexOf("runGradeStep(ctx") < checkIn.indexOf("createAttendance(prisma"),
   );
   check(
-    "Y8: \"Enrol in the class\" needs class.manage (and payment.record to take money), and is ONE transaction in lib/db/staff-add.ts",
+    "Y8: \"Enroll in the class\" needs class.manage (and payment.record to take money), and is ONE transaction in lib/db/staff-add.ts",
     /joinAs === "enrol"[\s\S]*?ctxCan\(ctx, "class\.manage"\)[\s\S]*?ctxCan\(ctx, "payment\.record"\)[\s\S]*?enrolAndCheckIn\(prisma/.test(checkIn) &&
       /export async function enrolAndCheckIn[\s\S]*?db\.\$transaction\(/.test(staffAdd),
   );

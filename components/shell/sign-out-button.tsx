@@ -3,6 +3,7 @@
 import { LogOut } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { signOutAction } from "@/app/[locale]/(auth)/actions";
+import { clearDrafts } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
 /**
@@ -30,7 +31,7 @@ export function SignOutButton({
   const locale = useLocale();
 
   return (
-    <form action={signOutAction} className={className}>
+    <form action={signOutAction} onSubmit={clearDrafts} className={className}>
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
       <button

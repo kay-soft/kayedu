@@ -17,6 +17,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_PEOPLE_STATE } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * Edit one student.
@@ -31,7 +33,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * run of fields, and Delete lives in the page's danger zone
  * (`DeleteRecordCard`), not beside Save.
  */
-export function StudentProfileForm({
+function StudentProfileFormFields({
   studentProfileId,
   name,
   contact,
@@ -56,10 +58,12 @@ export function StudentProfileForm({
     updateStudentAction,
     IDLE_PEOPLE_STATE,
   );
+  useDraftSaved(state.status ? state : null);
   const idPrefix = `student-${studentProfileId}`;
 
   return (
     <form action={formAction} className="flex flex-col gap-5" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
 
@@ -113,5 +117,14 @@ export function StudentProfileForm({
         </SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function StudentProfileForm(props: Parameters<typeof StudentProfileFormFields>[0]) {
+  return (
+    <FormDraft form="student-profile">
+      <StudentProfileFormFields {...props} />
+    </FormDraft>
   );
 }

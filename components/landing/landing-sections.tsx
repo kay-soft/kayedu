@@ -88,7 +88,7 @@ export function Hero() {
           <p className="text-sm font-medium text-text-on-dark-muted">{t("eyebrow")}</p>
           <h1
             id="kayedu-hero-title"
-            className="text-3xl leading-tight font-bold text-balance text-white sm:text-4xl lg:text-5xl lg:leading-tight"
+            className="text-3xl leading-tight font-bold text-balance text-text-on-dark-strong sm:text-4xl lg:text-5xl lg:leading-tight"
           >
             {t("title")}
           </h1>
@@ -424,7 +424,7 @@ export function Closing() {
     <section aria-labelledby="closing-title" className="relative overflow-hidden bg-sidebar text-text-on-dark">
       <Wash />
       <div className="reveal-on-scroll relative mx-auto flex w-full max-w-3xl flex-col items-center gap-5 px-4 py-12 text-center sm:px-6 md:py-16">
-        <h2 id="closing-title" className="text-2xl leading-tight font-bold text-balance text-white sm:text-3xl">
+        <h2 id="closing-title" className="text-2xl leading-tight font-bold text-balance text-text-on-dark-strong sm:text-3xl">
           {t("title")}
         </h2>
         <p className="text-base leading-relaxed text-pretty text-text-on-dark-muted">{t("lead")}</p>

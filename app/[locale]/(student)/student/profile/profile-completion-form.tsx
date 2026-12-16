@@ -14,6 +14,8 @@ import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { IDLE_STUDENT_STATE } from "@/lib/validation/student";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * The one-time profile-completion form (M18, spec §4.3 item 4): the
@@ -24,7 +26,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
  * components the receptionist's add-student dialog uses — the same fields,
  * filled in by the student themselves, not a second, thinner form.
  */
-export function ProfileCompletionForm({
+function ProfileCompletionFormFields({
   centerId,
   studentProfileId,
   centerName,
@@ -51,6 +53,7 @@ export function ProfileCompletionForm({
     completeStudentProfileAction,
     IDLE_STUDENT_STATE,
   );
+  useDraftSaved(state.status ? state : null);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 py-8">
@@ -62,6 +65,7 @@ export function ProfileCompletionForm({
       </div>
 
       <form action={formAction} className="flex flex-col gap-5">
+        <DraftNote />
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="centerId" value={centerId} />
         <input type="hidden" name="studentProfileId" value={studentProfileId} />
@@ -81,5 +85,14 @@ export function ProfileCompletionForm({
         <SubmitButton className="w-full sm:w-auto">{t("submit")}</SubmitButton>
       </form>
     </div>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function ProfileCompletionForm(props: Parameters<typeof ProfileCompletionFormFields>[0]) {
+  return (
+    <FormDraft form="profile-completion">
+      <ProfileCompletionFormFields {...props} />
+    </FormDraft>
   );
 }

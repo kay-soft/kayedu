@@ -4,6 +4,7 @@ import * as React from "react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { Check, ChevronDown, X } from "lucide-react";
 
+import { draftName, useDraftState } from "@/lib/client/form-draft";
 import { matchesPicker } from "@/lib/picker-search";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
@@ -73,7 +74,11 @@ export function Combobox({
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
 }) {
-  const [uncontrolled, setUncontrolled] = React.useState(defaultValue);
+  // AA3: keeps its choice inside a `FormDraft` (docs/02 §8).
+  const [uncontrolled, setUncontrolled] = useDraftState(
+    controlledValue === undefined && name ? draftName(name, id) : null,
+    defaultValue,
+  );
   const current = controlledValue ?? uncontrolled;
   const selected = options.find((option) => option.value === current) ?? null;
 

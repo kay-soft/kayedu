@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Banknote, CalendarClock, Layers, LogIn, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SessionBookingMode, ShareType } from "@prisma/client";
@@ -16,6 +16,7 @@ import { FormSection } from "@/components/shared/dialog-shell";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useDraftState } from "@/lib/client/form-draft";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { MAX_BOOKING_SEATS, MAX_LATE_THRESHOLD_MINUTES } from "@/lib/validation/classes";
 import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
@@ -137,25 +138,24 @@ export function ClassFields({
   const tErrors = useTranslations("Classes.errors");
   const locale = useLocale();
 
-  const [shareType, setShareType] = useState<ShareType>(values.centerShareType);
-  const [shareValue, setShareValue] = useState(values.centerShareValue);
-  const [priceInput, setPriceInput] = useState(values.price);
-  const [educationSystemId, setEducationSystemId] = useState(values.educationSystemId);
-  const placement = useRef<ClassPlacementInputs>({
+  // AA3: what is typed survives a language switch (`useDraftState`, docs/02 §8).
+  const [shareType, setShareType] = useDraftState<ShareType>(`${idPrefix}.shareType`, values.centerShareType);
+  const [shareValue, setShareValue] = useDraftState(`${idPrefix}.shareValue`, values.centerShareValue);
+  const [priceInput, setPriceInput] = useDraftState(`${idPrefix}.price`, values.price);
+  const [educationSystemId, setEducationSystemId] = useDraftState(`${idPrefix}.educationSystemId`, values.educationSystemId);
+  // F6 — the seat limit shown read-only in Joining follows the room picker.
+  const [placement, setPlacement] = useDraftState<ClassPlacementInputs>(`${idPrefix}.placement`, {
     roomId: values.roomId || null,
     extraRoomIds: values.extraRoomIds,
     startDate: values.startDate,
     endDate: values.endDate,
   });
-  // F6 — the seat limit shown read-only in Joining follows the room picker.
-  const [roomSet, setRoomSet] = useState({ roomId: values.roomId || null, extraRoomIds: values.extraRoomIds });
-  const [bookingMode, setBookingMode] = useState<SessionBookingMode>(values.sessionBookingMode);
+  const roomSet = placement;
+  const [bookingMode, setBookingMode] = useDraftState<SessionBookingMode>(`${idPrefix}.bookingMode`, values.sessionBookingMode);
   function changePlacement(patch: Partial<ClassPlacementInputs>) {
-    placement.current = { ...placement.current, ...patch };
-    if (patch.roomId !== undefined || patch.extraRoomIds !== undefined) {
-      setRoomSet({ roomId: placement.current.roomId, extraRoomIds: placement.current.extraRoomIds });
-    }
-    onPlacementChange?.(placement.current);
+    const next = { ...placement, ...patch };
+    setPlacement(next);
+    onPlacementChange?.(next);
   }
   const chosenRooms = roomSet.roomId
     ? rooms.filter((room) => room.id === roomSet.roomId || roomSet.extraRoomIds.includes(room.id))
@@ -163,16 +163,16 @@ export function ClassFields({
   const roomSeats = effectiveCapacity(chosenRooms);
   // Y6 — the seat limit shown follows the over-capacity switch and maximum,
   // through the one rule the server applies (`classSeatLimit`).
-  const [overCapacity, setOverCapacity] = useState(values.overCapacityEnabled);
-  const [maxInput, setMaxInput] = useState(values.maxStudents);
+  const [overCapacity, setOverCapacity] = useDraftState(`${idPrefix}.overCapacity`, values.overCapacityEnabled);
+  const [maxInput, setMaxInput] = useDraftState(`${idPrefix}.maxStudents`, values.maxStudents);
   const typedMax = maxInput.trim() !== "" && Number.isInteger(Number(maxInput)) ? Number(maxInput) : null;
   const seatLimit = classSeatLimit(roomSeats, { overCapacityEnabled: overCapacity, maxStudents: typedMax });
   // Once the person types into shareValue themselves, the FIXED-default
   // auto-fill below stops touching it — an explicit edit always wins.
-  const shareValueTouched = useRef(false);
+  const [shareValueTouched, setShareValueTouched] = useDraftState(`${idPrefix}.shareValueTouched`, false);
 
   function applyInheritedFixedShare(nextEducationSystemId: string, nextShareType: ShareType) {
-    if (shareValueTouched.current || nextShareType !== "FIXED") return;
+    if (shareValueTouched || nextShareType !== "FIXED") return;
     const defaultPiastres = educationSystemDefaultFixedShare[nextEducationSystemId];
     if (defaultPiastres === undefined) return;
     setShareValue(piastresToInputValue(defaultPiastres));
@@ -313,7 +313,7 @@ export function ClassFields({
                 : { step: 1, max: 100 })}
               value={shareValue}
               onChange={(event) => {
-                shareValueTouched.current = true;
+                setShareValueTouched(true);
                 setShareValue(event.target.value);
               }}
               aria-invalid={fieldErrors?.shareValue ? true : undefined}

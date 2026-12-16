@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 
 export type SelectOption = { value: string; label: string };
 
@@ -71,7 +72,7 @@ export function ClassRequestForm({
   const tScope = useTranslations("TeacherScope");
   const tErrors = useTranslations("TeacherRequests.errors");
   const locale = useLocale();
-  const [branchId, setBranchId] = useState(branches.length === 1 ? branches[0].id : "");
+  const [branchId, setBranchId] = useDraftState("branchId", branches.length === 1 ? branches[0].id : "");
   const branch = branches.find((entry) => entry.id === branchId) ?? null;
   const [round, setRound] = useState(0);
 

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
 import { Select } from "@/components/ui/select";
 import type { GradePickerData } from "@/lib/student-grade-options";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * Education system → grade (F4, docs/04 §11.23): one control for the account
@@ -29,8 +29,8 @@ export function GradePicker({
   idPrefix?: string;
 }) {
   const t = useTranslations("Account.study.picker");
-  const [systemId, setSystemId] = useState(data.currentSystemId);
-  const [gradeId, setGradeId] = useState(defaultGradeId);
+  const [systemId, setSystemId] = useDraftState("grade.systemId", data.currentSystemId);
+  const [gradeId, setGradeId] = useDraftState("grade.gradeId", defaultGradeId);
 
   const gradeOptions = data.grades.filter((grade) => grade.systemId === systemId);
 

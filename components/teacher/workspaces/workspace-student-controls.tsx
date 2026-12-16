@@ -55,6 +55,7 @@ export function AddWorkspaceStudentButton({ workspaceId, grades }: { workspaceId
   const t = useTranslations("WorkspaceStudents.add");
   return (
     <DialogLauncher
+      draft="new-student"
       button={(open) => (
         <Button type="button" onClick={open} className="h-11 w-full px-4 sm:w-fit">
           <UserPlus className="size-4" aria-hidden />

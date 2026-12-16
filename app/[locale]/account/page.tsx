@@ -186,6 +186,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
   // U1: from the branch hub there is no branch, so a neutral shell — no sidebar.
   if (!frame) {
     const hubUser: ShellUser = {
+      id: user.id,
       name: displayName(user, locale),
       email: user.email,
       initials: displayInitials(user, locale),

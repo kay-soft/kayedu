@@ -1,3 +1,4 @@
+import { readableOn } from "@/lib/brand-color";
 import { centerInitial } from "@/lib/initials";
 import { cn } from "@/lib/utils";
 
@@ -37,7 +38,7 @@ export function BrandAvatar({
         alt=""
         aria-hidden
         className={cn(
-          "shrink-0 rounded-lg bg-surface object-cover",
+          "shrink-0 rounded-lg bg-logo-plate object-cover",
           SIZES[size],
           className,
         )}
@@ -53,7 +54,7 @@ export function BrandAvatar({
         SIZES[size],
         className,
       )}
-      style={themeColor ? { backgroundColor: themeColor } : undefined}
+      style={themeColor ? { backgroundColor: themeColor, color: readableOn(themeColor) } : undefined}
     >
       {centerInitial(name)}
     </span>

@@ -25,6 +25,7 @@ export function AddTeacherDialog({
 
   return (
     <DialogLauncher
+      draft="new-teacher"
       button={(openDialog) => (
         <Button className="h-11 px-4" onClick={openDialog}>
           <Plus className="size-4" />

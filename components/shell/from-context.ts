@@ -66,6 +66,7 @@ export function brandFromRollup(
 
 export function shellUser(user: User, role: TenantRole, locale: string): ShellUser {
   return {
+    id: user.id,
     name: displayName(user, locale),
     email: user.email,
     initials: displayInitials(user, locale),

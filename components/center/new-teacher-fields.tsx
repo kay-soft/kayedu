@@ -11,6 +11,7 @@ import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import { SectionHeader } from "@/components/shared/section-header";
 import { ToggleRow } from "@/components/settings/toggle-row";
 import type { MatchCandidate } from "@/lib/validation/people";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The fields of "add a teacher", shared by the Add teacher dialog
@@ -59,11 +60,11 @@ export function NewTeacherFields({
 }) {
   const t = useTranslations("Teachers");
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
-  const [linkedMatch, setLinkedMatch] = useState<MatchCandidate | null>(null);
+  const [linkedMatch, setLinkedMatch] = useDraftState<MatchCandidate | null>(`${idPrefix}.linkedMatch`, null);
 
   const match = serverMatch && serverMatch.userId !== dismissedMatch ? serverMatch : null;
   const linkUserId = linkedMatch?.userId ?? match?.userId ?? null;
-  const [trusted, setTrusted] = useState(true);
+  const [trusted, setTrusted] = useDraftState(`${idPrefix}.trusted`, true);
   // The flag is written only when a membership is created; someone who already
   // teaches here keeps theirs, so the switch is not offered (U1).
   const linksExistingTeacher = (linkedMatch ?? match)?.existingHere === "teacher";

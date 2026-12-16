@@ -15,14 +15,17 @@ import { GuestLink } from "@/components/shared/guest-link";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useKeptForm } from "@/lib/ui/use-kept-form";
 import { signInSchema } from "@/lib/validation/auth";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 const initialState: AuthFormState = {};
 
-export function LoginForm({ next }: { next?: string }) {
+function LoginFormFields({ next }: { next?: string }) {
   const t = useTranslations("Auth");
   const tErrors = useTranslations("Auth.errors");
   const locale = useLocale();
   const [state, formAction, pending] = useGuardedActionState(signInAction, initialState);
+  useDraftSaved(state.status ? state : null);
   // Y1: client-validated with the server's schema; submitted through
   // startTransition so a wrong password keeps the email (and the password) typed.
   const form = useKeptForm({ schema: signInSchema, dispatch: formAction, serverFieldErrors: state.fieldErrors });
@@ -37,6 +40,7 @@ export function LoginForm({ next }: { next?: string }) {
 
   return (
     <form onSubmit={form.onSubmit} className="flex flex-col gap-4" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {next ? <input type="hidden" name="next" value={next} /> : null}
 
@@ -95,5 +99,14 @@ export function LoginForm({ next }: { next?: string }) {
         </Link>
       </p>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function LoginForm(props: Parameters<typeof LoginFormFields>[0]) {
+  return (
+    <FormDraft form="login">
+      <LoginFormFields {...props} />
+    </FormDraft>
   );
 }

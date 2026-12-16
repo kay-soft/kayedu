@@ -324,6 +324,9 @@ lib/
   id-card.ts                    # renders the card SVG from that layout
   qr.ts                         # QR modules -> an SVG path
   identity.ts                   # duplicate-match predicate + contact normalizing (pure)
+  theme.ts                      # AA3: light/dark — the cookie, the rule, and the script that runs before the first paint (pure, §9.1)
+  brand-color.ts                # AA3: a branch's colour by measured contrast in both themes — brandStyle, brandColors, readableOn (pure, §9)
+  client/                       # AA3: browser-only — draft-store.ts (pure), form-draft.tsx (FormDraft, useDraftState), unsaved-forms.ts, theme.ts (§8, §9.1)
   person-name.ts                # Z12: displayName / localPersonName — the one person-name resolver (pure)
   storage-paths.ts              # pure storage-path primitives (no runtime imports)
   routes.ts                     # locale-less pathnames + role home paths
@@ -706,6 +709,13 @@ Every centre-creating path calls it and **only** it: `lib/db/platform.ts`'s **`p
 - Fonts: Cairo (Arabic + Latin) via `next/font`, bound to `--font-sans`.
 - **Routing:** Next 16 names the middleware file `proxy.ts`. It runs the next-intl middleware first, then refreshes the Supabase session onto that same response (`lib/supabase/proxy.ts`), so the i18n rewrite/redirect survives.
 
+**Switching language keeps what was typed (AA3, T45, D-AA3-1…6).** The toggle goes to the same route in the other locale, and Next keys the whole tree on the `[locale]` value, so every client component is rebuilt — on a navigation and on a `router.refresh()` alike. An in-place switch is therefore not possible, and what is typed is carried across in a **draft**:
+- **`lib/client/draft-store.ts`** (pure, run by `check:design`) — the record in `sessionStorage`: the key (`kayedu:draft:<person>:<branch>|<path without locale>|<form>`), what may never be stored (`mayStore`), the 12-hour life, and "only what differs from the form's start".
+- **`lib/client/form-draft.tsx`** — `<FormDraft form="…">` around a form, or `draft="…"` on a `DialogLauncher`. Inside it `Input`, `Textarea`, `Select`, `Combobox`, `DatePicker`, `TimePicker`, `Switch` and `Checkbox` keep themselves by name; a component's own state uses **`useDraftState(name, start)`** in place of `useState(start)`. Outside a scope both are exactly what they replaced. Values are written 400 ms after a change, and at once when the toggle is pressed (`flushDrafts`) or the tab is hidden. A field nothing may store and its owner controls says so with `useUnstoredField`.
+- **Cleared** by a success (`useActionFeedback`, or `useDraftSaved(result)` where the form answers some other way), by an action that redirects (the form leaves while its action is out), by closing the dialog, by **Start again**, and on sign-out (`clearDrafts`).
+- **A new long form must opt in.** Wrap it, put `<DraftNote />` first in the form (a `DialogShell` draws its own), turn its `useState`s that hold typed values into `useDraftState`, and add it to `DRAFTED_FORMS` in `scripts/design-check.ts`. Never wrap a form that records a payment.
+- **A form with no draft** is watched by `lib/client/unsaved-forms.ts` (`UnsavedFormsWatcher`, root layout), and the toggle asks "You have unsaved changes — switch anyway?" first. A filter (`data-url-filter`) and a search box are left out.
+
 **The naming layer (M11) — the UI vocabulary is an i18n concern, not a schema one.** The DB says `Center` where the business says *branch*, and `Organization` where the business says *centre*. That mismatch is resolved **here and nowhere else**: the message keys carry the business words, so `Center.name` renders under a label that reads "Branch" and `Organization.name` under one that reads "Center" (Arabic likewise). Three rules keep this from becoming a mess:
 
 1. **No code renames.** Models, columns, variables, route segments and helper names keep the schema vocabulary. A developer reading `centerId` in a loader and "Branch" on the screen is the intended, documented state — `00-master-product-spec.md` §9's glossary is the mapping, and the full DB rename is `05-phase-2-backlog.md` entry 18, to be done alone or not at all.
@@ -732,6 +742,15 @@ Branding is data, not code. `Center` carries `logoPath` (a key in the private `l
 :root { --brand: <center.themeColor>; --brand-fg: <computed contrast>; }
 ```
 In practice the app shell sets `--brand` inline on its root element from `center.themeColor`, so it cascades over the `:root` default without a stylesheet round-trip. shadcn components read the brand variable (`--primary`, `--ring`, `--sidebar-primary` all resolve to it). The logo renders in the sidebar and on the ID card. **Result: "Center X" and their logo appear across the app with zero code change** — this is the demo trick and the real feature.
+
+**Since AA3 (D-AA3-9)** the shell's root element is `[data-brand]` and carries `brandStyle(themeColor)` (`lib/brand-color.ts`): the fill, what is written on it and the colour as text, **for both themes at once**, and `app/globals.css` picks. `bg-brand` is the fill, `text-brand-foreground` what goes on it, `text-brand` its own readable shade (`--brand-text`). `--primary`, `--ring` and `--sidebar-primary` are set on `:root`, so they are KayEdu's blue in every branch — a variable is resolved where it is declared, and a dialog is mounted outside the shell. An inline colour anywhere else (an avatar, a subject accent) takes its text from `readableOn(hex)`.
+
+### 9.1 Light and dark (AA3, T19, D-AA3-7…10)
+
+- **One class.** `dark` on `<html>`; every colour follows from the tokens (`docs/04` §2 "Dark mode"). No component has dark styles of its own — `dark:` only shows or hides one of two things (a logo file, the toggle's icon), and `check:design` holds that.
+- **Before the first paint.** `ThemeScript` (`components/shell/theme-script.tsx`, root layout) puts `THEME_SCRIPT` (`lib/theme.ts`) in `<head>` through `useServerInsertedHTML`: the `kayedu_theme` cookie (`light` | `dark` | `system`), else `prefers-color-scheme`. The root layout reads no cookie, so `/kayedu` stays static (Z14). In the browser the same component keeps the class right when the device changes its setting, after a sign-in, and after a language switch (which rebuilds `<html>`).
+- **The pick.** `ThemeToggle` writes the cookie and, for a signed-in person, `saveOwnThemeAction` → `saveUserTheme` (`lib/db/account.ts`): own row, unaudited, a no-op for a guest. `adoptTheme` / `forgetTheme` (`lib/auth/theme-cookie.ts`) run at sign-in, sign-up and sign-out.
+- **Print.** The dark values sit inside `@media screen`, so paper always takes the light set. `(print)`'s layout is `theme-light`: those pages are light on screen too.
 
 ---
 

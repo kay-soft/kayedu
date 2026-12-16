@@ -8,13 +8,15 @@ import { SubmitButton } from "@/components/shared/submit-button";
 import { Textarea } from "@/components/ui/textarea";
 import { IDLE_TEACHER_STATE } from "@/lib/validation/teacher";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved } from "@/lib/client/form-draft";
 
 /**
  * Session-description edit (spec §4.2 item 2). Editable up to the center's
  * `teacherEditDeadlineHours` setting (M10, closing the gap flagged at M7) —
  * unconditional when the center leaves that setting off.
  */
-export function SessionDescriptionForm({
+function SessionDescriptionFormFields({
   centerId,
   sessionId,
   description,
@@ -32,9 +34,11 @@ export function SessionDescriptionForm({
     updateSessionDescriptionAction,
     IDLE_TEACHER_STATE,
   );
+  useDraftSaved(state.status ? state : null);
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="centerId" value={centerId} />
       <input type="hidden" name="sessionId" value={sessionId} />
@@ -60,5 +64,14 @@ export function SessionDescriptionForm({
 
       <SubmitButton className="self-start">{t("save")}</SubmitButton>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function SessionDescriptionForm(props: Parameters<typeof SessionDescriptionFormFields>[0]) {
+  return (
+    <FormDraft form="session-description">
+      <SessionDescriptionFormFields {...props} />
+    </FormDraft>
   );
 }

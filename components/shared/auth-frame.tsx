@@ -32,7 +32,7 @@ export async function AuthFrame({
         <KayEduLogo tone="dark" size="lg" />
 
         <div className="flex max-w-xs flex-col gap-3">
-          <p className="text-2xl leading-snug font-semibold text-balance text-white">
+          <p className="text-2xl leading-snug font-semibold text-balance text-text-on-dark-strong">
             {tAuth("headline")}
           </p>
           <p className="text-sm leading-relaxed text-pretty text-text-on-dark-muted">

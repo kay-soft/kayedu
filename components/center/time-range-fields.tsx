@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
 
 import { Field } from "@/components/shared/field";
@@ -8,6 +7,7 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { isValidTimeRange, type BusyInterval } from "@/lib/scheduling";
 import { minutesBetween, suggestEndTime } from "@/lib/time-input";
 import { cn } from "@/lib/utils";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * A start and an end time as one control (R6, docs/04 §11.15) — every start/end
@@ -65,7 +65,7 @@ export function TimeRangeFields({
   busy?: readonly BusyInterval[];
 }) {
   const t = useTranslations("Shared.timePicker");
-  const [inner, setInner] = useState({ start: defaultStart, end: defaultEnd });
+  const [inner, setInner] = useDraftState(`${idPrefix}.range`, { start: defaultStart, end: defaultEnd });
   const start = controlledStart ?? inner.start;
   const end = controlledEnd ?? inner.end;
 

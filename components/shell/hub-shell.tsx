@@ -4,11 +4,13 @@ import { getTranslations } from "next-intl/server";
 
 import { KayEduLogo } from "@/components/shared/kayedu-logo";
 import { LocaleToggle } from "@/components/shared/locale-toggle";
+import { ThemeToggle } from "@/components/shared/theme-toggle";
 import type { ShellUser } from "@/components/shell/app-shell";
 import { ExperienceSwitcher } from "@/components/shell/experience-switcher";
 import { shellExperiences } from "@/components/shell/experience-switcher-data";
 import { NotificationBell } from "@/components/shell/notification-bell";
 import { UserMenu } from "@/components/shell/user-menu";
+import { DraftOwner } from "@/lib/client/form-draft";
 import { Link } from "@/lib/i18n/navigation";
 import { ACCOUNT_HUB_HINT, ROUTES } from "@/lib/routes";
 
@@ -44,10 +46,11 @@ export async function HubShell({
         <div className="flex h-16 items-center gap-2 px-3 sm:px-6">
           {/* Y23: the hub has no branch — KayEdu's logo, where the name had been. */}
           <span className="flex min-w-0 flex-1 items-center">
-            <KayEduLogo size="md" />
+            <KayEduLogo size="md" className="max-sm:h-6 max-sm:w-auto" />
           </span>
-          <div className="content-edge-end ms-auto flex items-center gap-2">
+          <div className="content-edge-end ms-auto flex items-center sm:gap-2">
             <LocaleToggle />
+            <ThemeToggle />
             <NotificationBell unread={unreadNotifications} from={ACCOUNT_HUB_HINT} />
             {experiences ? <ExperienceSwitcher data={experiences} /> : null}
             <UserMenu user={user} experience={ACCOUNT_HUB_HINT} />
@@ -65,7 +68,7 @@ export async function HubShell({
             <ChevronLeft className="size-4 rtl:-scale-x-100" aria-hidden />
             {t("backToHub")}
           </Link>
-          {children}
+          <DraftOwner id={userId}>{children}</DraftOwner>
         </div>
       </main>
     </div>

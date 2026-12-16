@@ -69,6 +69,7 @@ import {
   type WorkbookBuyerRuleValue,
   type WorkbookKindValue,
 } from "@/lib/validation/workbooks";
+import { useDraftState, useUnstoredField } from "@/lib/client/form-draft";
 
 /**
  * The workbook dialogs (Y13, D-Y13; docs/04 §11.44). Every one is the shared
@@ -275,6 +276,7 @@ export function WorkbookFormButton({
   const t = useProductText(kind);
   return (
     <DialogLauncher
+      draft={initial ? `workbook-${initial.id}` : `new-${kind}`}
       button={(open) =>
         initial ? (
           <Button variant="outline" className="h-11 px-4 md:h-10" onClick={open}>
@@ -313,11 +315,11 @@ function WorkbookFormDialog({
   const errorText = useErrorText(kind);
   const locale = useLocale();
   const editing = Boolean(initial);
-  const [teacherId, setTeacherId] = useState(initial?.teacherId ?? teachers[0]?.value ?? "");
-  const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(initial?.centerShareType ?? "PERCENTAGE");
-  const [active, setActive] = useState(initial?.active ?? true);
-  const [classId, setClassId] = useState(initial?.classGroupId ?? "");
-  const [buyerRule, setBuyerRule] = useState<WorkbookBuyerRuleValue>(initial?.buyerRule ?? "ANYONE");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", initial?.teacherId ?? teachers[0]?.value ?? "");
+  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", initial?.centerShareType ?? "PERCENTAGE");
+  const [active, setActive] = useDraftState("active", initial?.active ?? true);
+  const [classId, setClassId] = useDraftState("classId", initial?.classGroupId ?? "");
+  const [buyerRule, setBuyerRule] = useDraftState<WorkbookBuyerRuleValue>("buyerRule", initial?.buyerRule ?? "ANYONE");
   const hasClass = classId !== "" || (initial?.attachedSessions ?? 0) > 0;
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
@@ -529,6 +531,7 @@ export function StockButton({
   const t = useTranslations("Workbooks.stockDialog");
   return (
     <DialogLauncher
+      draft={`stock-${workbookId}-${kind}`}
       button={(open) => (
         <Button
           variant={kind === "RECEIVED" ? "default" : "outline"}
@@ -562,7 +565,7 @@ function StockDialog({
 }) {
   const t = useTranslations("Workbooks.stockDialog");
   const tForm = useTranslations("Workbooks.form");
-  const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(restock?.centerShareType ?? "PERCENTAGE");
+  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", restock?.centerShareType ?? "PERCENTAGE");
   const tToast = useTranslations("Workbooks.toasts");
   const errorText = useErrorText();
   const locale = useLocale();
@@ -1414,6 +1417,7 @@ export function AddCodesButton({ workbookId, onHand, restock }: { workbookId: st
   const t = useTranslations("Codes.addDialog");
   return (
     <DialogLauncher
+      draft={`codes-${workbookId}`}
       button={(open) => (
         <Button className="h-11 w-full px-4 sm:w-auto md:h-10" onClick={open}>
           <KeyRound className="size-4" aria-hidden />
@@ -1445,8 +1449,10 @@ function AddCodesDialog({
   const errorText = useErrorText("CODE");
   const locale = useLocale();
   const [text, setText] = useState("");
+  // AA3: codes are never stored, so switching language asks before losing them.
+  useUnstoredField("codes", text.trim() !== "");
   const [fileNote, setFileNote] = useState<string | null>(null);
-  const [cutType, setCutType] = useState<"FIXED" | "PERCENTAGE">(restock.centerShareType);
+  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", restock.centerShareType);
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
   const [state, dispatch, pending] = useGuardedActionState(

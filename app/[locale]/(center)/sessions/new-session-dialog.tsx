@@ -40,6 +40,7 @@ import { isValidTimeRange } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /** An active class, with what the "For a class" mode defaults from. */
 export type NewSessionClassOption = {
@@ -129,6 +130,7 @@ export function NewSessionDialog(props: NewSessionProps) {
   const t = useTranslations("Sessions.newSession");
   return (
     <DialogLauncher
+      draft="new-session"
       button={(openDialog) => (
         <Button className="h-11 px-4" onClick={openDialog}>
           <CalendarPlus className="size-4" />
@@ -172,37 +174,42 @@ export function NewSessionDialogContent({
   );
 
   const hasClasses = classes.length > 0;
-  const [mode, setMode] = useState<Mode>(request?.mode ?? (hasClasses ? "class" : "oneOff"));
-  const [classGroupId, setClassGroupId] = useState(request?.classGroupId ?? "");
+  // AA3: every choice below survives a language switch (`useDraftState`, docs/02 §8).
+  const [mode, setMode] = useDraftState<Mode>("mode", request?.mode ?? (hasClasses ? "class" : "oneOff"));
+  const [classGroupId, setClassGroupId] = useDraftState("classGroupId", request?.classGroupId ?? "");
   // Y9: a request's teacher is the requester. A non-member has no booking
   // here yet; the live preview then checks nothing for them (the save, which
   // adds them first, still checks the rooms and refuses with the list).
-  const [teacherId, setTeacherId] = useState(request?.teacher.userId ?? "");
+  const [teacherId, setTeacherId] = useDraftState("teacherId", request?.teacher.userId ?? "");
   // Z3 (D-Z03 item 3): a teacher *picked in the Teacher field* narrows the class
   // list to their classes; a class picked first fills the teacher in without
   // narrowing anything (as before), and clearing the teacher shows every class.
-  const [teacherFilters, setTeacherFilters] = useState(false);
-  const [date, setDate] = useState(request?.date || todayIso);
-  const [time, setTime] = useState({ start: request?.startTime ?? "", end: request?.endTime ?? "" });
-  const [roomSet, setRoomSet] = useState<{ roomId: string | null; extraRoomIds: string[] }>({
+  const [teacherFilters, setTeacherFilters] = useDraftState("teacherFilters", false);
+  const [date, setDate] = useDraftState("date", request?.date || todayIso);
+  const [time, setTime] = useDraftState("time", { start: request?.startTime ?? "", end: request?.endTime ?? "" });
+  const [roomSet, setRoomSet] = useDraftState<{ roomId: string | null; extraRoomIds: string[] }>("roomSet", {
     roomId: request?.roomId ?? null,
     extraRoomIds: request?.extraRoomIds ?? [],
   });
   // Bumped whenever a class fills the room set, so the picker remounts on it.
   const [roomKey, setRoomKey] = useState(0);
-  const [shareType, setShareType] = useState<ShareType>(defaultCut.centerShareType);
-  const [shareValue, setShareValue] = useState(
+  const [shareType, setShareType] = useDraftState<ShareType>("shareType", defaultCut.centerShareType);
+  const [shareValue, setShareValue] = useDraftState(
+    "shareValue",
     defaultCut.centerShareType === "FIXED"
       ? piastresToInputValue(defaultCut.centerShareValue)
       : String(defaultCut.centerShareValue),
   );
-  const [price, setPrice] = useState(request?.price ?? "");
+  const [price, setPrice] = useDraftState("price", request?.price ?? "");
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
-  const [confirmZeroPrice, setConfirmZeroPrice] = useState(false);
+  const [confirmZeroPrice, setConfirmZeroPrice] = useDraftState("confirmZeroPrice", false);
   // Y16 (D-Y16): a revision — its own seats, booking mode and cap (and, on a
   // class, an optional price of its own).
-  const [revision, setRevision] = useState(request?.revision ?? false);
-  const [revisionPrice, setRevisionPrice] = useState(request?.revision && request.mode === "class" ? request.price : "");
+  const [revision, setRevision] = useDraftState("revision", request?.revision ?? false);
+  const [revisionPrice, setRevisionPrice] = useDraftState(
+    "revisionPrice",
+    request?.revision && request.mode === "class" ? request.price : "",
+  );
 
   // Open the new session once — a re-render while the dialog closes must not
   // navigate twice.

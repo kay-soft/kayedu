@@ -59,6 +59,7 @@ export function TeacherRequestActions(props: Props) {
     <div className="grid grid-cols-2 gap-2 lg:w-64">
       <DeclineRequest id={props.prefill.id} member={member} onDeclined={() => setDeclined(true)} />
       <DialogLauncher
+        draft={`approve-${props.prefill.id}`}
         button={(openDialog) => (
           <Button type="button" className="h-11 w-full px-4" onClick={openDialog}>
             <Check className="size-4" aria-hidden />

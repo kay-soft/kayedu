@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { CalendarClock, CalendarX, CircleStop } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { TimeRangeFields } from "@/components/center/time-range-fields";
-import { DialogShell } from "@/components/shared/dialog-shell";
+import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Textarea } from "@/components/ui/textarea";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
+import { useDraftState } from "@/lib/client/form-draft";
 
 type RequestAction = (state: TeacherActionState, formData: FormData) => Promise<TeacherActionState>;
 
@@ -53,33 +54,29 @@ export function ScheduleRequestDialog({
   compact?: boolean;
 }) {
   const t = useTranslations("ScheduleRequests");
-  const [open, setOpen] = useState(false);
-  // Each open mounts a fresh form, so it never shows the last attempt.
-  const [generation, setGeneration] = useState(0);
 
   const icon =
     target.kind === "reschedule" ? <CalendarClock className="size-4" aria-hidden /> : target.kind === "cancel" ? <CalendarX className="size-4" aria-hidden /> : <CircleStop className="size-4" aria-hidden />;
 
   return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size={compact ? "sm" : "default"}
-        className={compact ? "h-11 w-full sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
-        onClick={() => {
-          setGeneration((current) => current + 1);
-          setOpen(true);
-        }}
-      >
-        {icon}
-        {t(`${target.kind}.trigger`)}
-      </Button>
-      {generation > 0 ? (
+    // Each open mounts a fresh form, so it never shows the last attempt.
+    <DialogLauncher
+      draft={`${target.kind}-${target.kind === "endClass" ? target.classGroupId : target.sessionId}`}
+      button={(openDialog) => (
+        <Button
+          type="button"
+          variant="outline"
+          size={compact ? "sm" : "default"}
+          className={compact ? "h-11 w-full sm:w-auto md:h-9" : "h-11 w-full sm:w-auto"}
+          onClick={openDialog}
+        >
+          {icon}
+          {t(`${target.kind}.trigger`)}
+        </Button>
+      )}
+      render={(dialog) => (
         <RequestForm
-          key={generation}
-          open={open}
-          onOpenChange={setOpen}
+          {...dialog}
           target={target}
           centerId={centerId}
           teacherId={teacherId}
@@ -87,8 +84,8 @@ export function ScheduleRequestDialog({
           context={context}
           action={action}
         />
-      ) : null}
-    </>
+      )}
+    />
   );
 }
 
@@ -121,7 +118,8 @@ function RequestForm({
   }, IDLE_TEACHER_STATE);
   useActionFeedback(state, { success: (status) => (status === "created" ? t("sent") : null) });
 
-  const [times, setTimes] = useState(
+  const [times, setTimes] = useDraftState(
+    "times",
     target.kind === "reschedule" ? { start: target.startTime, end: target.endTime } : { start: "", end: "" },
   );
   const fieldError = (name: string): string | undefined => {

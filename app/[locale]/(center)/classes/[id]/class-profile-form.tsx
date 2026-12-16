@@ -31,6 +31,7 @@ import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /** The delete blockers, in the order the refusal lists them (R4). */
 const BLOCKER_KEYS = [
@@ -84,6 +85,7 @@ export function EditClassDialog(props: EditClassProps) {
   const t = useTranslations("Classes");
   return (
     <DialogLauncher
+      draft="edit-class"
       button={(openDialog) => (
         <ActionBarButton onClick={openDialog}>
           <Pencil className="size-4" aria-hidden />
@@ -126,8 +128,8 @@ function EditClassDialogContent({
 
   // Only once the teacher, room set or period actually changes is there
   // anything new to check — the stored class was checked when it was saved.
-  const [teacherId, setTeacherId] = useState(values.teacherId);
-  const [placement, setPlacement] = useState<ClassPlacementInputs | null>(null);
+  const [teacherId, setTeacherId] = useDraftState("teacherId", values.teacherId);
+  const [placement, setPlacement] = useDraftState<ClassPlacementInputs | null>("placement", null);
   const changed = placement !== null || teacherId !== values.teacherId;
   const current: ClassPlacementInputs = placement ?? {
     roomId: values.roomId || null,

@@ -32,6 +32,7 @@ export function RequestDialog({
 }) {
   return (
     <DialogLauncher
+      draft="request"
       button={(openDialog) => (
         <Button className="h-11 w-full px-4 sm:w-auto" onClick={openDialog}>
           <Send className="size-4 rtl:-scale-x-100" aria-hidden />

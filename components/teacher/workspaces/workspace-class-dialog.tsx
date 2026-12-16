@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useState, type FormEvent } from "react";
+import { startTransition, type FormEvent } from "react";
 import { Layers, Pencil, Plus, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The workspace's New class / Edit class dialog (W8a, D-W38, docs/04
@@ -57,6 +58,7 @@ export function WorkspaceClassButton(props: Props) {
   const editing = Boolean(props.defaults);
   return (
     <DialogLauncher
+      draft={editing ? "edit-class" : "new-class"}
       button={(open) => (
         <Button type="button" variant={editing ? "outline" : "default"} onClick={open} className="h-11 w-full px-4 sm:w-fit">
           {editing ? <Pencil className="size-4" aria-hidden /> : <Plus className="size-4" aria-hidden />}
@@ -88,7 +90,7 @@ function WorkspaceClassDialog({
     IDLE_WORKSPACE_STATE,
   );
   const conflicts = useRefusedSlotConflicts(state);
-  const [price, setPrice] = useState(defaults?.price ?? "0.00");
+  const [price, setPrice] = useDraftState("price", defaults?.price ?? "0.00");
   const errors = state.fieldErrors ?? {};
 
   useActionFeedback(state, {

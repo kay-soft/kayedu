@@ -410,6 +410,9 @@ model User {
   avatarUrl       String?
   // The preferred language: where sign-in lands (F2), editable on Account settings.
   locale          String    @default("en") // "ar" | "en" — Y1 (D-Y01): new accounts default to English
+  // AA3 (D-AA3-8): the person's light or dark pick — "light" | "dark"; null =
+  // follows the device. A preference: own row only, never audited.
+  theme           String?
   isPlatformAdmin Boolean   @default(false)
   // F4: what the person said they were joining as at sign-up — onboarding
   // routing only (see `SignupIntent`). Never a role; nothing authorises on it.

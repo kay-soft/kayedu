@@ -121,6 +121,7 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/[l
   // From the branch hub there is no branch: the neutral hub shell (U1).
   if (!frame) {
     const hubUser: ShellUser = {
+      id: user.id,
       name: displayName(user, locale),
       email: user.email,
       initials: displayInitials(user, locale),

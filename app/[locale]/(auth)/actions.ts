@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
+import { adoptTheme, forgetTheme } from "@/lib/auth/theme-cookie";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
@@ -161,6 +162,8 @@ export async function signInAction(
     redirect({ href: restrictedPath(restriction), locale: preferredLocale(identity.user, locale) });
     return {};
   }
+  // AA3 (D-AA3-8): light or dark comes with the person.
+  await adoptTheme(identity.user);
 
   const target = safeNextPath(next) ?? (await resolveLandingPath(identity.user));
 
@@ -254,6 +257,9 @@ export async function signUpAction(
       : { error: "signUpFailed" };
   }
 
+  // AA3 (D-AA3-8): a pick made on the sign-up page is the account's from now on.
+  await adoptTheme(identity.user);
+
   // F3 (OD-6 decided): a sign-up never originates parent access — a parent
   // links with a one-time code at `/family/join` (lib/db/parents.ts).
 
@@ -327,6 +333,7 @@ export async function signOutAction(formData: FormData): Promise<void> {
   await supabase.auth.signOut();
   await clearActiveCenterId();
   await setTeacherBranchId(null);
+  await forgetTheme();
 
   // Y3: "Sign out and continue" on an invitation signed in as another email
   // comes back to it after the next sign-in (a same-origin path only).

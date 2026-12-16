@@ -4,6 +4,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { Link } from "@/lib/i18n/navigation";
 import { Badge } from "@/components/ui/badge";
 import { PausedNote } from "@/components/explore/paused-note";
+import { readableOn } from "@/lib/brand-color";
 import { formatMoney, formatRating, formatTimeRange } from "@/lib/format";
 import { nameInitial } from "@/lib/initials";
 import { subjectAccentColor } from "@/lib/subject-accent";
@@ -108,9 +109,9 @@ export async function ClassCard({
           <div
             aria-hidden
             className="flex size-full items-center justify-center transition-ui motion-safe:group-hover:scale-[1.03]"
-            style={{ backgroundColor: accent }}
+            style={{ backgroundColor: accent, color: readableOn(accent) }}
           >
-            <span className="flex size-16 items-center justify-center rounded-full bg-surface/20 text-3xl font-bold text-white">
+            <span className="flex size-16 items-center justify-center rounded-full bg-current/15 text-3xl font-bold">
               {nameInitial(title)}
             </span>
           </div>
@@ -149,8 +150,8 @@ export async function ClassCard({
         <div className="flex items-center gap-2">
           <span
             aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-            style={{ backgroundColor: accent }}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+            style={{ backgroundColor: accent, color: readableOn(accent) }}
           >
             {nameInitial(teacherName)}
           </span>

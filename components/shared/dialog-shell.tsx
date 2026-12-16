@@ -1,7 +1,18 @@
 "use client";
 
-import { Children, Fragment, isValidElement, useState, type ComponentProps, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  Fragment,
+  isValidElement,
+  useCallback,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
+import { DraftNote } from "@/components/shared/draft-note";
+import { LocaleToggle } from "@/components/shared/locale-toggle";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -14,6 +25,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { FormDraft, useDraftDialog, useDraftForm, useReopenAfterSwitch } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
 /**
@@ -73,6 +85,10 @@ export function DialogShell({
   hideFooter?: boolean;
   children: ReactNode;
 }) {
+  // AA3 (docs/04 §11.15): a form that keeps a draft carries the language toggle
+  // in its header — the page's own sits behind the dialog — and, rebuilt after
+  // a switch, says what it restored.
+  const { draft, DraftTaken } = useDraftDialog();
   // Hidden inputs (the record's id, the locale) are not a body: a confirmation
   // that carries only those draws no body band.
   const hasBody = Children.toArray(children).some(
@@ -81,14 +97,18 @@ export function DialogShell({
   );
   const bands = (
     <>
-          <DialogHeader className="shrink-0">
+          {draft ? <LocaleToggle className="absolute end-14 top-0.5 z-10 sm:end-12" /> : null}
+          <DialogHeader className={cn("shrink-0", draft && "pe-26")}>
             <DialogTitle>{title}</DialogTitle>
             {description ? <DialogDescription>{description}</DialogDescription> : null}
           </DialogHeader>
           {/* No empty body band (docs/04 §14.1a): a confirmation whose title
               and description say it all draws no body. */}
           {hasBody ? (
-            <DialogBody className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</DialogBody>
+            <DialogBody className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              {draft?.restored ? <DraftNote className="mb-3" /> : null}
+              {children}
+            </DialogBody>
           ) : (
             children
           )}
@@ -138,13 +158,17 @@ export function DialogShell({
           size === "narrow" && "top-auto max-h-[85vh] rounded-t-xl sm:max-w-lg",
         )}
       >
-        {formProps ? (
-          <form {...formProps} className={BANDS_CLASS}>
-            {bands}
-          </form>
-        ) : (
-          <div className={BANDS_CLASS}>{bands}</div>
-        )}
+        <DraftTaken>
+          {formProps ? (
+            <form {...formProps} data-draft-scope={draft ? "" : undefined} className={BANDS_CLASS}>
+              {bands}
+            </form>
+          ) : (
+            <div data-draft-scope={draft ? "" : undefined} className={BANDS_CLASS}>
+              {bands}
+            </div>
+          )}
+        </DraftTaken>
       </DialogContent>
     </Dialog>
   );
@@ -222,28 +246,67 @@ export function DialogSections({ children }: { children: ReactNode }) {
  * while closing leaves the same instance mounted just long enough for the
  * exit transition. Used by every class and session dialog. It opens one frame
  * after it mounts, so the entrance animates (Z16).
+ *
+ * **`draft`** (AA3, docs/02 §8) names a form someone types in, unique on its
+ * page and the same in both languages. Switching language then rebuilds the
+ * dialog, open, with what was typed. Closing it still starts fresh next time.
  */
 export function DialogLauncher({
   button,
   render,
+  draft,
 }: {
   button: (openDialog: () => void) => ReactNode;
   render: (dialog: { open: boolean; onOpenChange: (open: boolean) => void }) => ReactNode;
+  draft?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [generation, setGeneration] = useState(0);
+  const openDialog = useCallback(() => {
+    setGeneration((current) => current + 1);
+    // Z16 (docs/04 §17.2): the new instance mounts closed and opens on the
+    // next frame, so it enters like every other dialog (Base UI animates an
+    // open that happens while mounted; one mounted already open appeared
+    // without its entrance).
+    setOpen(false);
+    requestAnimationFrame(() => setOpen(true));
+  }, []);
+  useReopenAfterSwitch(draft, openDialog);
+  const dialog = { open, onOpenChange: setOpen };
   return (
     <>
-      {button(() => {
-        setGeneration((current) => current + 1);
-        // Z16 (docs/04 §17.2): the new instance mounts closed and opens on the
-        // next frame, so it enters like every other dialog (Base UI animates an
-        // open that happens while mounted; one mounted already open appeared
-        // without its entrance).
-        setOpen(false);
-        requestAnimationFrame(() => setOpen(true));
-      })}
-      {generation > 0 ? <Fragment key={generation}>{render({ open, onOpenChange: setOpen })}</Fragment> : null}
+      {button(openDialog)}
+      {generation > 0 ? (
+        <Fragment key={generation}>
+          {draft ? (
+            <FormDraft form={draft} dialog>
+              <DraftedDialog dialog={dialog} render={render} />
+            </FormDraft>
+          ) : (
+            render(dialog)
+          )}
+        </Fragment>
+      ) : null}
     </>
   );
+}
+
+/** Closing a drafted dialog — Cancel, Escape, the close button, a save — forgets what was typed. */
+function DraftedDialog({
+  dialog,
+  render,
+}: {
+  dialog: { open: boolean; onOpenChange: (open: boolean) => void };
+  render: (dialog: { open: boolean; onOpenChange: (open: boolean) => void }) => ReactNode;
+}) {
+  const session = useDraftForm()?.session;
+  const { open, onOpenChange } = dialog;
+  const change = useCallback(
+    (next: boolean) => {
+      if (!next) session?.discard();
+      onOpenChange(next);
+    },
+    [session, onOpenChange],
+  );
+  return render({ open, onOpenChange: change });
 }

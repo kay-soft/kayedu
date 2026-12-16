@@ -15,6 +15,8 @@ import { IDLE_ACTION_STATE } from "@/lib/validation/form";
 import { expenseCreateSchema } from "@/lib/validation/analytics";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft } from "@/lib/client/form-draft";
 
 export type ExpenseCategoryOption = { value: string; label: string };
 
@@ -24,7 +26,7 @@ export type ExpenseCategoryOption = { value: string; label: string };
  * there is no in-place edit, matching the money-adjacent "correct by
  * void/delete, not silent overwrite" spirit (CLAUDE.md rule 2).
  */
-export function ExpenseForm({
+function ExpenseFormFields({
   categories,
   rowCount,
   todayIso,
@@ -61,6 +63,7 @@ export function ExpenseForm({
       className="flex flex-col gap-4"
       noValidate
     >
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
 
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
@@ -128,5 +131,14 @@ export function ExpenseForm({
 
       <SubmitButton className="w-full sm:w-auto sm:self-start">{t("add")}</SubmitButton>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function ExpenseForm(props: Parameters<typeof ExpenseFormFields>[0]) {
+  return (
+    <FormDraft form="expense">
+      <ExpenseFormFields {...props} />
+    </FormDraft>
   );
 }

@@ -10,13 +10,15 @@ import { GradePicker } from "@/components/student/grade-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import type { GradePickerData } from "@/lib/student-grade-options";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft } from "@/lib/client/form-draft";
 
 /**
  * Account → Study details (F4, docs/04 §11.23): the student's own grade. It is
  * the student's statement, not a branch's record — the note under the picker
  * says so, and saving writes `User.gradeId` only.
  */
-export function StudyDetailsForm({
+function StudyDetailsFormFields({
   data,
   gradeId,
 }: {
@@ -33,6 +35,7 @@ export function StudyDetailsForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-3" noValidate>
+      <DraftNote />
       <input type="hidden" name="locale" value={locale} />
       {/* Y18 (D-Y18): a change refused while classes of the current grade are running — each with Leave class. */}
       {state.error === "classesRunning" && state.blockers ? (
@@ -55,5 +58,14 @@ export function StudyDetailsForm({
         {t("save")}
       </SubmitButton>
     </form>
+  );
+}
+
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function StudyDetailsForm(props: Parameters<typeof StudyDetailsFormFields>[0]) {
+  return (
+    <FormDraft form="study-details">
+      <StudyDetailsFormFields {...props} />
+    </FormDraft>
   );
 }

@@ -14,6 +14,7 @@ import { Select } from "@/components/ui/select";
 import { IDLE_PEOPLE_STATE, teacherCreateSchema } from "@/lib/validation/people";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * Add a teacher — the body of the "Add teacher" dialog, in the shared
@@ -53,7 +54,7 @@ export function TeacherForm({
   const { clientErrors, check } = useClientValidation(teacherCreateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const [matchPending, setMatchPending] = useState(false);
-  const [branchId, setBranchId] = useState(activeBranchId);
+  const [branchId, setBranchId] = useDraftState("branchId", activeBranchId);
   const tToast = useTranslations("Teachers.toast");
 
   // The row lands on this page's list only at the active branch; elsewhere

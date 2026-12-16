@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/popover";
 import { formatDate } from "@/lib/format";
 import { deviceTodayKey } from "@/lib/scheduling";
+import { draftName, useDraftState } from "@/lib/client/form-draft";
 import { useUrlFilterSync } from "@/lib/ui/url-filter-sync";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +67,8 @@ export function DatePicker({
 }) {
   const t = useTranslations("Shared.calendar");
   const locale = useLocale();
-  const [value, setValue] = React.useState(defaultValue);
+  // AA3: keeps its date inside a `FormDraft` (docs/02 §8).
+  const [value, setValue] = useDraftState(draftName(name, id), defaultValue);
   // Inside a URL filter form the picker re-seeds from the server's value
   // whenever the URL moves (Back, a reset) — see `lib/ui/url-filter-sync.ts`.
   const urlSync = useUrlFilterSync();

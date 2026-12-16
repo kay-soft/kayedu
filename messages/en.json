@@ -3,9 +3,22 @@
     "toArabic": "Switch to Arabic",
     "toEnglish": "Switch to English",
     "codeAr": "AR",
-    "codeEn": "EN"
+    "codeEn": "EN",
+    "unsavedTitle": "You have unsaved changes — switch anyway?",
+    "unsavedDescription": "Changing the language reloads this page, and what you typed here can't be kept.",
+    "stay": "Keep editing",
+    "switchAnyway": "Switch anyway"
+  },
+  "ThemeToggle": {
+    "toDark": "Switch to dark mode",
+    "toLight": "Switch to light mode"
   },
   "Shared": {
+    "draft": {
+      "restored": "Restored what you typed.",
+      "askAgain": "Passwords are not kept, so type yours again.",
+      "startAgain": "Start again"
+    },
     "optional": " (optional)",
     "pagination": {
       "label": "Pagination",
@@ -701,7 +714,7 @@
       "grade": "Grade",
       "contact": "Contact"
     },
-    "detailSubtitle": "Their record at this branch, their enrolments and their ID card.",
+    "detailSubtitle": "Their record at this branch, their enrollments and their ID card.",
     "backToList": "All students",
     "profileTitle": "Student record",
     "profileDescription": "The person's own details, then everything this branch owns.",
@@ -742,11 +755,11 @@
       "selectedCount": "{selected} of {total} selected",
       "tick": "Promote {name}",
       "accountSays": "Account says: {grade}",
-      "enrollments": "{count, plural, one {# active class enrolment} other {# active class enrolments}} in this grade",
-      "noEnrollments": "No active class enrolments in this grade",
-      "enrollmentKept": "Enrolment is kept",
+      "enrollments": "{count, plural, one {# active class enrollment} other {# active class enrollments}} in this grade",
+      "noEnrollments": "No active class enrollments in this grade",
+      "enrollmentKept": "Enrollment is kept",
       "confirm": "Promote {count, plural, one {# student} other {# students}} to {to}",
-      "confirmNote": "Only the grade on this branch's record changes. Classes, enrolments, sessions, payments, other branches and students' own account grades stay as they are. You can undo this for {days} days.",
+      "confirmNote": "Only the grade on this branch's record changes. Classes, enrollments, sessions, payments, other branches and students' own account grades stay as they are. You can undo this for {days} days.",
       "done": "{count, plural, one {# student promoted} other {# students promoted}}. You can undo this for {days} days.",
       "doneSkipped": "{skipped, plural, one {# was} other {# were}} left as they are because they changed after the preview.",
       "historyTitle": "Promotion history",
@@ -768,7 +781,7 @@
       "lastGrade": "{from} is the last grade of its education system, so there is no next grade to promote to.",
       "nextNotOffered": "The next grade, {to}, isn't offered at this branch, so these students can't be promoted yet. Add it in Settings → Academic catalog first.",
       "confirmTitle": "Promote these students?",
-      "confirmSentence": "Move {count, plural, one {# student} other {# students}} from {from} to {to} at {branch}. Their enrolments stay. You can undo this for {days} days.",
+      "confirmSentence": "Move {count, plural, one {# student} other {# students}} from {from} to {to} at {branch}. Their enrollments stay. You can undo this for {days} days.",
       "checkedList": "I've checked this list",
       "confirmYes": "Promote",
       "confirmBack": "Back to the list"
@@ -798,14 +811,14 @@
       "noStorage": "File storage is not configured, so cards cannot be stored. Printing still works."
     },
     "enrollments": {
-      "title": "Enrolments",
+      "title": "Enrollments",
       "description": "The classes this student is in at this branch.",
       "empty": "Not enrolled in any class yet.",
       "emptyPrint": "Not enrolled in any class yet.",
       "blocked": "blocked from this class",
       "consecutiveAbsentAlert": "{className}: absent {count} times in a row.",
       "leftByStudent": "Left {className} on {date}, by the student.",
-      "emptyHint": "Enrol them in a class below, or from the class page, and it will show here."
+      "emptyHint": "Enroll them in a class below, or from the class page, and it will show here."
     },
     "blockedBy": {
       "title": "Blocked by",
@@ -856,10 +869,10 @@
     "noFilterMatches": "No students match these filters.",
     "noFilterMatchesHint": "Change the filters, or reset them to see every active student.",
     "enrol": {
-      "title": "Enrol in a class",
+      "title": "Enroll in a class",
       "classLabel": "Class",
       "placeholder": "Choose a class",
-      "submit": "Enrol",
+      "submit": "Enroll",
       "none": "Every active class here already has this student, or there are none."
     },
     "account": {
@@ -925,8 +938,8 @@
       "seatsUnlimited": "{enrolled} · no seat limit",
       "centerCutPercent": "{value}% of each payment",
       "centerCutFixed": "{amount} per payment",
-      "enrolmentMode": "Enrolment",
-      "enrolmentModeHint": "When a student enrols from Discover. Enrolments you add yourself are always immediate.",
+      "enrolmentMode": "Enrollment",
+      "enrolmentModeHint": "When a student enrolls from Discover. Enrollments you add yourself are always immediate.",
       "modeInstant": "Instant",
       "modeApproval": "Needs approval",
       "sessionBookingMode": "Single-session attendance online",
@@ -1023,8 +1036,8 @@
       "settlements": "{count, plural, one {# teacher settlement} other {# teacher settlements}}",
       "ratings": "{count, plural, one {# session rating} other {# session ratings}}",
       "rescheduled": "{count, plural, one {# rescheduled session} other {# rescheduled sessions}}",
-      "enrollments": "{count, plural, one {# student enrolment} other {# student enrolments}}",
-      "reservations": "{count, plural, one {# enrolment request} other {# enrolment requests}}",
+      "enrollments": "{count, plural, one {# student enrollment} other {# student enrollments}}",
+      "reservations": "{count, plural, one {# enrollment request} other {# enrollment requests}}",
       "deactivateHint": "Deactivate it instead: its upcoming sessions are removed and its history is kept.",
       "bookings": "{count, plural, one {# single-session booking} other {# single-session bookings}}",
       "assessments": "{count, plural, one {# exam or homework} other {# exams and homework}}"
@@ -1095,11 +1108,11 @@
       "noCandidates": "No students match that search.",
       "enroll": "Enroll",
       "unknownStudent": "Former student",
-      "emptyHint": "Enrol a student and they appear here with their enrolment date.",
+      "emptyHint": "Enroll a student and they appear here with their enrollment date.",
       "blockedEmptyHint": "A teacher can block a student from their class; blocks show up here.",
       "removeConfirm": {
         "title": "Remove {name} from this class?",
-        "body": "Their enrolment ends. Their attendance and payment history is kept."
+        "body": "Their enrollment ends. Their attendance and payment history is kept."
       },
       "blockConfirm": {
         "title": "Block {name} from this class?",
@@ -1334,7 +1347,7 @@
       "add": "Add to session",
       "cancel": "Cancel",
       "linkAsStudent": "Link this person and add to the session",
-      "futureHint": "This session hasn't happened yet: book this one session for a student, or enrol them in the class.",
+      "futureHint": "This session hasn't happened yet: book this one session for a student, or enroll them in the class.",
       "oneOffFuture": "Students are added to a one-time session on its day, at check-in.",
       "revisionFuture": "A revision is open to anyone: before its day you can book a student into it (no money is taken); on the day, anyone can be checked in."
     },
@@ -1526,7 +1539,7 @@
       "classInactive": "This class is deactivated. Reactivate it before enrolling students.",
       "sessionUnavailable": "This session has started, ended or been cancelled, so it can't be booked any more.",
       "studentInactive": "This student is deactivated at this branch.",
-      "noClass": "A one-time session has no class to enrol in.",
+      "noClass": "A one-time session has no class to enroll in.",
       "oneOffNotToday": "Students are added to a one-time session on its day, at check-in.",
       "gradeMismatch": "Check the student's grade first.",
       "gradeHasClasses": "The grade can't be changed while the student is enrolled in classes of their current grade.",
@@ -1555,7 +1568,7 @@
         "notForThisBuyer": "A ticked workbook is for its class's students only. Untick it to continue. Nothing was recorded.",
         "notClassStudent": "A ticked workbook is for its class's students. Tick “Sell anyway” under it, or untick it. Nothing was recorded."
       },
-      "revisionNoEnrol": "Nobody enrols through a revision — add them for this session only.",
+      "revisionNoEnrol": "Nobody enrolls through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
       "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
       "invalidBookingMode": "Pick how online booking works.",
@@ -1785,17 +1798,17 @@
     "joinChoice": {
       "label": "How they join",
       "session": "This session only",
-      "enrol": "Enrol in the class",
+      "enrol": "Enroll in the class",
       "sessionHint": "Checked in as a drop-in for today only.",
       "sessionFutureHint": "Books this one session for them — no payment now; they pay at the desk on the day.",
-      "enrolHint": "Enrols them in the class from today, then checks them in.",
-      "enrolFutureHint": "Enrols them in the class — every session of it is theirs from now on.",
+      "enrolHint": "Enrolls them in the class from today, then checks them in.",
+      "enrolFutureHint": "Enrolls them in the class — every session of it is theirs from now on.",
       "enrolNoPermission": "Enrolling needs the Manage classes permission.",
       "sessionNoPermission": "Booking a single session needs the Approvals permission.",
       "noMoneyHint": "Nothing is paid now — the session's price is paid at the desk on the day.",
-      "submitEnrolCheckIn": "Enrol and check in",
+      "submitEnrolCheckIn": "Enroll and check in",
       "submitBook": "Book this session",
-      "submitEnrol": "Enrol",
+      "submitEnrol": "Enroll",
       "doneEnrolledCheckedIn": "{name} enrolled in the class and checked in — {status}.",
       "doneBooked": "{name} is booked for this session.",
       "doneEnrolled": "{name} enrolled in the class."
@@ -2023,7 +2036,7 @@
       "all": "All",
       "classRequests": "Class requests",
       "sessionRequests": "Session requests",
-      "enrolments": "Enrolments",
+      "enrolments": "Enrollments",
       "bookings": "Session bookings",
       "scheduleChanges": "Schedule changes"
     },
@@ -2162,7 +2175,7 @@
       "weekly": "Weekly",
       "period": "Class period",
       "proposedPrice": "Proposed price",
-      "enrolment": "Enrolment",
+      "enrolment": "Enrollment",
       "enrolmentInstant": "Instant",
       "enrolmentApproval": "Needs approval",
       "bookingMode": "Single sessions online",
@@ -3431,7 +3444,7 @@
     "tabsLabel": "Request types",
     "tabsSelectLabel": "Show requests of type",
     "tabs": {
-      "enrolments": "Enrolments",
+      "enrolments": "Enrollments",
       "bookings": "Session bookings"
     },
     "title": "My approvals",
@@ -3532,7 +3545,7 @@
       "done": "Your booking was cancelled."
     },
     "join": {
-      "enrolTitle": "Enrol in this class?",
+      "enrolTitle": "Enroll in this class?",
       "requestTitle": "Request to join this class?",
       "bookTitle": "Attend this session only?",
       "enrolOutcome": "You'll be enrolled straight away.",
@@ -3656,7 +3669,7 @@
     },
     "errors": {
       "reservationLimit": "You have too many open requests. Cancel one, or wait for a branch to decide.",
-      "enrollmentLimit": "You are enrolled in the most classes allowed online. Ask the branch to enrol you in more.",
+      "enrollmentLimit": "You are enrolled in the most classes allowed online. Ask the branch to enroll you in more.",
       "rateLimited": "Too many attempts. Try again in a little while.",
       "forbidden": "You need to sign in to reserve a class.",
       "notFound": "That class is no longer available.",
@@ -3666,14 +3679,14 @@
       "alreadyRequested": "You already have a pending request for this class.",
       "classFull": "This class is full — every seat is taken.",
       "coolingOff": "Your last request for this class was declined. You can request it again from {date}.",
-      "sessionFull": "The session on {date} is fully booked, so you can't enrol in the whole class yet. You can still book other single sessions."
+      "sessionFull": "The session on {date} is fully booked, so you can't enroll in the whole class yet. You can still book other single sessions."
     },
     "emptyHint": "No published class matches these filters. Clear one to see more.",
     "sessions": {
       "title": "Upcoming sessions",
       "empty": "No upcoming sessions to book.",
       "enrolledNote": "You are enrolled — every session of this class is yours.",
-      "offNote": "This class can't be booked one session at a time online. Enrol in the class, or ask the branch.",
+      "offNote": "This class can't be booked one session at a time online. Enroll in the class, or ask the branch.",
       "instantNote": "Attend just one session: your seat is booked at once. You pay at the desk.",
       "approvalNote": "Attend just one session: the branch confirms your booking. You pay at the desk.",
       "attendOnly": "Attend this session only",
@@ -3736,7 +3749,7 @@
     "emptyHint": "Request to join a class from Discover and the request appears here with its status.",
     "tabsLabel": "Request type",
     "tabs": {
-      "enrolments": "Class enrolments",
+      "enrolments": "Class enrollments",
       "bookings": "Session bookings"
     },
     "bookingsEmpty": "You haven't booked a single session yet.",
@@ -4512,8 +4525,8 @@
         }
       },
       "reservation": {
-        "confirm": "Enrolment request approved",
-        "reject": "Enrolment request declined"
+        "confirm": "Enrollment request approved",
+        "reject": "Enrollment request declined"
       },
       "schedule": {
         "conflict": {
@@ -4973,7 +4986,7 @@
   },
   "Explore": {
     "title": "Explore",
-    "subtitle": "Browse branches, their classes and teachers. You only need an account to enrol.",
+    "subtitle": "Browse branches, their classes and teachers. You only need an account to enroll.",
     "viewsLabel": "Browse by",
     "views": {
       "branches": "Branches",
@@ -5079,7 +5092,7 @@
     },
     "pause": {
       "title": "Pause",
-      "description": "Stops the branch for a few days: its scheduled sessions in the range are cancelled, check-in and new sessions are refused. Enrolments stay.",
+      "description": "Stops the branch for a few days: its scheduled sessions in the range are cancelled, check-in and new sessions are refused. Enrollments stay.",
       "start": "First paused day",
       "end": "Last paused day",
       "rangeHint": "From the branch's today, up to {days} days.",
@@ -5087,7 +5100,7 @@
       "reasonHint": "Kept on the pause for KayEdu. The center doesn't see it.",
       "preview": "Preview",
       "previewTitle": "Pausing this branch will:",
-      "previewNote": "Started, live and closed sessions are not touched. Enrolments stay as they are.",
+      "previewNote": "Started, live and closed sessions are not touched. Enrollments stay as they are.",
       "confirm": "Pause branch",
       "changeDates": "Change dates",
       "done": "Branch paused. {count, plural, one {# session was} other {# sessions were}} cancelled.",
@@ -5809,7 +5822,7 @@
       "workspaceJoinPerUser": "Workspace share code tries per account",
       "workspaceJoinPerIp": "Workspace share code tries per network",
       "openReservations": "Open class requests per account",
-      "activeEnrollments": "Active enrolments when joining instantly",
+      "activeEnrollments": "Active enrollments when joining instantly",
       "openBookings": "Open session bookings per account",
       "selfServicePerUser": "Self-service actions per account",
       "selfServicePerIp": "Self-service actions per network",
@@ -6280,7 +6293,7 @@
     "rosterDescription": "The students enrolled in this class. Check a student in — Present or Late is set from the arrival time — then record their payment. Corrections are possible until the session is ended.",
     "oneTimeNote": "A one-time session has no enrolled students, so there is nobody to check in here.",
     "rosterEmpty": "No students enrolled",
-    "rosterEmptyHint": "Enrol students in this class from the class page; they appear here.",
+    "rosterEmptyHint": "Enroll students in this class from the class page; they appear here.",
     "notCheckedIn": "Not checked in",
     "noLongerEnrolled": "No longer enrolled",
     "amount": "Amount: {amount}",
@@ -6327,7 +6340,7 @@
     "title": "Students",
     "description": "The students of this workspace. Each one is your own record here; you see only whether they have linked it to their account.",
     "empty": "No students yet",
-    "emptyHint": "Add a student by their phone number, then enrol them in your classes.",
+    "emptyHint": "Add a student by their phone number, then enroll them in your classes.",
     "code": "Code {code}",
     "classes": "{count, plural, =0 {In no class} one {In # class} other {In # classes}}",
     "add": {
@@ -6395,7 +6408,7 @@
       "empty": "Nobody is enrolled in this class yet.",
       "student": "Student",
       "pick": "Choose a student",
-      "enrol": "Enrol",
+      "enrol": "Enroll",
       "enrolled": "Student enrolled.",
       "nobodyToEnrol": "Every student of this workspace is already in this class. Add students on the Students tab.",
       "remove": "Remove {name} from this class",
@@ -6407,7 +6420,7 @@
     "invitation": {
       "badge": "Invitation",
       "title": "{teacher} invited you to their private classes in “{workspace}”",
-      "body": "Confirm to link their student record to your account: you will then see the classes they enrol you in. Cancel if this isn't you.",
+      "body": "Confirm to link their student record to your account: you will then see the classes they enroll you in. Cancel if this isn't you.",
       "confirm": "Confirm",
       "cancel": "Cancel",
       "accepted": "Linked. Your private classes are on your calendar.",
@@ -6452,7 +6465,7 @@
     "confirmTitle": "Join {teacher}'s private classes in “{workspace}”?",
     "confirmTitleNoTeacher": "Join the private classes in “{workspace}”?",
     "confirmDescription": "Check who this is from. Nothing is linked until you confirm.",
-    "confirmNote": "You will see the classes this teacher enrols you in, on your Sessions and Calendar. The teacher sees only that the record is linked — not your name, email or account.",
+    "confirmNote": "You will see the classes this teacher enrolls you in, on your Sessions and Calendar. The teacher sees only that the record is linked — not your name, email or account.",
     "cancel": "Cancel",
     "confirm": "Confirm",
     "confirming": "Joining…",
@@ -6482,7 +6495,7 @@
       "proposedPrice": "Proposed price per session (EGP)",
       "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
       "lateThreshold": "Late threshold (minutes)",
-      "enrolment": "Enrolment",
+      "enrolment": "Enrollment",
       "enrolmentInstant": "Instant",
       "enrolmentApproval": "Needs approval",
       "bookingMode": "Single sessions online",
@@ -7887,7 +7900,7 @@
         },
         "booking": {
           "title": "One session, or the whole class",
-          "body": "Book a single session, or enrol in a class and keep your seat every week."
+          "body": "Book a single session, or enroll in a class and keep your seat every week."
         },
         "revisions": {
           "title": "Revisions",
@@ -7911,7 +7924,7 @@
         "days": "Sun & Wed",
         "perSession": "per session",
         "seats": "Few seats left",
-        "enrol": "Enrol",
+        "enrol": "Enroll",
         "book": "Book one session"
       }
     },

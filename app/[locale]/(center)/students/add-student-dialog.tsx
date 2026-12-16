@@ -29,6 +29,7 @@ export function AddStudentDialog({
 
   return (
     <DialogLauncher
+      draft="new-student"
       button={(openDialog) => (
         <Button variant={variant} className="h-11 px-4" onClick={openDialog}>
           <Plus className="size-4" aria-hidden />

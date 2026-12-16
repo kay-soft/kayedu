@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import type { ClassCardBadge } from "@/components/explore/class-card";
 import { PausedNote } from "@/components/explore/paused-note";
 import { Badge } from "@/components/ui/badge";
+import { readableOn } from "@/lib/brand-color";
 import { formatDayOfMonth, formatFullDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { subjectAccentColor } from "@/lib/subject-accent";
@@ -69,8 +70,8 @@ export async function RevisionCard({
       <div className="relative aspect-[16/9] w-full shrink-0 overflow-hidden bg-surface-subtle">
         <div
           aria-hidden
-          className="flex size-full flex-col items-center justify-center gap-1 text-white transition-ui motion-safe:group-hover:scale-[1.03]"
-          style={{ backgroundColor: accent }}
+          className="flex size-full flex-col items-center justify-center gap-1 transition-ui motion-safe:group-hover:scale-[1.03]"
+          style={{ backgroundColor: accent, color: readableOn(accent) }}
         >
           <span className="text-4xl font-bold tabular-nums">{formatDayOfMonth(date, locale)}</span>
           <span className="text-xs font-medium uppercase">{t("revision")}</span>

@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
+import { useDraftState } from "@/lib/client/form-draft";
 import { formatDayRange } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
@@ -57,11 +58,12 @@ export function ClassPeriodFields({
   const t = useTranslations("Classes.period");
   const locale = useLocale();
   const hasTerms = terms.length > 0;
-  const [mode, setMode] = useState<"term" | "custom">(
+  const [mode, setMode] = useDraftState<"term" | "custom">(
+    `${idPrefix}.periodMode`,
     hasTerms && !defaultValue.startDate ? "term" : "custom",
   );
-  const [termId, setTermId] = useState("");
-  const [dates, setDates] = useState(defaultValue);
+  const [termId, setTermId] = useDraftState(`${idPrefix}.termId`, "");
+  const [dates, setDates] = useDraftState(`${idPrefix}.dates`, defaultValue);
   // Bumped when a term fills the dates, so the pickers remount on them.
   const [fillCount, setFillCount] = useState(0);
 

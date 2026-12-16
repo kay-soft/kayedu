@@ -22,6 +22,7 @@ import { ErrorSummary } from "@/components/shared/error-summary";
 import { FormMessage } from "@/components/shared/form-message";
 import { IDLE_PEOPLE_STATE, type MatchCandidate, studentCreateSchema } from "@/lib/validation/people";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 import { useClientValidation } from "@/lib/ui/client-validation";
 
 /**
@@ -66,7 +67,7 @@ export function StudentForm({
   const { clientErrors, check } = useClientValidation(studentCreateSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const [dismissedMatch, setDismissedMatch] = useState<string | null>(null);
-  const [linkedMatch, setLinkedMatch] = useState<MatchCandidate | null>(null);
+  const [linkedMatch, setLinkedMatch] = useDraftState<MatchCandidate | null>("linkedMatch", null);
 
   useEffect(() => {
     if (state.status === "created") onOpenChange(false);

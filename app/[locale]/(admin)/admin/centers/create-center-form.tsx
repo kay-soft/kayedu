@@ -20,6 +20,7 @@ import { BRANCH_COPY_KEYS, MAX_BRANCH_LIMIT, type BranchCopyKey } from "@/lib/br
 import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useDraftState } from "@/lib/client/form-draft";
 
 const DEFAULT_THEME = "#2563EB";
 
@@ -158,6 +159,7 @@ export function CreateCenterButtons({ organizations }: { organizations: Organiza
 
   const launcher = (mode: Mode) => (
     <DialogLauncher
+      draft={mode === "new" ? "new-center" : "new-branch"}
       button={(openDialog) => (
         <Button
           type="button"
@@ -240,7 +242,7 @@ function CreateCenterDialog({
   const tErrors = useTranslations("AdminCenters.errors");
   const locale = useLocale();
   const tCommon = useTranslations("Settings.common");
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useDraftState("organizationId", "");
   const pickedOrganization = organizations.find((organization) => organization.id === organizationId) ?? null;
   const [state, formAction, pending] = useGuardedActionState(
     createCenterAction,

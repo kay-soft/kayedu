@@ -22,6 +22,8 @@ import type { GradePickerData } from "@/lib/student-grade-options";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
 import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
+import { DraftNote } from "@/components/shared/draft-note";
+import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The two onboarding steps (docs/04 §11.23). Step 1 saves the account grade
@@ -29,7 +31,7 @@ import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
  * declared parent, the code shown once — and is skippable. Both end at
  * Discover. Nothing here is a gate: the portal around it stays reachable.
  */
-export function OnboardingFlow({
+function OnboardingFlowFields({
   data,
   gradeId,
   canInviteParent,
@@ -47,7 +49,10 @@ export function OnboardingFlow({
   const [state, formAction] = useGuardedActionState(saveStudyDetailsAction, IDLE_STUDY_STATE);
 
   const gradeSaved = state.status === "saved";
-  const step: "grade" | "parent" = gradeSaved && canInviteParent ? "parent" : "grade";
+  // AA3: a language switch during the parent step comes back to it, not to the grade.
+  const [reached, setReached] = useDraftState<"grade" | "parent">("step", "grade");
+  if (gradeSaved && reached === "grade") setReached("parent");
+  const step: "grade" | "parent" = (gradeSaved || reached === "parent") && canInviteParent ? "parent" : "grade";
 
   // Nothing left to ask (no free parent slot): straight to Discover.
   useEffect(() => {
@@ -70,6 +75,7 @@ export function OnboardingFlow({
       </CardHeader>
       <CardContent>
         <form action={formAction} className="flex flex-col gap-4" noValidate>
+          <DraftNote />
           <input type="hidden" name="locale" value={locale} />
           {state.error === "classesRunning" && state.blockers ? (
             <GradeBlockers blockers={state.blockers} />
@@ -91,6 +97,15 @@ export function OnboardingFlow({
   );
 }
 
+/** AA3: what is typed here survives a language switch (docs/02 §8). */
+export function OnboardingFlow(props: Parameters<typeof OnboardingFlowFields>[0]) {
+  return (
+    <FormDraft form="onboarding">
+      <OnboardingFlowFields {...props} />
+    </FormDraft>
+  );
+}
+
 function ParentStep({ studentName }: { studentName: string }) {
   const t = useTranslations("Onboarding.student");
   const tInvite = useTranslations("Family.invite");
@@ -98,6 +113,7 @@ function ParentStep({ studentName }: { studentName: string }) {
   const locale = useLocale();
   const [state, formAction] = useGuardedActionState(inviteParentAction, IDLE_FAMILY_STATE);
   const issued = state.status === "issued" && state.code ? state.code : null;
+  useDraftSaved(issued ? state : null);
   const fieldError = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
 
   if (issued) {
@@ -128,6 +144,7 @@ function ParentStep({ studentName }: { studentName: string }) {
       </CardHeader>
       <CardContent>
         <form action={formAction} className="flex flex-col gap-4" noValidate>
+          <DraftNote />
           <input type="hidden" name="locale" value={locale} />
           {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
           {/* Z12 (D-Z12): the parent's name in English and in Arabic, both required here. */}

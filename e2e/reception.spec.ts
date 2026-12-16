@@ -12,7 +12,7 @@ import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname }
  * search, confirm, auto Present/Late), add a student, the roster's
  * absent-switch that voids a payment, End session, and the receipt + print.
  * The profit denial (spec §7 criterion 9) by URL. Y8: a one-time session's
- * confirm panel offers no "Enrol in the class" (always this session only), and
+ * confirm panel offers no "Enroll in the class" (always this session only), and
  * enrolling a student of another grade stops at the grade warning step first.
  * Y14: a workbook attached to a one-off is bought at check-in in the same
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
@@ -75,7 +75,7 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const input = desk.getByPlaceholder(msg("Reception.sessionMode.placeholder"));
   await input.fill(last);
   await desk.getByText(shownSurname(last)).first().click();
-  // Y8: a one-time session has no class — the panel offers no "Enrol in the class".
+  // Y8: a one-time session has no class — the panel offers no "Enroll in the class".
   await expect(desk.getByRole("button", { name: msg("Reception.submit"), exact: true })).toBeVisible();
   await expect(desk.getByRole("button", { name: msg("Reception.joinChoice.enrol"), exact: true })).toHaveCount(0);
   await desk.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
