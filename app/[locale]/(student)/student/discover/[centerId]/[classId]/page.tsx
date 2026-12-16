@@ -125,7 +125,7 @@ export default async function StudentDiscoverClassPage({
       <ClassDetail
         imageUrl={classImageSrc(center.id, row.id, { coverKey: row.coverKey, teacherPhotoKey: photoKeys.get(row.teacherId) })}
         gradeName={catalogLabelWithSelection(locale, row.grade)}
-        systemName={catalogLabelWithSelection(locale, row.grade?.educationSystem)}
+        systemName={catalogLabelWithSelection(locale, row.educationSystem)}
         branch={{ name, href: ROUTES.studentDiscoverBranch(center.id), logoUrl: centerLogoSrc(center), themeColor: center.themeColor, pausedUntil: pause?.endDate ?? null }}
         teacher={{
           name: names.get(row.teacherId) ?? "—",

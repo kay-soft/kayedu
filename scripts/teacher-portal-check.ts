@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
-import { requestsAllowed } from "../lib/teacher-requests.ts";
+import { classRequestPayload, readClassRequest, readSessionRequest, requestsAllowed, sessionRequestPayload } from "../lib/teacher-requests.ts";
 import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
@@ -209,12 +209,25 @@ function checkRequestDirectoryAndForms(): void {
   );
   const classForm = read("app/[locale]/(teacher)/teacher/classes/class-request-form.tsx");
   const sessionForm = read("app/[locale]/(teacher)/teacher/sessions/session-request-form.tsx");
+  const priceField = read("components/teacher/request-price-field.tsx");
   check(
-    "The class form proposes rows, a period, a price, joining options and a note — never a room set or a centre cut",
-    /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /name="proposedPrice"/.test(classForm) &&
+    "The class form proposes rows, a period, a price (RequestPriceField, AA4), joining options and a note — never a room set or a centre cut",
+    /WeeklyScheduleRows/.test(classForm) && /ClassPeriodFields/.test(classForm) && /<RequestPriceField/.test(classForm) && /name="proposedPrice"/.test(priceField) &&
       /name="requiresConfirmation"/.test(classForm) && /name="sessionBookingMode"/.test(classForm) && /name="maxBookingSeats"/.test(classForm) &&
-      ![classForm, sessionForm].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
+      ![classForm, sessionForm, priceField].some((form) => /name="(roomId|extraRoomIds|centerShareType|shareValue|centerShareValue|price)"/.test(form)),
   );
+  // AA4 (T20, T55): the price is required, the split is the server's, a class session shows its class's price.
+  const termsAction = read("app/[locale]/(teacher)/teacher/request-terms-action.ts");
+  check(
+    "AA4: the price field is required and never works the split out itself (no lib/money split or percent in the browser)",
+    /\brequired\b/.test(priceField) && /requestTermsAction\(/.test(priceField) && !/splitShare|centerCutError|\/ 100|lib\/money/.test(priceField),
+  );
+  check(
+    "AA4: the preview is answered only where this request could be sent (requestRefusal, or the assistant's requests.manage branches)",
+    /getCurrentUser\(\)/.test(termsAction) && /requestRefusal\(await teacherRequestStanding\(prisma, centerId, user\.id\)\)/.test(termsAction) &&
+      /scopeBranches\(scope, "requests\.manage"\)/.test(termsAction),
+  );
+  check("AA4: a session on an existing class shows that class's price, read-only", /classPrice/.test(sessionForm));
   check(
     "A non-member's form shows their contact (name and email read-only, an editable phone)",
     /RequestContactFields/.test(classForm) && /RequestContactFields/.test(sessionForm) &&
@@ -227,6 +240,7 @@ function checkRequestDirectoryAndForms(): void {
     startDate: "2027-01-02",
     endDate: "2027-03-01",
     proposedPrice: "150",
+    educationSystemId: "sys",
     requiresConfirmation: "true",
     sessionBookingMode: "APPROVAL",
     maxBookingSeats: "4",
@@ -241,14 +255,43 @@ function checkRequestDirectoryAndForms(): void {
       full.data.details.contactPhone === "+201012345678" && !("roomId" in full.data.details) && !("centerShareValue" in full.data.details),
     full.success ? JSON.stringify(full.data) : JSON.stringify(full.error.issues),
   );
-  const halfPeriod = classRequestSchema.safeParse({ locale: "en", centerId: "c", slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }]), startDate: "2027-01-02" });
+  const weekly = { locale: "en", centerId: "c", slots: JSON.stringify([{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }]) };
+  const halfPeriod = classRequestSchema.safeParse({ ...weekly, proposedPrice: "150", educationSystemId: "sys", startDate: "2027-01-02" });
   check("A period is never half given (endDate required once startDate is)", !halfPeriod.success);
-  const oneOff = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", mode: "oneOff", title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00", proposedPrice: "90" });
+  // AA4 (T55, D-AA4-13), OLD -> NEW (listed): "proposedPrice optional" -> "required for NEW_CLASS and one-time NEW_SESSION".
+  const messages = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
+    result.success ? "" : (result.error?.issues ?? []).map((issue) => issue.message).sort().join();
+  const once = { locale: "en", centerId: "c", mode: "oneOff", title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00" };
+  check(
+    "AA4: a new class and a one-time session need a price above 0 and an education system (priceRequired, systemRequired)",
+    messages(classRequestSchema.safeParse(weekly)) === "priceRequired,systemRequired" &&
+      messages(sessionRequestSchema.safeParse(once)) === "priceRequired,systemRequired" &&
+      messages(classRequestSchema.safeParse({ ...weekly, educationSystemId: "sys", proposedPrice: "0" })) === "priceRequired" &&
+      messages(sessionRequestSchema.safeParse({ ...once, educationSystemId: "sys", proposedPrice: "0" })) === "priceRequired",
+  );
+  const refusedByBuilder = (build: () => unknown) => {
+    try {
+      build();
+      return false;
+    } catch (error) {
+      return (error as { error?: string }).error === "priceRequired";
+    }
+  };
+  const blankClass = readClassRequest({ slots: [{ dayOfWeek: 6, startTime: "16:00", endTime: "18:00" }] });
+  const blankSession = readSessionRequest({ title: "Revision", date: "2027-01-05", startTime: "10:00", endTime: "11:00" });
+  check(
+    "AA4: the payload builders refuse a missing price too — and an extra session on a class carries none",
+    refusedByBuilder(() => classRequestPayload(blankClass)) && refusedByBuilder(() => sessionRequestPayload(blankSession)) &&
+      !refusedByBuilder(() => classRequestPayload({ ...blankClass, proposedPrice: 1 })) &&
+      !refusedByBuilder(() => sessionRequestPayload({ ...blankSession, classGroupId: "g" })),
+  );
+  const oneOff = sessionRequestSchema.safeParse({ ...once, educationSystemId: "sys", proposedPrice: "90" });
   const classSession = sessionRequestSchema.safeParse({ locale: "en", centerId: "c", date: "2027-01-05", startTime: "10:00", endTime: "11:00", classGroupId: "g" });
   check(
     "sessionRequestSchema: a one-time session (title, price) or — a pre-Y9 post with no mode — a session on a class",
     oneOff.success && oneOff.data.details.classGroupId === null && oneOff.data.details.proposedPrice === 9_000 &&
-      classSession.success && classSession.data.mode === "class" && classSession.data.details.classGroupId === "g",
+      classSession.success && classSession.data.mode === "class" && classSession.data.details.classGroupId === "g" &&
+      classSession.data.details.proposedPrice === null,
   );
 }
 

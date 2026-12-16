@@ -9,7 +9,7 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { classDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
@@ -85,7 +85,7 @@ export default async function StudentPaperPrintPage({
               <DetailRow
                 stacked
                 label={t("fields.grade")}
-                value={student.grade ? catalogLabelWithSelection(locale, student.grade) : tCommon("none")}
+                value={sessionLabelParts(locale, student).gradeName ?? tCommon("none")}
               />
               <DetailRow
                 stacked
@@ -149,7 +149,7 @@ export default async function StudentPaperPrintPage({
                   className="flex flex-wrap gap-x-3 border-b border-border-subtle py-2 text-sm last:border-0"
                 >
                   <span className="font-medium text-text-primary">
-                    {enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : tCommon("none")}
+                    {classDisplayName(locale, enrollment.classGroup, tCommon("none"))}
                   </span>
                   <span className="text-text-secondary">
                     {displayName(enrollment.classGroup.teacher, locale)}

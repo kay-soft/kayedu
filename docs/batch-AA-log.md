@@ -12,7 +12,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA1 | T2 T6 T9 T10 T12 T14 T15 T16 T23 T27 T38 T40 T41 | English-first name fields, notice delete and toast timing, date filter re-apply, one branch and center name resolver, one Back control, small branch fixes | `20261215090000_aa1_notice_dismiss_expense_names` (staging + dev) | Z13's branch-link notice (listed OLD -> NEW); four stale wording or layout ones | done |
 | AA2 | T30 T31 T34 T39 T44 T52 T54 T56 T57 | Next-30-days sessions, enrolled-now card, student filters, own pending requests, trusted switch read-only while open, builder side column, admin create dialogs, premium start date | `20261215120000_aa2_premium_from` (staging + dev) | Premium and its audit row (listed OLD -> NEW); two stale window or layout ones; five trusted-teacher ones need approval | done |
 | AA3 | T19 T33(spelling) T45 | Switching language keeps what was typed (drafts in every long form, the question for the rest), dark mode with a toggle in every shell, English texts say enroll and enrollment | `20261216090000_aa3_user_theme` (staging + dev) | None protected; two design-check lists extended | done |
-| AA4 | T11 T20 T35 T55 | — | — | — | pending |
+| AA4 | T11 T20 T35 T55 | One list of grades 1–12, the education system on class, session and student, subjects offered everywhere unless a branch limits them, the branch's price and cut per system, teacher price required, teacher's default subject | `20261216150000_aa4_shared_grades_systems_scopes` (staging + dev) | Catalog, default cut, request price and year-end system (listed OLD -> NEW); two audit-content ones need approval | done |
 | AA5 | T4 T13 T42 T53 | — | — | — | pending |
 | AA6 | T17 T21 | — | — | — | pending |
 | AA7 | T18 T22 T29 T47 | — | — | — | pending |
@@ -39,7 +39,7 @@ The user's wording, copied word for word (nothing fixed).
 | T8 | when i entered a student, and added phone number of a parent if the parent has account associated with this phone number link him instantly to his child without having to link with code, and if he doesn't have account and he makes it afterwards then also make the account automatically have parent role associated with his child and if the student doesn't have account make sure if he makes account will the parent link or not yet the student must have account? and when the student makes account make sure to link the parent if he didn't get linked when the student didn't have account yet. | AA9 | pending |
 | T9 | don't show to the center notifications that student signed up and linked only show to student and parent | AA1 | done |
 | T10 | add option to delete notification, also the notification pop ups that show with dismiss button make them disappear after a bit if im not standing at them with the cursor | AA1 | done |
-| T11 | make grades in global catalog add to all education systems not grade for a single educational system like i want to have from grade 1 to 12 in all 3 of the educational systems and also when adding new center make it have the 12 grades by default, and make me choose class educational type that would differ classes from each other not using the grade educational type, also make the student choose his educational system while registring and the ability to change it and while entering the student as new student in center or so on choose his educational system and sessions as well and make the subjects by default available in all edu systems and centers can manage them by setting them to grades or edu systems or so on. | AA4 | pending |
+| T11 | make grades in global catalog add to all education systems not grade for a single educational system like i want to have from grade 1 to 12 in all 3 of the educational systems and also when adding new center make it have the 12 grades by default, and make me choose class educational type that would differ classes from each other not using the grade educational type, also make the student choose his educational system while registring and the ability to change it and while entering the student as new student in center or so on choose his educational system and sessions as well and make the subjects by default available in all edu systems and centers can manage them by setting them to grades or edu systems or so on. | AA4 | done |
 | T12 | while making new class when choosing term make the start date today not behind so it doesn't add sessions in the past for no reason and begin sessions from the date it should start for example Friday is next Friday next session it doesn't do that already but i want the default start to be today anyways while making new session after choosing semester | AA1 | done |
 | T13 | add option in classes tab to bulk add classes to second term for example if i choose 15 classes at semester 1 and then the semester is almost about to end or so on i can go to this setting or button to choose classes which are going to be in second semester as well so i don't have to add new classes for each one and also transfer the students to the next class not empty, and keep the old classes active till the term ends and when second term begins add option for them in terms tab to inactive all classes or sessions in first term so it stops them whenever needed | AA5 | pending |
 | T14 | when selecting allow more student than the room holds automatically make maximum students 0 when means unlimited while making new class | AA1 | done |
@@ -48,7 +48,7 @@ The user's wording, copied word for word (nothing fixed).
 | T17 | when rescheduling a session make it so that if i edit the session to be earlier or after 2 hours so + or - 2 hours it shows warning showing do you want to void all the students that paid if clicked then void all the payments and make the new session without having payments, and make another button in the pop up that will show up after clicking save new time which is to transfer students with their payments to that new time the ones who registered for the session, show this as pop up message with red warning as its important, but other than that if rescheduling to new day for example or more than 2 hours then we have to void them first or refund if there was payment made by students also make sure this change in the 2 hours mark doesn't close the session and point it as rescheduled just edit its hours in the same session in case it was in the 2 hours period not a day reschedule or more than 2 hours, and the 2 hours should check the start time of both only so for example if it was from 6 to 8 then it became 8 to 10 or 4 to 6 then fine more than that no. | AA6 | pending |
 | T18 | receipt is soo long in sessions, only make the normal page of receipt including the total collected and branch share and summary of discounts and students who attended in small text and include to the student that he bought the workbook without so much pages and details of info of discounts and students and audit of what happened only should the ones i switched from present to absent or if i made refund or void only all in preferably 1 page or 2 maximum | AA7 | pending |
 | T19 | add dark mode for the whole system next to ar/en toggle white and dark | AA3 | done |
-| T20 | when making new class make it check for the academic catalog price to add the default price of it in the share when making new class, also the one in general settings Default branch cut remove it completely and make me able to edit the academic catalog price either percentage or fixed price for both which defaults in making new session or class when choosing the academic system depending on the chosen price fixed or percentage from settings, and make sure when teacher request class or session to show the price the center has default for his academic system chosen so he sets correct price and know how much the center will take from the price he sets for this class or session. | AA4 | pending |
+| T20 | when making new class make it check for the academic catalog price to add the default price of it in the share when making new class, also the one in general settings Default branch cut remove it completely and make me able to edit the academic catalog price either percentage or fixed price for both which defaults in making new session or class when choosing the academic system depending on the chosen price fixed or percentage from settings, and make sure when teacher request class or session to show the price the center has default for his academic system chosen so he sets correct price and know how much the center will take from the price he sets for this class or session. | AA4 | done |
 | T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | pending |
 | T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | pending |
 | T23 | add arabic name for categories in expenses not english only | AA1 | done |
@@ -63,7 +63,7 @@ The user's wording, copied word for word (nothing fixed).
 | T32 | add in sessions tab of teacher to filter by center or his private classes if he is premium and filter by grade and if choosen all show all his sessions either his private workspace ones or the center ones in the sessions tab, and link the workspace to the calendar and so on and make him while creating a workspace to give it a color to differentiate them, also give him little warning while creating a class or session if its conflicting with a current session or class he has in a different center or so on in his calendar that he can proceed but just a little warning while creaing a private workspace session or class thats conflicting | AA10 | pending |
 | T33 | when making a premium session make me have a link for the premium session or class that i make that i can send to my students overall so if it was session link they become as students in it but still not paid its just like registration for the session or class depending on what link i sent, session or class, and if class make student decide if its one time or enrollement and change the word enrol or enrolment in the whole website to enroll and enrollment i want it with double l | AA3 (spelling), AA10 (links) | spelling done; links pending |
 | T34 | in teachers tab in admin portal the extend and find button are not next to the filter tab make it next to it same level of height | AA2 | done |
-| T35 | make teachers while registring or in his profile setting to choose default subject that he gives, when making new class or session its choosen by default but can be changed | AA4 | pending |
+| T35 | make teachers while registring or in his profile setting to choose default subject that he gives, when making new class or session its choosen by default but can be changed | AA4 | done |
 | T36 | make inside session details in note make the note for students not branch so that students can see that i've written in the note and only for next sessions like i can write in the note there is exam in the next session and the note doesn't change and gets closed when the session starts and will be read only after session starts, and the students will have like a mark on their sessions tab that marks that this session has a note you can click on the session to see the note written but not a notification or so on just a mark or a dot on the session repersenting there is a note but homeworks and exams give notifications for students that there is exam upcoming or homework if it isn't made | AA12 | pending |
 | T37 | give the admin access to see the private premium teacher workspaces without them knowing by accessing it in teachers tab so i can see his work space with its details and don't add it in audit trails and anything the admin does shouldn't show in any audit trail for center owners or teachers or so on just us admin see it | AA10 | pending |
 | T38 | in students details tab in teacher portal add back button same as sessions and so on any tab make sure in the details of them there is back button in workspace as well and classes and so on all roles pages as well | AA1 | done |
@@ -83,7 +83,7 @@ The user's wording, copied word for word (nothing fixed).
 | T52 | if i have the general setting on Teacher requests — Who can ask this branch for a new class or session. Any teacher can send class and session requests — then by default any teacher i have off or on as trusted should automatically have it as read only not a toggle since any teacher can request anyways until its turned off then we can toggle again the trusted teacher part, but if i have it off keep it as read only even if its off or on and let him able to request | AA2 | done |
 | T53 | make teacher can not request sessions in a previous date or time like i can't request a session yesterday or in today in a date already past, but make the center able to do such thing normally but with a warning like for example they can add a session for yesterday that they forgot to add or the system was down so they can add students and their payments and the session in old date but all with warning other than that don't | AA5 | pending |
 | T54 | in the approvals tab of teacher show the pending requests i made so i can cancel them if i want | AA2 | done |
-| T55 | make me required to set price for the session as teacher that the price for example 200 and when the center approves it it adds the share or cut of center which is for example 50 so the teacher will take 150, make it required when making new class or session to add the price as teacher | AA4 | pending |
+| T55 | make me required to set price for the session as teacher that the price for example 200 and when the center approves it it adds the share or cut of center which is for example 50 so the teacher will take 150, make it required when making new class or session to add the price as teacher | AA4 | done |
 | T56 | in admin portal branches page i want the create branch or create center as buttons to open a pop up external but the main page shows the branches at the bottom but these keep them as buttons next to centers and branch limits | AA2 | done |
 | T57 | add in teachers area to add start date for the premium and end date. | AA2 | done |
 
@@ -131,6 +131,22 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA3-10 — Dark is on screen only; prints and print pages are always light; branch logos sit on a white plate.
 - D-AA3-11 — enroll / enrollment in the English messages only; keys, code, routes and audit actions unchanged.
 - D-AA3-12 — User's decision after review: light and English by default whatever the device says; both picks remembered, through sign-out too.
+- D-AA4-1 — One list of grades, 1 to 12, shared by every education system; "next grade" is the next in it. (Given)
+- D-AA4-2 — Old grades are mapped by their **name** first, their position only for a name with no number in a system of exactly twelve. **Differs from the prompt**, whose rule would have put American Grade 10 and IGCSE Year 10 into Grade 2.
+- D-AA4-3 — The old grade's system is copied onto waiting requests too.
+- D-AA4-4 — The system is required on classes and one-time sessions and is part of their name: Physics · Grade 10 · IGCSE.
+- D-AA4-5 — `isOffered` is the one rule; a subject is offered everywhere unless the branch limits it. (Given)
+- D-AA4-6 — "Where we teach it": grades, systems or both; both mean those grades in those systems; choosing nothing is refused; an active class outside is refused with the count.
+- D-AA4-7 — A grade or system a limit names stays picked; filters are never narrowed by a limit.
+- D-AA4-8 — The student's system has two layers, like the grade; both are required at sign-up, either can be cleared later. (Given; the last part is mine)
+- D-AA4-9 — Changing only the system is never refused.
+- D-AA4-10 — The branch's default price and cut sit on its pick of each system, for filling in forms only. (Given)
+- D-AA4-11 — A default never overwrites what someone typed or what a record already had.
+- D-AA4-12 — A teacher sees the cut, the branch's usual price and the split, worked out on the server, only where they could send that request.
+- D-AA4-13 — A price above 0 is required on a class request and a one-time session request. (Given)
+- D-AA4-14 — The default subject pre-selects, never over a subject already picked.
+- D-AA4-15 — Only new branches start with the twelve grades; a branch with no system picked cannot add a class until it picks one.
+- D-AA4-16 — System is a filter wherever Grade is, and on Teachers and Promote students; Sessions gained both; Analytics has neither.
 
 ## Needs your approval
 
@@ -153,6 +169,15 @@ Protected assertions (money, permissions, tenant isolation, reveal rules, audit 
 5. `scripts/teacher-portal-check.ts`, "Y10: the class page offers End class and per-session Reschedule / Cancel only with the cell and the trusted flag".
    - Old: the source matches `ctxCan(ctx, "changeRequest.create") && (ctx.membership?.isTrustedTeacher`.
    - New: it matches `ctxCan(ctx, "changeRequest.create") && requestsAllowed(ctx.membership?.isTrustedTeacher, ctx.settings)`, and the name ends "… only with the cell and the trusted rule (requestsAllowed)".
+
+**From AA4 (T11, D-AA4-1, D-AA4-5).** Both are about what an audit row holds, and the prompt's OLD -> NEW list does not name them. Until they are changed, `check:catalog` fails on these two checks and no others follow from them.
+
+6. `scripts/catalog-check.ts`, section 8.
+   - Old: "…audited with the grade links before and after" — `before.gradeIds` has 1 entry and `after.gradeIds` 3.
+   - New: delete it. A subject has no grade links to audit any more; the check right after it already says so ("AA4: what is audited for a subject is its names and state — no grade links").
+7. `scripts/catalog-check.ts`, section 19.
+   - Old: "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else" — `{ educationSystemId, gradeIds }`.
+   - New: delete it. Grades have one order and no system, so the row holds every grade's id and no system; the check right after it already says so ("AA4: one platform.catalog.reorder row per change: no centre, every grade's id before and after, nothing else").
 
 ## For the reviewer
 
@@ -331,3 +356,97 @@ Questions and doubts a prompt could not settle.
   3. **No "follow the device" (D-AA3-12).** Light is the default and the toggle has two states.
   4. **One visible change in light mode:** branches with an amber, green or teal colour now have dark text on it instead of white, which did not pass.
   5. The 12-hour life of a draft and "closing a dialog forgets it" are my choices (D-AA3-3, D-AA3-5).
+
+## AA4 — One list of grades, the education system on class, session and student
+- Status: done
+- Testing items: T11 T20 T35 T55
+- Items: T11 done, T20 done, T35 done, T55 done. Nothing was opened in a browser (rules file); see "Manual checks".
+- **One thing differs from the prompt (D-AA4-2).** The prompt mapped an old grade to a new one by its position in its system. On the real data that is wrong: American lists Grades 9–12, so "Grade 10" is second and would have become Grade 2, and so would IGCSE's "Year 10"; on dev, "Secondary 3" would have become Grade 3. The grade's own name decides instead. Nobody's grade changed year.
+- What changed:
+  - **Grades.** One list, Grade 1 to Grade 12, the same for Egyptian National, American and IGCSE. KayEdu reorders it in one place. A new branch starts with all twelve.
+  - **The education system** is asked on every class and every one-time session, and shows in the name: Physics · Grade 10 · IGCSE. A personal workspace's classes and one-time sessions ask for it too. A student picks theirs at sign-up with the grade, changes it on Account → Study details, and staff set it on Add student and on the student's page. It is a filter wherever Grade is.
+  - **Subjects** are offered in every grade and system. A branch can limit one on Settings → Academic catalog → Edit → **Where we teach it**. It is refused while an active class would be left out.
+  - **Default price and branch cut per system**, fixed or percent, on Settings → Academic catalog. Choosing the system fills them in on a new class, a one-time session and both approve dialogs; a typed value stays. **Default branch cut** is gone from General.
+  - **Teacher requests** show the branch's cut for the chosen system and, under the price, "You set EGP 200 → the branch takes EGP 40 → you receive EGP 160". The price is required. A session on an existing class shows that class's price.
+  - **A teacher's subject**, optional at sign-up and on Account → My subject, is chosen already in the forms they fill in, and in staff's New class and New session once that teacher is picked.
+- Decisions taken (D-AA4): 1–16, in the register above; full text in `docs/00` §5.1 "AA-batch".
+- Migration: `20261216150000_aa4_shared_grades_systems_scopes` — applied to staging and dev. Tried first on a throwaway local database, with the real file, on copies of both catalogs. It stops and changes nothing if any record would lose its grade.
+- Seed: the catalog is rewritten to the twelve shared grades; every class, student and request gets a system; Downtown's IGCSE cut is 20 %; Al Nokhba teaches Arabic in Egyptian National only. **Reseed needed: yes** — staging and dev work without it, but `seed:verify`, the new e2e tests and the demo cut and limit expect it. Not run (rules file).
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid; `npm run build` -> pass.
+  - Read-only: the schema on staging after the migration differs from `schema.prisma` in nothing; the counts below.
+  - In scratch scripts, on the throwaway database: the migration's rule on 22 names; limits by grade, by system and by both; the cut shown to a teacher equals `lib/money.ts` on four prices; reordering; the seed's catalog step twice in a row.
+  - Not run: every `check:*` gate, `seed:verify` and the e2e suite (AA-FINAL).
+- Tests written (not run). There is no `check:teacher-requests` or `check:year-end`: requests are in `check:approvals` and `check:teacher-portal`, the year end in `check:notifications` and `check:account`.
+  - `check:catalog`: the migration's own rule, read from its file and run on 22 names; the offered rule and its limits (grade, system, both, a live class, another branch, the database's own refusals); the audit row of a limit; a new branch's grades; the default cut on a pick; the pickers; nothing reads what was deprecated.
+  - `check:config`: where a form's price and cut come from; the cut's limits; no payment, refund or settlement reads a default.
+  - `check:approvals`: the cut and split shown to a teacher equal `lib/money.ts`; another branch's default is never shown.
+  - `check:teacher-portal`: price and system required, in the schema and the builders; the split is not worked out in the browser; who may ask for it.
+  - `check:account`, `check:notifications`, `check:student-portal`, `check:people`, `check:branches`, `check:admin`, `check:classes`, `check:one-off-sessions`, `check:filters`, `check:audit-retention`: sign-up, the year end, seeding a branch profile, promotion by system, copying a branch's setup, a new branch, the required system, class names, filters.
+  - e2e: New class (System, Grade, Subject in order; the price and cut fill in; a typed price stays); sign-up with a grade and a system; Settings → Catalog limits (@write) and defaults; a teacher's request with the system, the price and the split; the teacher's subject on sign-up.
+- Assertions changed:
+  - Listed in the prompt: `catalog-check`, `people-check`, `enrollment-check` ("inside its system" -> "in the one list"); `catalog-check`, `workspaces-check`, `one-off-sessions-check` ("linked pair" -> "offered unless limited"); `config-check`, `branches-check` (the default cut moved to the system); `approvals-check`, `teacher-portal-check` (price optional -> required); `notifications-check` (the account's system).
+  - Follow from those: deleting a grade or a system no longer counts subject links; a new branch has the grades picked; the price field's own file.
+  - Inputs only, text and result unchanged: `security-check` SEC-22 and SEC-58, `classes-check`, `class-periods-check`, `student-portal-check` (a class form now needs a system); `isolation-check` (its grades sit in the one list); `catalog-check`'s two "platform admin only" checks (the calls lost an argument).
+  - Left as they were, and will fail: the two in "Needs your approval".
+- Docs changed: 00 (§2 "Academic catalog" and "Center's cut", §4, §5.1 R8 and "AA-batch", the older batch notes), 01, 02 (§6.2, §8, §14), 03, 04 (§5, §11.18, §11.23), 05 (entries 27 and 32; 55 delivered), CLAUDE.md (rules 3 and 5), dev-accounts, this log.
+- Manual checks (each in EN and AR, at 375px and 1280px, light and dark). Reseed first; without it skip the figures:
+  1. `/admin/catalog` → Grades: one list, 1 to 12, no system. Move one down and back up. Systems: no grades under them.
+  2. Downtown → Settings → Academic catalog → IGCSE → Edit: 240 and 20 %. Try 120 %, then a fixed cut above the price: both refused. Settings → General: no branch cut.
+  3. New class: IGCSE fills 240 and 20 %; Egyptian National 120 and 30 EGP. Type 99, change the system: 99 stays. Save with no system: refused. The new class reads Subject · Grade · System in the list, on its page and on its sessions.
+  4. Settings → Academic catalog → Geography → Edit → Where we teach it → tick Grade 12 → Save. New class in Grade 1: no Geography. Then limit Mathematics to Grade 1: refused, with the number of classes. Set Geography back to Everywhere.
+  5. New session → One-time: the system is required and fills the price and the cut. For a class: no price to type.
+  6. As a teacher, Request a class at Downtown in IGCSE at 200: "the branch takes EGP 40 → you receive EGP 160". Send with no price: refused. Request a session on a class: its price, read only.
+  7. Approve that request: the price is the teacher's, the cut the branch's.
+  8. Sign up as a student: the grade and the system are both required. Discover opens on both; All lifts each. Change the system on Account: it saves at once, even with classes running.
+  9. Add a student with a system, then change it on their page. Students, Classes, Sessions and Teachers: filter by system. Promote students: choose a system, and only its students are listed.
+  10. Sign up as a teacher and pick a subject; or Account → My subject. Open Request a class: it is chosen. As staff, New class → pick that teacher: it is chosen while the subject is empty.
+- For review:
+  1. **Two classes at Downtown on staging have no system and no grade** (they had none before). They work; editing one asks for a system.
+  2. **A branch whose own default cut was not 15 % loses it.** Only one: on dev, "مودرن مدينه نصر" had a fixed 40 EGP. New classes there start from the platform's amount (30, 40 or 50 by system) until someone sets it on Settings → Academic catalog. Existing classes keep their cut.
+  3. **The teacher's request also shows the branch's usual price** for the system. Not asked for; it is one line in `request-price-field.tsx`.
+
+### Before the migration (read-only, 16 Dec 2026)
+
+The mapping, as the migration's own rule gives it on each live catalog:
+
+| Education system | Old grade | Shared grade | Where |
+|---|---|---|---|
+| Egyptian National | Primary 1 … Primary 6 | Grade 1 … Grade 6 | staging, dev |
+| Egyptian National | Preparatory 1, 2, 3 | Grade 7, 8, 9 | staging, dev |
+| Egyptian National | Secondary 1, 2, 3 | Grade 10, 11, 12 | staging, dev |
+| Egyptian National | Grade 10, 11, 12 (added by hand beside the Secondary ones) | Grade 10, 11, 12 | dev |
+| American | Grade 9, 10, 11, 12 | Grade 9, 10, 11, 12 | staging |
+| American | Grade 9 | Grade 9 | dev |
+| IGCSE | Year 9, 10, 11 | Grade 9, 10, 11 | staging, dev |
+
+No grade maps to nothing, so none stays outside the twelve.
+
+| Count | staging | dev |
+|---|---|---|
+| Grades (per system: American / Egyptian National / IGCSE) | 19 (4 / 12 / 3) | 19 (1 / 15 / 3) |
+| Classes · with a grade · with a system | 32 · 30 · 30 | 33 · 33 · 33 |
+| Sessions · one-time · naming a grade | 722 · 35 · 2 | 707 · 7 · 2 |
+| Student records · with a grade | 186 · 156 | 156 · 154 |
+| Accounts with a grade | 3 | 3 |
+| Branch picks: grades · systems · subjects | 53 · 8 · 33 | 56 · 11 · 36 |
+| Subject–grade links (deprecated now) | 71 | 71 |
+| Requests naming a grade · a system | 2 · 1 | 2 · 1 |
+| Promotion batches · items | 0 · 0 | 1 · 1 |
+| Payments · amount / branch / teacher share (piastres) | 928 · 13320500 / 2132900 / 11187600 | 902 · 13103500 / 2089550 / 11013950 |
+
+### After the migration (staging, then dev)
+
+| Count | staging | dev |
+|---|---|---|
+| Grades | 12, in order, none with a system | 12, in order, none with a system |
+| Old grades mapped · deleted · left over | 19 · 19 · 0 | 19 · 19 · 0 |
+| Classes · with a grade · with a system | 32 · 30 · 30 | 33 · 33 · 33 |
+| Sessions · naming a grade · naming a system | 722 · 2 · 2 | 707 · 2 · 2 |
+| Student records · with a grade · with a system | 186 · 156 · 156 | 156 · 154 · 154 |
+| Accounts with a grade · with a system | 3 · 3 | 3 · 3 |
+| Branch picks: grades · systems · subjects | 36 · 8 · 33 (17 duplicates merged) | 39 · 11 · 36 (17 duplicates merged) |
+| Subject–grade links (deprecated) | 43 (28 duplicates merged) | 43 (28 duplicates merged) |
+| Requests naming a grade · a system | 2 · 2 | 2 · 2 |
+| Promotion batches · items | 0 · 0 | 1 · 1 (now Grade 10 → Grade 11) |
+| Payments · amount / branch / teacher share | unchanged, to the piastre | unchanged, to the piastre |

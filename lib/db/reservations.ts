@@ -72,7 +72,8 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * that center like any other (docs/01-data-model.md §6).
  *
  * **F4 — two-layer grade.** A *new* profile is also seeded from the student's
- * own account: `User.gradeId` (when this branch offers that grade) and the
+ * own account: `User.gradeId` and `User.educationSystemId` (each when this
+ * branch offers it) and the
  * parent they declared in F3's "Invite a parent". With both a grade and a
  * parent phone the profile is stamped complete and the one-time form is
  * skipped (D-11 unchanged — staff edits stay allowed). An existing profile is
@@ -81,7 +82,7 @@ type Db = PrismaClient | Prisma.TransactionClient;
 export async function ensureStudentProfile(
   tx: Prisma.TransactionClient,
   centerId: string,
-  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "altPhone" | "gradeId">,
+  user: Pick<User, "id" | "firstName" | "lastName" | "firstNameAr" | "lastNameAr" | "email" | "phone" | "altPhone" | "gradeId" | "educationSystemId">,
 ) {
   const existing = await tx.studentProfile.findFirst({
     where: { userId: user.id, centerId },

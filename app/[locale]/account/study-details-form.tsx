@@ -6,24 +6,27 @@ import { saveStudyDetailsAction } from "@/app/[locale]/account/study-actions";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { GradeBlockers } from "@/components/student/grade-blockers";
-import { GradePicker } from "@/components/student/grade-picker";
+import { StudyPicker } from "@/components/student/study-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import type { GradePickerData } from "@/lib/student-grade-options";
+import type { StudyPickerData } from "@/lib/student-grade-options";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
 import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft } from "@/lib/client/form-draft";
 
 /**
- * Account → Study details (F4, docs/04 §11.23): the student's own grade. It is
- * the student's statement, not a branch's record — the note under the picker
- * says so, and saving writes `User.gradeId` only.
+ * Account → Study details (F4, AA4, docs/04 §11.23): the student's own grade
+ * and education system. They are the student's statement, not a branch's
+ * record — the note under the picker says so, and saving writes the account's
+ * two columns only.
  */
 function StudyDetailsFormFields({
   data,
   gradeId,
+  educationSystemId,
 }: {
-  data: GradePickerData;
+  data: StudyPickerData;
   gradeId: string;
+  educationSystemId: string;
 }) {
   const t = useTranslations("Account.study");
   const tErrors = useTranslations("Account.errors");
@@ -44,12 +47,16 @@ function StudyDetailsFormFields({
         <FormMessage>{errorText(state.error)}</FormMessage>
       ) : null}
 
-      <GradePicker
+      <StudyPicker
         data={data}
         defaultGradeId={gradeId}
+        defaultSystemId={educationSystemId}
         optional
         idPrefix="study"
-        error={errorText(state.fieldErrors?.gradeId)}
+        errors={{
+          gradeId: errorText(state.fieldErrors?.gradeId),
+          educationSystemId: errorText(state.fieldErrors?.educationSystemId),
+        }}
       />
 
       <p className="text-xs text-text-secondary">{t("branchNote")}</p>

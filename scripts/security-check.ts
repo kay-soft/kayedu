@@ -2139,13 +2139,14 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
   });
 
   await assertSec("SEC-22", "a FIXED centre cut above the price is refused, at configuration and when a price is lowered (D-15)", async () => {
-    const base = { locale: "en", teacherId: "t", roomId: "r", startDate: "2026-10-09", endDate: "2027-04-01", lateThresholdMinutes: "10" };
+    // AA4: the forms ask for an education system too — in the inputs only, so each refusal is still the cut's.
+    const base = { locale: "en", teacherId: "t", educationSystemId: "sys", roomId: "r", startDate: "2026-10-09", endDate: "2027-04-01", lateThresholdMinutes: "10" };
     const issue = (result: { success: boolean; error?: { issues: { path: PropertyKey[]; message: string }[] } }) =>
       result.success ? null : result.error!.issues.map((i) => `${i.path.join(".")}:${i.message}`).join(",");
     const classAbove = issue(classGroupSchema.safeParse({ ...base, price: "100", centerShareType: "FIXED", shareValue: "500" }));
     const lowered = issue(classGroupUpdateSchema.safeParse({ ...base, id: "c", price: "10", centerShareType: "FIXED", shareValue: "15" }));
     const oneOff = issue(newOneOffSessionSchema.safeParse({
-      locale: "en", mode: "oneOff", title: "x", teacherId: "t", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
+      locale: "en", mode: "oneOff", title: "x", teacherId: "t", educationSystemId: "sys", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
       price: "100", centerShareType: "FIXED", shareValue: "500",
     }));
     const s = await session(today, 10_000);
@@ -2270,7 +2271,7 @@ async function sec2bAssertions(deskA: PrismaClient, deskB: PrismaClient) {
 
   await assertSec("SEC-58", "a free one-time session needs an explicit confirmation and is flagged (D-26)", async () => {
     const input = {
-      locale: "en", mode: "oneOff", title: "Free", teacherId: "t", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
+      locale: "en", mode: "oneOff", title: "Free", teacherId: "t", educationSystemId: "sys", roomId: "r", date: dateKey(addDays(today, 3)), startTime: "10:00", endTime: "11:00",
       price: "0", centerShareType: "PERCENTAGE", shareValue: "0",
     };
     const unconfirmed = newOneOffSessionSchema.safeParse(input);

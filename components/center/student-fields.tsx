@@ -12,6 +12,8 @@ export type GradeOption = { value: string; label: string };
 
 export type StudentValues = {
   gradeId?: string;
+  /** AA4 (D-AA4-8) — the education system this branch has on file. */
+  educationSystemId?: string;
   /** Present only once assigned (edit context) — never sent on create. */
   studentCode?: string;
   parentFirstName?: string;
@@ -101,6 +103,47 @@ export function GradeField({
   );
 }
 
+/** AA4 (T11) — the student's education system, beside the grade: this branch's own picks. */
+export function EducationSystemField({
+  idPrefix,
+  educationSystemId,
+  systems,
+  fieldErrors,
+  noneLabel,
+}: {
+  idPrefix: string;
+  educationSystemId?: string;
+  systems: GradeOption[];
+  fieldErrors?: Record<string, string>;
+  noneLabel: string;
+}) {
+  const t = useTranslations("Students.fields");
+  const tErrors = useTranslations("People.errors");
+
+  return (
+    <Field
+      id={`${idPrefix}-educationSystemId`}
+      label={t("educationSystem")}
+      optional
+      error={fieldErrors?.educationSystemId ? tErrors(fieldErrors.educationSystemId) : undefined}
+    >
+      <Select
+        id={`${idPrefix}-educationSystemId`}
+        name="educationSystemId"
+        defaultValue={educationSystemId ?? ""}
+        aria-invalid={fieldErrors?.educationSystemId ? true : undefined}
+      >
+        <option value="">{noneLabel}</option>
+        {systems.map((system) => (
+          <option key={system.value} value={system.value}>
+            {system.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
 export function ParentFields({
   idPrefix,
   values,
@@ -182,7 +225,7 @@ export function ParentFields({
 }
 
 /**
- * The grade and the parent contact together, for the one form that is not laid
+ * The grade, the education system (AA4) and the parent contact together, for the one form that is not laid
  * out in sections — the student's own profile-completion screen (M18). The add
  * dialog and the student page use the three pieces above directly.
  */
@@ -190,12 +233,14 @@ export function StudentFields({
   idPrefix,
   values,
   grades,
+  systems,
   fieldErrors,
   noneLabel,
 }: {
   idPrefix: string;
   values?: StudentValues;
   grades: GradeOption[];
+  systems: GradeOption[];
   fieldErrors?: Record<string, string>;
   noneLabel: string;
 }) {
@@ -208,6 +253,13 @@ export function StudentFields({
         idPrefix={idPrefix}
         gradeId={values?.gradeId}
         grades={grades}
+        fieldErrors={fieldErrors}
+        noneLabel={noneLabel}
+      />
+      <EducationSystemField
+        idPrefix={idPrefix}
+        educationSystemId={values?.educationSystemId}
+        systems={systems}
         fieldErrors={fieldErrors}
         noneLabel={noneLabel}
       />

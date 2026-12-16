@@ -74,8 +74,11 @@ export const workspaceRenameSchema = z.object({ ...base, name: workspaceName });
 
 export const workspaceRecordSchema = z.object(base);
 
+/** AA4 (D-AA4-4) — required on every workspace class and one-time session, as at a branch. */
+const educationSystemId = z.string().trim().min(1, "systemRequired").max(64, "notFound");
+
 const classFields = {
-  educationSystemId: optionalRef,
+  educationSystemId,
   gradeId: optionalRef,
   subjectId: optionalRef,
   price: moneyEgp,
@@ -132,6 +135,9 @@ export const workspaceSessionCreateSchema = z
       ...sessionSlot,
       kind: z.literal("oneOff"),
       title: z.string().trim().min(1, "titleRequired").max(120, "tooLong"),
+      educationSystemId,
+      gradeId: optionalRef,
+      subjectId: optionalRef,
       price: moneyEgp,
     }),
   ])

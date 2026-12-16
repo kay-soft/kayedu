@@ -405,7 +405,7 @@ export async function combinationUsageDetail(
   const [classRows, sessionRows] = await Promise.all([
     db.classGroupRoom.findMany({
       where: classWhere,
-      select: { classGroup: { select: { subject: label.subject, grade: label.grade } } },
+      select: { classGroup: label.classGroup },
       distinct: ["classGroupId"],
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       take: USAGE_LIST_LIMIT,

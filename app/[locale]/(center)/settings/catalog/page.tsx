@@ -9,7 +9,7 @@ import { SectionHeader } from "@/components/shared/section-header";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabel, scopeLists, systemDefaults } from "@/lib/catalog";
 import {
   listCatalogEducationSystems,
   listCatalogGrades,
@@ -21,7 +21,9 @@ import { scoped } from "@/lib/db/scoped";
 /**
  * The academic catalog (M13, R8; docs/00-master-product-spec.md §4.1 item 10).
  * A centre picks from the platform-owned global catalog and edits only its own
- * display names (Arabic and English) + price for a pick. It cannot add or
+ * display names (Arabic and English) for a pick, an education system's default
+ * price and cut (AA4, T20), and where it teaches a subject (AA4, T11 — everywhere
+ * unless limited to chosen grades and/or systems). It cannot add or
  * correct a global entry, and there is no suggestion path: a centre that needs
  * an entry contacts the platform, and a platform admin adds it at
  * `/admin/catalog`.
@@ -59,6 +61,11 @@ export default async function CatalogPage() {
   const selectedSubjectIds = new Set(centerSubjects.map((s) => s.id));
 
   const systemItems: CatalogSelectionItem[] = centerSystems.map((s) => ({
+    ownCut:
+      s.defaultShareType !== null && s.defaultShareValue !== null
+        ? { type: s.defaultShareType, value: s.defaultShareValue }
+        : null,
+    catalogCut: systemDefaults({ ...s, defaultShareType: null, defaultShareValue: null }).cut,
     selectionId: s.selectionId,
     catalogId: s.id,
     name: s.name,
@@ -82,18 +89,17 @@ export default async function CatalogPage() {
     displayNameEn: g.displayNameEn,
     active: g.active,
     catalogActive: g.catalogActive,
-    parentName: catalogLabelWithSelection(locale, g.educationSystem),
   }));
-  // U3 — a subject is listed once; its row names which of THIS branch's
-  // grades it covers (the catalog links it to, the branch picked).
+  // AA4 (D-AA4-6) — where each subject is taught, in this branch's own names.
+  const separator = locale === "ar" ? "، " : ", ";
   const gradeNameById = new Map(centerGrades.map((g) => [g.id, g.name]));
-  const coveredGrades = (gradeIds: string[]) =>
-    gradeIds.flatMap((id) => {
-      const name = gradeNameById.get(id);
-      return name ? [name] : [];
-    });
+  const systemNameById = new Map(centerSystems.map((s) => [s.id, s.name]));
+  const named = (ids: string[], names: Map<string, string>) =>
+    // In the branch's own list order, whatever order they were ticked in.
+    [...names].flatMap(([id, name]) => (ids.includes(id) ? [name] : [])).join(separator);
   const subjectItems: CatalogSelectionItem[] = centerSubjects.map((s) => {
-    const covered = coveredGrades(s.gradeIds);
+    const scope = scopeLists(s.scopes);
+    const parts = [named(scope.gradeIds, gradeNameById), named(scope.educationSystemIds, systemNameById)].filter(Boolean);
     return {
       selectionId: s.selectionId,
       catalogId: s.id,
@@ -105,12 +111,14 @@ export default async function CatalogPage() {
       displayNameEn: s.displayNameEn,
       active: s.active,
       catalogActive: s.catalogActive,
-      parentName:
-        covered.length > 0
-          ? t("subjects.covers", { grades: covered.join(locale === "ar" ? "، " : ", ") })
-          : t("subjects.coversNone"),
+      scope,
+      scopeSummary: parts.length > 0 ? t("scope.only", { where: parts.join(" · ") }) : t("scope.everywhere"),
     };
   });
+  const scopeOptions = {
+    grades: centerGrades.map((g) => ({ value: g.id, label: g.name })),
+    systems: centerSystems.map((s) => ({ value: s.id, label: s.name })),
+  };
 
   const systemPickOptions: CatalogPickOption[] = allSystems
     .filter((s) => !selectedSystemIds.has(s.id))
@@ -128,7 +136,6 @@ export default async function CatalogPage() {
 
       <CatalogSection
         kind="EDUCATION_SYSTEM"
-        hasPricing
         items={systemItems}
         pickOptions={systemPickOptions}
         labels={{
@@ -142,7 +149,6 @@ export default async function CatalogPage() {
 
       <CatalogSection
         kind="GRADE"
-        hasPricing={false}
         items={gradeItems}
         pickOptions={gradePickOptions}
         labels={{
@@ -156,9 +162,9 @@ export default async function CatalogPage() {
 
       <CatalogSection
         kind="SUBJECT"
-        hasPricing={false}
         items={subjectItems}
         pickOptions={subjectPickOptions}
+        scopeOptions={scopeOptions}
         labels={{
           title: t("subjects.title"),
           description: t("subjects.description"),

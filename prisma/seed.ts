@@ -90,6 +90,8 @@ import { attachSessionWorkbook, sellSessionWorkbooksOrThrow } from "../lib/db/se
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import type { DiscountInput } from "../lib/money.ts";
 import { auditRowData, writeAuditRow } from "../lib/db/audit-row.ts";
+import { setDefaultSubject } from "../lib/db/account.ts";
+import { pickStarterGrades, setSubjectScope } from "../lib/db/catalog.ts";
 import { provisionCenterBaseline } from "../lib/db/provision.ts";
 import { confirmReservation, reserveOrEnroll, rejectReservation } from "../lib/db/reservations.ts";
 import { submitSessionRating } from "../lib/db/ratings.ts";
@@ -143,7 +145,7 @@ import { seedMedia } from "./seed-data/z-media.ts";
 import { SeedAuth, offlineAuth, projectRefOf, runAuthPreflight, type AuthPort } from "./seed-data/auth.ts";
 import { productionTargetReason } from "./seed-data/production-refs.ts";
 import { SEED_EMAIL_DOMAIN, mail } from "./seed-data/domain.ts";
-import { ensureCatalog, type Catalog, type SystemKey } from "./seed-data/catalog.ts";
+import { ensureCatalog, gradeNumber, type Catalog, type SystemKey } from "./seed-data/catalog.ts";
 import { PhoneBook, dayOf, hashString, hhmm, makeRng, pool, toMinutes } from "./seed-data/helpers.ts";
 import { arabicNameFor, bilingualName, generatePerson, parentFirstName } from "./seed-data/names.ts";
 import { seedWWorld } from "./seed-data/w-world.ts";
@@ -378,6 +380,8 @@ type StudentRow = {
   userId: string;
   profileId: string;
   gradeId: string | null;
+  /** AA4: the same grade in another system is another year group. */
+  educationSystemId: string | null;
   email: string | null;
   login: boolean;
 };
@@ -635,9 +639,9 @@ async function seedCentre(
     skipDuplicates: true,
   });
 
-  // The centre's picks from the global catalog — every grade and subject of
-  // its education systems, a few renamed for the centre itself.
-  await pickCatalog(center.id, branch, catalog);
+  // The centre's picks from the global catalog — its education systems, the
+  // twelve grades and every subject, a few renamed for the centre itself.
+  await pickCatalog(center.id, branch, catalog, actorId);
 
   return {
     branch, center, tz: DEFAULT_TIMEZONE, ownerId, managerId, receptionistId, actorId,
@@ -688,31 +692,48 @@ async function addTeacher(centerId: string, def: PersonDef, actorUserId: string)
   return userId;
 }
 
-async function pickCatalog(centerId: string, branch: BranchDef, catalog: Catalog) {
-  const systems = new Set(branch.systems);
+async function pickCatalog(centerId: string, branch: BranchDef, catalog: Catalog, actorId: string) {
   const rows: Prisma.CenterCatalogSelectionCreateManyInput[] = [];
   const basePrice: Record<SystemKey, number> = { EG: 12_000, US: 20_000, IG: 24_000 };
   for (const key of branch.systems) {
-    rows.push({ centerId, kind: "EDUCATION_SYSTEM", educationSystemId: catalog.systemIds[key], basePrice: basePrice[key] });
+    const cut = branch.cuts?.[key];
+    rows.push({
+      centerId,
+      kind: "EDUCATION_SYSTEM",
+      educationSystemId: catalog.systemIds[key],
+      basePrice: basePrice[key],
+      defaultShareType: cut?.type ?? null,
+      defaultShareValue: cut?.value ?? null,
+    });
   }
-  for (const grade of catalog.grades) {
-    if (systems.has(catalog.systemOfGrade(grade.id))) rows.push({ centerId, kind: "GRADE", gradeId: grade.id });
-  }
-  // A subject is picked once (U3) when it links to a grade of one of the branch's systems.
-  for (const subject of catalog.subjects) {
-    if (subject.gradeIds.some((gradeId) => systems.has(catalog.systemOfGrade(gradeId)))) {
-      rows.push({ centerId, kind: "SUBJECT", subjectId: subject.id });
-    }
+  // AA4: every branch starts with the twelve grades, as one the admin creates does.
+  await pickStarterGrades(prisma, centerId);
+  // A branch that teaches something picks every subject; one still being set up picks none.
+  if (branch.systems.length > 0) {
+    for (const subject of catalog.subjects) rows.push({ centerId, kind: "SUBJECT", subjectId: subject.id });
   }
   await prisma.centerCatalogSelection.createMany({ data: rows, skipDuplicates: true });
+  for (const scope of branch.scopes ?? []) {
+    const pick = await prisma.centerCatalogSelection.findFirstOrThrow({
+      where: { centerId, kind: "SUBJECT", subjectId: catalog.subject(scope.subject).id },
+      select: { id: true },
+    });
+    const limited = await setSubjectScope(prisma, {
+      centerId,
+      actorUserId: actorId,
+      selectionId: pick.id,
+      gradeIds: (scope.grades ?? []).map((grade) => catalog.grade(grade).id),
+      educationSystemIds: (scope.systems ?? []).map((key) => catalog.systemIds[key]),
+    });
+    if (!limited.ok) throw new Error(`Where ${scope.subject} is taught: ${limited.error}`);
+  }
   for (const rename of branch.renames ?? []) {
-    const { subjectId } = catalog.pair(rename.system, rename.grade, rename.subject);
     await prisma.centerCatalogSelection.updateMany({
-      where: { centerId, kind: "SUBJECT", subjectId },
+      where: { centerId, kind: "SUBJECT", subjectId: catalog.subject(rename.subject).id },
       data: { displayNameAr: rename.ar ?? null, displayNameEn: rename.en ?? null },
     });
   }
-  line(`  catalog picks: ${rows.length} (${branch.systems.join(", ")})`);
+  line(`  catalog picks: 12 grades, ${rows.length} systems and subjects (${branch.systems.join(", ") || "no system yet"})`);
 }
 
 // ── Students ─────────────────────────────────────────────────────────────────
@@ -724,6 +745,7 @@ type StudentSpec = {
   email: string;
   login: boolean;
   gradeId: string;
+  educationSystemId: string;
   parentFirst: string;
   parentLast: string;
   parentPhoneKey: string;
@@ -751,7 +773,8 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
       last: special.last,
       email: special.email ?? `${special.first}.${special.last}.${tag}00@${SEED_EMAIL_DOMAIN}`.toLowerCase(),
       login: Boolean(special.email),
-      gradeId: catalog.grade(special.system, special.grade).id,
+      gradeId: catalog.grade(special.grade).id,
+      educationSystemId: catalog.systemIds[special.system],
       parentFirst: parent?.first ?? fallbackParent.name,
       parentLast: parent?.last ?? special.last,
       parentPhoneKey: parent?.key ?? `${special.key}:parent`,
@@ -781,12 +804,13 @@ function planStudents(branch: BranchDef, catalog: Catalog): StudentSpec[] {
         last: person.lastName,
         email: `${person.slug}.${tag}${nn}@${SEED_EMAIL_DOMAIN}`,
         login: false,
-        gradeId: catalog.grade(slice.system, slice.grade).id,
+        gradeId: catalog.grade(slice.grade).id,
+        educationSystemId: catalog.systemIds[slice.system],
         parentFirst: parent.name,
         parentLast: person.lastName,
         parentPhoneKey: `${key}:parent`,
         // Older students carry their own number; younger ones do not.
-        hasPhone: slice.grade.startsWith("Secondary") || slice.grade.startsWith("Grade") || slice.grade.startsWith("Year"),
+        hasPhone: gradeNumber(slice.grade) >= 10,
         locale: "en", // Y1 (D-Y01): every seeded account is English (Z12: and has both names)
       });
       index += 1;
@@ -808,7 +832,7 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
     if (existingUser) {
       const profile = await prisma.studentProfile.findFirst({ where: { userId: existingUser.id, centerId } });
       if (profile) {
-        rows[position] = { key: spec.key, userId: existingUser.id, profileId: profile.id, gradeId: profile.gradeId, email: spec.email, login: spec.login };
+        rows[position] = { key: spec.key, userId: existingUser.id, profileId: profile.id, gradeId: profile.gradeId, educationSystemId: profile.educationSystemId, email: spec.email, login: spec.login };
         return;
       }
     }
@@ -832,6 +856,7 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
           centerId,
           studentCode: code,
           gradeId: spec.gradeId,
+          educationSystemId: spec.educationSystemId,
           ...bilingualName(spec.first, spec.last),
           email: spec.email.toLowerCase(),
           phone: phone?.canonical ?? null,
@@ -851,7 +876,7 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
       studentCode: created.profile.studentCode,
       via: "seed",
     });
-    rows[position] = { key: spec.key, userId: created.user.id, profileId: created.profile.id, gradeId: spec.gradeId, email: spec.email, login: spec.login };
+    rows[position] = { key: spec.key, userId: created.user.id, profileId: created.profile.id, gradeId: spec.gradeId, educationSystemId: spec.educationSystemId, email: spec.email, login: spec.login };
   });
 
   // Sign-in accounts for the students that have one.
@@ -865,10 +890,18 @@ async function ensureStudents(ctx: Centre, catalog: Catalog): Promise<void> {
 
 // ── Classes and enrolments ───────────────────────────────────────────────────
 
+/** Same grade **and** education system (AA4: grades are shared, so one of them alone says too little). */
+function sameYear(
+  a: { gradeId: string | null; educationSystemId: string | null },
+  b: { gradeId: string | null; educationSystemId: string | null },
+): boolean {
+  return a.gradeId === b.gradeId && a.educationSystemId === b.educationSystemId;
+}
+
 async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKey, TermWindow>, today: Date, historyStart: Date) {
   const centerId = ctx.center.id;
   for (const def of ctx.branch.classes) {
-    const { subjectId, gradeId } = catalog.pair(def.system, def.grade, def.subject);
+    const { subjectId, gradeId, educationSystemId } = catalog.place(def.system, def.grade, def.subject);
     const term = terms[def.term];
     // A class's period is COPIED from its term preset (R4). A class that ran
     // before the term preset's start (it is already five weeks into its run)
@@ -881,7 +914,7 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       teacherId,
       subjectId,
       gradeId,
-      educationSystemId: catalog.systemIds[def.system],
+      educationSystemId,
       roomId,
       extraRoomIds,
       price: def.price,
@@ -901,8 +934,8 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
       endDate: term.endDate,
     };
     const options = { confirmConflicts: true, actorUserId: ctx.actorId, now: new Date() };
-    // U3: a subject id spans grades now, so the class is found by its pair.
-    const existing = await prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, teacherId } });
+    // AA4: the same subject and grade in two systems are two classes.
+    const existing = await prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, educationSystemId, teacherId } });
     let group: ClassGroup;
     if (existing) {
       // A class deactivated by an earlier run keeps its history and stays off.
@@ -925,18 +958,18 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
   }
   line(`  classes: ${ctx.classes.length}`);
 
-  // Enrolments: every student joins each class of their own grade. Backdated
+  // Enrolments: every student joins each class of their own grade and system. Backdated
   // to when the class began so a closed session counts them as enrolled —
   // Z4 (D-Z04): `activeSince` too, the start of the period a session's roster
   // reads (lib/expected-at.ts).
   const enrolledAt = addDays(today, -60);
-  // Z4 — the late joiner: their English · Primary 6 period starts two weeks
+  // Z4 — the late joiner: their English · Grade 6 period starts two weeks
   // into the history, so the sessions before it expect nothing of them.
   const lateJoiner = lateJoinerOf(ctx, catalog);
   const lateJoinedAt = addDays(historyStart, DEV_Z_LATE_JOINER.joinedAfterDays);
   let enrolled = 0;
   for (const row of ctx.classes) {
-    const roster = ctx.students.filter((student) => student.gradeId === row.group.gradeId);
+    const roster = ctx.students.filter((student) => sameYear(student, row.group));
     const result = await prisma.enrollment.createMany({
       data: roster.map((student) => {
         const late = lateJoiner?.profileId === student.profileId && row.def.key === DEV_Z_LATE_JOINER.classKey;
@@ -958,15 +991,18 @@ async function ensureClasses(ctx: Centre, catalog: Catalog, terms: Record<TermKe
 }
 
 /**
- * Z4 (D-Z04): the highest-numbered generated Primary 6 student at Downtown
+ * Z4 (D-Z04): the highest-numbered generated Grade 6 student at Downtown
  * (`DEV_Z_LATE_JOINER`) — null elsewhere, or when there is none.
  */
 function lateJoinerOf(ctx: Centre, catalog: Catalog) {
   if (ctx.branch.key !== DEV_Z_LATE_JOINER.branch) return null;
-  const gradeId = catalog.grade(DEV_Z_LATE_JOINER.system, DEV_Z_LATE_JOINER.grade).id;
+  const place = {
+    gradeId: catalog.grade(DEV_Z_LATE_JOINER.grade).id,
+    educationSystemId: catalog.systemIds[DEV_Z_LATE_JOINER.system],
+  };
   return (
     ctx.students
-      .filter((row) => row.gradeId === gradeId && row.key.startsWith(`${ctx.branch.key}:student:`))
+      .filter((row) => sameYear(row, place) && row.key.startsWith(`${ctx.branch.key}:student:`))
       .sort((a, b) => a.key.localeCompare(b.key))
       .at(-1) ?? null
   );
@@ -1218,22 +1254,23 @@ async function seedHoliday(ctx: Centre, today: Date) {
 // ── Y8: a student who shows the grade warning ──────────────────────────────
 
 /**
- * Y8 (D-Y08): the lowest-numbered generated Secondary 1 student at Downtown
- * gets an account grade of Secondary 2 through the student's own writer
- * (`setAccountGrade` — it touches `User.gradeId` only). Their branch grade
- * stays Secondary 1 and they stay in Arabic · Secondary 1, so enrolling them
- * in Physics · Secondary 3 shows the warning and "Change their grade here" is
+ * Y8 (D-Y08): the lowest-numbered generated Grade 10 student at Downtown
+ * gets an account grade of Grade 11 through the student's own writer
+ * (`setAccountGrade` — it touches the account's grade and system only). Their branch grade
+ * stays Grade 10 and they stay in Arabic · Grade 10, so enrolling them
+ * in Physics · Grade 12 shows the warning and "Change their grade here" is
  * refused. RESUMABLE: an account grade already set is left as it is.
  */
 async function seedGradeWarning(ctx: Centre, catalog: Catalog) {
   if (ctx.branch.key !== DEV_Y_GRADE_WARNING.branch) return;
-  const branchGradeId = catalog.grade(DEV_Y_GRADE_WARNING.system, DEV_Y_GRADE_WARNING.branchGrade).id;
-  const accountGradeId = catalog.grade(DEV_Y_GRADE_WARNING.system, DEV_Y_GRADE_WARNING.accountGrade).id;
+  const educationSystemId = catalog.systemIds[DEV_Y_GRADE_WARNING.system];
+  const branchGradeId = catalog.grade(DEV_Y_GRADE_WARNING.branchGrade).id;
+  const accountGradeId = catalog.grade(DEV_Y_GRADE_WARNING.accountGrade).id;
   const student = ctx.students
-    .filter((row) => row.gradeId === branchGradeId && row.key.startsWith(`${ctx.branch.key}:student:`))
+    .filter((row) => sameYear(row, { gradeId: branchGradeId, educationSystemId }) && row.key.startsWith(`${ctx.branch.key}:student:`))
     .sort((a, b) => a.key.localeCompare(b.key))[0];
   if (!student) {
-    line("  grade warning: no generated Secondary 1 student — skipped");
+    line("  grade warning: no generated Grade 10 student — skipped");
     return;
   }
   const user = await prisma.user.findUniqueOrThrow({ where: { id: student.userId }, select: { gradeId: true, firstName: true, lastName: true } });
@@ -1241,7 +1278,7 @@ async function seedGradeWarning(ctx: Centre, catalog: Catalog) {
     line(`  grade warning: ${user.firstName} ${user.lastName} already has an account grade`);
     return;
   }
-  const result = await setAccountGrade(prisma, student.userId, accountGradeId);
+  const result = await setAccountGrade(prisma, student.userId, accountGradeId, undefined, undefined, educationSystemId);
   if (!result.ok) throw new Error(`Grade warning fixture: ${result.error}`);
   line(`  grade warning: ${user.firstName} ${user.lastName} — ${DEV_Y_GRADE_WARNING.branchGrade} here, ${DEV_Y_GRADE_WARNING.accountGrade} on the account`);
 }
@@ -1385,7 +1422,7 @@ async function seedSpecialSessions(ctx: Centre, catalog: Catalog, today: Date) {
       centerId,
       {
         title,
-        ...catalog.pair("EG", "Secondary 3", "Physics"),
+        ...catalog.place("EG", "Grade 12", "Physics"),
         teacherId: ctx.teacherIds.yasser,
         roomId: ctx.rooms[3].id,
         extraRoomIds: [ctx.rooms[4].id],
@@ -2348,14 +2385,20 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
       if (exists === 0) await prisma.changeRequest.create({ data: { centerId, type, requestedBy, payload } });
     };
 
-    await request("NEW_CLASS", ctx.teacherIds.karim, {
-      ...catalog.pair("EG", "Primary 6", "English"),
-      dayOfWeek: 0,
-      startTime: "15:00",
-      endTime: "16:30",
+    // AA4 (T55): a class request names its price — here the teacher's 130 EGP.
+    await request("NEW_CLASS", ctx.teacherIds.karim, classRequestPayload({
+      ...catalog.place("EG", "Grade 6", "English"),
+      slots: [{ dayOfWeek: 0, startTime: "15:00", endTime: "16:30" }],
+      startDate: null,
+      endDate: null,
+      proposedPrice: 13_000,
       lateThresholdMinutes: 10,
+      requiresConfirmation: null,
+      sessionBookingMode: null,
+      maxBookingSeats: null,
       note: "A second weekly group — the Wednesday class is full.",
-    });
+      contactPhone: null,
+    }) as Prisma.InputJsonObject);
     const arabic = ctx.classes.find((row) => row.def.key === "dt-arabic-p6");
     if (arabic) {
       await request("NEW_SESSION", arabic.group.teacherId, {
@@ -2373,8 +2416,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
     const walid = await ensurePerson(ZERO_CENTRE_TEACHER);
     const periodStart = skipFriday(addDays(today, 14));
     await request("NEW_CLASS", walid.id, classRequestPayload({
-      educationSystemId: catalog.systemIds.EG,
-      ...catalog.pair("EG", "Secondary 3", "Physics"),
+      ...catalog.place("EG", "Grade 12", "Physics"),
       slots: [
         { dayOfWeek: 4, startTime: "13:00", endTime: "15:00" },
         { dayOfWeek: 0, startTime: "13:00", endTime: "14:30" },
@@ -2400,7 +2442,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
     const monaArabic = ctx.classes.find((row) => row.def.key === "dt-arabic-s3");
     const monaId = ctx.teacherIds.mona;
     if (monaArabic && monaId && (await scheduleRequestExists("RESCHEDULE_SESSION", monaId)) === 0) {
-      // Mona (teacher.downtown) asks to move a Sunday Arabic · Secondary 3 session to the Monday after.
+      // Mona (teacher.downtown) asks to move a Sunday Arabic · Grade 12 session to the Monday after.
       const target = await prisma.session.findFirst({
         where: {
           centerId,
@@ -2435,7 +2477,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
     const heshamMath = ctx.classes.find((row) => row.def.key === "dt-math-s2");
     const heshamId = ctx.teacherIds.hesham;
     if (heshamMath && heshamId && (await scheduleRequestExists("END_CLASS", heshamId)) === 0) {
-      // Hesham (teacher.shared) asks to end Mathematics · Secondary 2 four weeks from today.
+      // Hesham (teacher.shared) asks to end Mathematics · Grade 11 four weeks from today.
       const lastDate = dateKey(addDays(today, 28));
       if (lastDate < dateKey(heshamMath.group.endDate)) {
         const filed = await fileScheduleRequest(prisma, {
@@ -2457,7 +2499,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
     line("  change requests: Mona's pending reschedule and Hesham's pending end-class request (Y10)");
   }
   // Y9 (D-Y09): a member's pending session request at Nasr City — Salma asks
-  // for an extra session on her Secondary 2 English class, with a preferred room.
+  // for an extra session on her Grade 11 English class, with a preferred room.
   if (ctx.branch.key === "nasrcity") {
     const salmaId = ctx.teacherIds.salma;
     const english = ctx.classes.find((row) => row.def.key === "nc-english-s2");
@@ -2473,6 +2515,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
             title: null,
             subjectId: null,
             gradeId: null,
+            educationSystemId: null,
             proposedPrice: null,
             date: dateKey(skipFriday(addDays(today, 8))),
             startTime: "18:00",
@@ -2501,7 +2544,7 @@ async function seedReservationsAndRequests(ctx: Centre, catalog: Catalog, today:
  * already there is kept and only its bookings are topped up; an existing
  * booking answers `alreadyBooked` and is left alone.
  *
- * 1. Downtown — a **class revision** on Physics · Secondary 3 (Yasser), 60
+ * 1. Downtown — a **class revision** on Physics · Grade 12 (Yasser), 60
  *    seats (more than its rooms), Instant, its own price of EGP 120: booked by
  *    student.nasrcity (Mariam — not a Downtown student), student.downtown
  *    (Youssef) and one student enrolled in the class (enrolled may book too).
@@ -2524,7 +2567,7 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
     return result.ok ? result.booking : null;
   };
 
-  // 1. Downtown — Physics · Secondary 3, a class revision with 60 seats.
+  // 1. Downtown — Physics · Grade 12, a class revision with 60 seats.
   const physics = downtown.classes.find((row) => row.def.key === "dt-physics-s3");
   if (physics) {
     const centerId = downtown.center.id;
@@ -2580,7 +2623,7 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
         centerId,
         {
           title,
-          ...catalog.pair("EG", "Secondary 3", "Biology"),
+          ...catalog.place("EG", "Grade 12", "Biology"),
           teacherId: nasr.teacherIds.omar,
           roomId: nasr.rooms[3].id,
           extraRoomIds: [nasr.rooms[4].id],
@@ -2626,7 +2669,7 @@ async function seedRevisions(centres: Centre[], catalog: Catalog, today: Date) {
  * Y17 (D-Y17) — a Downtown class at the same weekday and time as one
  * student.downtown is enrolled in (`DEV_Y_CLASH`), open for enrolment and
  * enrolled by no one, so Enrol on Discover shows the clash warning. Through
- * the real writer; found again by subject, grade and teacher (resumable).
+ * the real writer; found again by subject, grade, system and teacher (resumable).
  */
 async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record<TermKey, TermWindow>, today: Date) {
   const ctx = centres.find((centre) => centre.branch.key === DEV_Y_CLASH.branch);
@@ -2635,8 +2678,11 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
   if (!ctx || !teacherId || !room) return;
   line("\n■ Clash class (Y17)");
   const centerId = ctx.center.id;
-  const { subjectId, gradeId } = catalog.pair(DEV_Y_CLASH.system, DEV_Y_CLASH.grade, DEV_Y_CLASH.subject);
-  const existing = await prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, teacherId }, select: { id: true } });
+  const { subjectId, gradeId, educationSystemId } = catalog.place(DEV_Y_CLASH.system, DEV_Y_CLASH.grade, DEV_Y_CLASH.subject);
+  const existing = await prisma.classGroup.findFirst({
+    where: { centerId, subjectId, gradeId, educationSystemId, teacherId },
+    select: { id: true },
+  });
   if (existing) {
     line(`  ${DEV_Y_CLASH.subject} · ${DEV_Y_CLASH.grade}: already there`);
     return;
@@ -2648,7 +2694,7 @@ async function seedClashClass(centres: Centre[], catalog: Catalog, terms: Record
       teacherId,
       subjectId,
       gradeId,
-      educationSystemId: catalog.systemIds[DEV_Y_CLASH.system],
+      educationSystemId,
       roomId: room.id,
       extraRoomIds: [],
       price: DEV_Y_CLASH.price,
@@ -2821,7 +2867,7 @@ async function seedBilling(centres: Centre[], adminId: string) {
 /**
  * Y18 (D-Y18) — the school year's end (`DEV_Y_YEAR_END`). Through the real
  * writers, in this order, each step skipped when already done (RESUMABLE):
- * 1. the two students' account grades (`setAccountGrade`), while Egyptian
+ * 1. the two students' account grades and system (`setAccountGrade`), while Egyptian
  *    National has no year end yet — so no CHANGED decision is recorded;
  * 2. Egyptian National's year end, 30 June (`updateCatalogEntry`, the
  *    platform admin's writer, audited; its name and default cut unchanged);
@@ -2840,7 +2886,7 @@ async function seedYearEnd(catalog: Catalog, adminId: string) {
     if (system.yearEndMonth !== null) {
       line(`  ${person.email}: no account grade but the year end is already set — setting it now records CHANGED (no prompt)`);
     }
-    const result = await setAccountGrade(prisma, user.id, catalog.grade(DEV_Y_YEAR_END.system, person.grade).id);
+    const result = await setAccountGrade(prisma, user.id, catalog.grade(person.grade).id, undefined, undefined, systemId);
     if (!result.ok) throw new Error(`Year end: ${person.email}'s account grade: ${result.error}`);
     line(`  ${person.email}: account grade ${person.grade}`);
   }
@@ -3023,6 +3069,7 @@ async function seedLinkTargets(centres: Centre[]) {
           centerId: studentCtx.center.id,
           studentCode: code,
           gradeId: template.gradeId,
+          educationSystemId: template.educationSystemId,
           ...bilingualName(student.first, student.last),
           email: null,
           phone: studentPhone,
@@ -3044,7 +3091,7 @@ async function seedLinkTargets(centres: Centre[]) {
     const fixtureClasses = new Set<string>([DEV_Y_GRADE_WARNING.classKey, DEV_Y_GRADE_WARNING.holdingClassKey, DEV_Y_OVER_CAPACITY.classKey, DEV_Z_LATE_JOINER.classKey]);
     let classRow: ClassRow | undefined;
     for (const row of studentCtx.classes) {
-      if (row.group.gradeId !== template.gradeId || row.def.deactivate || fixtureClasses.has(row.def.key)) continue;
+      if (!sameYear(row.group, template) || row.def.deactivate || fixtureClasses.has(row.def.key)) continue;
       const group = await prisma.classGroup.findUniqueOrThrow({
         where: { id: row.group.id },
         select: { sessionBookingMode: true, room: { select: { capacity: true } }, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
@@ -3180,6 +3227,11 @@ async function main() {
     await seedRatings(ctx, today);
     await seedReservationsAndRequests(ctx, catalog, today);
   }
+
+  // AA4 (T35) — teacher.shared's default subject: their request forms open on Mathematics.
+  const shared = await prisma.user.findUniqueOrThrow({ where: { email: TEACHERS.hesham.email }, select: { id: true } });
+  const preferred = await setDefaultSubject(prisma, shared.id, catalog.subject("Mathematics").id);
+  if (!preferred.ok) throw new Error(`Default subject: ${preferred.error}`);
 
   // Y16 — revisions with bookings (across branches) and teacher.shared's public profile.
   await seedRevisions(centres, catalog, today);

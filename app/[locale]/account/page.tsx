@@ -9,6 +9,7 @@ import {
 } from "@/app/[locale]/account/account-forms";
 import {
   AssistantSection,
+  DefaultSubjectSection,
   FamilySection,
   PremiumSection,
   PrivateClassSection,
@@ -150,6 +151,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             <AssistantSection user={user} />
             {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}
             {joinsPrivateClass ? <PrivateClassSection /> : null}
+            {/* AA4 (T35): the teacher's default subject. */}
+            <DefaultSubjectSection user={user} />
             <TeacherHistorySection user={user} />
             {/* W6 (D-W35): every account — premium belongs to the person, not a branch. */}
             <PremiumSection user={user} />

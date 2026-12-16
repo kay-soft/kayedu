@@ -15,7 +15,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { PageSection } from "@/components/shared/page-section";
 import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace-context";
 import { catalogLabel } from "@/lib/catalog";
-import { listCatalogGrades } from "@/lib/db/catalog";
+import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { activeShareCodeExpiries } from "@/lib/db/workspace-share-codes";
 import { copyableWorkspaceStudents, listWorkspaceStudents } from "@/lib/db/workspace-students";
@@ -47,14 +47,16 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
   if (!ctx) notFound();
   const [t, locale] = await Promise.all([getTranslations("WorkspaceStudents"), getLocale()]);
   const writable = workspaceOffersWrites(ctx);
-  const [students, grades, copyable, activeCodes] = await Promise.all([
+  const [students, grades, systems, copyable, activeCodes] = await Promise.all([
     listWorkspaceStudents(prisma, ctx.center.id),
     writable ? listCatalogGrades(prisma) : Promise.resolve([]),
+    writable ? listCatalogEducationSystems(prisma) : Promise.resolve([]),
     writable ? copyableWorkspaceStudents(prisma, ctx.user.id, ctx.center.id) : Promise.resolve([]),
     activeShareCodeExpiries(prisma, ctx.center.id),
   ]);
   const dateLocale = locale === "en" ? "en" : "ar";
   const gradeOptions = grades.map((grade) => ({ id: grade.id, label: catalogLabel(locale, grade) }));
+  const systemOptions = systems.map((system) => ({ id: system.id, label: catalogLabel(locale, system) }));
   const copyGroups = copyable.map((group) => ({
     workspaceId: group.workspaceId,
     workspaceName: group.workspaceName,
@@ -71,7 +73,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
       action={
         writable ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-            <AddWorkspaceStudentButton workspaceId={ctx.center.id} grades={gradeOptions} />
+            <AddWorkspaceStudentButton workspaceId={ctx.center.id} grades={gradeOptions} systems={systemOptions} />
             <CopyWorkspaceStudentButton workspaceId={ctx.center.id} groups={copyGroups} />
           </div>
         ) : undefined
@@ -94,6 +96,7 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                       </span>
                     ) : null}
                     {student.grade ? <span>{catalogLabel(locale, student.grade)}</span> : null}
+                    {student.educationSystem ? <span>{catalogLabel(locale, student.educationSystem)}</span> : null}
                     <span>{t("classes", { count: student.activeClasses })}</span>
                   </p>
                 </div>

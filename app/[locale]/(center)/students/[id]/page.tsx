@@ -31,7 +31,7 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabel } from "@/lib/catalog";
 import { catalogGradeById } from "@/lib/db/account-study";
 import { prisma } from "@/lib/db/client";
 import { countOtherCenterRelations } from "@/lib/db/identity";
@@ -46,6 +46,7 @@ import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
 import { displayName, localDisplayName, localPersonName, parentNameFields } from "@/lib/person-name";
+import { classDisplayName } from "@/lib/session-label";
 
 /**
  * One student at this center (spec §4.1 item 4): their record, their enrolment
@@ -86,9 +87,10 @@ export default async function StudentDetailPage({
   // Everything that needs only the student row goes out together — the card,
   // the photo URL and the lists — rather than one stage after another
   // (docs/08 §4.6.2).
-  const [grades, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, photoUrl, slipAr, slipEn] =
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, photoUrl, slipAr, slipEn] =
     await Promise.all([
       db.grades.list(),
+      db.educationSystems.list(),
       db.enrollments.listForStudent(student.id),
       db.studentBlocks.list({ blockedUserId: student.userId }),
       countOtherCenterRelations(student.userId, ctx.center.id),
@@ -133,13 +135,7 @@ export default async function StudentDetailPage({
     Promise.all(
       activeEnrollments.map(async (enrollment) => ({
         classGroupId: enrollment.classGroupId,
-        className:
-          [
-            enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : null,
-            enrollment.classGroup.grade ? catalogLabelWithSelection(locale, enrollment.classGroup.grade) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ") || tCommon("none"),
+        className: classDisplayName(locale, enrollment.classGroup, tCommon("none")),
         // SEC-62: the streak counts back no further than the visibility window.
         count: await db.attendees.absenceStreak(
           enrollment.classGroupId,
@@ -172,6 +168,15 @@ export default async function StudentDetailPage({
         grade.active && grade.catalogActive ? grade.name : `${grade.name} · ${tCommon("inactive")}`,
     }));
 
+  // AA4: the education system on file, under the same rule as the grade.
+  const systemOptions = systems
+    .filter((system) => system.catalogActive || system.id === student.educationSystemId)
+    .map((system) => ({
+      value: system.id,
+      label: system.active && system.catalogActive ? system.name : `${system.name} · ${tCommon("inactive")}`,
+    }));
+  const systemLabel = systemOptions.find((option) => option.value === student.educationSystemId)?.label ?? null;
+
   // F4: the student's own account grade, when it names a different grade from
   // the one this branch has on file. This branch's rename when it offers that
   // grade; the catalog name when it does not (then it cannot be adopted here).
@@ -199,13 +204,7 @@ export default async function StudentDetailPage({
   const enrolOptions = canEnrol
     ? (await db.classGroups.list({ active: true, id: { notIn: joinedClassIds } })).map((classGroup) => ({
         id: classGroup.id,
-        label:
-          [
-            catalogLabelWithSelection(locale, classGroup.subject),
-            catalogLabelWithSelection(locale, classGroup.grade),
-          ]
-            .filter(Boolean)
-            .join(" · ") || tCommon("none"),
+        label: classDisplayName(locale, classGroup, tCommon("none")),
       }))
     : [];
 
@@ -225,6 +224,7 @@ export default async function StudentDetailPage({
               {student.active ? tCommon("active") : tCommon("inactive")}
             </Badge>
             {gradeLabel ? <span>{gradeLabel}</span> : null}
+            {systemLabel ? <span>{systemLabel}</span> : null}
             {accountDiffers && accountGradeLabel ? (
               <AccountGradeMismatch
                 studentProfileId={student.id}
@@ -262,6 +262,7 @@ export default async function StudentDetailPage({
                 }}
                 student={{
                   gradeId: student.gradeId ?? "",
+                  educationSystemId: student.educationSystemId ?? "",
                   studentCode: student.studentCode,
                   parentFirstName: student.parentFirstName ?? "",
                   parentLastName: student.parentLastName ?? "",
@@ -271,6 +272,7 @@ export default async function StudentDetailPage({
                   parentAltPhone: student.parentAltPhone ?? "",
                 }}
                 grades={gradeOptions}
+                systems={systemOptions}
                 noneLabel={tCommon("none")}
               />
             </DetailCard>
@@ -308,7 +310,7 @@ export default async function StudentDetailPage({
                         href={ROUTES.centerClass(enrollment.classGroupId)}
                         className="text-sm font-medium text-brand hover:underline"
                       >
-                        {enrollment.classGroup.subject ? catalogLabelWithSelection(locale, enrollment.classGroup.subject) : tCommon("none")}
+                        {classDisplayName(locale, enrollment.classGroup, tCommon("none"))}
                       </Link>
                       <span className="text-xs text-text-muted">
                         {displayName(enrollment.classGroup.teacher, locale)}
@@ -325,17 +327,7 @@ export default async function StudentDetailPage({
                   {leftEnrollments.map((enrollment) => (
                     <li key={enrollment.id} className="text-xs text-text-secondary">
                       {t("enrollments.leftByStudent", {
-                        className:
-                          [
-                            enrollment.classGroup.subject
-                              ? catalogLabelWithSelection(locale, enrollment.classGroup.subject)
-                              : null,
-                            enrollment.classGroup.grade
-                              ? catalogLabelWithSelection(locale, enrollment.classGroup.grade)
-                              : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ") || tCommon("none"),
+                        className: classDisplayName(locale, enrollment.classGroup, tCommon("none")),
                         date: formatDate(enrollment.leftByStudentAt!, locale),
                       })}
                     </li>
@@ -393,12 +385,7 @@ export default async function StudentDetailPage({
                               href={ROUTES.centerClass(classGroup.id)}
                               className="text-brand hover:underline"
                             >
-                              {[
-                                classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-                                classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-                              ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                              {classDisplayName(locale, classGroup)}
                             </Link>
                           ) : (
                             t("blockedBy.unknownClass")

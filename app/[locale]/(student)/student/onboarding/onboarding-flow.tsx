@@ -13,12 +13,12 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { GradeBlockers } from "@/components/student/grade-blockers";
-import { GradePicker } from "@/components/student/grade-picker";
+import { StudyPicker } from "@/components/student/study-picker";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useRouter } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import type { GradePickerData } from "@/lib/student-grade-options";
+import type { StudyPickerData } from "@/lib/student-grade-options";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_STUDY_STATE } from "@/lib/validation/account";
 import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
@@ -26,19 +26,21 @@ import { DraftNote } from "@/components/shared/draft-note";
 import { FormDraft, useDraftSaved, useDraftState } from "@/lib/client/form-draft";
 
 /**
- * The two onboarding steps (docs/04 §11.23). Step 1 saves the account grade
- * and moves on by itself; step 2 is F3's invite — the same action, one
+ * The two onboarding steps (docs/04 §11.23). Step 1 saves the account's grade
+ * and education system (both required, AA4) and moves on by itself; step 2 is F3's invite — the same action, one
  * declared parent, the code shown once — and is skippable. Both end at
  * Discover. Nothing here is a gate: the portal around it stays reachable.
  */
 function OnboardingFlowFields({
   data,
   gradeId,
+  educationSystemId,
   canInviteParent,
   studentName,
 }: {
-  data: GradePickerData;
+  data: StudyPickerData;
   gradeId: string;
+  educationSystemId: string;
   canInviteParent: boolean;
   studentName: string;
 }) {
@@ -77,16 +79,21 @@ function OnboardingFlowFields({
         <form action={formAction} className="flex flex-col gap-4" noValidate>
           <DraftNote />
           <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="signUp" value="true" />
           {state.error === "classesRunning" && state.blockers ? (
             <GradeBlockers blockers={state.blockers} />
           ) : state.error ? (
             <FormMessage>{errorText(state.error)}</FormMessage>
           ) : null}
-          <GradePicker
+          <StudyPicker
             data={data}
             defaultGradeId={gradeId}
+            defaultSystemId={educationSystemId}
             idPrefix="onboarding"
-            error={errorText(state.fieldErrors?.gradeId)}
+            errors={{
+              gradeId: errorText(state.fieldErrors?.gradeId),
+              educationSystemId: errorText(state.fieldErrors?.educationSystemId),
+            }}
           />
           <SubmitButton className="w-full sm:w-fit" pendingLabel={t("saving")}>
             {t("continue")}

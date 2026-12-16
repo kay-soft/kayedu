@@ -27,6 +27,7 @@ import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
+import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 import { IDLE_CLASS_STATE } from "@/lib/validation/classes";
@@ -56,7 +57,7 @@ type EditClassProps = {
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
@@ -104,7 +105,7 @@ function EditClassDialogContent({
   values,
   teachers,
   catalog,
-  educationSystemDefaultFixedShare,
+  systemDefaults,
   rooms,
   roomLinks,
   terms,
@@ -259,7 +260,7 @@ function EditClassDialogContent({
           idPrefix={`class-${classGroupId}`}
           values={values}
           catalog={catalog}
-          educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+          systemDefaults={systemDefaults}
           rooms={rooms}
           roomLinks={roomLinks}
           terms={terms}

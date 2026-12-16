@@ -30,7 +30,7 @@ import {
   type ExistingSession,
   type WeeklySlotsError,
 } from "../scheduling.ts";
-import { centerGradeById, centerSubjectById, isPairLinked } from "./catalog.ts";
+import { isOffered } from "./catalog.ts";
 import { resolveRoomSet, writeClassExtraRooms, writeSessionExtraRooms, type RoomSetError } from "./room-sets.ts";
 import {
   cancelSession,
@@ -1801,6 +1801,8 @@ export type OneOffSessionInput = ManualSessionSlot & {
   title: string;
   subjectId: string | null;
   gradeId: string | null;
+  /** AA4 (D-AA4-4) — the session's own education system; every form requires it. */
+  educationSystemId?: string | null;
   /** Piastres. */
   price: number;
   centerShareType: ShareType;
@@ -1815,6 +1817,7 @@ export type ManualSessionError =
   | "invalidTimeRange"
   | "classNotFound"
   | "teacherNotFound"
+  | "educationSystemNotFound"
   | "subjectNotFound"
   | "gradeNotFound"
   | "subjectNotInGrade"
@@ -2113,8 +2116,9 @@ export async function createManualSession(
 /**
  * **One-time** — a session that belongs to no class. Its title, price and
  * centre cut are its own (the invariant in lib/db/sessions.ts), its optional
- * subject and grade must be catalog entries THIS centre has selected and
- * keeps active, and its cut follows the class form's bounds (a whole percent
+ * subject and grade and its education system (AA4) must be catalog entries THIS
+ * centre has selected and keeps active (a workspace: any active entry —
+ * `isOffered`), and its cut follows the class form's bounds (a whole percent
  * 0–100, or FIXED piastres). The split itself stays lib/money.ts's.
  */
 export async function createOneOffSession(
@@ -2141,16 +2145,16 @@ export async function createOneOffSession(
       const cutError = centerCutError(input.price, input.centerShareType, value);
       if (cutError === "fixedAbovePrice") return { ok: false, error: "fixedAbovePrice" };
       if (cutError) return { ok: false, error: "invalidCut" };
-      if (input.subjectId) {
-        const subject = await centerSubjectById(tx, centerId, input.subjectId);
-        if (!subject || !subject.active || !subject.catalogActive) return { ok: false, error: "subjectNotFound" };
+      // Each part on its own first, so a refusal names the field; then the three
+      // together, against the branch's limits on the subject (AA4, D-AA4-5).
+      const educationSystemId = input.educationSystemId ?? null;
+      const { gradeId, subjectId } = input;
+      if (educationSystemId && !(await isOffered(tx, centerId, educationSystemId, null, null))) {
+        return { ok: false, error: "educationSystemNotFound" };
       }
-      if (input.gradeId) {
-        const grade = await centerGradeById(tx, centerId, input.gradeId);
-        if (!grade || !grade.active || !grade.catalogActive) return { ok: false, error: "gradeNotFound" };
-      }
-      // U3: both picked and active (above) and linked in the catalog.
-      if (input.subjectId && input.gradeId && !(await isPairLinked(tx, input.gradeId, input.subjectId))) {
+      if (subjectId && !(await isOffered(tx, centerId, null, null, subjectId))) return { ok: false, error: "subjectNotFound" };
+      if (gradeId && !(await isOffered(tx, centerId, null, gradeId, null))) return { ok: false, error: "gradeNotFound" };
+      if (!(await isOffered(tx, centerId, educationSystemId, gradeId, subjectId))) {
         return { ok: false, error: "subjectNotInGrade" };
       }
       if (input.revision) {
@@ -2165,6 +2169,7 @@ export async function createOneOffSession(
           zeroPrice: input.price === 0,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
+          educationSystemId,
           centerShareType: input.centerShareType,
           centerShareValue: value,
         },
@@ -2174,6 +2179,7 @@ export async function createOneOffSession(
           title,
           subjectId: input.subjectId,
           gradeId: input.gradeId,
+          educationSystemId,
           teacherId: input.teacherId,
           roomId: input.roomId,
           date: input.date,

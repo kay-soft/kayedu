@@ -92,6 +92,8 @@ const optionalSessionStatus = z
 export const sessionListFilterSchema = dateFilterSchema.extend({
   teacherId: optionalRef,
   subjectId: optionalRef,
+  gradeId: optionalRef,
+  educationSystemId: optionalRef,
   classGroupId: optionalRef,
   status: optionalSessionStatus,
 });
@@ -367,6 +369,8 @@ export const newOneOffSessionSchema = z
     ...revisionFields,
     mode: z.literal("oneOff"),
     title: z.string().trim().min(1, "titleRequired").max(80, "tooLong"),
+    // AA4 (D-AA4-4): a session with no class has no system to inherit.
+    educationSystemId: z.string().trim().min(1, "systemRequired").max(64, "notFound"),
     subjectId: optionalRef,
     gradeId: optionalRef,
     price: z.string().trim().min(1, "priceRequired"),
@@ -394,6 +398,7 @@ export const newOneOffSessionSchema = z
       locale: value.locale,
       mode: value.mode,
       title: value.title,
+      educationSystemId: value.educationSystemId,
       subjectId: value.subjectId,
       gradeId: value.gradeId,
       teacherId: value.teacherId,

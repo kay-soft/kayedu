@@ -429,6 +429,19 @@ model User {
   // profile (`ensureStudentProfile`) — and never changes a branch record.
   gradeId         String?
   grade           CatalogGrade? @relation("UserGrade", fields: [gradeId], references: [id])
+  // AA4 (D-AA4-8): the student's own education system, the other half of the
+  // account's study details — asked at sign-up, changed on Account → Study
+  // details (unaudited, like the grade), pre-selects Discover, decides the
+  // school year's end (Y18), and seeds a *new* branch profile; never written
+  // back from a branch.
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation("UserEducationSystem", fields: [educationSystemId], references: [id])
+  // AA4 (T35, D-AA4-14): the subject this person usually teaches. Pre-selects
+  // the subject of every class and session form they fill, and of the branch's
+  // New class once they are the chosen teacher. A preference: own row only,
+  // never audited, decides nothing.
+  defaultSubjectId String?
+  defaultSubject   CatalogSubject? @relation("UserDefaultSubject", fields: [defaultSubjectId], references: [id], onDelete: SetNull)
   // U6: how many days back this person's own teacher portal shows (dashboard,
   // session history, student history, past calendar days). 0 = all history,
   // the default; 1–3650 otherwise. The teacher's own preference only — it
@@ -670,6 +683,8 @@ model Center {
   memberships       Membership[]
   invitations       Invitation[]
   catalogSelections CenterCatalogSelection[]
+  // AA4 (D-AA4-6) — where this branch limits a subject it teaches.
+  subjectScopes     CenterSubjectScope[]
   rooms             Room[]
   roomLinks         RoomLink[]
   classGroupRooms   ClassGroupRoom[]
@@ -764,6 +779,9 @@ model CenterSettings {
   id                       String         @id @default(uuid())
   centerId                 String         @unique
   center                   Center         @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  // DEPRECATED (AA4, D-AA4-10): the branch-wide default cut. Nothing reads or
+  // writes the pair — the default is per education system now, on
+  // CenterCatalogSelection. Kept so the migration stays additive.
   defaultShareType         ShareType      @default(PERCENTAGE)
   defaultShareValue        Int            @default(15) // percent OR piastres per defaultShareType
   teacherTimeoutDays       Int? // null = disabled
@@ -976,19 +994,26 @@ model CatalogEducationSystem {
   // Y18 (D-Y18): the day this system's school year ends, set by the platform
   // admin at /admin/catalog — both null = no year-end prompt for this system;
   // both set or both null (a CHECK). From that day each year, a student whose
-  // account grade is in this system and has a next grade is asked once whether
-  // to move up (lib/school-year.ts). Not per branch: branches keep their own
-  // promotion (Y7).
+  // account is in this system (`User.educationSystemId`, AA4) and whose grade
+  // has a next grade is asked once whether to move up (lib/school-year.ts).
+  // Not per branch: branches keep their own promotion (Y7).
   yearEndMonth            Int?
   yearEndDay              Int?
   active                  Boolean  @default(true)
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 
-  grades        CatalogGrade[]
-  selections    CenterCatalogSelection[]
-  classGroups   ClassGroup[]
-  yearDecisions StudentYearDecision[]
+  // DEPRECATED (AA4) — always empty: no grade belongs to a system any more.
+  grades          CatalogGrade[]
+  selections      CenterCatalogSelection[]
+  classGroups     ClassGroup[]
+  yearDecisions   StudentYearDecision[]
+  // AA4 — one-time sessions, students (a branch's record and the account) and
+  // the branches' subject limits that name this system.
+  sessions        Session[]
+  studentProfiles StudentProfile[]
+  accountUsers    User[]               @relation("UserEducationSystem")
+  subjectScopes   CenterSubjectScope[]
 }
 
 // Y18 (D-Y18): a student's answer to one school year's end — global, like
@@ -1012,24 +1037,27 @@ model StudentYearDecision {
   @@index([systemId])
 }
 
+// AA4 (T11, D-AA4-1) — ONE list of grades, "Grade 1" … "Grade 12", shared by
+// every education system. Which system a class, a session or a student is in
+// is recorded on that class, session or student, never on the grade.
 model CatalogGrade {
   id                String                  @id @default(uuid())
   nameAr            String
   nameEn            String
+  // DEPRECATED (AA4, D-AA4-1) — the one system a grade belonged to. The AA4
+  // migration set every row to null; never read or written since.
   educationSystemId String?
   educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
-  // Y7 (D-Y07) — the grade's place in its education system (the systemless
-  // grades are one group of their own), ascending; ties fall back to
-  // createdAt, then id. Set by the platform admin at /admin/catalog; a new
-  // grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader that
-  // turns it into "the year after".
+  // Y7 (D-Y07), AA4 — the grade's place in the one list, ascending; ties fall
+  // back to createdAt, then id. Set by the platform admin at /admin/catalog; a
+  // new grade goes last. `nextGrade` (lib/db/catalog.ts) is the one reader
+  // that turns it into "the year after".
   sortOrder         Int                     @default(0)
   active            Boolean                 @default(true)
   createdAt         DateTime                @default(now())
   updatedAt         DateTime                @updatedAt
 
-  // U3 — the subjects taught in this grade (a subject exists once and links
-  // to every grade that teaches it, across any education system).
+  // DEPRECATED (AA4) — the U3 links no longer decide what is offered.
   subjectLinks    CatalogSubjectGrade[]
   selections      CenterCatalogSelection[]
   classGroups     ClassGroup[]
@@ -1040,16 +1068,16 @@ model CatalogGrade {
   accountUsers    User[]                @relation("UserGrade")
   promotionsFrom  GradePromotionBatch[] @relation("PromotionFrom")
   promotionsTo    GradePromotionBatch[] @relation("PromotionTo")
+  // AA4 — the branches' subject limits that name this grade.
+  subjectScopes   CenterSubjectScope[]
 
   @@index([educationSystemId])
 }
 
 // U3 — a subject exists ONCE, grade-independent: its names are unique across
-// the whole catalog (case-insensitive, English and Arabic each), and it links
-// to the grades that teach it through CatalogSubjectGrade (any education
-// system). A (grade, subject) pair is offered at a centre when the grade and
-// the subject are both picked and active there and the pair is linked
-// (lib/db/catalog.ts `isPairOffered`).
+// the whole catalog (case-insensitive, English and Arabic each). AA4
+// (D-AA4-5): it is offered with every grade and every education system, unless
+// a branch limits it (CenterSubjectScope) — lib/db/catalog.ts `isOffered`.
 model CatalogSubject {
   id        String   @id @default(uuid())
   nameAr    String
@@ -1063,25 +1091,57 @@ model CatalogSubject {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  gradeLinks  CatalogSubjectGrade[]
-  selections  CenterCatalogSelection[]
-  classGroups ClassGroup[]
-  sessions    Session[] // R5 — one-time sessions
+  gradeLinks   CatalogSubjectGrade[]
+  selections   CenterCatalogSelection[]
+  classGroups  ClassGroup[]
+  sessions     Session[] // R5 — one-time sessions
+  // AA4 — the branches that limit where they teach it, and the teachers whose
+  // default subject it is.
+  scopes       CenterSubjectScope[]
+  defaultUsers User[]                   @relation("UserDefaultSubject")
 }
 
-/// U3 — "this subject is taught in this grade". Platform-owned like the rest of
-/// the catalog (no centerId); written only by lib/db/catalog-admin.ts. Removing
-/// a link is refused while an active class anywhere uses the pair; deleting a
-/// subject takes its links with it; a grade with links cannot be deleted.
+/// DEPRECATED (AA4, D-AA4-5) — U3's "this subject is taught in this grade". A
+/// subject is offered in every grade and system now, so nothing reads or writes
+/// a link; the rows are kept (the AA4 migration re-pointed them to the shared
+/// grades). A grade or a subject being deleted takes its links with it.
 model CatalogSubjectGrade {
   subjectId String
   subject   CatalogSubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   gradeId   String
-  grade     CatalogGrade   @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  grade     CatalogGrade   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
   createdAt DateTime       @default(now())
 
   @@id([subjectId, gradeId])
   @@index([gradeId])
+}
+
+/// AA4 (T11, D-AA4-6) — "this branch teaches this subject only here". No row
+/// for a (branch, subject) = every grade in every education system, the
+/// default. `gradeId` null = every grade of that system; `educationSystemId`
+/// null = that grade in every system; a CHECK refuses both null. Read through
+/// the one rule, `isOffered` (lib/db/catalog.ts); written only by
+/// `setSubjectScope` there, audited `catalog.scope.update`. A grade or a
+/// system a limit names cannot be deleted from the catalog (RESTRICT) — losing
+/// the row would silently widen the branch's offer. The unique index is
+/// NULLS NOT DISTINCT (hand-written; Prisma cannot say it).
+model CenterSubjectScope {
+  id                String                  @id @default(uuid())
+  centerId          String
+  center            Center                  @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  subjectId         String
+  subject           CatalogSubject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  gradeId           String?
+  grade             CatalogGrade?           @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id], onDelete: Restrict)
+  createdAt         DateTime                @default(now())
+
+  @@unique([centerId, subjectId, gradeId, educationSystemId])
+  @@index([centerId])
+  @@index([subjectId])
+  @@index([gradeId])
+  @@index([educationSystemId])
 }
 
 /**
@@ -1112,14 +1172,21 @@ model CenterCatalogSelection {
   // fields, one per language. In the Arabic UI the label is displayNameAr, else
   // the canonical nameAr; in the English UI displayNameEn, else the canonical
   // nameEn — an Arabic override never shows in English and vice versa
-  // (lib/catalog.ts is the one resolver). basePrice is only meaningful for
-  // kind = EDUCATION_SYSTEM; null elsewhere.
-  displayNameAr String?
-  displayNameEn String?
-  basePrice     Int?
-  active        Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  // (lib/catalog.ts is the one resolver). basePrice — the branch's default
+  // price per session, piastres — is only meaningful for kind =
+  // EDUCATION_SYSTEM; null (or 0) = none.
+  displayNameAr     String?
+  displayNameEn     String?
+  basePrice         Int?
+  // AA4 (T20, D-AA4-10): this branch's default cut for the system — a whole
+  // percent or piastres, like a class's. Both set or both null (a CHECK; null =
+  // the catalog system's defaultFixedCenterShare). EDUCATION_SYSTEM only.
+  // Configuration time only: it pre-fills a form, and no payment ever reads it.
+  defaultShareType  ShareType?
+  defaultShareValue Int?
+  active            Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
 
   @@unique([centerId, kind, educationSystemId])
   @@unique([centerId, kind, gradeId])
@@ -1229,6 +1296,7 @@ model ClassGroup {
   subject              CatalogSubject?         @relation(fields: [subjectId], references: [id])
   gradeId              String?
   grade                CatalogGrade?           @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-4): required by every form; null only on a class from before.
   educationSystemId    String?
   educationSystem      CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   roomId               String?
@@ -1312,6 +1380,11 @@ model StudentProfile {
   studentCode        String // system-assigned per center via StudentCodeCounter — never typed
   gradeId            String?
   grade              CatalogGrade? @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-8): the education system this branch has on file, beside the
+  // grade and under the same two-layer rule (F4): seeded once from the
+  // account's, then the branch's own; never written back.
+  educationSystemId  String?
+  educationSystem    CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   // Center-local record for the student themselves — see the note on
   // Membership above. `User` stays the auth credential + platform default;
   // these are this center's own name/contact and never write back to it.
@@ -1369,6 +1442,8 @@ model StudentProfile {
   @@unique([centerId, studentCode])
   @@index([centerId])
   @@index([centerId, active])
+  // AA4: the Students list's system filter.
+  @@index([centerId, educationSystemId])
   // Z13 (D-Z13): the sign-up link looks a student up by this record's phone.
   @@index([phone])
 }
@@ -1516,6 +1591,11 @@ model Session {
   subject          CatalogSubject?   @relation(fields: [subjectId], references: [id])
   gradeId          String?
   grade            CatalogGrade?     @relation(fields: [gradeId], references: [id])
+  // AA4 (D-AA4-4) — a one-time session's own education system (the form
+  // requires it; null on a class session, whose system is its class's, and on
+  // a one-time session from before).
+  educationSystemId String?
+  educationSystem   CatalogEducationSystem? @relation(fields: [educationSystemId], references: [id])
   // R5 — created by hand (an extra session on a class, a one-time session,
   // or an approved teacher NEW_SESSION request) rather than by the
   // class-sessions engine. A manual session is never pristine to the engine:

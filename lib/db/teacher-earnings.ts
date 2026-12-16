@@ -358,7 +358,7 @@ export function earningsClassNames(db: Db, centerId: string, classIds: string[])
   if (classIds.length === 0) return Promise.resolve([]);
   return db.classGroup.findMany({
     where: { centerId, id: { in: classIds } },
-    select: { id: true, subject: catalog, grade: catalog },
+    select: { id: true, subject: catalog, grade: catalog, educationSystem: catalog },
   });
 }
 

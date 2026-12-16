@@ -71,6 +71,9 @@ export type SessionRequestDetails = {
   title: string | null;
   subjectId: string | null;
   gradeId: string | null;
+  /** AA4 — a one-time session's education system (null on an older request, and on an extra session: its class's). */
+  educationSystemId: string | null;
+  /** Piastres. AA4 (T55): required on a one-time request; null on an extra session, whose price is its class's. */
   proposedPrice: number | null;
   /** "YYYY-MM-DD". */
   date: string;
@@ -148,6 +151,7 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
     title: text(row.title),
     subjectId: text(row.subjectId),
     gradeId: text(row.gradeId),
+    educationSystemId: text(row.educationSystemId),
     proposedPrice: int(row.proposedPrice),
     date: text(row.date) ?? "",
     startTime: text(row.startTime) ?? "",
@@ -159,13 +163,33 @@ export function readSessionRequest(payload: unknown): SessionRequestDetails {
   };
 }
 
+/**
+ * AA4 (T55, D-AA4-13) — a teacher names their price: a new class and a one-time
+ * session are never sent without one above 0 (the form's schema refuses it as
+ * `priceRequired`; this is the last line, for a caller that skipped it). An
+ * extra session on a class carries none: the class's price applies.
+ */
+export class RequestPriceRequired extends Error {
+  readonly error = "priceRequired";
+  constructor() {
+    super("A new class or a one-time session request needs a proposed price above 0.");
+    this.name = "RequestPriceRequired";
+  }
+}
+
+export function requestPriceMissing(proposedPrice: number | null): boolean {
+  return proposedPrice === null || !Number.isInteger(proposedPrice) || proposedPrice <= 0;
+}
+
 /** The stored shape of a new class request (what `readClassRequest` reads back). */
 export function classRequestPayload(details: ClassRequestDetails): Record<string, unknown> {
+  if (requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
 
 /** The stored shape of a new session request. */
 export function sessionRequestPayload(details: SessionRequestDetails): Record<string, unknown> {
+  if (details.classGroupId === null && requestPriceMissing(details.proposedPrice)) throw new RequestPriceRequired();
   return { v: REQUEST_PAYLOAD_VERSION, ...details };
 }
 

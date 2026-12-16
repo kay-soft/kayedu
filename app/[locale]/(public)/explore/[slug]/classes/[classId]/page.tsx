@@ -72,7 +72,7 @@ export default async function ExploreClassPage({ params, searchParams }: Params)
       <ClassDetail
         imageUrl={item.imageUrl}
         gradeName={catalogLabelWithSelection(locale, item.grade)}
-        systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
+        systemName={catalogLabelWithSelection(locale, item.educationSystem)}
         branch={{
           name,
           href: ROUTES.exploreBranch(branch.slug),

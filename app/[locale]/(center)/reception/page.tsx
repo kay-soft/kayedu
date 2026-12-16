@@ -99,9 +99,10 @@ export default async function ReceptionPage({
   const timeZone = ctx.settings?.timezone ?? DEFAULT_TIMEZONE;
   const permissions = { checkIn: ctxCan(ctx, "attendance.record"), end: ctxCan(ctx, "session.close") };
 
-  const [cards, grades, paymentMethods] = await Promise.all([
+  const [cards, grades, systems, paymentMethods] = await Promise.all([
     loadReceptionSessions(prisma, { centerId, locale, timeZone, now, permissions }),
     db.grades.list(),
+    db.educationSystems.list(),
     // R1: the centre's own active methods — a deactivated one never reaches
     // the picker (the action re-checks "this centre, active" regardless).
     db.paymentMethods.listActive(),
@@ -255,12 +256,13 @@ export default async function ReceptionPage({
   const receiptView =
     receiptCard && receiptSession ? await loadSessionReceiptView(centerId, receiptSession, timeZone) : null;
 
-  const gradeOptions = grades
-    .filter((grade) => grade.catalogActive)
-    .map((grade) => ({
-      value: grade.id,
-      label: grade.active ? grade.name : `${grade.name} · ${tCommon("inactive")}`,
-    }));
+  const onOffer = (rows: { id: string; name: string; active: boolean; catalogActive: boolean }[]) =>
+    rows
+      .filter((row) => row.catalogActive)
+      .map((row) => ({
+        value: row.id,
+        label: row.active ? row.name : `${row.name} · ${tCommon("inactive")}`,
+      }));
 
 
   return (
@@ -272,7 +274,7 @@ export default async function ReceptionPage({
         action={
           // The desk's primary is the search, so Register student is outline here.
           <div className="flex flex-wrap items-center gap-2">
-            <AddStudentDialog grades={gradeOptions} noneLabel={tCommon("none")} variant="outline" />
+            <AddStudentDialog grades={onOffer(grades)} systems={onOffer(systems)} noneLabel={tCommon("none")} variant="outline" />
             <LinkButton href={ROUTES.centerSessions}>
               <CalendarPlus className="size-4" aria-hidden />
               {t("addSessionShortcut")}

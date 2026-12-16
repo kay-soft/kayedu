@@ -43,11 +43,14 @@ export type DirectoryBranch = {
 export function TeachAtCenterCard({
   branch,
   catalog,
+  defaultSubjectId,
   contact,
 }: {
   branch: DirectoryBranch;
   /** The global catalog (U3) — a non-member reads no branch's picks. */
   catalog: CatalogPickerData;
+  /** AA4 (T35) */
+  defaultSubjectId: string | null;
   contact: RequestContact;
 }) {
   const t = useTranslations("TeacherCenters");
@@ -92,6 +95,7 @@ export function TeachAtCenterCard({
             <p className="text-sm font-medium text-text-primary">{t("classTitle", { center: branch.name })}</p>
             <ClassRequestForm
               branches={[{ id: branch.id, name: branch.name, member: false, catalog, terms: branch.terms }]}
+              defaultSubjectId={defaultSubjectId}
               contact={contact}
               onCancel={() => setOpen(null)}
             />
@@ -101,6 +105,7 @@ export function TeachAtCenterCard({
             <p className="text-sm font-medium text-text-primary">{t("sessionTitle", { center: branch.name })}</p>
             <SessionRequestForm
               branches={[{ id: branch.id, name: branch.name, member: false, classes: [], catalog, rooms: branch.rooms }]}
+              defaultSubjectId={defaultSubjectId}
               contact={contact}
               onCancel={() => setOpen(null)}
             />

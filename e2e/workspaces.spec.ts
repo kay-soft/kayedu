@@ -19,7 +19,7 @@ import { fillBuilderQuestions } from "./support/assessment-fixtures";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, signInWith } from "./support/signup";
-import { choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
+import { SYSTEM_NAME, choose, dayFromToday, eitherName, field, fillNamePair, openDialog, pickDate, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * PERSONAL workspaces (W8a, D-W38): a platform admin gives a tagged fixture
@@ -165,6 +165,8 @@ test("@write workspaces: premium teacher creates a workspace and a class, sessio
     dialog = openDialog(page);
     await pickDate(dialog, locale, msg("Classes.period.startDate"), dayFromToday(1));
     await pickDate(dialog, locale, msg("Classes.period.endDate"), dayFromToday(22));
+    // AA4: a workspace class names its education system too.
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
     const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
     await start.fill("18:00");
     await start.press("Tab");

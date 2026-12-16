@@ -126,10 +126,12 @@ export async function loadSessionOccupancy(
       title: true,
       subject: { select: { nameAr: true, nameEn: true } },
       grade: { select: { nameAr: true, nameEn: true } },
+      educationSystem: { select: { nameAr: true, nameEn: true } },
       classGroup: {
         select: {
           subject: { select: { nameAr: true, nameEn: true } },
           grade: { select: { nameAr: true, nameEn: true } },
+          educationSystem: { select: { nameAr: true, nameEn: true } },
         },
       },
     },

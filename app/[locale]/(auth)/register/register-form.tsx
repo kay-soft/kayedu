@@ -16,6 +16,7 @@ import { NewPasswordField } from "@/components/shared/new-password-field";
 import { PasswordField } from "@/components/shared/password-field";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -31,12 +32,15 @@ function RegisterFormFields({
   next,
   defaultEmail,
   defaultIntent = null,
+  subjects = [],
   invite,
 }: {
   next?: string;
   defaultEmail?: string;
   /** Pre-ticked only (a parent arriving from a join link) — still the person's choice to confirm. */
   defaultIntent?: SignupIntentValue | null;
+  /** AA4 (T35): the catalog's subjects, for a teacher's optional "Subject you teach". */
+  subjects?: { value: string; label: string }[];
   /**
    * Y3 (D-Y03): a sign-up from a staff invitation — the invitation replaces
    * "I'm joining as", and its email is fixed (the invitation is bound to it).
@@ -91,6 +95,26 @@ function RegisterFormFields({
           error={fieldError("signupIntent")}
         />
       )}
+
+      {/* AA4 (T35): only a teacher is asked, and may leave it for later. */}
+      {!invite && intent === "TEACHER" && subjects.length > 0 ? (
+        <Field
+          id="defaultSubjectId"
+          label={t("register.subject")}
+          hint={t("register.subjectHint")}
+          optional
+          error={fieldError("defaultSubjectId")}
+        >
+          <Select id="defaultSubjectId" name="defaultSubjectId" defaultValue="">
+            <option value="">{t("register.subjectNone")}</option>
+            {subjects.map((subject) => (
+              <option key={subject.value} value={subject.value}>
+                {subject.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
 
       {/* Z12 (D-Z12): the name in English and in Arabic, both required. */}
       <NamePairFields

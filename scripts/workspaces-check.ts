@@ -85,7 +85,7 @@ import { readSource } from "./lib/source.ts";
 import { loadExperiences } from "../lib/auth/experiences.ts";
 import { resolveCenterRelations } from "../lib/auth/relations.ts";
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
-import { isPairOffered } from "../lib/db/catalog.ts";
+import { isOffered } from "../lib/db/catalog.ts";
 import { discoverCenter, discoverClassesForCenter } from "../lib/db/discover.ts";
 import { organizationBranches } from "../lib/db/organizations.ts";
 import {
@@ -359,9 +359,9 @@ async function main() {
   const grade = await prisma.catalogGrade.create({ data: { nameAr: `${STEM} صف`, nameEn: `${STEM} grade ${RUN}` } });
   const offGrade = await prisma.catalogGrade.create({ data: { nameAr: `${STEM} صف ٢`, nameEn: `${STEM} grade off ${RUN}`, active: false } });
   const subject = await prisma.catalogSubject.create({
-    data: { nameAr: `${STEM} مادة`, nameEn: `${STEM} subject ${RUN}`, gradeLinks: { create: [{ gradeId: grade.id }, { gradeId: offGrade.id }] } },
+    data: { nameAr: `${STEM} مادة`, nameEn: `${STEM} subject ${RUN}` },
   });
-  const unlinked = await prisma.catalogSubject.create({ data: { nameAr: `${STEM} مادة ٢`, nameEn: `${STEM} subject unlinked ${RUN}` } });
+  const offSubject = await prisma.catalogSubject.create({ data: { nameAr: `${STEM} مادة ٢`, nameEn: `${STEM} subject off ${RUN}`, active: false } });
 
   const branchOrg = await prisma.organization.create({ data: { name: `${ORG_NAME} ${RUN}`, maxBranches: 3 } });
   const branch = await prisma.center.create({ data: { slug: `${STEM}-branch-${RUN}`, name: `${ORG_NAME} Branch`, organizationId: branchOrg.id } });
@@ -484,16 +484,18 @@ async function main() {
     !fixedCut.ok && fixedCut.error === "workspaceCutFixed" && !pctCut.ok && pctCut.error === "workspaceCutFixed" &&
       (await prisma.classGroup.count({ where: { centerId: wsA } })) === 0,
   );
-  const unlinkedPair = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, subjectId: unlinked.id, slots: [slot] }, options);
+  const offSubjectClass = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, subjectId: offSubject.id, slots: [slot] }, options);
   const offPair = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, gradeId: offGrade.id, slots: [slot] }, options);
-  check("An unlinked pair is refused (subjectNotInGrade)", !unlinkedPair.ok && unlinkedPair.error === "subjectNotInGrade");
+  check("An inactive catalogue subject is refused (subjectNotFound)", !offSubjectClass.ok && offSubjectClass.error === "subjectNotFound");
   check("An inactive catalogue grade is refused (gradeNotFound)", !offPair.ok && offPair.error === "gradeNotFound");
   check(
-    "The pair rule's PERSONAL branch: a linked active pair is offered in a workspace with no CenterCatalogSelection, and not at a branch that never picked it",
+    // AA4 (D-AA4-5), OLD -> NEW (listed): "linked by CatalogSubjectGrade" -> "active, and the branch's limit allows it".
+    "The offered rule's PERSONAL branch: any active grade and subject is offered in a workspace with no CenterCatalogSelection, and not at a branch that never picked them",
     (await prisma.centerCatalogSelection.count({ where: { centerId: wsA } })) === 0 &&
-      (await isPairOffered(prisma, wsA, grade.id, subject.id)) &&
-      !(await isPairOffered(prisma, wsA, grade.id, unlinked.id)) &&
-      !(await isPairOffered(prisma, branch.id, grade.id, subject.id)),
+      (await isOffered(prisma, wsA, null, grade.id, subject.id)) &&
+      !(await isOffered(prisma, wsA, null, grade.id, offSubject.id)) &&
+      !(await isOffered(prisma, wsA, null, offGrade.id, subject.id)) &&
+      !(await isOffered(prisma, branch.id, null, grade.id, subject.id)),
   );
   const created = await createWorkspaceClass(prisma, ownerA.id, wsA, { ...classInput, slots: [slot] }, options);
   check("A class with a weekly slot is created", created.ok, created.ok ? "" : JSON.stringify(created));

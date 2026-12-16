@@ -46,6 +46,7 @@ function classSelect(centerId: string) {
     endDate: true,
     subject: catalogSelect(centerId),
     grade: catalogSelect(centerId),
+    educationSystem: catalogSelect(centerId),
     schedules: {
       select: { dayOfWeek: true, startTime: true, endTime: true },
       orderBy: scheduleOrder,

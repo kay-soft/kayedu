@@ -9,6 +9,13 @@
  *  override it per class and per session; and snapshot-at-payment-time is
  *  provably unchanged."
  *
+ * AA4 (D-AA4-1 … 10) — the grades are one list shared by every education
+ * system; a subject is offered in every grade and system unless the branch
+ * limits it (`CenterSubjectScope`, `isOffered`); a branch's default price and
+ * cut sit on its pick of a system; a new branch starts with the shared grades;
+ * and the AA4 migration's own mapping rule is run, read-only, over the names
+ * the databases held.
+ *
  * Run with:  npm run check:catalog
  *
  * Exercises the real `lib/db/catalog.ts` (a centre's view) and
@@ -32,7 +39,7 @@ import { deleteAuditRows } from "./lib/audit-maintenance.ts";
 import { readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { type Role } from "@prisma/client";
-import { scopedData, scopedFindById } from "../lib/db/tenant-scope.ts";
+import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import {
   CATALOG_NAME_MAX,
   backfillLegacyName,
@@ -42,20 +49,27 @@ import {
   compareGradeOrder,
   containsArabicScript,
   nextInGradeOrder,
+  scopeAllows,
+  scopeLists,
+  scopeRows,
+  SHARED_GRADE_COUNT,
 } from "../lib/catalog.ts";
 import {
   centerEducationSystemById,
   centerGradeById,
   centerSubjects,
+  countSubjectsLimitedTo,
   findSelectionById,
-  isPairOffered,
+  isOffered,
   listCatalogEducationSystems,
   listCatalogGrades,
   listCatalogSubjects,
   nextGrade,
+  pickStarterGrades,
   removeCatalogSelection,
   selectCatalogEntry,
   setCatalogSelectionActive,
+  setSubjectScope,
   updateCatalogSelection,
 } from "../lib/db/catalog.ts";
 import {
@@ -77,12 +91,7 @@ import {
   listActivePaymentMethods,
 } from "../lib/db/payment-methods.ts";
 import { splitShare } from "../lib/money.ts";
-import {
-  buildCatalogPicker,
-  filterSubjectsForGrade,
-  gradesForSystem,
-  subjectsForGrade,
-} from "../lib/catalog-picker.ts";
+import { buildCatalogFilter, buildCatalogPicker, subjectsOffered } from "../lib/catalog-picker.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -102,7 +111,10 @@ const TEACHER_ROLE: Role = "TEACHER";
 
 const SLUG_A = "catalog-check-a";
 const SLUG_B = "catalog-check-b";
+const SLUG_C = "catalog-check-c";
 const CATALOG_PREFIX = "Catalog-Check";
+/** AA4: fixture grades join the one shared list — after the real ones, so a reorder here never renumbers those. */
+const FIXTURE_GRADE_ORDER = 900;
 
 let failures = 0;
 
@@ -116,14 +128,13 @@ function check(name: string, passed: boolean, detail = "") {
 }
 
 async function cleanup() {
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
-  // Y7 — reorder rows carry ids only (no nameEn): found by the fixture ids.
-  const fixtureIds = [
-    ...(await prisma.catalogEducationSystem.findMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } }, select: { id: true } })),
-    ...(await prisma.catalogGrade.findMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } }, select: { id: true } })),
-  ].map((row) => row.id);
-  if (fixtureIds.length > 0) {
-    await deleteAuditRows(prisma, { action: "platform.catalog.reorder", entityId: { in: fixtureIds } });
+  const centers = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C] } }, select: { id: true } });
+  if (centers.length > 0) await deleteAuditRows(prisma, { centerId: { in: centers.map((center) => center.id) } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_C] } } });
+  // Y7 — reorder rows carry ids only (no nameEn): found by the throwaway admin who made them.
+  const actors = await prisma.user.findMany({ where: { email: { startsWith: "catalog-check-" } }, select: { id: true } });
+  if (actors.length > 0) {
+    await deleteAuditRows(prisma, { action: "platform.catalog.reorder", actorUserId: { in: actors.map((user) => user.id) } });
   }
   // Platform audit rows for the entries this script made (the actor FK is
   // optional, so they would otherwise outlive the throwaway users).
@@ -195,18 +206,19 @@ async function main() {
     data: {
       nameAr: `${CATALOG_PREFIX} صف`,
       nameEn: `${CATALOG_PREFIX} Grade`,
-      educationSystemId: system.id,
+      sortOrder: FIXTURE_GRADE_ORDER,
     },
   });
   const subject = await prisma.catalogSubject.create({
     data: {
       nameAr: `${CATALOG_PREFIX} مادة`,
       nameEn: `${CATALOG_PREFIX} Subject`,
-      gradeLinks: { create: { gradeId: grade.id } }, // U3
+      gradeLinks: { create: { gradeId: grade.id } }, // U3 — deprecated since AA4: kept, never read
     },
   });
 
-  const selectA = await selectCatalogEntry(prisma, centerA.id, "EDUCATION_SYSTEM", system.id, null, 12_000);
+  const priced = (basePrice: number) => ({ basePrice, defaultShareType: null, defaultShareValue: null });
+  const selectA = await selectCatalogEntry(prisma, centerA.id, "EDUCATION_SYSTEM", system.id, null, priced(12_000));
   check("Centre A selects the global education system", selectA.ok, JSON.stringify(selectA));
 
   const selectAAgain = await selectCatalogEntry(
@@ -215,7 +227,7 @@ async function main() {
     "EDUCATION_SYSTEM",
     system.id,
     null,
-    12_000,
+    priced(12_000),
   );
   check(
     "Selecting the same entry twice is refused as alreadySelected",
@@ -223,7 +235,7 @@ async function main() {
     JSON.stringify(selectAAgain),
   );
 
-  const selectB = await selectCatalogEntry(prisma, centerB.id, "EDUCATION_SYSTEM", system.id, null, 9_000);
+  const selectB = await selectCatalogEntry(prisma, centerB.id, "EDUCATION_SYSTEM", system.id, null, priced(9_000));
   check(
     "Centre B independently selects the same canonical entry",
     selectB.ok && selectA.ok && selectB.selectionId !== selectA.selectionId,
@@ -236,7 +248,7 @@ async function main() {
     await updateCatalogSelection(prisma, selectA.selectionId, {
       displayNameAr: "اسم المركز أ",
       displayNameEn: "Centre A's Own Name",
-      basePrice: 15_000,
+      defaults: priced(15_000),
     });
   }
   const viewA = await centerEducationSystemById(prisma, centerA.id, system.id);
@@ -414,17 +426,14 @@ async function main() {
       await createCatalogEntry(prisma, actor.id, "GRADE", {
         nameAr: "ص",
         nameEn: `${CATALOG_PREFIX} Forbidden Grade`,
-        parentId: system.id,
       }),
       await createCatalogEntry(prisma, actor.id, "SUBJECT", {
         nameAr: "م",
         nameEn: `${CATALOG_PREFIX} Forbidden Subject`,
-        gradeIds: [grade.id],
       }),
       await updateCatalogEntry(prisma, actor.id, "SUBJECT", subject.id, {
         nameAr: "تغيير",
         nameEn: `${CATALOG_PREFIX} Hijacked`,
-        gradeIds: [],
       }),
       await updateCatalogEntry(prisma, actor.id, "EDUCATION_SYSTEM", system.id, {
         nameAr: system.nameAr,
@@ -474,18 +483,17 @@ async function main() {
   const created = await createCatalogEntry(prisma, admin.id, "SUBJECT", {
     nameAr: "جبر",
     nameEn: `${CATALOG_PREFIX} Algebra`,
-    gradeIds: [grade.id],
   });
-  check("A platform admin can add a subject linked to a grade", created.ok, JSON.stringify(created));
+  check("A platform admin can add a subject", created.ok, JSON.stringify(created));
   const createdRow = created.ok
     ? await prisma.catalogSubject.findUnique({ where: { id: created.id }, include: { gradeLinks: true } })
     : null;
   check(
-    "…it is stored with both names and links to that grade through CatalogSubjectGrade (U3), never the deprecated gradeId",
+    // AA4 (D-AA4-5), OLD -> NEW (listed): "linked to its grades through CatalogSubjectGrade" -> "offered everywhere, no link written".
+    "…it is stored with both names and no grade at all: neither the deprecated links nor the deprecated gradeId is written",
     createdRow?.nameAr === "جبر" &&
       createdRow.nameEn === `${CATALOG_PREFIX} Algebra` &&
-      createdRow.gradeLinks.length === 1 &&
-      createdRow.gradeLinks[0].gradeId === grade.id &&
+      createdRow.gradeLinks.length === 0 &&
       createdRow.gradeId === null,
   );
   const createdAudit = created.ok
@@ -519,7 +527,6 @@ async function main() {
     const edited = await updateCatalogEntry(prisma, admin.id, "SUBJECT", created.id, {
       nameAr: "جبر متقدم",
       nameEn: `${CATALOG_PREFIX} Advanced Algebra`,
-      gradeIds: [grade.id],
     });
     const editedAudit = await prisma.auditLog.findFirst({
       where: { action: "platform.catalog.update", entityId: created.id },
@@ -550,12 +557,6 @@ async function main() {
     });
     check("…a negative default share is refused as invalidShare", refused(badShare, "invalidShare"));
   }
-  const noSuchParent = await createCatalogEntry(prisma, admin.id, "GRADE", {
-    nameAr: "ص",
-    nameEn: `${CATALOG_PREFIX} Orphan Grade`,
-    parentId: "no-such-system",
-  });
-  check("A parent that does not exist is refused as parentNotFound", refused(noSuchParent, "parentNotFound"));
 
   // ── 7. Both names are required (trimmed, 1..80) ─────────────────────────
   const bad = (names: { nameAr: string; nameEn: string }, kind: "EDUCATION_SYSTEM" | "GRADE" | "SUBJECT" = "SUBJECT") =>
@@ -588,14 +589,10 @@ async function main() {
   }
 
   // ── 8. Duplicates are refused case-insensitively — subjects across the whole
-  //       catalog (U3), systems among all systems, grades within a system ──
-  const grade2 = await prisma.catalogGrade.create({
-    data: { nameAr: "صف ٢", nameEn: `${CATALOG_PREFIX} Grade Two`, educationSystemId: system.id },
-  });
+  //       catalog (U3), systems among all systems, grades among all grades (AA4) ──
   const dupBase = await createCatalogEntry(prisma, admin.id, "SUBJECT", {
     nameAr: "هندسة",
     nameEn: `${CATALOG_PREFIX} Geometry`,
-    gradeIds: [grade.id],
   });
   check("Fixture: a subject to collide with", dupBase.ok, JSON.stringify(dupBase));
   check(
@@ -604,7 +601,6 @@ async function main() {
       await createCatalogEntry(prisma, admin.id, "SUBJECT", {
         nameAr: "اسم مختلف",
         nameEn: `  ${CATALOG_PREFIX.toLowerCase()}   GEOMETRY `,
-        gradeIds: [grade.id],
       }),
       "duplicateNameEn",
     ),
@@ -615,24 +611,12 @@ async function main() {
       await createCatalogEntry(prisma, admin.id, "SUBJECT", {
         nameAr: " هندسة ",
         nameEn: `${CATALOG_PREFIX} Geometry Two`,
-        gradeIds: [grade.id],
       }),
       "duplicateNameAr",
     ),
   );
   check(
-    "U3: subject names are unique across the catalog — the same names linked to a different grade are refused",
-    refused(
-      await createCatalogEntry(prisma, admin.id, "SUBJECT", {
-        nameAr: "هندسة",
-        nameEn: `${CATALOG_PREFIX} Geometry`,
-        gradeIds: [grade2.id],
-      }),
-      "duplicateNameEn",
-    ),
-  );
-  check(
-    "…and so are they with no grade at all (English or Arabic)",
+    "U3: subject names are unique across the catalog, in English and in Arabic",
     refused(
       await createCatalogEntry(prisma, admin.id, "SUBJECT", { nameAr: "هندسة جديدة", nameEn: `${CATALOG_PREFIX} geometry` }),
       "duplicateNameEn",
@@ -649,7 +633,6 @@ async function main() {
         await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
           nameAr: "هندسة",
           nameEn: `${CATALOG_PREFIX} Geometry`,
-          gradeIds: [grade.id],
         })
       ).ok,
     );
@@ -659,31 +642,25 @@ async function main() {
         await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
           nameAr: "جبر متقدم",
           nameEn: `${CATALOG_PREFIX} Advanced Algebra`,
-          gradeIds: [grade.id],
         }),
         "duplicateNameEn",
       ),
     );
 
-    // U3: a subject links to zero or more grades through CatalogSubjectGrade,
-    // in any education system — an edit sets the whole set.
-    const otherSystem = await prisma.catalogEducationSystem.create({
-      data: { nameAr: `${CATALOG_PREFIX} نظام آخر`, nameEn: `${CATALOG_PREFIX} Other System` },
-    });
-    const otherGrade = await prisma.catalogGrade.create({
-      data: { nameAr: `${CATALOG_PREFIX} صف آخر`, nameEn: `${CATALOG_PREFIX} Other Grade`, educationSystemId: otherSystem.id },
-    });
-    const linked = await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
+    // AA4 (D-AA4-5), OLD -> NEW (listed): a subject's grade links decided where
+    // it is offered -> nothing in the catalog does; an old link is left alone.
+    await prisma.catalogSubjectGrade.create({ data: { subjectId: dupBase.id, gradeId: grade.id } });
+    const relabelled = await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
       nameAr: "هندسة",
       nameEn: `${CATALOG_PREFIX} Geometry`,
-      gradeIds: [grade.id, grade2.id, otherGrade.id, grade.id],
     });
-    const links = await prisma.catalogSubjectGrade.findMany({ where: { subjectId: dupBase.id } });
     check(
-      "U3: a subject links to several grades across education systems (one row per pair, duplicates in the input ignored)",
-      linked.ok && links.length === 3 && [grade.id, grade2.id, otherGrade.id].every((id) => links.some((link) => link.gradeId === id)),
-      JSON.stringify(linked),
+      "AA4: saving a subject neither reads nor writes the deprecated grade links",
+      relabelled.ok && (await prisma.catalogSubjectGrade.findMany({ where: { subjectId: dupBase.id } })).map((link) => link.gradeId).join() === grade.id,
+      JSON.stringify(relabelled),
     );
+    // STALE since AA4: an audit-content assertion the prompt's OLD -> NEW list does
+    // not name, so it is left as it was — docs/batch-AA-log.md "Needs your approval".
     const linkAudit = await prisma.auditLog.findFirst({
       where: { action: "platform.catalog.update", entityId: dupBase.id },
       orderBy: { createdAt: "desc" },
@@ -694,39 +671,11 @@ async function main() {
         (linkAudit?.after as { gradeIds?: string[] } | null)?.gradeIds?.length === 3,
       JSON.stringify(linkAudit),
     );
-    const unlinked = await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
-      nameAr: "هندسة",
-      nameEn: `${CATALOG_PREFIX} Geometry`,
-      gradeIds: [otherGrade.id],
-    });
     check(
-      "…an edit replaces the set (links no longer listed are removed)",
-      unlinked.ok &&
-        (await prisma.catalogSubjectGrade.findMany({ where: { subjectId: dupBase.id } })).map((link) => link.gradeId).join() === otherGrade.id,
+      "AA4: what is audited for a subject is its names and state — no grade links",
+      !("gradeIds" in ((linkAudit?.before ?? {}) as object)) && !("gradeIds" in ((linkAudit?.after ?? {}) as object)),
+      JSON.stringify(linkAudit),
     );
-    check(
-      "…a grade that does not exist is refused as gradeNotFound",
-      refused(
-        await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
-          nameAr: "هندسة",
-          nameEn: `${CATALOG_PREFIX} Geometry`,
-          gradeIds: ["no-such-grade"],
-        }),
-        "gradeNotFound",
-      ),
-    );
-    check(
-      "…and zero grades is allowed",
-      (
-        await updateCatalogEntry(prisma, admin.id, "SUBJECT", dupBase.id, {
-          nameAr: "هندسة",
-          nameEn: `${CATALOG_PREFIX} Geometry`,
-          gradeIds: [],
-        })
-      ).ok && (await prisma.catalogSubjectGrade.count({ where: { subjectId: dupBase.id } })) === 0,
-    );
-    await prisma.catalogGrade.delete({ where: { id: otherGrade.id } });
-    await prisma.catalogEducationSystem.delete({ where: { id: otherSystem.id } });
 
     await setCatalogEntryActive(prisma, admin.id, "SUBJECT", dupBase.id, false);
     check(
@@ -735,14 +684,13 @@ async function main() {
         await createCatalogEntry(prisma, admin.id, "SUBJECT", {
           nameAr: "هندسة أخرى",
           nameEn: `${CATALOG_PREFIX} GEOMETRY`,
-          gradeIds: [grade.id],
         }),
         "duplicateNameEn",
       ),
     );
   }
   check(
-    "Education systems are unique among all systems, and grades among a system's grades",
+    "Education systems are unique among all systems, and grades among all grades (AA4: one list)",
     refused(
       await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", {
         nameAr: "اسم آخر",
@@ -754,7 +702,6 @@ async function main() {
         await createCatalogEntry(prisma, admin.id, "GRADE", {
           nameAr: `${CATALOG_PREFIX} صف`,
           nameEn: `${CATALOG_PREFIX} Another Grade`,
-          parentId: system.id,
         }),
         "duplicateNameAr",
       ),
@@ -767,7 +714,7 @@ async function main() {
   // ── 9. Deleting: blocked while referenced, allowed when free ────────────
   // (one reference kind at a time, so each blocker is shown to count)
   const mkSubject = (tag: string) =>
-    createCatalogEntry(prisma, admin.id, "SUBJECT", { nameAr: `مادة ${tag}`, nameEn: `${CATALOG_PREFIX} Del ${tag}`, parentId: null });
+    createCatalogEntry(prisma, admin.id, "SUBJECT", { nameAr: `مادة ${tag}`, nameEn: `${CATALOG_PREFIX} Del ${tag}` });
   const teacherB = await prisma.user.create({
     data: { firstName: "T", lastName: "CatalogB", email: "catalog-check-teacher-b@kayedu.test", locale: "en" },
   });
@@ -863,11 +810,10 @@ async function main() {
     check("…delete succeeds once the session is gone", (await deleteCatalogEntry(prisma, admin.id, "SUBJECT", delSession.id)).ok);
   }
 
-  // 9d. a student profile, subject links and classes (grades); child entries (systems)
+  // 9d. a student profile and classes (grades); a deprecated link never blocks
   const delGrade = await createCatalogEntry(prisma, admin.id, "GRADE", {
     nameAr: "صف للحذف",
     nameEn: `${CATALOG_PREFIX} Del Grade`,
-    parentId: null,
   });
   if (delGrade.ok) {
     const studentUserB = await prisma.user.create({
@@ -885,27 +831,15 @@ async function main() {
     const child = await createCatalogEntry(prisma, admin.id, "SUBJECT", {
       nameAr: "فرعي",
       nameEn: `${CATALOG_PREFIX} Del Child`,
-      gradeIds: [delGrade.id],
     });
+    if (child.ok) await prisma.catalogSubjectGrade.create({ data: { subjectId: child.id, gradeId: delGrade.id } });
     const blocked = await deleteCatalogEntry(prisma, admin.id, "GRADE", delGrade.id);
     check(
-      "Delete is blocked while a student has the grade and a subject links to it (students: 1, children: 1)",
-      refused(blocked, "inUse") && !blocked.ok && blocked.usage?.students === 1 && blocked.usage.children === 1,
+      "Delete is blocked while a student has the grade (students: 1)",
+      refused(blocked, "inUse") && !blocked.ok && blocked.usage?.students === 1 && blocked.usage.classes === 0,
       JSON.stringify(blocked),
     );
     await prisma.studentProfile.delete({ where: { id: profile.id } });
-    check(
-      "…still blocked by the subject link alone (U3)",
-      refused(await deleteCatalogEntry(prisma, admin.id, "GRADE", delGrade.id), "inUse"),
-    );
-    if (child.ok) {
-      // A subject's own grade links never block deleting the subject.
-      check(
-        "U3: deleting a subject whose only references are its grade links succeeds, and its links go with it",
-        (await deleteCatalogEntry(prisma, admin.id, "SUBJECT", child.id)).ok &&
-          (await prisma.catalogSubjectGrade.count({ where: { gradeId: delGrade.id } })) === 0,
-      );
-    }
     const classOnGrade = await prisma.classGroup.create({
       data: scopedData(centerB.id, {
         startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
@@ -922,12 +856,20 @@ async function main() {
       JSON.stringify(blockedByClass),
     );
     await prisma.classGroup.delete({ where: { id: classOnGrade.id } });
-    check("…and deleted once nothing uses it", (await deleteCatalogEntry(prisma, admin.id, "GRADE", delGrade.id)).ok);
+    // OLD -> NEW (listed): a CatalogSubjectGrade link blocked the delete -> links are deprecated and go with the grade.
+    check(
+      "…and deleted once nothing uses it: a deprecated subject link does not block it, and goes with it",
+      (await deleteCatalogEntry(prisma, admin.id, "GRADE", delGrade.id)).ok &&
+        (await prisma.catalogSubjectGrade.count({ where: { gradeId: delGrade.id } })) === 0 &&
+        (!child.ok || (await deleteCatalogEntry(prisma, admin.id, "SUBJECT", child.id)).ok),
+    );
   }
+  await prisma.user.update({ where: { id: studentUser.id }, data: { educationSystemId: system.id } });
+  await prisma.studentProfile.updateMany({ where: scopedWhere(centerA.id, { userId: studentUser.id }), data: { educationSystemId: system.id } });
   const usedSystem = await catalogEntryUsage(prisma, "EDUCATION_SYSTEM", system.id);
   check(
-    "An education system's usage counts its picks and its grades",
-    usedSystem.centres === 2 && usedSystem.children >= 1,
+    "An education system's usage counts its picks, and (AA4) the students who study it: their branch record and their account",
+    usedSystem.centres === 2 && usedSystem.students === 2,
     JSON.stringify(usedSystem),
   );
   check(
@@ -1209,7 +1151,7 @@ async function main() {
   );
   check(
     "…but still in the full list the admin screen reads",
-    (await listCatalogSubjects(prisma, undefined, false)).some((row) => row.id === subject.id) &&
+    (await listCatalogSubjects(prisma, false)).some((row) => row.id === subject.id) &&
       (await listCatalogAdminRows(prisma, "SUBJECT")).some((row) => row.id === subject.id && row.active === false),
   );
   const pickAfter = await selectCatalogEntry(prisma, centerB.id, "SUBJECT", subject.id, null, null);
@@ -1357,201 +1299,350 @@ async function main() {
     JSON.stringify(sqlResult),
   );
 
-  // ── 17. U3 — the (grade, subject) pair rule and the picker cascade ──────
-  const pairSystem = await prisma.catalogEducationSystem.create({
-    data: { nameAr: `${CATALOG_PREFIX} نظام الأزواج`, nameEn: `${CATALOG_PREFIX} Pair System` },
-  });
-  const [pairGradeOne, pairGradeTwo] = await Promise.all(
+  // ── 17. AA4 — where a subject is offered, and the picker cascade ─────────
+  // OLD -> NEW (listed): "a (grade, subject) pair is offered when both are picked
+  // and CatalogSubjectGrade links them" -> "offered when the subject, grade and
+  // system are picked and active and the branch's CenterSubjectScope allows it
+  // (no rows = all)".
+  console.log("\n17. AA4 — offered everywhere unless the branch limits it");
+  const [offerSystemOne, offerSystemTwo] = await Promise.all(
     ["One", "Two"].map((tag) =>
-      prisma.catalogGrade.create({
-        data: { nameAr: `${CATALOG_PREFIX} صف ${tag}`, nameEn: `${CATALOG_PREFIX} Pair Grade ${tag}`, educationSystemId: pairSystem.id },
+      prisma.catalogEducationSystem.create({
+        data: { nameAr: `${CATALOG_PREFIX} نظام ${tag}`, nameEn: `${CATALOG_PREFIX} Offer System ${tag}` },
       }),
     ),
   );
-  const pairSubject = await createCatalogEntry(prisma, admin.id, "SUBJECT", {
-    nameAr: "مادة الأزواج",
-    nameEn: `${CATALOG_PREFIX} Pair Subject`,
-    gradeIds: [pairGradeOne.id],
+  const [offerGradeOne, offerGradeTwo] = await Promise.all(
+    ["One", "Two"].map((tag, index) =>
+      prisma.catalogGrade.create({
+        data: { nameAr: `${CATALOG_PREFIX} صف ${tag}`, nameEn: `${CATALOG_PREFIX} Offer Grade ${tag}`, sortOrder: FIXTURE_GRADE_ORDER + 1 + index },
+      }),
+    ),
+  );
+  const offerSubject = await createCatalogEntry(prisma, admin.id, "SUBJECT", {
+    nameAr: "مادة العرض",
+    nameEn: `${CATALOG_PREFIX} Offer Subject`,
   });
-  check("Fixture: a subject linked to one grade of two", pairSubject.ok, JSON.stringify(pairSubject));
-  if (pairSubject.ok) {
-    const [pickOne, pickTwo, pickSubject] = await Promise.all([
-      selectCatalogEntry(prisma, centerA.id, "GRADE", pairGradeOne.id, null, null),
-      selectCatalogEntry(prisma, centerA.id, "GRADE", pairGradeTwo.id, null, null),
-      selectCatalogEntry(prisma, centerA.id, "SUBJECT", pairSubject.id, null, null),
-    ]);
-    check(
-      "A centre picking both, with the pair linked → offered",
-      await isPairOffered(prisma, centerA.id, pairGradeOne.id, pairSubject.id),
-    );
-    check(
-      "…both picked but the catalog does not link them → not offered",
-      !(await isPairOffered(prisma, centerA.id, pairGradeTwo.id, pairSubject.id)),
-    );
-    check(
-      "…another centre that picked neither → not offered (the pick is per centre)",
-      !(await isPairOffered(prisma, centerB.id, pairGradeOne.id, pairSubject.id)),
-    );
-    if (pickSubject.ok) {
-      await setCatalogSelectionActive(prisma, pickSubject.selectionId, false);
-      check(
-        "…the centre switched its subject pick off → not offered",
-        !(await isPairOffered(prisma, centerA.id, pairGradeOne.id, pairSubject.id)),
-      );
-      await setCatalogSelectionActive(prisma, pickSubject.selectionId, true);
-    }
-    await setCatalogEntryActive(prisma, admin.id, "GRADE", pairGradeOne.id, false);
-    check(
-      "…the platform deactivated the grade → not offered",
-      !(await isPairOffered(prisma, centerA.id, pairGradeOne.id, pairSubject.id)),
-    );
-    await setCatalogEntryActive(prisma, admin.id, "GRADE", pairGradeOne.id, true);
+  check("Fixture: a subject with no link to any grade", offerSubject.ok, JSON.stringify(offerSubject));
+  if (offerSubject.ok) {
+    const picks = {
+      systemOne: await selectCatalogEntry(prisma, centerA.id, "EDUCATION_SYSTEM", offerSystemOne.id, null, null),
+      systemTwo: await selectCatalogEntry(prisma, centerA.id, "EDUCATION_SYSTEM", offerSystemTwo.id, null, null),
+      gradeOne: await selectCatalogEntry(prisma, centerA.id, "GRADE", offerGradeOne.id, null, null),
+      gradeTwo: await selectCatalogEntry(prisma, centerA.id, "GRADE", offerGradeTwo.id, null, null),
+      subject: await selectCatalogEntry(prisma, centerA.id, "SUBJECT", offerSubject.id, null, null),
+    };
+    const subjectPick = picks.subject.ok ? picks.subject.selectionId : "";
+    const offered = (system: string | null, grade: string | null, centerId = centerA.id) =>
+      isOffered(prisma, centerId, system, grade, offerSubject.id);
+    /** One letter per place: system One/Two × grade One/Two, "1" = offered. */
+    const grid = async () =>
+      (
+        await Promise.all([
+          offered(offerSystemOne.id, offerGradeOne.id),
+          offered(offerSystemOne.id, offerGradeTwo.id),
+          offered(offerSystemTwo.id, offerGradeOne.id),
+          offered(offerSystemTwo.id, offerGradeTwo.id),
+        ])
+      )
+        .map((yes) => (yes ? "1" : "0"))
+        .join("");
+    check("Picked and not limited: offered in every grade and every system, with no CatalogSubjectGrade row", (await grid()) === "1111", await grid());
+    check("…another centre that picked none of it → not offered (the pick is per centre)", !(await offered(offerSystemOne.id, offerGradeOne.id, centerB.id)));
+    await setCatalogSelectionActive(prisma, subjectPick, false);
+    check("…the centre switched its subject pick off → not offered", (await grid()) === "0000", await grid());
+    await setCatalogSelectionActive(prisma, subjectPick, true);
+    await setCatalogEntryActive(prisma, admin.id, "GRADE", offerGradeOne.id, false);
+    check("…the platform deactivated one grade → only that grade is gone", (await grid()) === "0101", await grid());
+    await setCatalogEntryActive(prisma, admin.id, "GRADE", offerGradeOne.id, true);
+    await setCatalogEntryActive(prisma, admin.id, "EDUCATION_SYSTEM", offerSystemTwo.id, false);
+    check("…the platform deactivated one system → only that system is gone", (await grid()) === "1100", await grid());
+    await setCatalogEntryActive(prisma, admin.id, "EDUCATION_SYSTEM", offerSystemTwo.id, true);
 
-    // Removing a link is refused while an ACTIVE class anywhere teaches the pair.
-    const pairClass = await prisma.classGroup.create({
-      data: scopedData(centerB.id, {
+    // The branch's own limit (D-AA4-6): grades and/or systems, per subject.
+    const limit = (gradeIds: string[], educationSystemIds: string[], centerId = centerA.id) =>
+      setSubjectScope(prisma, { centerId, actorUserId: teacherUser.id, selectionId: subjectPick, gradeIds, educationSystemIds });
+    const byGrade = await limit([offerGradeOne.id], []);
+    check("Limited to one grade: that grade in every system, the other nowhere", byGrade.ok && byGrade.changed && (await grid()) === "1010", await grid());
+    const bySystem = await limit([], [offerSystemTwo.id]);
+    check("Limited to one system: every grade of it, nothing elsewhere — the new limit replaces the old", bySystem.ok && (await grid()) === "0011", await grid());
+    const byBoth = await limit([offerGradeOne.id], [offerSystemTwo.id]);
+    check("Limited to a grade and a system: only the two together", byBoth.ok && (await grid()) === "0010", await grid());
+    const scopeAudit = await prisma.auditLog.findMany({
+      where: { centerId: centerA.id, action: "catalog.scope.update", entityId: subjectPick },
+      orderBy: { createdAt: "asc" },
+    });
+    check(
+      "Each change is one catalog.scope.update row with ids only: the subject, the grades and the systems, before and after",
+      scopeAudit.length === 3 &&
+        scopeAudit.every((row) => row.actorUserId === teacherUser.id) &&
+        sameJson(scopeAudit[2].before, { subjectId: offerSubject.id, gradeIds: [], educationSystemIds: [offerSystemTwo.id] }) &&
+        sameJson(scopeAudit[2].after, { subjectId: offerSubject.id, gradeIds: [offerGradeOne.id], educationSystemIds: [offerSystemTwo.id] }),
+      JSON.stringify(scopeAudit.map((row) => [row.before, row.after])),
+    );
+    const same = await limit([offerGradeOne.id], [offerSystemTwo.id]);
+    check(
+      "Saving the same limit again changes nothing and audits nothing",
+      same.ok && !same.changed && (await prisma.auditLog.count({ where: { centerId: centerA.id, action: "catalog.scope.update" } })) === 3,
+    );
+    check(
+      "A grade or system the branch has not picked, and another branch's pick, are notFound — nothing written",
+      refused(await limit([grade.id], []), "notFound") &&
+        refused(await limit([], [system.id, "missing"]), "notFound") &&
+        refused(await limit([], [], centerB.id), "notFound") &&
+        (await grid()) === "0010",
+    );
+    check(
+      "countSubjectsLimitedTo names what holds a grade or a system in place",
+      (await countSubjectsLimitedTo(prisma, centerA.id, { gradeId: offerGradeOne.id })) === 1 &&
+        (await countSubjectsLimitedTo(prisma, centerA.id, { gradeId: offerGradeTwo.id })) === 0 &&
+        (await countSubjectsLimitedTo(prisma, centerB.id, { gradeId: offerGradeOne.id })) === 0,
+    );
+
+    // A live class keeps its place: the limit that would leave it out is refused.
+    const limitedClass = await prisma.classGroup.create({
+      data: scopedData(centerA.id, {
         startDate: new Date("2026-01-01"), endDate: new Date("2027-12-31"),
-        teacherId: teacherB.id,
-        subjectId: pairSubject.id,
-        gradeId: pairGradeOne.id,
-        roomId: roomB.id,
+        teacherId: teacherUser.id,
+        subjectId: offerSubject.id,
+        gradeId: offerGradeOne.id,
+        educationSystemId: offerSystemTwo.id,
+        roomId: room.id,
         price: 10_000,
       }),
     });
-    const unlinkRefused = await updateCatalogEntry(prisma, admin.id, "SUBJECT", pairSubject.id, {
-      nameAr: "مادة الأزواج",
-      nameEn: `${CATALOG_PREFIX} Pair Subject`,
-      gradeIds: [pairGradeTwo.id],
-    });
+    const outside = await limit([offerGradeTwo.id], []);
     check(
-      "Unlinking a grade an active class teaches with the subject → linkInUse, naming the grade and the class count",
-      refused(unlinkRefused, "linkInUse") &&
-        !unlinkRefused.ok &&
-        unlinkRefused.linksInUse?.length === 1 &&
-        unlinkRefused.linksInUse[0].gradeId === pairGradeOne.id &&
-        unlinkRefused.linksInUse[0].classes === 1,
-      JSON.stringify(unlinkRefused),
+      "A limit that leaves out an ACTIVE class is refused with the count (scopeInUse, 1), and nothing is written",
+      refused(outside, "scopeInUse") && !outside.ok && outside.classes === 1 && (await grid()) === "0010",
+      JSON.stringify(outside),
     );
+    check("…while a wider one is fine", (await limit([], [offerSystemTwo.id])).ok && (await grid()) === "0011");
+    await prisma.classGroup.update({ where: { id: limitedClass.id }, data: { active: false } });
+    check("…and once the class is inactive it no longer holds the limit", (await limit([offerGradeTwo.id], [])).ok && (await grid()) === "0101");
     check(
-      "…and nothing was written: the link stays, the new one was not added",
-      (await prisma.catalogSubjectGrade.findMany({ where: { subjectId: pairSubject.id } })).map((link) => link.gradeId).join() ===
-        pairGradeOne.id,
+      "…the inactive class keeps its own subject, grade and system",
+      sameJson(
+        await prisma.classGroup.findUnique({ where: { id: limitedClass.id }, select: { subjectId: true, gradeId: true, educationSystemId: true } }),
+        { subjectId: offerSubject.id, gradeId: offerGradeOne.id, educationSystemId: offerSystemTwo.id },
+      ),
     );
-    await prisma.classGroup.update({ where: { id: pairClass.id }, data: { active: false } });
-    const unlinkAllowed = await updateCatalogEntry(prisma, admin.id, "SUBJECT", pairSubject.id, {
-      nameAr: "مادة الأزواج",
-      nameEn: `${CATALOG_PREFIX} Pair Subject`,
-      gradeIds: [pairGradeTwo.id],
-    });
+    await prisma.classGroup.delete({ where: { id: limitedClass.id } });
+
+    // The database holds the two rules of a limit row.
+    const raw = async (gradeId: string | null, educationSystemId: string | null) => {
+      try {
+        await prisma.centerSubjectScope.create({ data: { centerId: centerA.id, subjectId: offerSubject.id, gradeId, educationSystemId } });
+        return true;
+      } catch {
+        return false;
+      }
+    };
     check(
-      "…once the class is inactive the link can go (only an ACTIVE class blocks it)",
-      unlinkAllowed.ok && (await isPairOffered(prisma, centerA.id, pairGradeTwo.id, pairSubject.id)),
-      JSON.stringify(unlinkAllowed),
+      "The database refuses a duplicate limit row (nulls compare equal) and a row that limits nothing",
+      !(await raw(offerGradeTwo.id, null)) && !(await raw(null, null)),
     );
+    await removeCatalogSelection(prisma, subjectPick);
     check(
-      "…and the inactive class keeps its (grade, subject) untouched",
-      (await prisma.classGroup.findUnique({ where: { id: pairClass.id } }))?.gradeId === pairGradeOne.id,
+      "Removing the subject's pick removes its limits: picked again, it is everywhere",
+      (await prisma.centerSubjectScope.count({ where: { centerId: centerA.id, subjectId: offerSubject.id } })) === 0,
     );
-    await prisma.classGroup.delete({ where: { id: pairClass.id } });
-    for (const pick of [pickOne, pickTwo, pickSubject]) if (pick.ok) await removeCatalogSelection(prisma, pick.selectionId);
+    for (const pick of [picks.systemOne, picks.systemTwo, picks.gradeOne, picks.gradeTwo]) if (pick.ok) await removeCatalogSelection(prisma, pick.selectionId);
   }
 
-  // The picker cascade, as pure functions (lib/catalog-picker.ts).
+  // D-AA4-10: the default cut sits on an education system's pick, whole or not at all.
+  if (selectA.ok) {
+    const cut = async (defaultShareType: "FIXED" | "PERCENTAGE" | null, defaultShareValue: number | null, selectionId = selectA.selectionId) => {
+      try {
+        await updateCatalogSelection(prisma, selectionId, { defaults: { basePrice: 15_000, defaultShareType, defaultShareValue } });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const saved = await cut("PERCENTAGE", 20);
+    const withCut = await centerEducationSystemById(prisma, centerA.id, system.id);
+    check(
+      "AA4: a branch's default price and cut are stored on its pick of the system, and are that branch's alone",
+      saved && withCut?.basePrice === 15_000 && withCut.defaultShareType === "PERCENTAGE" && withCut.defaultShareValue === 20 &&
+        (await centerEducationSystemById(prisma, centerB.id, system.id))?.defaultShareType === null,
+      JSON.stringify(withCut),
+    );
+    const gradePick = await selectCatalogEntry(prisma, centerA.id, "GRADE", grade.id, null, null);
+    check(
+      "AA4: the database refuses half a cut, a percent above 100, a negative amount, and a cut on a grade's pick",
+      !(await cut("FIXED", null)) && !(await cut(null, 10)) && !(await cut("PERCENTAGE", 101)) && !(await cut("FIXED", -1)) &&
+        !(await cut("FIXED", 1_000, gradePick.ok ? gradePick.selectionId : "")),
+    );
+    if (gradePick.ok) await removeCatalogSelection(prisma, gradePick.selectionId);
+    await cut(null, null);
+  }
+
+  // A new branch starts with the shared grades (the step `provisionBranch` and the seed run).
+  {
+    const centerC = await prisma.center.create({
+      data: { slug: SLUG_C, name: "Catalog C", organization: { create: { name: "Catalog C" } } },
+    });
+    const activeGrades = (await prisma.catalogGrade.findMany({ where: { active: true } })).sort(compareGradeOrder);
+    const added = await pickStarterGrades(prisma, centerC.id);
+    const again = await pickStarterGrades(prisma, centerC.id);
+    const started = await prisma.centerCatalogSelection.findMany({ where: { centerId: centerC.id }, orderBy: { createdAt: "asc" } });
+    check(
+      "AA4: a new branch starts with every active grade picked, in order, and no system or subject; doing it twice adds nothing",
+      added === activeGrades.length && again === 0 && started.every((row) => row.kind === "GRADE" && row.active) &&
+        started.map((row) => row.gradeId).join() === activeGrades.map((row) => row.id).join(),
+      `${added} of ${activeGrades.length}, then ${again}`,
+    );
+    const platform = stripComments(readSource(join(process.cwd(), "lib", "db", "platform.ts")));
+    check("AA4: …and creating a branch calls it, on the same transaction", /await pickStarterGrades\(tx, /.test(platform));
+  }
+
+  // The limit rule and the picker cascade, as pure functions (lib/catalog.ts, lib/catalog-picker.ts).
+  const at = (gradeId: string | null, educationSystemId: string | null) => ({ gradeId, educationSystemId });
+  check(
+    "scopeRows: grades × systems; one side empty is all of it; both empty is no limit — and scopeLists reads them back",
+    sameJson(scopeRows(["G1", "G2"], ["S1"]), [at("G1", "S1"), at("G2", "S1")]) &&
+      sameJson(scopeRows(["G1", "G1"], []), [at("G1", null)]) &&
+      sameJson(scopeRows([], ["S1"]), [at(null, "S1")]) &&
+      scopeRows([], []).length === 0 &&
+      sameJson(scopeLists(scopeRows(["G1", "G2"], ["S1", "S2"])), { gradeIds: ["G1", "G2"], educationSystemIds: ["S1", "S2"] }),
+  );
+  check(
+    "scopeAllows: no limit allows anything; one row must fit both the grade and the system; a part not asked about cannot contradict",
+    scopeAllows([], at("G9", "S9")) &&
+      scopeAllows([at("G1", "S1"), at("G2", "S2")], at("G2", "S2")) &&
+      !scopeAllows([at("G1", "S1"), at("G2", "S2")], at("G1", "S2")) &&
+      scopeAllows([at("G1", "S1")], at(null, "S1")) &&
+      !scopeAllows([at("G1", "S1")], at(null, "S2")),
+  );
   const pick = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, active: true, catalogActive: true, ...extra });
+  const scopedPick = (id: string, scopes: { gradeId: string | null; educationSystemId: string | null }[], extra: Record<string, unknown> = {}) => ({
+    ...pick(id, extra),
+    scopes,
+  });
   const pickerRows = {
-    systems: [pick("SYS")],
-    grades: [
-      pick("G1", { educationSystemId: "SYS" }),
-      pick("G2", { educationSystemId: "SYS", active: false }),
-      pick("G3", { educationSystemId: null }),
-    ] as (ReturnType<typeof pick> & { educationSystemId: string | null })[],
-    subjects: [
-      pick("MATHS", { gradeIds: ["G1", "G2", "G3"] }),
-      pick("PHYS", { gradeIds: ["G2"] }),
-      pick("ART", { gradeIds: ["G1"], catalogActive: false }),
-    ] as (ReturnType<typeof pick> & { gradeIds: string[] })[],
+    systems: [pick("S1"), pick("S2", { catalogActive: false })],
+    grades: [pick("G1"), pick("G2", { active: false }), pick("G3")],
+    subjects: [scopedPick("MATHS", []), scopedPick("PHYS", [at("G3", null)]), scopedPick("ART", [], { catalogActive: false })],
   };
   const picker = buildCatalogPicker(pickerRows, (name) => `${name}*`);
   check(
-    "Picker: only offered grades (pick active and entry active); a subject once, under only its offered linked grades",
-    picker.grades.map((grade) => grade.value).join() === "G1,G3" &&
-      picker.subjects.map((subject) => `${subject.value}:${subject.gradeIds.join("+")}`).join() === "MATHS:G1+G3",
+    "Picker: only what is offered (pick active and entry active) — the grades are the same whatever the system",
+    picker.systems.map((option) => option.value).join() === "S1" &&
+      picker.grades.map((option) => option.value).join() === "G1,G3" &&
+      picker.subjects.map((option) => option.value).join() === "MATHS,PHYS",
     JSON.stringify(picker),
   );
   check(
-    "Picker: the subject waits for a grade, then lists only that grade's subjects",
-    subjectsForGrade(picker.subjects, "").length === 0 &&
-      subjectsForGrade(picker.subjects, "G1").map((subject) => subject.value).join() === "MATHS",
+    "Picker: a subject is listed for every grade and system but those its branch's limit leaves out",
+    subjectsOffered(picker.subjects, "S1", "G1").map((option) => option.value).join() === "MATHS" &&
+      subjectsOffered(picker.subjects, "S1", "G3").map((option) => option.value).join() === "MATHS,PHYS" &&
+      subjectsOffered(picker.subjects, "", "").length === 2,
   );
+  const editing = buildCatalogPicker(pickerRows, (name) => `${name}*`, { educationSystemId: "S2", gradeId: "G2", subjectId: "PHYS" });
   check(
-    "Picker: a system narrows the grades; no system lists them all",
-    gradesForSystem(picker.grades, "SYS").map((grade) => grade.value).join() === "G1" &&
-      gradesForSystem(picker.grades, "").length === 2,
-  );
-  const editing = buildCatalogPicker(pickerRows, (name) => `${name}*`, { gradeId: "G2", subjectId: "PHYS" });
-  check(
-    "Picker: an existing record keeps its own (no longer offered) grade and subject, labelled, the subject under its grade",
-    editing.grades.some((grade) => grade.value === "G2" && grade.label === "G2*") &&
-      editing.subjects.some((subject) => subject.value === "PHYS" && subject.label === "PHYS" && subject.gradeIds.includes("G2")),
+    "Picker: an existing record keeps its own (no longer offered) system, grade and subject, labelled, and its subject stays listed for them",
+    editing.systems.some((option) => option.value === "S2" && option.label === "S2*") &&
+      editing.grades.some((option) => option.value === "G2" && option.label === "G2*") &&
+      subjectsOffered(editing.subjects, "S2", "G2").some((option) => option.value === "PHYS") &&
+      !subjectsOffered(editing.subjects, "S1", "G1").some((option) => option.value === "PHYS"),
     JSON.stringify(editing),
   );
-  const filterSubjects = [
-    { value: "MATHS", label: "Maths", gradeIds: ["G1", "G3"] },
-    { value: "PHYS", label: "Physics", gradeIds: ["G3"] },
-  ];
+  const filter = buildCatalogFilter(pickerRows, (name) => `${name}*`);
   check(
-    "Filter: no grade → every subject once; a grade → only the subjects linked to it",
-    filterSubjectsForGrade(filterSubjects, "").length === 2 &&
-      filterSubjectsForGrade(filterSubjects, "G1").map((subject) => subject.value).join() === "MATHS",
+    "Filter: every pick, switched-off ones included, and never narrowed by a limit (an older class must stay findable)",
+    filter.systems.length === 2 && filter.grades.length === 3 && subjectsOffered(filter.subjects, "S1", "G1").length === 3,
+    JSON.stringify(filter),
   );
 
-  // ── 19. Y7 (D-Y07) — grade order and nextGrade ───────────────────────────
-  console.log("\n19. Y7 — grade order inside an education system, nextGrade");
+  // ── 21. AA4 — the migration's own mapping rule, old grade → shared grade ─
+  console.log("\n21. AA4 — the migration's mapping rule, run read-only over the names the databases held");
+  {
+    const migration = readSource(
+      join(process.cwd(), "prisma", "migrations", "20261216150000_aa4_shared_grades_systems_scopes", "migration.sql"),
+    );
+    const rule = migration.split("-- aa4:rule:start")[1]?.split("-- aa4:rule:end")[0]?.replace(/\bEND AS n,\s*$/, "END") ?? "";
+    check("The rule is found between its markers", /^\s*CASE[\s\S]*END\s*$/.test(rule), rule.slice(-40));
+    /** name, its place in its system, how many grades that system has, the shared grade expected. */
+    const samples: [string, number, number, number | null][] = [
+      // Egyptian National, 12 grades by stage — and dev's, which listed 15.
+      ["Primary 1", 1, 12, 1], ["Primary 6", 6, 12, 6], ["Preparatory 1", 7, 12, 7], ["Preparatory 3", 9, 12, 9],
+      ["Secondary 1", 10, 12, 10], ["Secondary 3", 12, 12, 12], ["Secondary 3", 3, 15, 12], ["Preparatory 1", 10, 15, 7],
+      // Systems that list only some years: the name decides, never the position.
+      ["Grade 9", 1, 4, 9], ["Grade 10", 2, 4, 10], ["Grade 12", 4, 4, 12], ["Year 9", 1, 3, 9], ["Year 11", 3, 3, 11],
+      // Case and spacing.
+      ["  grade   10 ", 1, 1, 10],
+      // A name that says no year: the position, and only in a system of twelve.
+      ["Senior year", 12, 12, 12], ["Senior year", 2, 4, null],
+      // What is no school year maps to nothing and stays as it is.
+      ["Grade 13", 1, 13, null], ["Grade 0", 1, 2, null], ["KG 1", 1, 2, null], ["Nursery 2", 1, 2, null], ["Primary 7", 7, 13, null], ["Batch 2026", 1, 1, null],
+    ];
+    const values = samples.map((_, index) => `($${index * 4 + 1}::text, 'system'::text, $${index * 4 + 2}::int, $${index * 4 + 3}::int, $${index * 4 + 4}::int)`).join(", ");
+    const rows = await prisma.$queryRawUnsafe<{ place: number; n: number | null }[]>(
+      `SELECT place, ${rule} AS n FROM (
+         SELECT lower(regexp_replace(btrim(raw), '\\s+', ' ', 'g')) AS ken, system_id, pos, size, place FROM (VALUES ${values}) AS v(raw, system_id, pos, size, place)
+       ) g ORDER BY place`,
+      ...samples.flatMap(([name, pos, size], index) => [name, pos, size, index]),
+    );
+    const wrong = samples.flatMap(([name, pos, size, expected], index) => ((rows[index]?.n ?? null) === expected ? [] : [`${name} (${pos} of ${size}) → ${rows[index]?.n}, not ${expected}`]));
+    check(`Each of the ${samples.length} names maps to the grade it says`, rows.length === samples.length && wrong.length === 0, wrong.join("; "));
+  }
+
+  // ── 19. Y7 (D-Y07), AA4 (D-AA4-1) — the one list of grades and nextGrade ──
+  // OLD -> NEW (listed): "a grade belongs to an education system; nextGrade stays
+  // inside the system" -> "grades are shared and ordered 1..12; nextGrade is the
+  // next by sortOrder".
+  console.log("\n19. Y7, AA4 — one list of grades shared by every education system, nextGrade");
   {
     const t0 = new Date("2026-01-01T00:00:00Z");
-    const key = (id: string, educationSystemId: string | null, sortOrder: number, minutes: number) => ({
+    const key = (id: string, sortOrder: number, minutes: number) => ({
       id,
-      educationSystemId,
       sortOrder,
       createdAt: new Date(t0.getTime() + minutes * 60_000),
     });
-    const pure = [key("c", "S", 3, 0), key("a", "S", 1, 5), key("b2", "S", 2, 9), key("b1", "S", 2, 7), key("x", "T", 1, 0)];
+    const pure = [key("c", 3, 0), key("a", 1, 5), key("b2", 2, 9), key("b1", 2, 7)];
     check(
       "Pure order: sortOrder, then createdAt on a tie (never the name)",
-      [...pure].filter((row) => row.educationSystemId === "S").sort(compareGradeOrder).map((row) => row.id).join() === "a,b1,b2,c",
+      [...pure].sort(compareGradeOrder).map((row) => row.id).join() === "a,b1,b2,c",
     );
     check(
-      "Pure next: the following grade, null for the last, never across systems",
-      nextInGradeOrder(pure, "a")?.id === "b1" && nextInGradeOrder(pure, "c") === null && nextInGradeOrder(pure, "x") === null &&
-        nextInGradeOrder(pure, "missing") === null,
+      "Pure next: the following grade, null for the last",
+      nextInGradeOrder(pure, "a")?.id === "b1" && nextInGradeOrder(pure, "c") === null && nextInGradeOrder(pure, "missing") === null,
     );
 
-    const orderSystem = await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", {
-      nameEn: `${CATALOG_PREFIX} Order System`,
-      nameAr: `${CATALOG_PREFIX} نظام الترتيب`,
-    });
-    const otherSystem = await createCatalogEntry(prisma, admin.id, "EDUCATION_SYSTEM", {
-      nameEn: `${CATALOG_PREFIX} Order Other`,
-      nameAr: `${CATALOG_PREFIX} نظام آخر`,
-    });
-    const systemId = orderSystem.ok ? orderSystem.id : "";
-    const otherId = otherSystem.ok ? otherSystem.id : "";
+    // The twelve, as the platform ships them.
+    const shared = (await prisma.catalogGrade.findMany({ where: { NOT: { nameEn: { startsWith: CATALOG_PREFIX } } } })).sort(compareGradeOrder);
+    const twelve = shared.slice(0, SHARED_GRADE_COUNT);
+    check(
+      "The list starts Grade 1 … Grade 12, numbered 1..12, in both languages, and no grade has a system",
+      twelve.map((row) => `${row.sortOrder}:${row.nameEn}`).join() === Array.from({ length: 12 }, (_, index) => `${index + 1}:Grade ${index + 1}`).join() &&
+        twelve[0].nameAr === "الصف الأول" && twelve[9].nameAr === "الصف العاشر" && twelve[11].nameAr === "الصف الثاني عشر" &&
+        shared.every((row) => row.educationSystemId === null),
+      twelve.map((row) => `${row.sortOrder}:${row.nameEn}`).join(),
+    );
+    check(
+      "nextGrade walks them: Grade 1 → Grade 2 → … → Grade 12",
+      (await Promise.all(twelve.slice(0, -1).map((row) => nextGrade(prisma, row.id)))).map((row) => row?.id).join() ===
+        twelve.slice(1).map((row) => row.id).join(),
+    );
+
     // Created "out of name order" on purpose: Grade 10 before Grade 2 by name, but created after it.
     const made: string[] = [];
     for (const n of [9, 10, 11, 12]) {
       const result = await createCatalogEntry(prisma, admin.id, "GRADE", {
         nameEn: `${CATALOG_PREFIX} Order Grade ${n}`,
         nameAr: `${CATALOG_PREFIX} صف الترتيب ${n}`,
-        parentId: systemId,
       });
       if (result.ok) made.push(result.id);
     }
     const [g9, g10, g11, g12] = made;
-    const orderOf = async (id: string) => (await prisma.catalogGrade.findUniqueOrThrow({ where: { id } })).sortOrder;
-    check(
-      "A new grade goes last in its system (sortOrder 1, 2, 3, 4 in creation order)",
-      made.length === 4 && (await Promise.all(made.map(orderOf))).join() === "1,2,3,4",
-    );
+    const order = async () => (await prisma.catalogGrade.findMany()).sort(compareGradeOrder).map((row) => row.id);
+    /** Where the four sit, as a string of their numbers — everything before them left out. */
+    const tail = async () => {
+      const names = new Map([[g9, "9"], [g10, "10"], [g11, "11"], [g12, "12"]]);
+      return (await order()).slice(-4).map((id) => names.get(id) ?? "?").join();
+    };
+    check("A new grade goes last in the list, whatever system it is meant for", made.length === 4 && (await tail()) === "9,10,11,12", await tail());
     check(
       "nextGrade: Grade 9 → Grade 10 → Grade 11 → Grade 12 → null",
       (await nextGrade(prisma, g9))?.id === g10 &&
@@ -1566,23 +1657,29 @@ async function main() {
     check("nextGrade does not skip a deactivated grade (Grade 9 → the switched-off Grade 10)", (await nextGrade(prisma, g9))?.id === g10);
     await setCatalogEntryActive(prisma, admin.id, "GRADE", g10, true);
 
-    // Up / down: a swap with the neighbour, audited with ids only.
-    const auditsBefore = await prisma.auditLog.count({ where: { action: "platform.catalog.reorder", entityId: systemId } });
-    const upFirst = await moveCatalogGrade(prisma, admin.id, g9, "up");
+    // Up / down: a swap with the neighbour, audited with ids only. Only the
+    // fixtures at the end ever move; the shared twelve keep their numbers.
+    const reorders = { action: "platform.catalog.reorder", actorUserId: admin.id };
+    const auditsBefore = await prisma.auditLog.count({ where: reorders });
+    const before = await order();
+    const upFirst = await moveCatalogGrade(prisma, admin.id, before[0], "up");
     const downLast = await moveCatalogGrade(prisma, admin.id, g12, "down");
     check("The first grade cannot move up, the last cannot move down (cannotMove)", refused(upFirst, "cannotMove") && refused(downLast, "cannotMove"));
     const moved = await moveCatalogGrade(prisma, admin.id, g11, "up");
     check(
       "Move up swaps with the neighbour: 9, 11, 10, 12 — and nextGrade follows the new order",
       moved.ok && moved.changed &&
-        (await Promise.all([g9, g11, g10, g12].map(orderOf))).join() === "1,2,3,4" &&
+        (await tail()) === "9,11,10,12" &&
         (await nextGrade(prisma, g9))?.id === g11 &&
         (await nextGrade(prisma, g10))?.id === g12,
+      await tail(),
     );
-    const reorderRows = await prisma.auditLog.findMany({
-      where: { action: "platform.catalog.reorder", entityId: systemId },
-      orderBy: { createdAt: "desc" },
-    });
+    const movedOrder = await order();
+    const reorderRows = await prisma.auditLog.findMany({ where: reorders, orderBy: { createdAt: "desc" } });
+    // STALE since AA4: audit content, not named in the prompt's OLD -> NEW list,
+    // so it is left as it was — docs/batch-AA-log.md "Needs your approval". The
+    // row has no education system any more; the check after this one is the new text.
+    const systemId = system.id;
     check(
       "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else",
       reorderRows.length === auditsBefore + 1 &&
@@ -1592,17 +1689,36 @@ async function main() {
         sameJson(reorderRows[0].after, { educationSystemId: systemId, gradeIds: [g9, g11, g10, g12] }),
       JSON.stringify(reorderRows[0]?.after),
     );
+    check(
+      "AA4: one platform.catalog.reorder row per change: no centre, every grade's id before and after, nothing else",
+      reorderRows.length === auditsBefore + 1 &&
+        reorderRows[0].centerId === null &&
+        reorderRows[0].actorUserId === admin.id &&
+        reorderRows[0].entityType === "CatalogGrade" &&
+        sameJson(reorderRows[0].before, { gradeIds: before }) &&
+        sameJson(reorderRows[0].after, { gradeIds: movedOrder }),
+      JSON.stringify(reorderRows[0]?.after),
+    );
 
     // The whole-order writer (the seed's): exact set only; the same order writes nothing.
-    const mismatch = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11]);
-    const duplicate = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g9, g10, g11]);
-    check("Reordering with a grade missing or repeated is refused (orderMismatch), nothing written", refused(mismatch, "orderMismatch") && refused(duplicate, "orderMismatch") && (await orderOf(g11)) === 2);
-    const restored = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11, g12]);
-    const again = await reorderCatalogGrades(prisma, admin.id, systemId, [g9, g10, g11, g12]);
+    const rest = before.slice(0, -4);
+    const mismatch = await reorderCatalogGrades(prisma, admin.id, [...rest, g9, g10, g11]);
+    const duplicate = await reorderCatalogGrades(prisma, admin.id, [...rest, g9, g9, g10, g11]);
+    check(
+      "Reordering with a grade missing or repeated is refused (orderMismatch), nothing written",
+      refused(mismatch, "orderMismatch") && refused(duplicate, "orderMismatch") && (await tail()) === "9,11,10,12",
+    );
+    const restored = await reorderCatalogGrades(prisma, admin.id, before);
+    const again = await reorderCatalogGrades(prisma, admin.id, before);
     check(
       "Setting the order works, and setting the same order again is no write and no audit row",
-      restored.ok && restored.changed && again.ok && !again.changed &&
-        (await prisma.auditLog.count({ where: { action: "platform.catalog.reorder", entityId: systemId } })) === auditsBefore + 2,
+      restored.ok && restored.changed && again.ok && !again.changed && (await order()).join() === before.join() &&
+        (await prisma.auditLog.count({ where: reorders })) === auditsBefore + 2,
+    );
+    check(
+      "…and the shared twelve are still numbered 1..12",
+      (await prisma.catalogGrade.findMany({ where: { id: { in: twelve.map((row) => row.id) } } })).sort(compareGradeOrder).map((row) => row.sortOrder).join() ===
+        "1,2,3,4,5,6,7,8,9,10,11,12",
     );
 
     // Only a platform admin, by direct call.
@@ -1612,38 +1728,18 @@ async function main() {
     check(
       "Reorder and move are platform-admin only by direct call (forbidden), nothing moved",
       refused(await moveCatalogGrade(prisma, outsider.id, g10, "up"), "forbidden") &&
-        refused(await reorderCatalogGrades(prisma, outsider.id, systemId, [g12, g11, g10, g9]), "forbidden") &&
-        (await orderOf(g9)) === 1,
+        refused(await reorderCatalogGrades(prisma, outsider.id, [...rest, g12, g11, g10, g9]), "forbidden") &&
+        (await order()).join() === before.join(),
     );
 
-    // A grade moved to another system goes last there; the old system closes the gap for nextGrade.
-    const lone = await createCatalogEntry(prisma, admin.id, "GRADE", {
-      nameEn: `${CATALOG_PREFIX} Order Lone`,
-      nameAr: `${CATALOG_PREFIX} صف منفرد`,
-      parentId: otherId,
-    });
-    const movedSystem = await updateCatalogEntry(prisma, admin.id, "GRADE", g12, {
-      nameEn: `${CATALOG_PREFIX} Order Grade 12`,
-      nameAr: `${CATALOG_PREFIX} صف الترتيب 12`,
-      parentId: otherId,
-    });
+    // The admin list: one list, in order, with positions.
+    const adminGrades = await listCatalogAdminRows(prisma, "GRADE");
     check(
-      "A grade moved to another system goes last there; Grade 11 is then the old system's last grade",
-      lone.ok && movedSystem.ok &&
-        (await nextGrade(prisma, lone.ok ? lone.id : ""))?.id === g12 &&
-        (await nextGrade(prisma, g11)) === null,
+      "The admin list shows every grade once, in order, with its position",
+      adminGrades.map((row) => row.id).join() === before.join() && adminGrades.every((row, index) => row.position === index + 1),
     );
-
-    // The admin list is grouped by system, in order, with positions.
-    const adminGrades = (await listCatalogAdminRows(prisma, "GRADE")).filter((row) => row.parentId === systemId);
-    check(
-      "The admin list shows a system's grades in order with their position and the group size",
-      adminGrades.map((row) => row.id).join() === [g9, g10, g11].join() &&
-        adminGrades.map((row) => row.position).join() === "1,2,3" &&
-        adminGrades.every((row) => row.groupSize === 3),
-    );
-    const listed = (await listCatalogGrades(prisma, systemId)).map((row) => row.id);
-    check("listCatalogGrades returns a system's grades in grade order, not by name", listed.join() === [g9, g10, g11].join());
+    const listed = (await listCatalogGrades(prisma, false)).map((row) => row.id);
+    check("listCatalogGrades returns the grades in grade order, not by name", listed.join() === before.join());
   }
 
   // ── 18. Static: nothing of the suggestion queue, nothing reads displayName,
@@ -1769,6 +1865,21 @@ async function main() {
     "Every admin catalog Server Action calls requirePlatformAdmin() before anything else",
     actionCount === 5 && (adminActions.match(/await requirePlatformAdmin\(\)/g) ?? []).length === actionCount,
   );
+  // AA4 — what the migration deprecated stays unread, and the one rule stays one.
+  const subjectGradeReaders = grepCode(/\bcatalogSubjectGrade\b|\bgradeLinks\b|\bsubjectLinks\b/, runtimeCode);
+  check("AA4: nothing in app/, lib/ or components/ reads or writes the deprecated CatalogSubjectGrade links", subjectGradeReaders.length === 0, subjectGradeReaders.join(", "));
+  const settingsCutReaders = runtimeCode
+    .filter((file) => /\bsettings\??\.defaultShare(Type|Value)\b|centerSettings[\s\S]{0,400}?defaultShare(Type|Value)/.test(stripComments(readSource(file))))
+    .map(rel);
+  check("AA4: nothing in app/, lib/ or components/ reads the deprecated CenterSettings default cut", settingsCutReaders.length === 0, settingsCutReaders.join(", "));
+  const offeredDefs = grepCode(/export (async )?function isOffered\b/);
+  check("AA4: isOffered is defined in exactly one place (lib/db/catalog.ts)", offeredDefs.join() === "lib/db/catalog.ts", offeredDefs.join(", "));
+  const writesTheThree = ["app/[locale]/(center)/classes/actions.ts", "app/[locale]/(center)/approvals/request-actions.ts", "lib/db/class-sessions.ts", "lib/db/request-terms.ts"];
+  const withoutTheRule = writesTheThree.filter((file) => !/\b(isOffered|requestCatalogRefusal|catalogRefusal)\(/.test(stripComments(readSource(join(root, file)))));
+  check("AA4: a class, a one-time session, a request and an approval all pass it", withoutTheRule.length === 0, withoutTheRule.join(", "));
+  const pickerFields = stripComments(readSource(join(root, "components", "center", "catalog-picker-fields.tsx")));
+  const asked = ["educationSystemId", "gradeId", "subjectId"].map((name) => pickerFields.indexOf(`name="${name}"`));
+  check("AA4: a class form asks System, then Grade, then Subject", asked.every((at) => at > 0) && asked[0] < asked[1] && asked[1] < asked[2], asked.join(", "));
   const nextGradeDefs = grepCode(/export (async )?function nextGrade\b/);
   check("nextGrade is defined in exactly one place (lib/db/catalog.ts)", nextGradeDefs.join() === "lib/db/catalog.ts", nextGradeDefs.join(", "));
 
@@ -1805,7 +1916,6 @@ async function main() {
     const grade = await createCatalogEntry(prisma, admin.id, "GRADE", {
       nameEn: `${CATALOG_PREFIX} Year End Grade`,
       nameAr: `${CATALOG_PREFIX} صف نهاية العام`,
-      parentId: id,
       yearEndMonth: 6,
       yearEndDay: 30,
     });

@@ -25,7 +25,7 @@ export async function DiscoverCardGrid({ cards }: { cards: DiscoverCard[] }) {
           const summary = await buildJoinSummary({
             locale,
             subjectName: card.subjectName,
-            gradeName: card.gradeName,
+            gradeName: [card.gradeName, card.systemName].filter(Boolean).join(" · ") || null,
             branch: card.centerName,
             teacher: card.teacherName,
             price: card.price,

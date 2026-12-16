@@ -8,7 +8,7 @@ import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import type { AppLocale } from "./support/i18n";
 import { t, tPattern } from "./support/i18n";
-import { choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
+import { SYSTEM_NAME, choose, dayFromToday, escapeRegExp, field, fillNamePair, firstDetailLink, isoDayFromToday, openDialog, pickDate, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 3 — the manager (SYS Part A): classes, sessions (one-time,
@@ -116,6 +116,8 @@ async function createOneOffSession(page: Page, locale: AppLocale, title: string,
   // journey running at the same time may have just made its own throwaway account a Downtown teacher.
   // Z12 (D-Z12): the picker shows the name in the page's language.
   await choose(dialog, tr("Classes.fields.teacher"), locale === "ar" ? /ياسر عبد الرحمن/ : /Yasser Abdelrahman/);
+  // AA4: a one-time session names its education system.
+  await choose(dialog, tr("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
   await pickDate(dialog, locale, tr("Sessions.newSession.date"), day);
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).fill("06:00");
   await dialog.getByLabel(tr("Sessions.newSession.startTime"), { exact: true }).press("Tab");
@@ -369,6 +371,7 @@ test("@write approvals: a non-member's class request is approved with an edited 
     const teacher = await db.user.create({
       data: { firstName: "Rana", lastName: `Requester ${tag}`, email: e2eEmail(tag, "teacher"), locale: "en" },
     });
+    const system = await db.catalogEducationSystem.findFirstOrThrow({ where: { nameEn: "Egyptian National" }, select: { id: true } });
     const day = dayFromToday(2);
     const request = await db.changeRequest.create({
       data: {
@@ -376,7 +379,7 @@ test("@write approvals: a non-member's class request is approved with an edited 
         type: "NEW_CLASS",
         requestedBy: teacher.id,
         payload: classRequestPayload({
-          educationSystemId: null,
+          educationSystemId: system.id,
           subjectId: null,
           gradeId: null,
           slots: [{ dayOfWeek: day.getUTCDay(), startTime: "05:00", endTime: "05:30" }],
@@ -405,6 +408,8 @@ test("@write approvals: a non-member's class request is approved with an edited 
     await expect(dialog.getByText(msg("Classes.request.teacherNew"), { exact: true })).toBeVisible();
     // The proposed price arrives prefilled; staff edit the time and pick a room.
     await expect(dialog.getByLabel(field(msg("Classes.fields.price")))).toHaveValue(/^120/);
+    // AA4 (D.2): …and the cut from the system — Downtown set none for Egyptian National, so the platform's 30 EGP.
+    await expect(dialog.locator("[name=shareValue]")).toHaveValue(/^30/);
     const start = dialog.getByLabel(field(msg("Classes.schedule.start"))).first();
     await start.fill("06:00");
     await start.press("Tab");
@@ -444,6 +449,38 @@ test("@write approvals: a non-member's class request is approved with an edited 
       await db.$disconnect();
     }
   }
+});
+
+// AA4 (T11, T20): the class dialog asks System, then Grade, then Subject, and
+// choosing the system fills in this branch's own price and cut — until someone
+// types. Nothing is saved.
+test("New class (AA4): System, Grade, Subject in order; the system prefills the price and the cut, and never overwrites a typed price", async ({ as, appLocale, msg }) => {
+  const page = await as("manager");
+  await page.goto(`/${appLocale}/classes`);
+  await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
+  const dialog = openDialog(page);
+  const asked = await dialog
+    .locator("[id$=-educationSystemId], [id$=-gradeId], [id$=-subjectId]")
+    .evaluateAll((nodes) => nodes.map((node) => node.id.split("-").at(-1)));
+  expect(asked.filter((name, index) => asked.indexOf(name) === index)).toEqual(["educationSystemId", "gradeId", "subjectId"]);
+
+  const price = dialog.locator("[name=price]");
+  const cut = dialog.locator("[name=shareValue]");
+  // Downtown's own default for IGCSE (the seed): 240 EGP a session, 20 % of it.
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
+  await expect(price).toHaveValue(/^240/);
+  await expect(cut).toHaveValue("20");
+  // Every grade is offered in every system, and so is every subject.
+  await choose(dialog, msg("CatalogPicker.grade"), appLocale === "ar" ? "الصف الأول" : "Grade 1");
+  await choose(dialog, msg("CatalogPicker.subject"), /^(Geography|الجغرافيا)$/);
+  // Egyptian National: 120 EGP, and the platform's 30 EGP because the branch set no cut.
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+  await expect(price).toHaveValue(/^120/);
+  await expect(cut).toHaveValue(/^30/);
+  // A typed price stays.
+  await price.fill("99");
+  await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.igcse);
+  await expect(price).toHaveValue("99");
 });
 
 test("@write expense: add one, then void it with a reason", async ({ as, appLocale, msg }) => {

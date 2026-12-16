@@ -1,6 +1,6 @@
 /**
- * The Explore query string (F5): `view`, `subject`, `grade`, `day`, `page`,
- * and (Y15) `branch` — a listed branch's slug.
+ * The Explore query string (F5): `view`, `system` (AA4), `grade`, `subject`,
+ * `day`, `page`, and (Y15) `branch` — a listed branch's slug.
  * Nothing here is trusted — an id is only ever a value in a scoped `where`
  * (lib/db/public-catalog.ts), and anything malformed is simply dropped.
  */
@@ -25,6 +25,7 @@ export function parseExploreFilters(raw: Record<string, string | undefined>) {
   return {
     subjectId: id(raw.subject),
     gradeId: id(raw.grade),
+    educationSystemId: id(raw.system),
     day: dayNumber,
     branch: branch && branch.length <= 60 && SLUG_PATTERN.test(branch) ? branch : undefined,
   };
@@ -36,14 +37,16 @@ export function parseExploreView(
   filters: ReturnType<typeof parseExploreFilters>,
 ): ExploreView {
   if (raw.view === "classes" || raw.view === "branches" || raw.view === "revisions") return raw.view;
-  return filters.subjectId || filters.gradeId || filters.day !== undefined || filters.branch ? "classes" : "branches";
+  return filters.subjectId || filters.gradeId || filters.educationSystemId || filters.day !== undefined || filters.branch
+    ? "classes"
+    : "branches";
 }
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Y16 (D-Y16) — the Revisions tab's filters on Discover and Explore: subject,
- * grade, one day ("YYYY-MM-DD", a real calendar day), and the branch (Explore:
+ * grade, education system (AA4), one day ("YYYY-MM-DD", a real calendar day), and the branch (Explore:
  * a listed branch's slug; Discover: an accessible branch's id — each page
  * reads its own kind). Anything malformed is dropped.
  */
@@ -54,6 +57,7 @@ export function parseRevisionFilters(raw: Record<string, string | undefined>) {
   return {
     subjectId: id(raw.subject),
     gradeId: id(raw.grade),
+    educationSystemId: id(raw.system),
     date: valid && dateKey(new Date(`${date}T00:00:00.000Z`)) === date ? date : undefined,
     branchSlug:
       branch && branch.length <= 60 && SLUG_PATTERN.test(branch.toLowerCase()) ? branch.toLowerCase() : undefined,

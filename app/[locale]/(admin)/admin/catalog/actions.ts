@@ -27,18 +27,13 @@ import type { CatalogAdminActionState } from "@/app/[locale]/(admin)/admin/catal
  * The platform admin's write path to the global academic catalog (R8,
  * docs/00-master-product-spec.md §4.4): add, edit, deactivate, reactivate and
  * delete an education system, grade or subject, and (Y7) move a grade up or
- * down inside its education system. Every action is
+ * down the one shared list. Every action is
  * `requirePlatformAdmin()` → zod → `lib/db/catalog-admin.ts` (which re-checks
  * the acting user is a platform admin, enforces the rules, and writes the
  * `platform.catalog.*` audit row in the same transaction) → `revalidatePath`.
  * No centre role can reach any of this: the route group redirects them, and the
  * data layer refuses them even on a direct call.
  */
-
-/** The form as an object, with a subject's repeated `gradeIds` kept as a list (U3). */
-function entryFields(formData: FormData) {
-  return { ...Object.fromEntries(formData), gradeIds: formData.getAll("gradeIds") };
-}
 
 function catalogPath(locale: string) {
   return `/${locale}${ROUTES.adminCatalog}`;
@@ -59,10 +54,6 @@ function refusal(error: CatalogWriteError): CatalogAdminActionState {
       return { fieldErrors: { defaultFixedCenterShare: error } };
     case "invalidYearEnd":
       return { fieldErrors: { yearEndDay: error } };
-    case "parentNotFound":
-      return { fieldErrors: { parentId: error } };
-    case "gradeNotFound":
-      return { fieldErrors: { gradeIds: error } };
     default:
       return { error };
   }
@@ -74,7 +65,7 @@ export async function createCatalogEntryAction(
 ): Promise<CatalogAdminActionState> {
   const admin = await requirePlatformAdmin();
 
-  const parsed = catalogEntryCreateSchema.safeParse(entryFields(formData));
+  const parsed = catalogEntryCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, kind, ...input } = parsed.data;
 
@@ -91,16 +82,12 @@ export async function updateCatalogEntryAction(
 ): Promise<CatalogAdminActionState> {
   const admin = await requirePlatformAdmin();
 
-  const parsed = catalogEntryUpdateSchema.safeParse(entryFields(formData));
+  const parsed = catalogEntryUpdateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, kind, id, ...input } = parsed.data;
 
   const result = await updateCatalogEntry(prisma, admin.id, kind, id, input);
-  if (!result.ok) {
-    return result.error === "linkInUse"
-      ? { error: "linkInUse", linksInUse: result.linksInUse }
-      : refusal(result.error);
-  }
+  if (!result.ok) return refusal(result.error);
 
   revalidatePath(catalogPath(locale));
   return { status: "saved" };
@@ -143,7 +130,7 @@ export async function deleteCatalogEntryAction(
   return { status: "deleted" };
 }
 
-/** Y7 (D-Y07) — move a grade one place up or down inside its education system. */
+/** Y7 (D-Y07) — move a grade one place up or down the list. */
 export async function moveCatalogGradeAction(
   _prevState: CatalogAdminActionState,
   formData: FormData,

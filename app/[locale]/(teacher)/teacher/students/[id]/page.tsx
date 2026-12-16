@@ -16,10 +16,9 @@ import {
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { enrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
@@ -140,7 +139,7 @@ export default async function TeacherStudentDetailPage({
               <CardTitle>{t("fields.grade")}</CardTitle>
             </CardHeader>
             <CardContent className="text-sm text-text-primary">
-              {student.grade ? catalogLabelWithSelection(locale, student.grade) : tCommon("none")}
+              {sessionLabelParts(locale, student).gradeName ?? tCommon("none")}
             </CardContent>
           </Card>
 

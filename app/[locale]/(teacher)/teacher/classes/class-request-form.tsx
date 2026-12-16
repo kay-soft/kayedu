@@ -12,6 +12,7 @@ import { ClassPeriodFields, type TermOption } from "@/components/center/class-pe
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
 import { RequestFormSection } from "@/components/teacher/request-form-section";
+import { RequestPriceField } from "@/components/teacher/request-price-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -40,9 +41,9 @@ export type ClassRequestBranch = {
 /**
  * "Request a new class" (spec §4.2 item 4; Y9, D-Y09): everything a teacher
  * can propose from the New class dialog — education system, grade, subject,
- * the weekly rows, the class period (or a term), a proposed price per session
- * (a proposal only — the branch sets the price and its cut), the joining
- * options and a note. Never a room set or a centre cut. A branch where the
+ * the weekly rows, the class period (or a term), the price per session
+ * (required since AA4, T55, with the branch's cut and the split beside it — the
+ * branch still sets the final price and its cut), the joining options and a note. Never a room set or a centre cut. A branch where the
  * teacher is not a member also shows their contact (name and email read-only,
  * a phone they can edit).
  *
@@ -54,11 +55,14 @@ export type ClassRequestBranch = {
 export function ClassRequestForm({
   branches,
   teacherId,
+  defaultSubjectId,
   contact,
   onCancel,
   onSent,
 }: {
   branches: ClassRequestBranch[];
+  /** AA4 (T35) — the teacher's default subject: pre-selected, always changeable. */
+  defaultSubjectId?: string | null;
   /** W7b: set on an assistant's page — the request is filed for this teacher (D-W37). */
   teacherId?: string;
   /** The signed-in teacher's own account details, for a branch where they are not a member. */
@@ -74,6 +78,8 @@ export function ClassRequestForm({
   const locale = useLocale();
   const [branchId, setBranchId] = useDraftState("branchId", branches.length === 1 ? branches[0].id : "");
   const branch = branches.find((entry) => entry.id === branchId) ?? null;
+  const [systemId, setSystemId] = useDraftState("systemId", "");
+  const system = branch?.catalog.systems.find((option) => option.value === systemId) ?? null;
   const [round, setRound] = useState(0);
 
   const send = teacherId ? assistantCreateClassRequestAction : createClassRequestAction;
@@ -82,6 +88,7 @@ export function ClassRequestForm({
     // A sent request clears the form (a fresh mount); a refusal keeps it.
     if (next.status === "created") {
       setRound((value) => value + 1);
+      setSystemId("");
       onSent?.(branch && !branch.member ? t("submittedTeachHere") : t("submitted"));
     }
     return next;
@@ -114,7 +121,11 @@ export function ClassRequestForm({
               id="request-centerId"
               name="centerId"
               value={branchId}
-              onValueChange={setBranchId}
+              onValueChange={(next) => {
+                setBranchId(next);
+                // Each branch has its own picks: the fields below start again.
+                setSystemId("");
+              }}
               placeholder={tScope("branchPlaceholder")}
               required
               options={branches.map((entry) => ({
@@ -137,6 +148,8 @@ export function ClassRequestForm({
             <CatalogPickerFields
               idPrefix="request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
+              preferredSubjectId={defaultSubjectId}
+              onSystemChange={setSystemId}
               noneLabel={t("none")}
               errors={{
                 educationSystemId: error("educationSystemId"),
@@ -161,23 +174,15 @@ export function ClassRequestForm({
 
         <RequestFormSection title={t("sectionTerms")}>
           <FieldGrid>
-            <Field
-              id="request-proposedPrice"
+            <RequestPriceField
+              idPrefix="request"
               label={t("proposedPrice")}
-              hint={t("proposedPriceHint")}
-              optional
+              centerId={branchId}
+              educationSystemId={system?.value ?? ""}
+              systemName={system?.label ?? null}
+              teacherId={teacherId}
               error={error("proposedPrice")}
-            >
-              <Input
-                id="request-proposedPrice"
-                name="proposedPrice"
-                type="number"
-                dir="ltr"
-                inputMode="decimal"
-                min={0}
-                step="0.01"
-              />
-            </Field>
+            />
             <Field id="request-lateThresholdMinutes" label={t("lateThreshold")} error={error("lateThresholdMinutes")}>
               <Input
                 id="request-lateThresholdMinutes"

@@ -61,9 +61,9 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   const add = openDialog(desk);
   await fillNamePair(add, { first: "Eetoo", last });
   await add.getByLabel(field(msg("People.fields.phone"))).fill(`015${String(Date.now()).slice(-8)}`);
-  // Y8: Primary 4 — a grade Downtown offers but no Downtown class teaches, so
+  // Y8: Grade 4 — a grade Downtown offers but no Downtown class teaches, so
   // enrolling this student in any class below meets the grade warning.
-  await choose(add, msg("Students.fields.grade"), /^(Primary 4|الصف الرابع الابتدائي)$/);
+  await choose(add, msg("Students.fields.grade"), /^(Grade 4|الصف الرابع)$/);
   await add.getByRole("button", { name: msg("Students.add"), exact: true }).click();
   await expect(add).toBeHidden();
 
@@ -118,15 +118,15 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await manager.getByRole("link", { name: shownSurname(last) }).first().click();
   await manager.waitForURL(/\/students\/[0-9a-f-]{36}$/);
   const enrolledBefore = await manager.getByText(msg("Students.enrollments.empty")).count();
-  // A seeded class of another grade (Secondary 3), never "the first": a journey running at the same
+  // A seeded class of another grade (Grade 12), never "the first": a journey running at the same
   // time may have just made a class with no grade, which warns about nothing.
-  await choose(manager, msg("Students.enrol.classLabel"), appLocale === "ar" ? /الثالث الثانوي/ : /Secondary 3/);
+  await choose(manager, msg("Students.enrol.classLabel"), appLocale === "ar" ? /الثاني عشر/ : /Grade 12/);
   await manager.getByRole("button", { name: msg("Students.enrol.submit"), exact: true }).click();
   const warning = manager.getByRole("alertdialog");
   // exact: the body ends with the title's sentence too (CP2 item 8).
   await expect(warning.getByText(msg("Reception.gradeWarning.title"), { exact: true })).toBeVisible();
   await expect(warning.getByRole("button", { name: msg("Reception.gradeWarning.continue"), exact: true })).toBeVisible();
-  // No class of Primary 4 holds them, so changing their grade here is offered.
+  // No class of Grade 4 holds them, so changing their grade here is offered.
   await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.change") })).toBeEnabled();
   // Z4 (D-Z04): "Move them to …" is offered only while they hold classes of their grade here — none yet.
   await expect(warning.getByRole("button", { name: tPattern(appLocale, "Reception.gradeWarning.move") })).toHaveCount(0);

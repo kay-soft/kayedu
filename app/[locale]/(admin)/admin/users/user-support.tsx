@@ -18,6 +18,7 @@ import { NamePairFields } from "@/components/shared/name-pair-fields";
 import { CopyLinkField } from "@/components/shared/copy-link-field";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { FieldError, FormMessage } from "@/components/shared/form-message";
+import { StudyPicker } from "@/components/student/study-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { BAN_REASON_MAX } from "@/lib/admin-user-filters";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
+import { type StudyPickerData } from "@/lib/student-grade-options";
 
 /**
  * The account-support controls on `/admin/users/[id]` and the watch rows
@@ -339,11 +341,11 @@ function EditUserDialog({
   );
 }
 
-// ── Account grade ──────────────────────────────────────────────────────────
+// ── Account grade and education system ─────────────────────────────────────
 
-export type GradeOption = { value: string; label: string };
+type StudyProps = { userId: string; gradeId: string; educationSystemId: string; options: StudyPickerData };
 
-export function UserGradeButton({ userId, gradeId, options }: { userId: string; gradeId: string; options: GradeOption[] }) {
+export function UserGradeButton(props: StudyProps) {
   const t = useTranslations("AdminUsers.grade");
   return (
     <DialogLauncher
@@ -353,7 +355,7 @@ export function UserGradeButton({ userId, gradeId, options }: { userId: string; 
           {t("open")}
         </Button>
       )}
-      render={(dialog) => <UserGradeDialog {...dialog} userId={userId} gradeId={gradeId} options={options} />}
+      render={(dialog) => <UserGradeDialog {...dialog} {...props} />}
     />
   );
 }
@@ -363,13 +365,11 @@ function UserGradeDialog({
   onOpenChange,
   userId,
   gradeId,
+  educationSystemId,
   options,
-}: {
+}: StudyProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  userId: string;
-  gradeId: string;
-  options: GradeOption[];
 }) {
   const t = useTranslations("AdminUsers.grade");
   const errorText = useErrorText();
@@ -397,18 +397,18 @@ function UserGradeDialog({
       <div className="flex flex-col gap-3">
         {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
         {state.blockers && state.blockers.length > 0 ? <GradeBlockers blockers={state.blockers} /> : null}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="admin-user-grade">{t("label")}</Label>
-          <Select id="admin-user-grade" name="gradeId" defaultValue={gradeId}>
-            <option value="">{t("none")}</option>
-            {options.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </Select>
-          {state.fieldErrors?.gradeId ? <FieldError>{errorText(state.fieldErrors.gradeId)}</FieldError> : null}
-        </div>
+        {/* AA4: the same two lists the student's own Study details has. */}
+        <StudyPicker
+          idPrefix="admin-user"
+          data={options}
+          defaultGradeId={gradeId}
+          defaultSystemId={educationSystemId}
+          optional
+          errors={{
+            gradeId: state.fieldErrors?.gradeId ? errorText(state.fieldErrors.gradeId) : undefined,
+            educationSystemId: state.fieldErrors?.educationSystemId ? errorText(state.fieldErrors.educationSystemId) : undefined,
+          }}
+        />
       </div>
     </DialogShell>
   );

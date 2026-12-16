@@ -27,7 +27,7 @@ import { getPendingApprovalCounts } from "@/lib/auth/approval-counts";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabel, systemDefaultsById } from "@/lib/catalog";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
 import { APPROVALS_PAGE_SIZE } from "@/lib/db/approvals";
 import { prisma } from "@/lib/db/client";
@@ -39,7 +39,7 @@ import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { termOption } from "@/lib/term-options";
-import { sessionDisplayName } from "@/lib/session-label";
+import { classDisplayName, sessionDisplayName } from "@/lib/session-label";
 import {
   SCHEDULE_REQUEST_TYPES,
   isScheduleRequestType,
@@ -50,7 +50,7 @@ import {
   requestsAllowed,
   scheduleRequestTarget,
 } from "@/lib/teacher-requests";
-import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
+import { catalogGradesByIds, catalogSubjectsByIds, catalogSystemsByIds } from "@/lib/db/catalog";
 import { displayName } from "@/lib/person-name";
 
 /** The `?type=` tabs (F7), in the order they are drawn. */
@@ -201,6 +201,12 @@ export default async function ApprovalsPage({
   const wantedGrades = [...classDetails, ...sessionDetails]
     .map((entry) => entry.details.gradeId)
     .filter((id): id is string => Boolean(id) && !gradeNameById.has(id!));
+  const wantedSystems = [...classDetails, ...sessionDetails]
+    .map((entry) => entry.details.educationSystemId)
+    .filter((id): id is string => Boolean(id) && !systemNameById.has(id!));
+  if (wantedSystems.length > 0) {
+    for (const row of await catalogSystemsByIds(prisma, wantedSystems)) systemNameById.set(row.id, catalogLabel(locale, row));
+  }
   if (wantedSubjects.length > 0) {
     for (const row of await catalogSubjectsByIds(prisma, wantedSubjects)) subjectNameById.set(row.id, catalogLabel(locale, row));
   }
@@ -230,7 +236,7 @@ export default async function ApprovalsPage({
   const today = todayInTimezone(centreTimeZone(ctx.settings));
   const dialogData: ApproveDialogData = {
     catalog: buildCatalogPicker({ systems, grades, subjects }, inactiveLabel),
-    educationSystemDefaultFixedShare: Object.fromEntries(systems.map((system) => [system.id, system.defaultFixedCenterShare])),
+    systemDefaults: systemDefaultsById(systems),
     rooms: rooms.map((room) => ({ id: room.id, name: room.name, capacity: room.capacity, active: room.active })),
     roomLinks,
     terms: terms.map((term) => termOption(term, today)),
@@ -243,8 +249,6 @@ export default async function ApprovalsPage({
       slots: classGroup.schedules,
     })),
     defaults: {
-      centerShareType: ctx.settings?.defaultShareType ?? "PERCENTAGE",
-      centerShareValue: ctx.settings?.defaultShareValue ?? 15,
       lateThresholdMinutes: ctx.settings?.defaultLateThreshold ?? 10,
       openToRequests: openToTeacherRequests(ctx.settings),
     },
@@ -346,9 +350,9 @@ export default async function ApprovalsPage({
                 const member = profile?.member ?? false;
                 const name = requesterName(request.requestedBy);
                 const catalogLine = [
-                  details.educationSystemId ? systemNameById.get(details.educationSystemId) : null,
                   details.subjectId ? subjectNameById.get(details.subjectId) : null,
                   details.gradeId ? gradeNameById.get(details.gradeId) : null,
+                  details.educationSystemId ? systemNameById.get(details.educationSystemId) : null,
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -471,17 +475,15 @@ export default async function ApprovalsPage({
                 const member = profile?.member ?? false;
                 const name = requesterName(request.requestedBy);
                 const classGroup = details.classGroupId ? classGroupById.get(details.classGroupId) : undefined;
-                const classLabel = classGroup
-                  ? [
-                      classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-                      classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : null;
+                const classLabel = classGroup ? classDisplayName(locale, classGroup) : null;
                 const oneOff = !details.classGroupId;
                 const headlineTarget = oneOff
-                  ? [details.title, details.subjectId ? subjectNameById.get(details.subjectId) : null, details.gradeId ? gradeNameById.get(details.gradeId) : null]
+                  ? [
+                      details.title,
+                      details.subjectId ? subjectNameById.get(details.subjectId) : null,
+                      details.gradeId ? gradeNameById.get(details.gradeId) : null,
+                      details.educationSystemId ? systemNameById.get(details.educationSystemId) : null,
+                    ]
                       .filter(Boolean)
                       .join(" · ")
                   : classLabel ?? t("sessionRequests.classGone");
@@ -500,6 +502,7 @@ export default async function ApprovalsPage({
                   title: details.title ?? "",
                   subjectId: details.subjectId ?? "",
                   gradeId: details.gradeId ?? "",
+                  educationSystemId: details.educationSystemId ?? "",
                   price: details.proposedPrice !== null ? piastresToInputValue(details.proposedPrice) : "",
                   revision: details.revision,
                 };
@@ -674,17 +677,7 @@ export default async function ApprovalsPage({
               />
             ) : (
               reservations.map((reservation) => {
-                const classLabel =
-                  [
-                    reservation.classGroup.subject
-                      ? catalogLabelWithSelection(locale, reservation.classGroup.subject)
-                      : null,
-                    reservation.classGroup.grade
-                      ? catalogLabelWithSelection(locale, reservation.classGroup.grade)
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || tCommon("none");
+                const classLabel = classDisplayName(locale, reservation.classGroup, tCommon("none"));
 
                 return (
                   <RequestCard

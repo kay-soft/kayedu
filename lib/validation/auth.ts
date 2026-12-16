@@ -72,7 +72,17 @@ const passwordsMatch = {
 };
 
 export const signUpSchema = z
-  .object({ signupIntent: signupIntentSchema, ...signUpFields })
+  .object({
+    signupIntent: signupIntentSchema,
+    // AA4 (T35): a teacher's default subject — optional, and only a teacher's.
+    defaultSubjectId: z
+      .string()
+      .trim()
+      .max(64, "tooLong")
+      .optional()
+      .transform((value) => (value && value.length > 0 ? value : undefined)),
+    ...signUpFields,
+  })
   .refine(passwordsMatch.check, passwordsMatch.params);
 
 /**

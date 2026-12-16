@@ -131,8 +131,10 @@ const CROSS_CENTRE_CLASS_LABEL_SELECT = {
   centerId: true,
   subjectId: true,
   gradeId: true,
+  educationSystemId: true,
   subject: { select: { nameAr: true, nameEn: true } },
   grade: { select: { nameAr: true, nameEn: true } },
+  educationSystem: { select: { nameAr: true, nameEn: true } },
 } satisfies Prisma.ClassGroupSelect;
 
 type CrossCentreClassLabel = Prisma.ClassGroupGetPayload<{ select: typeof CROSS_CENTRE_CLASS_LABEL_SELECT }>;
@@ -144,16 +146,16 @@ type CrossCentreClassLabel = Prisma.ClassGroupGetPayload<{ select: typeof CROSS_
  * `lib/catalog.ts`'s `catalogLabelWithSelection` reads it back identically.
  */
 async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) {
-  type Pair = { kind: "SUBJECT" | "GRADE"; centerId: string; catalogId: string };
+  type Pair = { kind: "SUBJECT" | "GRADE" | "EDUCATION_SYSTEM"; centerId: string; catalogId: string };
   const pairsByKey = new Map<string, Pair>();
   for (const row of classes) {
-    if (row.subjectId) {
-      const pair: Pair = { kind: "SUBJECT", centerId: row.centerId, catalogId: row.subjectId };
-      pairsByKey.set(`${pair.kind}:${pair.centerId}:${pair.catalogId}`, pair);
-    }
-    if (row.gradeId) {
-      const pair: Pair = { kind: "GRADE", centerId: row.centerId, catalogId: row.gradeId };
-      pairsByKey.set(`${pair.kind}:${pair.centerId}:${pair.catalogId}`, pair);
+    const named = [
+      ["SUBJECT", row.subjectId],
+      ["GRADE", row.gradeId],
+      ["EDUCATION_SYSTEM", row.educationSystemId],
+    ] as const;
+    for (const [kind, catalogId] of named) {
+      if (catalogId) pairsByKey.set(`${kind}:${row.centerId}:${catalogId}`, { kind, centerId: row.centerId, catalogId });
     }
   }
   const pairs = [...pairsByKey.values()];
@@ -164,16 +166,25 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
           OR: pairs.map((pair) =>
             pair.kind === "SUBJECT"
               ? { kind: "SUBJECT" as const, centerId: pair.centerId, subjectId: pair.catalogId }
-              : { kind: "GRADE" as const, centerId: pair.centerId, gradeId: pair.catalogId },
+              : pair.kind === "GRADE"
+                ? { kind: "GRADE" as const, centerId: pair.centerId, gradeId: pair.catalogId }
+                : { kind: "EDUCATION_SYSTEM" as const, centerId: pair.centerId, educationSystemId: pair.catalogId },
           ),
         },
-        select: { centerId: true, kind: true, subjectId: true, gradeId: true, ...CATALOG_OVERRIDE_SELECT },
+        select: {
+          centerId: true,
+          kind: true,
+          subjectId: true,
+          gradeId: true,
+          educationSystemId: true,
+          ...CATALOG_OVERRIDE_SELECT,
+        },
       })
     : [];
 
   const overrideByKey = new Map<string, CatalogNameOverride>();
   for (const selection of selections) {
-    const catalogId = selection.kind === "SUBJECT" ? selection.subjectId : selection.gradeId;
+    const catalogId = selection.subjectId ?? selection.gradeId ?? selection.educationSystemId;
     if (catalogId) {
       overrideByKey.set(`${selection.kind}:${selection.centerId}:${catalogId}`, {
         displayNameAr: selection.displayNameAr,
@@ -183,7 +194,7 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
   }
 
   const withDisplayName = (
-    kind: "SUBJECT" | "GRADE",
+    kind: "SUBJECT" | "GRADE" | "EDUCATION_SYSTEM",
     centerId: string,
     catalogId: string | null,
   ): CatalogNameOverride[] => {
@@ -198,6 +209,9 @@ async function withCentreCatalogNames(db: Db, classes: CrossCentreClassLabel[]) 
       : null,
     grade: row.grade
       ? { ...row.grade, selections: withDisplayName("GRADE", row.centerId, row.gradeId) }
+      : null,
+    educationSystem: row.educationSystem
+      ? { ...row.educationSystem, selections: withDisplayName("EDUCATION_SYSTEM", row.centerId, row.educationSystemId) }
       : null,
   }));
 }
@@ -263,10 +277,11 @@ export async function listBookingsForStudent(db: Db, studentUserId: string) {
 function studentUpcomingSessionInclude(centerId: string) {
   const withSelection = { include: { selections: { where: { centerId } } } } as const;
   return {
-    classGroup: { include: { subject: withSelection, grade: withSelection, room: true } },
+    classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection, room: true } },
     // R5 — a one-time session's own subject/grade (no class).
     subject: withSelection,
     grade: withSelection,
+    educationSystem: withSelection,
     room: true,
     // U2 — "Moved from <date, time>" on a replacement.
     rescheduledFrom: { select: { date: true, startTime: true } },
@@ -451,10 +466,11 @@ export function studentPastAttendance(
     include: {
       session: {
         include: {
-          classGroup: { include: { subject: withSelection, grade: withSelection } },
+          classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection } },
           // R5 — a one-time session's own subject/grade (no class).
           subject: withSelection,
           grade: withSelection,
+          educationSystem: withSelection,
           room: true,
         },
       },

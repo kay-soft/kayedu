@@ -49,6 +49,8 @@ type Props = {
   workspaceId: string;
   catalog: CatalogPickerData;
   noneLabel: string;
+  /** AA4 (T35) — the teacher's default subject, pre-selected on a new class. */
+  defaultSubjectId?: string | null;
   /** Present → Edit; absent → New. */
   defaults?: WorkspaceClassDefaults;
 };
@@ -76,6 +78,7 @@ function WorkspaceClassDialog({
   workspaceId,
   catalog,
   noneLabel,
+  defaultSubjectId,
   defaults,
 }: Props & { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations("Workspaces.classes");
@@ -143,6 +146,7 @@ function WorkspaceClassDialog({
                 data={catalog}
                 noneLabel={noneLabel}
                 defaultValues={defaults}
+                preferredSubjectId={editing ? null : defaultSubjectId}
                 errors={{
                   educationSystemId: message(errors.educationSystemId),
                   gradeId: message(errors.gradeId),

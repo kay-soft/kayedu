@@ -23,7 +23,7 @@ import { AdminNotesSection } from "@/components/admin/admin-notes-section";
 import { branchName, orgName } from "@/lib/branch-name";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
-import { listCatalogGrades } from "@/lib/db/catalog";
+import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { catalogLabel } from "@/lib/catalog";
 import { formatDateTime } from "@/lib/format";
@@ -31,7 +31,7 @@ import { Link } from "@/lib/i18n/navigation";
 import { formatPhone } from "@/lib/phone";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { gradePickerData } from "@/lib/student-grade-options";
+import { studyPickerData } from "@/lib/student-grade-options";
 import { lastSignInAt } from "@/lib/supabase/admin-auth";
 import type { UserKind } from "@/lib/admin-user-filters";
 import { displayName } from "@/lib/person-name";
@@ -62,7 +62,7 @@ function kindsOf(account: AdminUserDetail): UserKind[] {
  * One account (Y19, D-Y19): who they are, what they belong to, premium,
  * assistant links and the recent platform audit rows about them — and the
  * support actions (ban/unban, sign out everywhere, a temporary password,
- * edit the name, contact phone, language and account grade). Platform admin
+ * edit the name, contact phone, language, account grade and education system). Platform admin
  * only. Nothing here reads an assessment answer (rule 11) or money.
  */
 export default async function AdminUserPage({ params }: { params: Promise<{ id: string }> }) {
@@ -77,17 +77,13 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const account = found.ok ? found.account : null;
   if (!account) notFound();
 
-  const [signedIn, grades, notes] = await Promise.all([
+  const [signedIn, grades, systems, notes] = await Promise.all([
     lastSignInAt(account.authId),
-    listCatalogGrades(prisma, undefined, false),
+    listCatalogGrades(prisma, false),
+    listCatalogEducationSystems(prisma, false),
     listAdminNotes(prisma, { actorUserId: admin.id, subject: { userId: account.id } }),
   ]);
-  const picker = gradePickerData(locale, grades, account.gradeId, { noSystem: t("noSystem"), inactive: t("inactive") });
-  const systemLabels = new Map(picker.systems.map((system) => [system.value, system.label]));
-  const gradeOptions = picker.grades.map((grade) => ({
-    value: grade.value,
-    label: `${systemLabels.get(grade.systemId) ?? ""} · ${grade.label}`,
-  }));
+  const studyOptions = studyPickerData(locale, { grades, systems }, account, t("inactive"));
 
   const now = new Date();
   const name = displayName(account, locale);
@@ -101,9 +97,11 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
     const organization = orgName(center.organization, locale);
     return organization && organization !== label ? `${label} — ${organization}` : label;
   };
-  const grade = account.grade
-    ? `${account.grade.educationSystem ? `${catalogLabel(locale, account.grade.educationSystem)} · ` : ""}${catalogLabel(locale, account.grade)}`
-    : t("none");
+  // Grade · education system — the account's own two (AA4).
+  const grade =
+    [account.grade, account.educationSystem]
+      .flatMap((entry) => (entry ? [catalogLabel(locale, entry)] : []))
+      .join(" · ") || t("none");
 
   const facts: { label: string; value: ReactNode }[] = [
     { label: t("email"), value: account.email ? <Ltr>{account.email}</Ltr> : t("none") },
@@ -282,7 +280,12 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                 contactPhone={account.contactPhone ? formatPhone(account.contactPhone) : ""}
                 preferredLocale={account.locale === "ar" ? "ar" : "en"}
               />
-              <UserGradeButton userId={account.id} gradeId={account.gradeId ?? ""} options={gradeOptions} />
+              <UserGradeButton
+                userId={account.id}
+                gradeId={account.gradeId ?? ""}
+                educationSystemId={account.educationSystemId ?? ""}
+                options={studyOptions}
+              />
               {!isSelf ? (
                 <>
                   <SignOutEverywhereButton userId={account.id} name={name} />

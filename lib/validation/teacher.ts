@@ -126,7 +126,7 @@ const timeValue = z
 
 export const MAX_REQUEST_LATE_THRESHOLD_MINUTES = 240;
 
-/** A proposed price per session in EGP → piastres; blank = none proposed. */
+/** A proposed price per session in EGP → piastres; blank = none (refused below where one is required). */
 const proposedPrice = z
   .string()
   .trim()
@@ -140,6 +140,30 @@ const proposedPrice = z
     }
     return piastres;
   });
+
+/**
+ * AA4 (T55, D-AA4-13) — a new class and a one-time session name a price above
+ * 0; and (D-AA4-4) the education system, which decides the branch's cut.
+ */
+function requirePriceAndSystem(
+  value: { proposedPrice: number | null; educationSystemId: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.proposedPrice === null || value.proposedPrice <= 0) {
+    ctx.addIssue({ code: "custom", path: ["proposedPrice"], message: "priceRequired" });
+  }
+  if (!value.educationSystemId) {
+    ctx.addIssue({ code: "custom", path: ["educationSystemId"], message: "systemRequired" });
+  }
+}
+
+/** The live cut preview beside the price (`requestTermsAction`) — the price as typed so far. */
+export const requestTermsSchema = z.object({
+  centerId: recordId,
+  educationSystemId: recordId,
+  price: z.string().trim().max(20),
+  teacherId: recordId.optional(),
+});
 
 /** "YYYY-MM-DD" or blank (null). */
 const optionalDateKey = z.preprocess(
@@ -201,6 +225,7 @@ export const classRequestSchema = z.preprocess(
       // A non-member's phone (Y9): normalised, shown to staff, never an identity key.
       contactPhone: optionalPhone,
     })
+    .superRefine(requirePriceAndSystem)
     .superRefine((value, ctx) => {
       // A period is optional, but never half of one; when given, the one rule.
       if (value.startDate && !value.endDate) ctx.addIssue({ code: "custom", path: ["endDate"], message: "required" });
@@ -251,6 +276,7 @@ export const sessionRequestSchema = z
     title: optionalText(80),
     subjectId: optionalRef,
     gradeId: optionalRef,
+    educationSystemId: optionalRef,
     proposedPrice,
     date: sessionDate,
     startTime: timeValue,
@@ -272,8 +298,9 @@ export const sessionRequestSchema = z
     if (value.mode === "class" && !value.classGroupId) {
       ctx.addIssue({ code: "custom", path: ["classGroupId"], message: "required" });
     }
-    if (value.mode === "oneOff" && !value.title) {
-      ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
+    if (value.mode === "oneOff") {
+      if (!value.title) ctx.addIssue({ code: "custom", path: ["title"], message: "required" });
+      requirePriceAndSystem(value, ctx);
     }
   })
   .transform((value) => {
@@ -287,6 +314,8 @@ export const sessionRequestSchema = z
         title: oneOff ? value.title : null,
         subjectId: oneOff ? value.subjectId : null,
         gradeId: oneOff ? value.gradeId : null,
+        educationSystemId: oneOff ? value.educationSystemId : null,
+        // An extra session is at its class's price: never proposed, whatever is posted.
         proposedPrice: oneOff ? value.proposedPrice : null,
         date: value.date,
         startTime: value.startTime,

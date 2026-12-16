@@ -1,111 +1,123 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 
 import { FilterField } from "@/components/shared/filter-bar";
 import { Select } from "@/components/ui/select";
-import { filterSubjectsForGrade, type CatalogOption, type CatalogSubjectOption } from "@/lib/catalog-picker";
+import { subjectsOffered, type CatalogOption, type CatalogSubjectOption } from "@/lib/catalog-picker";
 import { useUrlFilterSync } from "@/lib/ui/url-filter-sync";
 
 /**
- * The grade → subject pair of a GET filter bar (U3, docs/04-design-system.md
- * §5 "Catalog pickers"): grade first; with a grade chosen the subjects narrow
- * to the ones linked to it, with none every subject appears once. Changing the
- * grade clears a subject that no longer fits **before** the form re-submits,
- * so the URL never carries a pair that cannot match.
+ * The education system → grade → subject trio of a GET filter bar (U3; AA4,
+ * docs/04-design-system.md §5 "Catalog pickers"): wherever a list filters by
+ * grade it filters by system too. Every entry is listed once; with a branch
+ * chosen on Discover or Explore, a subject that branch limits leaves the list
+ * for a grade or system outside its limit. A change that rules the chosen
+ * subject out clears it **before** the form re-submits, so the URL never
+ * carries three values that cannot match.
  *
- * Both selects are controlled and re-seed from the server's values whenever
+ * The selects are controlled and re-seed from the server's values whenever
  * the URL moves without them (Back, a reset link) — the same contract
- * `Select` keeps for itself (`lib/ui/url-filter-sync.ts`). Renders the two
- * `FilterField`s as siblings; the caller owns the grid.
+ * `Select` keeps for itself (`lib/ui/url-filter-sync.ts`). Renders the
+ * `FilterField`s as siblings; the caller owns the grid. No `subjects` = a
+ * list with no subject of its own (students).
  */
-export function GradeSubjectFilterFields({
+export function CatalogFilterFields({
   idPrefix = "filter",
+  systemParam = "educationSystemId",
   gradeParam = "gradeId",
   subjectParam = "subjectId",
+  educationSystemId,
   gradeId,
-  subjectId,
+  subjectId = "",
+  systems,
   grades,
   subjects,
   allLabel,
+  allSystemsValue = "",
   allGradesValue = "",
-  gradeLabel,
-  subjectLabel,
   selectClassName,
 }: {
   idPrefix?: string;
-  /** The query-string names (Discover and Explore use `grade` / `subject`). */
+  /** The query-string names (Discover and Explore use `system` / `grade` / `subject`). */
+  systemParam?: string;
   gradeParam?: string;
   subjectParam?: string;
+  educationSystemId: string;
   gradeId: string;
-  subjectId: string;
+  subjectId?: string;
+  systems: CatalogOption[];
   grades: CatalogOption[];
-  subjects: CatalogSubjectOption[];
+  subjects?: CatalogSubjectOption[];
   allLabel: string;
-  /** What the grade's "All" posts (Discover's explicit `all`, F4); empty elsewhere. */
+  /** What each "All" posts (Discover's explicit `all`, F4); empty elsewhere. */
+  allSystemsValue?: string;
   allGradesValue?: string;
-  gradeLabel: string;
-  subjectLabel: string;
   /** Discover's pill shape (`rounded-full`); the default control elsewhere. */
   selectClassName?: string;
 }) {
+  const t = useTranslations("CatalogPicker");
+  const [system, setSystem] = useState(educationSystemId);
   const [grade, setGrade] = useState(gradeId);
   const [subject, setSubject] = useState(subjectId);
   const urlSync = useUrlFilterSync();
   const [seenUrlSync, setSeenUrlSync] = useState(urlSync);
   if (urlSync !== seenUrlSync) {
     setSeenUrlSync(urlSync);
+    setSystem(educationSystemId);
     setGrade(gradeId);
     setSubject(subjectId);
   }
 
-  const narrowing = (value: string) => (value === allGradesValue ? "" : value);
-  const subjectOptions = filterSubjectsForGrade(subjects, narrowing(grade));
+  const fitting = (nextSystem: string, nextGrade: string) =>
+    subjectsOffered(
+      subjects ?? [],
+      nextSystem === allSystemsValue ? "" : nextSystem,
+      nextGrade === allGradesValue ? "" : nextGrade,
+    );
+  const narrow = (nextSystem: string, nextGrade: string) => {
+    if (subject && !fitting(nextSystem, nextGrade).some((option) => option.value === subject)) setSubject("");
+  };
 
-  function changeGrade(next: string) {
-    setGrade(next);
-    if (subject && !filterSubjectsForGrade(subjects, narrowing(next)).some((option) => option.value === subject)) {
-      setSubject("");
-    }
-  }
+  const field = (
+    param: string,
+    label: string,
+    value: string,
+    options: CatalogOption[],
+    allValue: string,
+    onChange: (next: string) => void,
+  ) => (
+    <FilterField label={label} htmlFor={`${idPrefix}-${param}`}>
+      <Select
+        id={`${idPrefix}-${param}`}
+        name={param}
+        value={value}
+        onValueChange={onChange}
+        className={selectClassName}
+        submitOnChange
+      >
+        <option value={allValue}>{allLabel}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </FilterField>
+  );
 
   return (
     <>
-      <FilterField label={gradeLabel} htmlFor={`${idPrefix}-${gradeParam}`}>
-        <Select
-          id={`${idPrefix}-${gradeParam}`}
-          name={gradeParam}
-          value={grade}
-          onValueChange={changeGrade}
-          className={selectClassName}
-          submitOnChange
-        >
-          <option value={allGradesValue}>{allLabel}</option>
-          {grades.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
-
-      <FilterField label={subjectLabel} htmlFor={`${idPrefix}-${subjectParam}`}>
-        <Select
-          id={`${idPrefix}-${subjectParam}`}
-          name={subjectParam}
-          value={subject}
-          onValueChange={setSubject}
-          className={selectClassName}
-          submitOnChange
-        >
-          <option value="">{allLabel}</option>
-          {subjectOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </Select>
-      </FilterField>
+      {field(systemParam, t("educationSystem"), system, systems, allSystemsValue, (next) => {
+        setSystem(next);
+        narrow(next, grade);
+      })}
+      {field(gradeParam, t("grade"), grade, grades, allGradesValue, (next) => {
+        setGrade(next);
+        narrow(system, next);
+      })}
+      {subjects ? field(subjectParam, t("subject"), subject, fitting(system, grade), "", setSubject) : null}
     </>
   );
 }

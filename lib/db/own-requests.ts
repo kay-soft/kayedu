@@ -53,6 +53,7 @@ async function pendingAt(db: Db, branch: { id: string; name: string; nameEn: str
   const ids = { sessionIds: [] as string[], classGroupIds: [] as string[] };
   const subjectIds = new Set<string>();
   const gradeIds = new Set<string>();
+  const systemIds = new Set<string>();
   for (const row of rows) {
     if (isScheduleRequestType(row.type)) {
       const target = scheduleRequestTarget(row.type, row.payload);
@@ -64,6 +65,7 @@ async function pendingAt(db: Db, branch: { id: string; name: string; nameEn: str
     if ("classGroupId" in details && details.classGroupId) ids.classGroupIds.push(details.classGroupId);
     if (details.subjectId) subjectIds.add(details.subjectId);
     if (details.gradeId) gradeIds.add(details.gradeId);
+    if (details.educationSystemId) systemIds.add(details.educationSystemId);
   }
   const catalog = {
     id: true,
@@ -71,33 +73,34 @@ async function pendingAt(db: Db, branch: { id: string; name: string; nameEn: str
     nameEn: true,
     selections: { where: { centerId: branch.id }, select: { displayNameAr: true, displayNameEn: true }, take: 1 },
   } as const;
-  const [targets, subjects, grades] = await Promise.all([
+  const [targets, subjects, grades, systems] = await Promise.all([
     scheduleRequestTargets(db, branch.id, ids),
     subjectIds.size > 0 ? db.catalogSubject.findMany({ where: { id: { in: [...subjectIds] } }, select: catalog }) : [],
     gradeIds.size > 0 ? db.catalogGrade.findMany({ where: { id: { in: [...gradeIds] } }, select: catalog }) : [],
+    systemIds.size > 0
+      ? db.catalogEducationSystem.findMany({ where: { id: { in: [...systemIds] } }, select: catalog })
+      : [],
   ]);
   const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
   const gradeById = new Map(grades.map((grade) => [grade.id, grade]));
+  const systemById = new Map(systems.map((system) => [system.id, system]));
+  const proposed = (details: { subjectId: string | null; gradeId: string | null; educationSystemId: string | null }) => ({
+    subject: details.subjectId ? subjectById.get(details.subjectId) : null,
+    grade: details.gradeId ? gradeById.get(details.gradeId) : null,
+    educationSystem: details.educationSystemId ? systemById.get(details.educationSystemId) : null,
+  });
 
   return rows.map((row) => {
     /** What `sessionDisplayName` names a proposal by; null for a schedule change (its target names it). */
     let proposal: SessionLabelSource | null = null;
     if (row.type === "NEW_CLASS") {
-      const details = readClassRequest(row.payload);
-      proposal = {
-        subject: details.subjectId ? subjectById.get(details.subjectId) : null,
-        grade: details.gradeId ? gradeById.get(details.gradeId) : null,
-      };
+      proposal = proposed(readClassRequest(row.payload));
     } else if (row.type === "NEW_SESSION") {
       const details = readSessionRequest(row.payload);
       const classGroup = details.classGroupId ? targets.classes.get(details.classGroupId) : undefined;
       proposal = classGroup
         ? { title: details.title, classGroup }
-        : {
-            title: details.title,
-            subject: details.subjectId ? subjectById.get(details.subjectId) : null,
-            grade: details.gradeId ? gradeById.get(details.gradeId) : null,
-          };
+        : { title: details.title, ...proposed(details) };
     }
     return { ...row, branch, targets, proposal };
   });

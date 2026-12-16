@@ -114,6 +114,7 @@ async function cleanup() {
   await prisma.user.deleteMany({ where: { email: { startsWith: "student-portal-check-" } } });
   // F4 fixture grades are global catalog rows — they do not cascade away with the centres.
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: "Student-Portal-Check" } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: { startsWith: "Student-Portal-Check" } } });
 }
 
 async function makeTeacher(centerId: string, tag: string) {
@@ -974,7 +975,7 @@ async function checkCalendar(
     centerId: centerA.id,
     centerName: "Student Portal A",
     centerNameEn: null,
-    session: { ...sessionRow, classGroup: null, subject: null, grade: null, room: null, rescheduledFrom: null },
+    session: { ...sessionRow, classGroup: null, subject: null, grade: null, educationSystem: null, room: null, rescheduledFrom: null },
   });
   const otherFuture = await session(otherClass.id, 6);
   const booked = bookedCalendarEntries(
@@ -1286,7 +1287,7 @@ async function checkPublicCatalog() {
     JSON.stringify([...y15Accepts.filter((url) => !parseMapUrl(url).ok), ...y15Refuses.filter((url) => parseMapUrl(url).ok)]),
   );
   const y15Form = {
-    locale: "en", defaultShareType: "PERCENTAGE", shareValue: "15", defaultLateThreshold: "10", timezone: "Africa/Cairo",
+    locale: "en", defaultLateThreshold: "10", timezone: "Africa/Cairo",
     centerDataVisibilityDays: "30", teacherDataVisibilityDays: "30",
   };
   const y15Ok = generalSettingsSchema.safeParse({ ...y15Form, address: "  1  Nile St  ", mapUrl: Y15_MAP });
@@ -1454,7 +1455,15 @@ async function checkAccountSeeding(
     }
   }
 
-  const user = (tag: string, data: { gradeId?: string; signupIntent?: "STUDENT" | "PARENT" | "TEACHER" } = {}) =>
+  // AA4 (D-AA4-8): the education system is seeded exactly as the grade is.
+  const [sSeed, sNotOffered] = await Promise.all(
+    ["Seed", "Unoffered"].map((tag) =>
+      prisma.catalogEducationSystem.create({ data: { nameAr: `Student-Portal-Check ${tag}`, nameEn: `Student-Portal-Check ${tag}` } }),
+    ),
+  );
+  await prisma.centerCatalogSelection.create({ data: { centerId: centerA.id, kind: "EDUCATION_SYSTEM", educationSystemId: sSeed.id } });
+
+  const user = (tag: string, data: { gradeId?: string; educationSystemId?: string; signupIntent?: "STUDENT" | "PARENT" | "TEACHER" } = {}) =>
     prisma.user.create({
       data: { firstName: "F4", lastName: tag, email: `student-portal-check-f4-${tag}@kayedu.test`, locale: "en", ...data },
     });
@@ -1482,7 +1491,7 @@ async function checkAccountSeeding(
   const day = 24 * 60 * 60 * 1000;
 
   // a. grade + declared parent -> seeded, and whole: no second form.
-  const u1 = await user("whole", { gradeId: gSeed.id });
+  const u1 = await user("whole", { gradeId: gSeed.id, educationSystemId: sSeed.id });
   await invite(u1.id, "+201000000001", "ACCEPTED", new Date(Date.now() - 2 * day), "Older");
   await invite(u1.id, "+201000000002", "PENDING", new Date(Date.now() - day), "Newer");
   await join(centerA.id, classA.id, u1.id);
@@ -1494,10 +1503,13 @@ async function checkAccountSeeding(
     JSON.stringify(whole),
   );
 
+  check("AA4: …and the account's education system, as this branch offers it", whole?.educationSystemId === sSeed.id);
+
   // b. grade only -> the form stays.
-  const u2 = await user("grade-only", { gradeId: gSeed.id });
+  const u2 = await user("grade-only", { gradeId: gSeed.id, educationSystemId: sNotOffered.id });
   await join(centerA.id, classA.id, u2.id);
   const gradeOnly = await profileAt(centerA.id, u2.id);
+  check("AA4: a system this branch does not offer is left empty, and holds nothing else back", gradeOnly?.educationSystemId === null && gradeOnly.gradeId === gSeed.id);
   check("Grade without a parent: seeded, but the one-time form still stands", gradeOnly?.gradeId === gSeed.id && gradeOnly.parentPhone === null && gradeOnly.profileCompletedAt === null);
 
   // c. parent only -> the form stays.
@@ -1523,13 +1535,14 @@ async function checkAccountSeeding(
 
   // f. an existing profile is never overwritten; the account never reaches into a branch.
   const before = await profileAt(centerA.id, u1.id);
-  await prisma.user.update({ where: { id: u1.id }, data: { gradeId: gOther.id } });
+  await prisma.user.update({ where: { id: u1.id }, data: { gradeId: gOther.id, educationSystemId: sNotOffered.id } });
   await join(centerA.id, classA2.id, u1.id);
   const after = await profileAt(centerA.id, u1.id);
   check(
     "Changing the account grade changes no existing branch record (and joining a second class re-seeds nothing)",
     before !== null && after !== null && after.gradeId === gSeed.id && after.updatedAt.getTime() === before.updatedAt.getTime(),
   );
+  check("AA4: changing the account's education system leaves the branch's record alone too", after?.educationSystemId === sSeed.id);
   await join(centerB.id, classB.id, u1.id);
   const atB = await profileAt(centerB.id, u1.id);
   check("A second branch seeds from the account as it is now, independently of the first", atB?.gradeId === gOther.id && atB.parentPhone === "+201000000002");
@@ -1606,7 +1619,7 @@ async function checkSessionBookings(
   const y6Default = await makeClass(centerA.id, teacherA.id);
   check("Y6: a class created without a booking mode is INSTANT (the column default)", y6Default.sessionBookingMode === "INSTANT");
   const y6Base = {
-    locale: "en", teacherId: "t", roomId: "r", price: "100", centerShareType: "PERCENTAGE", shareValue: "10",
+    locale: "en", teacherId: "t", educationSystemId: "sys", roomId: "r", price: "100", centerShareType: "PERCENTAGE", shareValue: "10",
     startDate: "2026-12-01", endDate: "2027-01-01",
   };
   const y6Create = classGroupSchema.safeParse(y6Base);

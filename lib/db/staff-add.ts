@@ -106,7 +106,7 @@ export async function classLabels(db: Db, centerId: string, locale: string, clas
   } as const;
   const rows = await db.classGroup.findMany({
     where: scopedWhere(centerId, { id: { in: classGroupIds } }),
-    select: { id: true, subject: catalog, grade: catalog },
+    select: { id: true, subject: catalog, grade: catalog, educationSystem: catalog },
   });
   const byId = new Map(rows.map((row) => [row.id, sessionDisplayName(locale, { classGroup: row })]));
   return classGroupIds.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
@@ -268,7 +268,7 @@ export async function planGradeMove(
   if (!branchGradeId || branchGradeId === targetGradeId) return null;
   const grades = await db.catalogGrade.findMany({
     where: { id: { in: [branchGradeId, targetGradeId] } },
-    select: { id: true, educationSystemId: true, sortOrder: true, createdAt: true },
+    select: { id: true, sortOrder: true, createdAt: true },
   });
   const from = grades.find((grade) => grade.id === branchGradeId);
   const to = grades.find((grade) => grade.id === targetGradeId);

@@ -216,6 +216,7 @@ export default async function TeacherSessionsPage({
               description={t("request.description")}
               cancelLabel={tCommon("cancel")}
               branches={requestOptions}
+              defaultSubjectId={scope.user.defaultSubjectId}
               contact={contact}
             />
             </BottomActionBar>

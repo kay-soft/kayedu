@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { getCurrentUser } from "@/lib/auth/session";
-import { centerGradeById } from "@/lib/db/catalog";
+import { centerEducationSystemById, centerGradeById } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { ACCESSIBLE_LIFECYCLE_STATES } from "@/lib/db/platform";
 import { scopedWhere } from "@/lib/db/tenant-scope";
@@ -48,6 +48,7 @@ export async function completeStudentProfileAction(
     phone,
     altPhone,
     gradeId,
+    educationSystemId,
     parentFirstName,
     parentLastName,
     parentFirstNameAr,
@@ -86,6 +87,14 @@ export async function completeStudentProfileAction(
     }
   }
 
+  if (educationSystemId) {
+    // AA4: the same rule for the education system.
+    const system = await centerEducationSystemById(prisma, centerId, educationSystemId);
+    if (!system || (!(system.active && system.catalogActive) && system.id !== profile.educationSystemId)) {
+      return { fieldErrors: { educationSystemId: "notFound" } };
+    }
+  }
+
   await prisma.studentProfile.update({
     where: { id: profile.id },
     data: {
@@ -97,6 +106,7 @@ export async function completeStudentProfileAction(
       phone,
       altPhone,
       gradeId,
+      educationSystemId,
       parentFirstName,
       parentLastName,
       parentFirstNameAr,

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { clientIp } from "@/lib/auth/request-ip";
 import { getCurrentUser } from "@/lib/auth/session";
-import { isPairLinked } from "@/lib/db/catalog";
+import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
 import { scopedWhere } from "@/lib/db/tenant-scope";
 import { requestRefusal, teacherRequestStanding } from "@/lib/db/teacher-requests";
@@ -69,27 +69,11 @@ export async function requestToTeachAction(
 
   // The directory offers only active global catalog entries (R8); hold a
   // direct post to the same line — a deactivated or unknown id is "not found".
-  // U3: the pair must be linked in the catalog. Only the global catalog is
-  // checked — this teacher has no relationship with the branch yet, so its
-  // picks are not read; the branch decides at approval.
-  const catalog = "details" in parsed.data ? parsed.data.details : null;
-  if (catalog?.subjectId) {
-    const subject = await prisma.catalogSubject.findFirst({
-      where: { id: catalog.subjectId, active: true },
-      select: { id: true },
-    });
-    if (!subject) return { fieldErrors: { subjectId: "notFound" } };
-  }
-  if (catalog?.gradeId) {
-    const grade = await prisma.catalogGrade.findFirst({
-      where: { id: catalog.gradeId, active: true },
-      select: { id: true },
-    });
-    if (!grade) return { fieldErrors: { gradeId: "notFound" } };
-  }
-  if (catalog?.subjectId && catalog.gradeId && !(await isPairLinked(prisma, catalog.gradeId, catalog.subjectId))) {
-    return { fieldErrors: { subjectId: "subjectNotInGrade" } };
-  }
+  // Only the global catalog is checked — this teacher has no relationship with
+  // the branch yet, so its picks and limits are not read; the branch decides at
+  // approval.
+  const refused = await requestCatalogRefusal(prisma, null, parsed.data.details);
+  if (refused) return { fieldErrors: refused };
 
   let type: "NEW_CLASS" | "NEW_SESSION";
   let payload: Record<string, unknown>;
@@ -107,13 +91,6 @@ export async function requestToTeachAction(
     type = "NEW_SESSION";
     payload = sessionRequestPayload(details);
   } else {
-    if (parsed.data.details.educationSystemId) {
-      const system = await prisma.catalogEducationSystem.findFirst({
-        where: { id: parsed.data.details.educationSystemId, active: true },
-        select: { id: true },
-      });
-      if (!system) return { fieldErrors: { educationSystemId: "notFound" } };
-    }
     type = "NEW_CLASS";
     payload = classRequestPayload(parsed.data.details);
   }

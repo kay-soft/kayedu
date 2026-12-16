@@ -4,6 +4,7 @@ import type { Center, CenterKind, CenterLifecycleState, Prisma, PrismaClient, Ro
 // Relative imports on purpose — `npm run check:admin` exercises this module
 // directly, outside the Next.js runtime (same reasoning as lib/db/payments.ts,
 // lib/db/approvals.ts, lib/db/analytics.ts).
+import { pickStarterGrades } from "./catalog.ts";
 import { provisionCenterBaseline } from "./provision.ts";
 import { runInTransaction } from "./session-lifecycle.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -229,6 +230,9 @@ export async function provisionBranch(
     },
   });
   await provisionCenterBaseline(tx, created.id);
+  // AA4 (T11): the twelve grades, picked. "Copy setup from" replaces them with
+  // the source branch's own picks (`copyBranchSetup`).
+  await pickStarterGrades(tx, created.id);
   return created;
 }
 

@@ -284,6 +284,7 @@ function pureChecks() {
   const base = {
     locale: "en",
     teacherId: "t",
+    educationSystemId: "sys", // AA4: every class form names one
     price: "120",
     centerShareType: "PERCENTAGE",
     shareValue: "15",

@@ -43,6 +43,7 @@ import { WorkbookPositionBadge } from "@/components/shared/workbook-position";
 import { MAX_PHOTO_BYTES, teacherPhotoSrc } from "@/lib/storage-paths";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { localDisplayName, localPersonName } from "@/lib/person-name";
+import { sessionLabelParts } from "@/lib/session-label";
 
 const MAX_BLOCK_CANDIDATES = 8;
 
@@ -219,7 +220,7 @@ export default async function TeacherDetailPage({
                         {classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : tCommon("none")}
                       </Link>
                       <span className="text-xs text-text-muted">
-                        {[classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null, classGroup.room?.name]
+                        {[sessionLabelParts(locale, { classGroup }).gradeName, classGroup.room?.name]
                           .filter(Boolean)
                           .join(" · ") || tCommon("none")}
                       </span>

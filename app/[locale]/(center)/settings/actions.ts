@@ -26,11 +26,12 @@ import {
   setPaymentMethodActive,
 } from "@/lib/db/payment-methods";
 import {
-  countCenterGradeSelectionsUnderSystem,
+  countSubjectsLimitedTo,
   findSelectionById,
   removeCatalogSelection,
   selectCatalogEntry,
   setCatalogSelectionActive,
+  setSubjectScope,
   updateCatalogSelection,
 } from "@/lib/db/catalog";
 import { fieldErrorsFrom, type ActionState } from "@/lib/validation/form";
@@ -40,6 +41,7 @@ import {
   catalogSelectSchema,
   catalogSelectionToggleSchema,
   catalogSelectionUpdateSchema,
+  subjectScopeSchema,
   generalSettingsSchema,
   paymentMethodSchema,
   paymentMethodUpdateSchema,
@@ -201,7 +203,8 @@ async function deleteRoomRecord(formData: FormData): Promise<ActionState> {
 
 // ── The academic catalog (M13, R8) ──────────────────────────────────────────
 // A centre picks from the platform-owned global catalog and edits only its own
-// display names (Arabic and English) + price for that pick. Nothing here ever
+// display names (Arabic and English) for that pick, an education system's
+// default price and cut, and where it teaches a subject (AA4). Nothing here ever
 // writes to a canonical CatalogEducationSystem/CatalogGrade/CatalogSubject
 // row, and there is no way to suggest one: a centre that needs an entry
 // contacts the platform, and a platform admin adds it (/admin/catalog,
@@ -218,14 +221,14 @@ export async function selectCatalogEntryAction(
   const parsed = catalogSelectSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { kind, catalogId, basePrice, locale } = parsed.data;
+  const { kind, catalogId, locale } = parsed.data;
   const result = await selectCatalogEntry(
     prisma,
     scope.ctx.center.id,
     kind,
     catalogId,
     null,
-    basePrice,
+    null,
   );
   if (!result.ok) {
     return result.error === "alreadySelected"
@@ -248,32 +251,55 @@ export async function updateCatalogSelectionAction(
   const parsed = catalogSelectionUpdateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
-  const { selectionId, displayNameAr, displayNameEn, basePrice, locale } = parsed.data;
+  const { selectionId, displayNameAr, displayNameEn, defaults, locale } = parsed.data;
   const existing = await findSelectionById(prisma, scope.ctx.center.id, selectionId);
   if (!existing) return NOT_FOUND;
 
-  const nextBasePrice = existing.kind === "EDUCATION_SYSTEM" ? basePrice : null;
+  // AA4 (D-AA4-6): a subject's row also says where it is taught. Its own write
+  // and audit row come first — refused, nothing on the row changes.
+  if (existing.kind === "SUBJECT") {
+    const where = subjectScopeSchema.safeParse({
+      mode: formData.get("scopeMode") ?? "all",
+      gradeIds: formData.getAll("scopeGradeId"),
+      educationSystemIds: formData.getAll("scopeSystemId"),
+    });
+    if (!where.success) return { fieldErrors: fieldErrorsFrom(where.error) };
+    const limited = await setSubjectScope(prisma, {
+      centerId: scope.ctx.center.id,
+      actorUserId: scope.ctx.user.id,
+      selectionId,
+      ...where.data,
+    });
+    if (!limited.ok) return { error: limited.error, errorValues: { classes: limited.classes ?? 0 } };
+  }
+
   const updated = await updateCatalogSelection(prisma, selectionId, {
     displayNameAr,
     displayNameEn,
-    basePrice: nextBasePrice,
+    ...(existing.kind === "EDUCATION_SYSTEM" ? { defaults } : {}),
   });
 
-  // A rename (or a price change) is a centre-visible change to what staff,
-  // teachers and students read — audited with before/after (CLAUDE.md rule 7).
-  // D-20: the typed display names stay on the selection; the audit row says
-  // which one changed, and carries the price itself.
+  // A rename (or a default price or cut change) is a centre-visible change to
+  // what staff, teachers and students read — audited with before/after
+  // (CLAUDE.md rule 7). D-20: the typed display names stay on the selection;
+  // the audit row says which one changed, and carries the amounts themselves.
   const renamedAr = existing.displayNameAr !== updated.displayNameAr;
   const renamedEn = existing.displayNameEn !== updated.displayNameEn;
-  if (renamedAr || renamedEn || existing.basePrice !== updated.basePrice) {
+  const money = (row: typeof existing) => ({
+    basePrice: row.basePrice,
+    defaultShareType: row.defaultShareType,
+    defaultShareValue: row.defaultShareValue,
+  });
+  const defaultsChanged = JSON.stringify(money(existing)) !== JSON.stringify(money(updated));
+  if (renamedAr || renamedEn || defaultsChanged) {
     await writeAuditLog({
       centerId: scope.ctx.center.id,
       actorUserId: scope.ctx.user.id,
       action: "catalog.selection.update",
       entityType: "CenterCatalogSelection",
       entityId: selectionId,
-      before: { kind: existing.kind, basePrice: existing.basePrice },
-      after: { kind: existing.kind, basePrice: updated.basePrice, renamedAr, renamedEn },
+      before: { kind: existing.kind, ...money(existing) },
+      after: { kind: existing.kind, ...money(updated), renamedAr, renamedEn },
     });
   }
   revalidateSettings(locale);
@@ -318,24 +344,34 @@ export async function deselectCatalogEntryAction(
   // Rows that point at this one — refuse the deselect rather than silently
   // orphaning a class/session/student that still relies on it.
   let inUse = 0;
+  // AA4: a grade or a system a subject is limited to stays picked — without it
+  // the limit would name something this branch no longer teaches.
+  let limitedSubjects = 0;
   if (existing.kind === "EDUCATION_SYSTEM" && existing.educationSystemId) {
-    const [grades, classes] = await Promise.all([
-      countCenterGradeSelectionsUnderSystem(prisma, scope.ctx.center.id, existing.educationSystemId),
-      scope.db.classGroups.count({ educationSystemId: existing.educationSystemId }),
-    ]);
-    inUse = grades + classes;
-  } else if (existing.kind === "GRADE" && existing.gradeId) {
-    // U3: a subject is no longer "under" a grade, so the centre's subject
-    // picks never block a grade's deselect — only what uses the grade itself.
-    const [classes, students] = await Promise.all([
-      scope.db.classGroups.count({ gradeId: existing.gradeId }),
-      scope.db.students.count({ gradeId: existing.gradeId }),
+    const { educationSystemId } = existing;
+    const [classes, students, limits] = await Promise.all([
+      scope.db.classGroups.count({ educationSystemId }),
+      scope.db.students.count({ educationSystemId }),
+      countSubjectsLimitedTo(prisma, scope.ctx.center.id, { educationSystemId }),
     ]);
     inUse = classes + students;
+    limitedSubjects = limits;
+  } else if (existing.kind === "GRADE" && existing.gradeId) {
+    // A subject is not "under" a grade, so the centre's subject picks never
+    // block a grade's deselect — only what uses or names the grade itself.
+    const { gradeId } = existing;
+    const [classes, students, limits] = await Promise.all([
+      scope.db.classGroups.count({ gradeId }),
+      scope.db.students.count({ gradeId }),
+      countSubjectsLimitedTo(prisma, scope.ctx.center.id, { gradeId }),
+    ]);
+    inUse = classes + students;
+    limitedSubjects = limits;
   } else if (existing.kind === "SUBJECT" && existing.subjectId) {
     inUse = await scope.db.classGroups.count({ subjectId: existing.subjectId });
   }
   if (inUse > 0) return { error: "inUse" };
+  if (limitedSubjects > 0) return { error: "limitsSubjects", errorValues: { subjects: limitedSubjects } };
 
   await removeCatalogSelection(prisma, selectionId);
   revalidateSettings(locale);
@@ -730,7 +766,7 @@ export async function deleteTermAction(
   return { status: "deleted" };
 }
 
-// ── General settings (default center cut, timeout, late threshold) ─────────
+// ── General settings (timeout, late threshold, windows, requests) ──────────
 
 export async function saveGeneralSettingsAction(
   _state: ActionState,
@@ -745,8 +781,6 @@ export async function saveGeneralSettingsAction(
 
   const {
     locale,
-    defaultShareType,
-    defaultShareValue,
     teacherTimeoutDays,
     defaultLateThreshold,
     timezone,
@@ -761,8 +795,6 @@ export async function saveGeneralSettingsAction(
 
   const before = await scope.db.settings.get();
   await scope.db.settings.save({
-    defaultShareType,
-    defaultShareValue,
     teacherTimeoutDays,
     defaultLateThreshold,
     timezone,
@@ -775,9 +807,6 @@ export async function saveGeneralSettingsAction(
     mapUrl,
   });
 
-  // The default center cut is money configuration, so the change is audited
-  // (CLAUDE.md rule 7). It never rewrites recorded payments — those carry
-  // their own frozen snapshots.
   await writeAuditLog({
     centerId: scope.ctx.center.id,
     actorUserId: scope.ctx.user.id,
@@ -786,8 +815,6 @@ export async function saveGeneralSettingsAction(
     entityId: scope.ctx.center.id,
     before: before
       ? {
-          defaultShareType: before.defaultShareType,
-          defaultShareValue: before.defaultShareValue,
           teacherTimeoutDays: before.teacherTimeoutDays,
           defaultLateThreshold: before.defaultLateThreshold,
           timezone: before.timezone,
@@ -802,8 +829,6 @@ export async function saveGeneralSettingsAction(
         }
       : null,
     after: {
-      defaultShareType,
-      defaultShareValue,
       teacherTimeoutDays,
       defaultLateThreshold,
       timezone,

@@ -19,11 +19,10 @@ import { ctxCan, requirePermission } from "@/lib/auth/tenant";
 import { branchesInView, firstGranting, getTeacherScope } from "@/lib/auth/teacher-scope";
 import { BranchFilter } from "@/components/teacher/branch-filter";
 import { branchName, type BilingualName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { classDisplayName, sessionDisplayName } from "@/lib/session-label";
 import { displayName } from "@/lib/person-name";
 
 /** The teacher's `?type=` tabs (F7); Enrolments is the bare URL. */
@@ -143,16 +142,7 @@ export default async function TeacherApprovalsPage({
           />
         ) : (
           reservations.map((reservation) => {
-            const classLabel = [
-              reservation.classGroup.subject
-                ? catalogLabelWithSelection(locale, reservation.classGroup.subject)
-                : null,
-              reservation.classGroup.grade
-                ? catalogLabelWithSelection(locale, reservation.classGroup.grade)
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
+            const classLabel = classDisplayName(locale, reservation.classGroup, "");
 
             return (
               <RequestCard

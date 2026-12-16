@@ -288,7 +288,10 @@
       "joining": "You're joining {branch} as {role}",
       "inviteSubtitle": "Create your account to accept the invitation.",
       "inviteEmailHint": "The invitation was sent to this address, so it can't be changed here.",
-      "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history."
+      "phoneHint": "An Egyptian mobile. If a branch already registered you with this number, your account opens with your classes and history.",
+      "subject": "Subject you teach",
+      "subjectHint": "Filled in for you when you ask for a class or a session. You can change it any time.",
+      "subjectNone": "Choose later"
     },
     "selectCenter": {
       "title": "Choose a branch",
@@ -569,7 +572,7 @@
       "promotionAlreadyUndone": "This promotion was already undone.",
       "tooManyStudents": "That is more students than one promotion can carry.",
       "accountGradeNotOffered": "This branch does not offer the grade on the student's account.",
-      "promotionNoNextGrade": "That grade is the last of its education system — there is no next grade to promote to.",
+      "promotionNoNextGrade": "That is the last grade — there is no next grade to promote to.",
       "promotionNotNextGrade": "Students can only move to the next grade. The grade order may have changed — reload the page and check the preview again."
     },
     "listFilters": {
@@ -586,7 +589,10 @@
       "taughtSubject": "Subject taught here",
       "taughtGrade": "Grade taught here",
       "allSubjects": "All subjects",
-      "currentOnly": "Current classes only"
+      "currentOnly": "Current classes only",
+      "system": "Education system",
+      "allSystems": "All systems",
+      "taughtSystem": "System taught here"
     }
   },
   "Teachers": {
@@ -731,7 +737,8 @@
       "parentName": "Parent name",
       "phone": "Phone",
       "email": "Email",
-      "otherCenters": "Other branches"
+      "otherCenters": "Other branches",
+      "educationSystem": "Education system"
     },
     "promote": {
       "title": "Promote students",
@@ -739,7 +746,7 @@
       "open": "Promote students",
       "backToStudents": "Back to students",
       "chooseTitle": "Choose the grade",
-      "chooseDescription": "Pick the grade students are in now. They move to the next grade of its education system.",
+      "chooseDescription": "Pick the grade students are in now. They move to the next grade.",
       "from": "From grade",
       "to": "To grade",
       "chooseGrade": "Choose a grade",
@@ -777,14 +784,16 @@
       "undoDone": "{reverted, plural, one {# student put back} other {# students put back}}. {skipped, plural, =0 {} one {# was left as it is.} other {# were left as they are.}}",
       "bannerTitle": "Promotion on {date}: {from} → {to}, {count, plural, one {# student} other {# students}}",
       "bannerHint": "You can undo it until {date}.",
-      "toFixedHint": "The To grade is always the next grade in the catalog's order — students move one year at a time.",
-      "lastGrade": "{from} is the last grade of its education system, so there is no next grade to promote to.",
+      "toFixedHint": "The To grade is always the next grade in the catalog's order — students move one year at a time. Pick an education system to promote only its students.",
+      "lastGrade": "{from} is the last grade, so there is no next grade to promote to.",
       "nextNotOffered": "The next grade, {to}, isn't offered at this branch, so these students can't be promoted yet. Add it in Settings → Academic catalog first.",
       "confirmTitle": "Promote these students?",
       "confirmSentence": "Move {count, plural, one {# student} other {# students}} from {from} to {to} at {branch}. Their enrollments stay. You can undo this for {days} days.",
       "checkedList": "I've checked this list",
       "confirmYes": "Promote",
-      "confirmBack": "Back to the list"
+      "confirmBack": "Back to the list",
+      "system": "Education system",
+      "allSystems": "All systems"
     },
     "photo": {
       "title": "Photo",
@@ -907,8 +916,6 @@
     },
     "filters": {
       "teacher": "Teacher",
-      "subject": "Subject",
-      "grade": "Grade",
       "all": "All"
     },
     "fields": {
@@ -923,7 +930,7 @@
       "fixed": "Fixed amount (EGP)",
       "shareValuePct": "Percentage",
       "shareValueEgp": "Amount (EGP)",
-      "shareValueInheritedHint": "Starts from the education system's default fixed cut — change it freely for this class.",
+      "shareValueInheritedHint": "This branch's default for the education system — change it freely for this class.",
       "centerShare": "Branch keeps",
       "teacherShare": "Teacher gets",
       "snapshotNote": "Changing this never rewrites money already recorded — every payment keeps the split it was recorded with.",
@@ -1159,7 +1166,7 @@
       "invalidBookingMode": "Choose how single sessions can be booked.",
       "invalidBookingSeats": "Enter a whole number from 1 to 1000, or leave it empty.",
       "sessionFull": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet. Choose a bigger room, or wait until that session has passed.",
-      "subjectNotInGrade": "This subject isn’t offered for that grade here. Pick a subject listed under the grade.",
+      "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
       "maxStudentsBelowRoom": "The maximum must be at least what the rooms hold, or 0 for no limit.",
       "invalidMaxStudents": "Enter a whole number from 0 to 10,000.",
       "gradeMismatch": "Check the student's grade first.",
@@ -1174,7 +1181,8 @@
       "contactInUse": "That contact belongs to someone else.",
       "staffMember": "They hold another role at this branch.",
       "privilegedPerson": "That account can't be added as a teacher.",
-      "rateLimited": "Too many attempts. Try again later."
+      "rateLimited": "Too many attempts. Try again later.",
+      "systemRequired": "Choose an education system."
     },
     "emptyHint": "A class pairs a teacher, a subject, a period and a weekly schedule. Add the first one and its sessions are created for the whole period.",
     "noMatchesHint": "Clear a filter to see the rest of this branch's classes.",
@@ -1276,7 +1284,6 @@
     "filters": {
       "status": "Status",
       "teacher": "Teacher",
-      "subject": "Subject",
       "class": "Class",
       "all": "All"
     },
@@ -1527,7 +1534,7 @@
       "fixedAbovePrice": "A fixed centre cut can't be more than the price — the teacher would get nothing.",
       "zeroPriceNeedsConfirmation": "This session is free (0 EGP). Tick the box to confirm that is intended.",
       "duplicateSlotCancelled": "This class has a cancelled session at that exact date and time. A cancelled session can't be brought back — pick another time.",
-      "subjectNotInGrade": "This subject isn’t offered for that grade here. Pick a subject listed under the grade.",
+      "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Change one of them, or where it is taught in Settings → Catalog.",
       "branchPaused": "This branch is paused — no check-ins or new sessions until the pause ends. Contact KayEdu to change it.",
       "classFull": "This class is full — every seat it allows is taken. Move it to a bigger room, combine another room with it, or let it take more students than the room holds.",
       "sessionFullOn": "The session on {date} is full of single-session bookings, so this student can't be enrolled yet.",
@@ -1572,7 +1579,9 @@
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
       "invalidBookingCap": "Enter a whole number from 1 to 10,000, or leave it blank for no limit.",
       "invalidBookingMode": "Pick how online booking works.",
-      "supportReadOnlyMoney": "Money is read-only in support mode."
+      "supportReadOnlyMoney": "Money is read-only in support mode.",
+      "systemRequired": "Choose an education system.",
+      "educationSystemNotFound": "Choose an education system this branch offers."
     },
     "emptyHint": "Sessions come from each class's weekly schedule and period. Widen the date range, or clear a filter.",
     "clearFilters": "Clear filters",
@@ -2470,23 +2479,15 @@
       "removeActive": "Deactivate this member first, then remove them.",
       "addressTooLong": "Keep the address to 200 characters.",
       "mapUrlInvalid": "Enter a full link that starts with https://.",
-      "mapUrlHost": "Use a Google Maps link (maps.google.com, google.com/maps, maps.app.goo.gl or goo.gl/maps)."
+      "mapUrlHost": "Use a Google Maps link (maps.google.com, google.com/maps, maps.app.goo.gl or goo.gl/maps).",
+      "scopeEmpty": "Tick at least one grade or education system, or choose Everywhere.",
+      "scopeInUse": "Nothing was saved. {classes, plural, one {# active class teaches} other {# active classes teach}} this subject outside these grades and systems. Change or deactivate {classes, plural, one {it} other {them}} first.",
+      "limitsSubjects": "{subjects, plural, one {# subject is} other {# subjects are}} taught only there. Change where {subjects, plural, one {it is} other {they are}} taught first.",
+      "fixedAbovePrice": "A fixed cut can't be more than the default price."
     },
     "general": {
       "title": "General",
       "description": "The defaults a new class starts from, and how this branch runs day to day.",
-      "cutTitle": "Default branch cut",
-      "cutDescription": "The share this branch takes from a session payment. Each class can override it; this is the starting point.",
-      "shareType": "Cut type",
-      "percentage": "Percentage of the amount",
-      "fixed": "Fixed amount (EGP)",
-      "shareValuePct": "Percentage",
-      "shareValueEgp": "Amount (EGP)",
-      "previewLabel": "On a {amount} session",
-      "previewEmpty": "Enter a value to see the split.",
-      "centerShare": "Branch keeps",
-      "teacherShare": "Teacher gets",
-      "snapshotNote": "Changing this never rewrites money already recorded — every payment keeps the split it was recorded with.",
       "operationsTitle": "Daily operations",
       "operationsDescription": "Teacher inactivity, the default late threshold, and the clock this branch runs on.",
       "timeoutLabel": "Mark a teacher inactive after a period with no sessions",
@@ -2535,7 +2536,7 @@
     },
     "catalog": {
       "title": "Academic catalog",
-      "description": "Education systems, grades and subjects are shared platform-wide. Pick the ones this branch teaches, and rename or price your own pick, in Arabic and English.",
+      "description": "Education systems, grades and subjects are shared platform-wide. Pick the ones this branch teaches, rename your own pick in Arabic and English, and set each system's default price and cut.",
       "pickTitle": "Pick from the catalog",
       "pickPlaceholder": "Choose an entry…",
       "nothingLeftToPick": "This branch has already picked everything currently in the catalog.",
@@ -2545,16 +2546,24 @@
       "select": "Add",
       "deselect": "Remove",
       "fields": {
-        "basePrice": "Base price",
         "displayNameAr": "Your name (Arabic)",
         "displayNameEn": "Your name (English)",
         "displayNameHint": "Shown only in this language. Leave blank to use the catalog name.",
         "name": "Name",
-        "details": "Details"
+        "details": "Details",
+        "defaultPrice": "Default price per session (EGP)",
+        "defaultPriceHint": "Leave empty for none.",
+        "cutType": "Branch cut",
+        "cutFixed": "Fixed (EGP)",
+        "cutPercent": "Percent of the price",
+        "cutValueEgp": "Amount per student (EGP)",
+        "cutValuePct": "Percent",
+        "cutHintCatalog": "Leave empty to start from the catalog's {amount}.",
+        "cutHintNone": "Leave empty and each class asks for its cut."
       },
       "educationSystems": {
         "title": "Education systems",
-        "description": "The curricula this branch teaches (National, Languages, IG…) and the price each one starts from.",
+        "description": "The curricula this branch teaches (National, Languages, IG…), with the price and the branch cut a new class or session starts from.",
         "empty": "No education systems picked yet."
       },
       "grades": {
@@ -2564,10 +2573,27 @@
       },
       "subjects": {
         "title": "Subjects",
-        "description": "What is taught. Each subject appears once, with the grades of this branch it covers.",
-        "empty": "No subjects picked yet.",
-        "covers": "Covers {grades}",
-        "coversNone": "None of this branch’s grades"
+        "description": "What is taught. Each subject is offered in every grade and education system here, unless you limit where you teach it.",
+        "empty": "No subjects picked yet."
+      },
+      "summary": {
+        "price": "Default price {amount}",
+        "noPrice": "No default price",
+        "cut": "Branch cut {cut}",
+        "cutCatalog": "Branch cut {cut} (from the catalog)",
+        "noCut": "No default cut"
+      },
+      "scope": {
+        "label": "Where we teach it",
+        "all": "Everywhere",
+        "chosen": "Only where I choose",
+        "allHint": "Every grade and education system this branch has.",
+        "chosenHint": "Tick grades, systems or both. Both together mean those grades in those systems.",
+        "grades": "Grades",
+        "systems": "Education systems",
+        "nonePicked": "None picked yet.",
+        "everywhere": "Every grade and education system",
+        "only": "Only {where}"
       }
     },
     "rooms": {
@@ -3368,7 +3394,9 @@
       "grade": "Grade",
       "allGrades": "All grades",
       "class": "Class",
-      "allClasses": "All classes"
+      "allClasses": "All classes",
+      "system": "Education system",
+      "allSystems": "All systems"
     },
     "noFilterMatches": "No students match these filters.",
     "noFilterMatchesHint": "Choose another grade or class, or reset the filters.",
@@ -3645,8 +3673,6 @@
     "subtitle": "{count, plural, one {# class found} other {# classes found}}.",
     "empty": "No classes match these filters yet.",
     "filters": {
-      "subject": "Subject",
-      "grade": "Grade",
       "day": "Day",
       "all": "All",
       "branch": "Branch"
@@ -4015,17 +4041,17 @@
     "sections": {
       "educationSystem": {
         "title": "Education systems",
-        "description": "Curricula such as National, Languages or IG, with the default centre cut a new class starts from.",
+        "description": "Curricula such as National, Languages or IG, with the cut a branch starts from until it sets its own.",
         "empty": "No education systems yet."
       },
       "grade": {
         "title": "Grades",
-        "description": "Year groups under an education system, in order — the order Promote students follows, one grade to the next.",
+        "description": "One list shared by every education system, in order — the order Promote students follows, one grade to the next.",
         "empty": "No grades yet."
       },
       "subject": {
         "title": "Subjects",
-        "description": "What is taught. Each subject exists once and is linked to every grade that teaches it, in any education system.",
+        "description": "What is taught. Each subject exists once and is offered in every grade and education system; a branch can limit where it teaches it.",
         "empty": "No subjects yet."
       }
     },
@@ -4050,15 +4076,12 @@
     "noMatchesHint": "Try a different spelling, or clear the search.",
     "emptyHint": "Anything you add here becomes available for every branch to pick.",
     "defaultShareValue": "Default branch cut {amount}",
-    "noEducationSystem": "No education system",
     "usage": {
       "summary": "{centres, plural, =0 {Not picked by any branch} one {Picked by # branch} other {Picked by # branches}} · {classes, plural, =0 {no classes} one {# class} other {# classes}}",
       "centres": "{count, plural, =0 {} one {# branch} other {# branches}}",
       "classes": "{count, plural, =0 {} one {# class} other {# classes}}",
       "students": "{count, plural, =0 {} one {# student} other {# students}}",
-      "sessions": "{count, plural, =0 {} one {# one-time session} other {# one-time sessions}}",
-      "children": "{count, plural, =0 {} one {# child entry} other {# child entries}}",
-      "linkedSubjects": "{count, plural, =0 {} one {# linked subject} other {# linked subjects}}"
+      "sessions": "{count, plural, =0 {} one {# one-time session} other {# one-time sessions}}"
     },
     "dialog": {
       "description": "Both names are required; branches see the one that matches their language.",
@@ -4076,12 +4099,8 @@
     "fields": {
       "nameEn": "Name (English)",
       "nameAr": "Name (Arabic)",
-      "educationSystem": "Education system",
-      "educationSystemHint": "Leave empty for a grade that belongs to no system.",
       "defaultShare": "Default centre cut (EGP)",
-      "defaultShareHint": "The amount a new class starts from when its cut is a fixed amount. It is a starting point only: changing it never moves an existing class or a recorded payment.",
-      "grades": "Grades",
-      "gradesHint": "Tick every grade that teaches this subject. A grade still taught by an active class can’t be unticked.",
+      "defaultShareHint": "What the branch takes on a new class in this system, unless the branch set its own default. It is a starting point only: changing it never moves an existing class or a recorded payment.",
       "yearEndMonth": "School year ends — month",
       "yearEndDay": "Day",
       "yearEndHint": "From this day each year, students in this system are asked once whether to move to the next grade. Leave both empty to never ask."
@@ -4093,7 +4112,7 @@
       },
       "grade": {
         "en": "e.g. Grade 10",
-        "ar": "مثال: الصف الأول الثانوي"
+        "ar": "مثال: الصف العاشر"
       },
       "subject": {
         "en": "e.g. Mathematics",
@@ -4109,22 +4128,14 @@
       "nameArRequired": "Enter the Arabic name.",
       "nameEnTooLong": "The English name is too long (80 characters at most).",
       "nameArTooLong": "The Arabic name is too long (80 characters at most).",
-      "duplicateNameEn": "Another entry already has this English name (a subject: anywhere in the catalog; a system or grade: in the same place).",
-      "duplicateNameAr": "Another entry already has this Arabic name (a subject: anywhere in the catalog; a system or grade: in the same place).",
-      "parentNotFound": "That parent no longer exists.",
+      "duplicateNameEn": "Another entry of this kind already has this English name.",
+      "duplicateNameAr": "Another entry of this kind already has this Arabic name.",
       "invalidShare": "Enter a valid amount in EGP.",
       "invalidAmount": "Enter a valid amount in EGP.",
-      "linkInUse": "Nothing was saved. These grades are still taught by active classes, so they stay linked:",
-      "gradeNotFound": "One of the chosen grades no longer exists.",
       "orderMismatch": "The grades changed while you were reordering. Reload the page and try again.",
       "cannotMove": "That grade can't move any further.",
       "invalidYearEnd": "Choose both a month and a day that exists in that month, or leave both empty."
     },
-    "gradeFilter": "Filter subjects by grade",
-    "allGrades": "All grades",
-    "noGrades": "Not linked to any grade yet",
-    "noGradesYet": "There are no grades in the catalog yet.",
-    "linkInUseRow": "{grade}: {count, plural, one {# active class} other {# active classes}}",
     "order": {
       "label": "Order of {name}",
       "position": "{position} of {total}",
@@ -4460,7 +4471,10 @@
       },
       "catalog": {
         "selection": {
-          "update": "Catalog price or name changed"
+          "update": "Catalog price, cut or name changed"
+        },
+        "scope": {
+          "update": "Where a subject is taught changed"
         }
       },
       "account": {
@@ -4712,24 +4726,25 @@
       "forbidden": "This setting is only for teachers.",
       "classesRunning": "Finish or leave the classes of your current grade first.",
       "notRequired": "Your password doesn't need to be changed.",
-      "phoneInUse": "This phone number is already in use. Use another number, or ask your branch."
+      "phoneInUse": "This phone number is already in use. Use another number, or ask your branch.",
+      "gradeRequired": "Choose your grade.",
+      "systemRequired": "Choose your education system."
     },
     "study": {
       "title": "Study details",
       "description": "Your own details as a student.",
-      "cardTitle": "Your grade",
-      "cardDescription": "The grade you are in now. It pre-selects Discover's grade filter and fills in your grade when you join a new branch.",
+      "cardTitle": "Your grade and education system",
+      "cardDescription": "What you study now. Discover starts from them, and they fill in your record when you join a new branch.",
       "branchNote": "Changing this never changes what a branch has on file for you. Each branch keeps its own record, and only the branch can change it.",
       "save": "Save",
       "saving": "Saving…",
-      "saved": "Your grade was saved.",
+      "saved": "Your study details were saved.",
       "picker": {
         "system": "Education system",
         "systemPlaceholder": "Choose an education system",
         "grade": "Grade",
         "gradePlaceholder": "Choose a grade",
-        "none": "Not set",
-        "noSystem": "Other grades"
+        "none": "Not set"
       }
     },
     "teacherHistory": {
@@ -4800,6 +4815,16 @@
       "none": "Not set",
       "hint": "Where you land after signing in.",
       "change": "Change"
+    },
+    "defaultSubject": {
+      "title": "My subject",
+      "description": "The subject you usually teach.",
+      "label": "Default subject",
+      "hint": "Filled in on every new class and session you ask for. You can always change it there.",
+      "none": "No default",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Your subject was saved."
     }
   },
   "AdminOrganizations": {
@@ -4972,10 +4997,10 @@
   "Onboarding": {
     "student": {
       "title": "Your studies",
-      "description": "Tell us your grade so we can show you the right classes.",
+      "description": "Tell us what you study so we can show you the right classes.",
       "step": "Step {current} of {total}",
-      "gradeTitle": "Your education system and grade",
-      "gradeDescription": "Pick the system you study in, then your grade. You can change it any time in Account settings.",
+      "gradeTitle": "Your grade and education system",
+      "gradeDescription": "Pick your grade, then the system you study in. You can change both any time in Account settings.",
       "continue": "Continue",
       "saving": "Saving…",
       "parentTitle": "Invite a parent",
@@ -5070,9 +5095,10 @@
     "educationSystem": "Education system",
     "grade": "Grade",
     "subject": "Subject",
-    "anySystem": "Any system",
-    "chooseGradeFirst": "Choose a grade first.",
-    "noSubjectsForGrade": "No subject is offered for this grade here."
+    "chooseSystem": "Choose an education system",
+    "noSystems": "This branch has not picked an education system yet. Add one in Settings → Catalog.",
+    "noSubjectsHere": "No subject is taught in this grade and education system here.",
+    "subjectCleared": "The subject was cleared: it isn't taught in this grade and education system here."
   },
   "AdminBranches": {
     "backToOrganization": "Center",
@@ -5620,14 +5646,12 @@
       "unchanged": "Nothing changed."
     },
     "grade": {
-      "open": "Change account grade",
-      "title": "Account grade",
-      "description": "The grade the student says they're in. It never changes a branch's record.",
-      "label": "Grade",
-      "none": "No grade",
+      "open": "Change study details",
+      "title": "Study details",
+      "description": "The grade and education system the student says they're in. They never change a branch's record.",
       "save": "Save",
       "cancel": "Cancel",
-      "saved": "Account grade saved."
+      "saved": "Study details saved."
     },
     "errors": {
       "forbidden": "Only a KayEdu platform admin can do this.",
@@ -5643,7 +5667,7 @@
       "noLogin": "This person has never signed in, so there is no password to set.",
       "failed": "That didn't work. Try again.",
       "classesRunning": "Classes of the current grade are still running. They must finish or be left first:",
-      "notFound": "Choose a grade from the list.",
+      "notFound": "Choose one from the list.",
       "required": "Required.",
       "tooLong": "Too long.",
       "invalidPhone": "Enter a valid Egyptian mobile number."
@@ -5678,7 +5702,6 @@
       "none": "—",
       "unknown": "Unknown",
       "noLogin": "Never signed in",
-      "noSystem": "Other grades",
       "inactive": "Inactive",
       "staffBranches": "Staff at",
       "teacherBranches": "Teaches at",
@@ -6283,7 +6306,8 @@
       "educationSystemNotFound": "Choose an available education system.",
       "gradeNotFound": "Choose an available grade.",
       "subjectNotFound": "Choose an available subject.",
-      "titleRequired": "Enter a title."
+      "titleRequired": "Enter a title.",
+      "systemRequired": "Choose an education system."
     }
   },
   "WorkspaceSession": {
@@ -6349,10 +6373,11 @@
       "description": "Their record is created in this workspace. If the phone belongs to a KayEdu account, its owner can link to this record from their account — you will see “Linked” once they do.",
       "phoneHint": "Egyptian mobile, e.g. 01012345678. It can't be changed later.",
       "grade": "Grade (optional)",
-      "noGrade": "No grade",
+      "noGrade": "Not set",
       "cancel": "Cancel",
       "submit": "Add student",
-      "added": "Student added."
+      "added": "Student added.",
+      "system": "Education system (optional)"
     },
     "copy": {
       "button": "Add from my other workspaces",
@@ -6446,7 +6471,8 @@
       "alreadyEnrolled": "This student is already in this class.",
       "invitationGone": "This invitation is no longer available.",
       "alreadyInWorkspace": "You already have a record in this workspace, so this invitation can't be used.",
-      "codeGone": "No code is active for this record any more. Refresh the page."
+      "codeGone": "No code is active for this record any more. Refresh the page.",
+      "educationSystemNotFound": "Choose an available education system."
     }
   },
   "WorkspaceJoin": {
@@ -6492,8 +6518,7 @@
       "sectionTerms": "Price and attendance",
       "sectionJoining": "Joining",
       "none": "Not set",
-      "proposedPrice": "Proposed price per session (EGP)",
-      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "proposedPrice": "Your price per session (EGP)",
       "lateThreshold": "Late threshold (minutes)",
       "enrolment": "Enrollment",
       "enrolmentInstant": "Instant",
@@ -6516,14 +6541,13 @@
       "modeClass": "One of my classes",
       "modeOneOff": "One-time session",
       "modeClassHint": "An extra session on one of your classes at this branch.",
-      "modeOneOffHint": "A session that belongs to no class — its own title, grade and subject.",
+      "modeOneOffHint": "A session that belongs to no class — its own title, education system, grade, subject and price.",
       "modeOneOffTeachHereHint": "You don't teach here yet, so you can ask for a one-time session.",
       "class": "Class",
       "classPlaceholder": "Choose a class",
       "titleField": "Title",
       "none": "Not set",
-      "proposedPrice": "Proposed price (EGP)",
-      "proposedPriceHint": "A proposal only — the branch sets the price and its share.",
+      "proposedPrice": "Your price (EGP)",
       "date": "Date",
       "start": "Start",
       "end": "End",
@@ -6536,7 +6560,9 @@
       "submitted": "Request sent.",
       "submittedTeachHere": "Request sent — the branch will review it. If they approve, you become a teacher there.",
       "revision": "This is a revision",
-      "revisionHint": "An optional session anyone can book. The branch decides its seats, booking and price."
+      "revisionHint": "An optional session anyone can book. The branch decides its seats, booking and price.",
+      "classPrice": "Price per session",
+      "classPriceHint": "An extra session has the class's own price."
     },
     "contact": {
       "title": "Your contact details",
@@ -6568,10 +6594,23 @@
       "notTrusted": "This branch has switched off your requests. Ask the branch to mark you as a trusted teacher.",
       "closed": "This branch isn't taking requests right now.",
       "blocked": "This branch isn't taking requests right now.",
-      "subjectNotInGrade": "This subject isn't taught in that grade. Pick a subject listed under the grade.",
+      "subjectNotInGrade": "This branch doesn't teach this subject in that grade and education system. Pick another.",
       "alreadyRequested": "You already have a pending request at this branch. Wait for its decision.",
       "rateLimited": "Too many requests. Try again later.",
-      "branchPaused": "The branch is paused on that date. Choose another date."
+      "branchPaused": "The branch is paused on that date. Choose another date.",
+      "systemRequired": "Choose an education system.",
+      "priceRequired": "Enter your price per session, above 0."
+    },
+    "terms": {
+      "chooseFirst": "Choose the branch and the education system to see the branch's cut.",
+      "loading": "Checking the branch's cut…",
+      "cutFixed": "This branch's cut for {system}: {cut} per student",
+      "cutPercent": "This branch's cut for {system}: {cut} of the price",
+      "cutUnset": "The branch will set its cut when it approves.",
+      "usualPrice": "Its usual price here: {price} per session",
+      "split": "You set {price} → the branch takes {branch} → you receive {teacher}",
+      "belowCut": "This price is less than the branch's cut. Set a higher price.",
+      "note": "The branch sets the final price and its cut when it approves."
     }
   },
   "ScheduleRequests": {
@@ -7329,8 +7368,6 @@
     },
     "filters": {
       "branch": "Branch",
-      "grade": "Grade",
-      "subject": "Subject",
       "date": "Day",
       "anyDate": "Any day"
     },

@@ -6,6 +6,7 @@ import { updateStudentAction } from "@/app/[locale]/(center)/students/actions";
 import { ContactFields, type ContactValues } from "@/components/center/contact-fields";
 import { PersonFields, type PersonValues } from "@/components/center/person-fields";
 import {
+  EducationSystemField,
   GradeField,
   ParentFields,
   StudentCodeField,
@@ -39,6 +40,7 @@ function StudentProfileFormFields({
   contact,
   student,
   grades,
+  systems,
   noneLabel,
 }: {
   studentProfileId: string;
@@ -46,6 +48,7 @@ function StudentProfileFormFields({
   contact: ContactValues;
   student: StudentValues;
   grades: GradeOption[];
+  systems: GradeOption[];
   noneLabel: string;
 }) {
   const t = useTranslations("Students");
@@ -97,6 +100,13 @@ function StudentProfileFormFields({
             idPrefix={idPrefix}
             gradeId={student.gradeId}
             grades={grades}
+            fieldErrors={state.fieldErrors}
+            noneLabel={noneLabel}
+          />
+          <EducationSystemField
+            idPrefix={idPrefix}
+            educationSystemId={student.educationSystemId}
+            systems={systems}
             fieldErrors={state.fieldErrors}
             noneLabel={noneLabel}
           />

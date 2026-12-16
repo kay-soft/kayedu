@@ -20,9 +20,10 @@
  *      session…), no class without a real teacher at its centre, no user with
  *      no relationship at all;
  *   5. every seed account is listed in docs/dev-accounts.md;
- *   6. the catalog shape (U3) — each subject once with its grade links, no
- *      two subjects sharing a name, every class's (grade, subject) pair
- *      linked — and the three bookable test classes;
+ *   6. the catalog shape (U3, AA4) — each subject once, no two subjects
+ *      sharing a name, every class, one-time session and student with an
+ *      education system, every class offered by its branch (the pick and its
+ *      "Where we teach it" limits) — and the three bookable test classes;
  *   7. the entity counts, printed;
  *   9. (X1) premium, assistants and workspaces — who is premium (only
  *      teacher.premium and teacher.expired), each new account's experiences
@@ -90,8 +91,8 @@ import {
   EXPECTED_TEACHER_NAV,
   EXPECTED_WORKSPACE_ONLY_TEACHER_NAV,
 } from "./lib/expected-nav.ts";
-import { seedSubjectLinkCounts } from "../prisma/seed-data/catalog.ts";
-import { nextGrade } from "../lib/db/catalog.ts";
+import { seedSubjectNames } from "../prisma/seed-data/catalog.ts";
+import { isOffered, nextGrade } from "../lib/db/catalog.ts";
 import { compareGradeOrder } from "../lib/catalog.ts";
 import { DEFAULT_SEED_EMAIL_DOMAIN, SEED_EMAIL_DOMAIN, mail } from "../prisma/seed-data/domain.ts";
 import { mediaUploadsEnabled } from "../lib/media.ts";
@@ -580,6 +581,7 @@ async function main() {
     ["Settlements for a teacher who is not at that centre", `SELECT COUNT(*)::int AS n FROM "Settlement" s WHERE NOT EXISTS (SELECT 1 FROM "Membership" m WHERE m."userId" = s."teacherId" AND m."centerId" = s."centerId" AND m."role" = 'TEACHER')`],
     ["Students whose grade the centre never picked", `SELECT COUNT(*)::int AS n FROM "StudentProfile" s WHERE s."gradeId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CenterCatalogSelection" x WHERE x."centerId" = s."centerId" AND x."kind" = 'GRADE' AND x."gradeId" = s."gradeId")`],
     ["Classes whose subject the centre never picked", `SELECT COUNT(*)::int AS n FROM "ClassGroup" c WHERE c."subjectId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CenterCatalogSelection" x WHERE x."centerId" = c."centerId" AND x."kind" = 'SUBJECT' AND x."subjectId" = c."subjectId")`],
+    ["Students whose education system the centre never picked", `SELECT COUNT(*)::int AS n FROM "StudentProfile" s WHERE s."educationSystemId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "CenterCatalogSelection" x WHERE x."centerId" = s."centerId" AND x."kind" = 'EDUCATION_SYSTEM' AND x."educationSystemId" = s."educationSystemId")`],
     ["Branch parent codes for a student the branch has no record of", `SELECT COUNT(*)::int AS n FROM "FamilyInvitation" i WHERE i."source" = 'CENTER_CODE' AND i."issuingCenterId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "StudentProfile" s WHERE s."userId" = i."studentUserId" AND s."centerId" = i."issuingCenterId")`],
     ["Reservations for another centre's class", `SELECT COUNT(*)::int AS n FROM "Reservation" r JOIN "ClassGroup" c ON c."id" = r."classGroupId" WHERE c."centerId" <> r."centerId"`],
     ["Memberships at a centre that does not exist", `SELECT COUNT(*)::int AS n FROM "Membership" m WHERE NOT EXISTS (SELECT 1 FROM "Center" c WHERE c."id" = m."centerId")`],
@@ -636,7 +638,7 @@ async function main() {
   check("The doc never prints the password", !/SEED_PASSWORD\s*=\s*\S/.test(doc));
 
   // ── 6. Catalog shape and the bookable classes (U3) ──────────────────
-  console.log("\n6. Catalog: each subject once, linked to its grades (U3); the bookable classes");
+  console.log("\n6. Catalog: each subject once (U3), a system on everything (AA4); the bookable classes");
   const nameKey = (column: string) => `lower(regexp_replace(btrim(${column}), '\\s+', ' ', 'g'))`;
   check(
     "No two subjects share an English name (case-insensitive, across the catalog)",
@@ -646,26 +648,33 @@ async function main() {
     "No two subjects share an Arabic name (across the catalog)",
     (await count(`SELECT COUNT(*)::int AS n FROM (SELECT ${nameKey('"nameAr"')} FROM "CatalogSubject" GROUP BY 1 HAVING COUNT(*) > 1) d`)) === 0,
   );
-  for (const [subjectEn, links] of Object.entries(seedSubjectLinkCounts())) {
-    const rows = await prisma.catalogSubject.findMany({
-      where: { nameEn: subjectEn },
-      select: { _count: { select: { gradeLinks: true } } },
-    });
-    check(
-      `${subjectEn}: one subject row, linked to ${links} grades`,
-      rows.length === 1 && rows[0]._count.gradeLinks === links,
-      `${rows.length} row(s)${rows[0] ? `, ${rows[0]._count.gradeLinks} link(s)` : ""}`,
-    );
+  for (const subjectEn of seedSubjectNames()) {
+    const rows = await prisma.catalogSubject.count({ where: { nameEn: subjectEn } });
+    check(`${subjectEn}: one subject row`, rows === 1, `${rows} row(s)`);
   }
-  const unlinkedPairs = `NOT EXISTS (SELECT 1 FROM "CatalogSubjectGrade" l WHERE l."subjectId" = x."subjectId" AND l."gradeId" = x."gradeId")`;
+  // AA4 (D-AA4-4, D-AA4-5): a subject is offered everywhere unless the branch
+  // limits it, so what is asked of a class is its three parts and the one rule.
   check(
-    "Every class with a subject has a grade, and the pair is linked: 0 unlinked",
-    (await count(`SELECT COUNT(*)::int AS n FROM "ClassGroup" x WHERE x."subjectId" IS NOT NULL AND (x."gradeId" IS NULL OR ${unlinkedPairs})`)) === 0,
+    "Every class with a subject has a grade and an education system: 0 without",
+    (await count(`SELECT COUNT(*)::int AS n FROM "ClassGroup" x WHERE x."subjectId" IS NOT NULL AND (x."gradeId" IS NULL OR x."educationSystemId" IS NULL)`)) === 0,
   );
   check(
-    "Every one-time session with a subject and a grade names a linked pair: 0 unlinked",
-    (await count(`SELECT COUNT(*)::int AS n FROM "Session" x WHERE x."classGroupId" IS NULL AND x."subjectId" IS NOT NULL AND x."gradeId" IS NOT NULL AND ${unlinkedPairs}`)) === 0,
+    "Every one-time session with a subject has a grade and an education system: 0 without",
+    (await count(`SELECT COUNT(*)::int AS n FROM "Session" x WHERE x."classGroupId" IS NULL AND x."subjectId" IS NOT NULL AND (x."gradeId" IS NULL OR x."educationSystemId" IS NULL)`)) === 0,
   );
+  check(
+    "Every branch student with a grade has an education system: 0 without",
+    (await count(`SELECT COUNT(*)::int AS n FROM "StudentProfile" s JOIN "Center" c ON c."id" = s."centerId" WHERE c."kind" = 'BRANCH' AND s."gradeId" IS NOT NULL AND s."educationSystemId" IS NULL`)) === 0,
+  );
+  const branchClasses = await prisma.classGroup.findMany({
+    where: { center: { kind: "BRANCH" }, subjectId: { not: null }, gradeId: { not: null }, educationSystemId: { not: null } },
+    select: { centerId: true, subjectId: true, gradeId: true, educationSystemId: true },
+  });
+  const notOffered: string[] = [];
+  for (const row of branchClasses) {
+    if (!(await isOffered(prisma, row.centerId, row.educationSystemId!, row.gradeId!, row.subjectId!))) notOffered.push(row.centerId);
+  }
+  check("Every branch class is one its branch offers: 0 outside", branchClasses.length > 0 && notOffered.length === 0, `${notOffered.length} of ${branchClasses.length}`);
 
   const today = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate()));
   const inTwoWeeks = new Date(today.getTime() + 14 * 86_400_000);
@@ -903,11 +912,11 @@ async function main() {
     );
     check("…and it was added through the writer (a holiday.create audit row)", holiday !== null && (await prisma.auditLog.count({ where: { action: "holiday.create", entityId: holiday.id } })) === 1);
     const overClass = await prisma.classGroup.findFirst({
-      where: { center: { slug: Y_DOWNTOWN }, room: { name: "Studio" }, subject: { nameEn: "Arabic" }, grade: { nameEn: "Secondary 1" } },
+      where: { center: { slug: Y_DOWNTOWN }, room: { name: "Studio" }, subject: { nameEn: "Arabic" }, grade: { nameEn: "Grade 10" } },
       include: { room: true, _count: { select: { enrollments: { where: { status: "ACTIVE" } } } } },
     });
     check(
-      "Downtown: Arabic · Secondary 1 in the 20-seat Studio, over capacity on, maximum 30, 21 enrolled (every Secondary 1 student there)",
+      "Downtown: Arabic · Grade 10 in the 20-seat Studio, over capacity on, maximum 30, 21 enrolled (every Egyptian National Grade 10 student there)",
       overClass !== null &&
         overClass.overCapacityEnabled &&
         overClass.maxStudents === 30 &&
@@ -918,35 +927,61 @@ async function main() {
   }
 
   // ── Y7 ────────────────────────────────────────────────────────────────────
-  console.log("  Y7 — grade order");
+  console.log("  Y7, AA4 — one list of grades, shared by every education system");
   {
-    const expectedOrder: [string, string[]][] = [
-      ["Egyptian National", ["Primary 1", "Primary 2", "Primary 3", "Primary 4", "Primary 5", "Primary 6", "Preparatory 1", "Preparatory 2", "Preparatory 3", "Secondary 1", "Secondary 2", "Secondary 3"]],
-      ["American", ["Grade 9", "Grade 10", "Grade 11", "Grade 12"]],
-      ["IGCSE", ["Year 9", "Year 10", "Year 11"]],
-    ];
-    for (const [systemName, expected] of expectedOrder) {
-      const system = await prisma.catalogEducationSystem.findFirst({ where: { nameEn: systemName } });
-      const grades = system ? (await prisma.catalogGrade.findMany({ where: { educationSystemId: system.id } })).sort(compareGradeOrder) : [];
-      const seededOrder = grades.map((grade) => grade.nameEn).filter((name) => expected.includes(name));
-      check(
-        `${systemName}: grades in order ${expected[0]} → ${expected.at(-1)} (${expected.length}), numbered 1..n`,
-        seededOrder.join("|") === expected.join("|") && grades.every((grade, index) => grade.sortOrder === index + 1),
-        seededOrder.join(", "),
-      );
-      const steps = await Promise.all(grades.map((grade) => nextGrade(prisma, grade.id)));
-      check(
-        `${systemName}: nextGrade is the following grade, and null after the last`,
-        grades.length > 0 && steps.every((next, index) => (index === grades.length - 1 ? next === null : next?.id === grades[index + 1].id)),
-      );
-    }
+    const expected = ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12"];
+    const grades = (await prisma.catalogGrade.findMany()).sort(compareGradeOrder);
+    const seededOrder = grades.map((grade) => grade.nameEn).filter((name) => expected.includes(name));
+    check(
+      "The grades are one list, Grade 1 → Grade 12, each name once, numbered from 1",
+      seededOrder.join("|") === expected.join("|") && grades.slice(0, 12).every((grade, index) => grade.nameEn === expected[index] && grade.sortOrder === index + 1),
+      seededOrder.join(", "),
+    );
+    check("No grade belongs to an education system", grades.every((grade) => grade.educationSystemId === null));
+    const twelve = grades.slice(0, 12);
+    const steps = await Promise.all(twelve.map((grade) => nextGrade(prisma, grade.id)));
+    check(
+      "nextGrade is the following grade, and null after the last on the list",
+      twelve.length === 12 && steps.every((next, index) => (next?.id ?? null) === (grades[index + 1]?.id ?? null)),
+    );
+    const picked = await prisma.center.findMany({
+      where: { kind: "BRANCH", slug: { in: [Y_DOWNTOWN, Y_NASR_CITY, "al-nokhba-academy"] } },
+      select: { slug: true, catalogSelections: { where: { kind: "GRADE", active: true, gradeId: { in: twelve.map((grade) => grade.id) } }, select: { id: true } } },
+    });
+    check(
+      "Every seeded teaching branch offers all twelve",
+      picked.length === 3 && picked.every((row) => row.catalogSelections.length === 12),
+      picked.map((row) => `${row.slug} ${row.catalogSelections.length}`).join(", "),
+    );
+  }
+
+  // ── AA4 ───────────────────────────────────────────────────────────────────
+  console.log("  AA4 — the branch's own cut per system, and where a subject is taught");
+  {
+    const cuts = await prisma.centerCatalogSelection.findMany({
+      where: { center: { kind: "BRANCH" }, defaultShareType: { not: null } },
+      select: { defaultShareType: true, defaultShareValue: true, center: { select: { slug: true } }, educationSystem: { select: { nameEn: true } } },
+    });
+    check(
+      "Downtown's default cut for IGCSE is 20 %, and no other branch default cut is set",
+      cuts.length === 1 && cuts[0].center.slug === Y_DOWNTOWN && cuts[0].educationSystem?.nameEn === "IGCSE" && cuts[0].defaultShareType === "PERCENTAGE" && cuts[0].defaultShareValue === 20,
+      JSON.stringify(cuts),
+    );
+    const scopes = await prisma.centerSubjectScope.findMany({
+      select: { gradeId: true, center: { select: { slug: true } }, subject: { select: { nameEn: true } }, educationSystem: { select: { nameEn: true } } },
+    });
+    check(
+      "Al Nokhba teaches Arabic in Egyptian National only (every grade), and no other subject is limited anywhere",
+      scopes.length === 1 && scopes[0].center.slug === "al-nokhba-academy" && scopes[0].subject.nameEn === "Arabic" && scopes[0].educationSystem?.nameEn === "Egyptian National" && scopes[0].gradeId === null,
+      JSON.stringify(scopes),
+    );
   }
 
   // ── Y8 ────────────────────────────────────────────────────────────────────
   console.log("  Y8 — the grade-warning student");
   {
     const warned = await prisma.studentProfile.findMany({
-      where: { center: { slug: Y_DOWNTOWN }, grade: { nameEn: "Secondary 1" }, user: { grade: { nameEn: "Secondary 2" } } },
+      where: { center: { slug: Y_DOWNTOWN }, grade: { nameEn: "Grade 10" }, user: { grade: { nameEn: "Grade 11" } } },
       include: {
         enrollments: {
           where: { status: "ACTIVE" },
@@ -957,8 +992,8 @@ async function main() {
     const isIn = (subject: string, grade: string) =>
       warned[0]?.enrollments.some((row) => row.classGroup.subject?.nameEn === subject && row.classGroup.grade?.nameEn === grade) ?? false;
     check(
-      "Downtown: exactly one student who is Secondary 1 here and Secondary 2 on their account, in Arabic · Secondary 1 and not in Physics · Secondary 3",
-      warned.length === 1 && isIn("Arabic", "Secondary 1") && !isIn("Physics", "Secondary 3"),
+      "Downtown: exactly one student who is Grade 10 here and Grade 11 on their account, in Arabic · Grade 10 and not in Physics · Grade 12",
+      warned.length === 1 && isIn("Arabic", "Grade 10") && !isIn("Physics", "Grade 12"),
       warned.map((row) => row.studentCode).join(", ") || "missing",
     );
   }
@@ -971,12 +1006,15 @@ async function main() {
       ? await prisma.changeRequest.findMany({ where: { requestedBy: walid.id, type: "NEW_CLASS", status: "PENDING", center: { slug: Y_DOWNTOWN } } })
       : [];
     const details = teachHere.length === 1 ? readClassRequest(teachHere[0].payload) : null;
-    const physicsS3 = details?.subjectId && details.gradeId
-      ? await prisma.catalogSubjectGrade.count({ where: { subjectId: details.subjectId, gradeId: details.gradeId, subject: { nameEn: "Physics" }, grade: { nameEn: "Secondary 3" } } })
-      : 0;
+    const physicsS3 =
+      details?.subjectId && details.gradeId && details.educationSystemId
+        ? (await prisma.catalogSubject.count({ where: { id: details.subjectId, nameEn: "Physics" } })) *
+          (await prisma.catalogGrade.count({ where: { id: details.gradeId, nameEn: "Grade 12" } })) *
+          (await prisma.catalogEducationSystem.count({ where: { id: details.educationSystemId, nameEn: "Egyptian National" } }))
+        : 0;
     const slots = (details?.slots ?? []).map((slot) => `${slot.dayOfWeek} ${slot.startTime}-${slot.endTime}`).sort().join(", ");
     check(
-      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Secondary 3, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval with 4 seats, his phone",
+      "teacher.new (no branch): one PENDING class request at Downtown — Physics · Grade 12 · Egyptian National, Thu 13:00–15:00 and Sun 13:00–14:30, 90 days, EGP 180, needs approval, single sessions by approval with 4 seats, his phone",
       details !== null &&
         physicsS3 === 1 &&
         slots === "0 13:00-14:30, 4 13:00-15:00" &&
@@ -1003,10 +1041,10 @@ async function main() {
       : null;
     const room = session?.preferredRoomId ? await prisma.room.findFirst({ where: { id: session.preferredRoomId, center: { slug: Y_NASR_CITY } }, select: { name: true } }) : null;
     check(
-      "teacher.nasrcity (a member): one PENDING session request at Nasr City on her own English · Secondary 2 class, 18:00–19:30, Room C preferred, marked a revision (Y16)",
+      "teacher.nasrcity (a member): one PENDING session request at Nasr City on her own English · Grade 11 class, 18:00–19:30, Room C preferred, marked a revision (Y16)",
       session !== null &&
         ownClass?.subject?.nameEn === "English" &&
-        ownClass.grade?.nameEn === "Secondary 2" &&
+        ownClass.grade?.nameEn === "Grade 11" &&
         session.startTime === "18:00" &&
         session.endTime === "19:30" &&
         room?.name === "Room C" &&
@@ -1031,11 +1069,11 @@ async function main() {
         })
       : null;
     check(
-      "teacher.downtown: one PENDING reschedule of her own open Arabic · Secondary 3 session 14+ days ahead, to a later day 17:00–19:00, with a reason",
+      "teacher.downtown: one PENDING reschedule of her own open Arabic · Grade 12 session 14+ days ahead, to a later day 17:00–19:00, with a reason",
       move !== null &&
         target !== null &&
         target.classGroup?.subject?.nameEn === "Arabic" &&
-        target.classGroup.grade?.nameEn === "Secondary 3" &&
+        target.classGroup.grade?.nameEn === "Grade 12" &&
         dateKey(target.date) >= dateKey(addDays(yToday, 7)) &&
         move.date > dateKey(target.date) &&
         move.startTime === "17:00" &&
@@ -1055,11 +1093,11 @@ async function main() {
         })
       : null;
     check(
-      "teacher.shared: one PENDING end-class request on his own active Mathematics · Secondary 2 at Downtown, about four weeks out and before its current end, with a reason",
+      "teacher.shared: one PENDING end-class request on his own active Mathematics · Grade 11 at Downtown, about four weeks out and before its current end, with a reason",
       end !== null &&
         klass !== null &&
         klass.subject?.nameEn === "Mathematics" &&
-        klass.grade?.nameEn === "Secondary 2" &&
+        klass.grade?.nameEn === "Grade 11" &&
         end.lastDate > dateKey(addDays(yToday, 14)) &&
         end.lastDate < dateKey(klass.endDate) &&
         (end.reason ?? "").length > 0,
@@ -1559,9 +1597,9 @@ async function main() {
         },
       });
       check(
-        "Downtown: a class revision on Physics · Secondary 3 — 60 seats, Instant, no cap, its own price EGP 120, upcoming",
+        "Downtown: a class revision on Physics · Grade 12 — 60 seats, Instant, no cap, its own price EGP 120, upcoming",
         dtRevision?.classGroup?.subject?.nameEn === "Physics" &&
-          dtRevision.classGroup.grade?.nameEn === "Secondary 3" &&
+          dtRevision.classGroup.grade?.nameEn === "Grade 12" &&
           dtRevision.seatLimit === 60 &&
           dtRevision.bookingMode === "INSTANT" &&
           dtRevision.maxBookingSeats === null &&
@@ -1644,15 +1682,16 @@ async function main() {
   // ── Y17 ───────────────────────────────────────────────────────────────────
   console.log("  Y17 — a class that clashes");
   {
-    // Downtown's English · Secondary 2 (Egyptian National), Saturdays 16:00–18:00,
+    // Downtown's English · Grade 11 (Egyptian National), Saturdays 16:00–18:00,
     // Instant, open, nobody enrolled — the weekday and time of Mathematics ·
-    // Secondary 2, which student.downtown holds.
+    // Grade 11, which student.downtown holds.
     const SATURDAY = 6;
     const clashClass = await prisma.classGroup.findFirst({
       where: {
         center: { slug: Y_DOWNTOWN },
         subject: { nameEn: "English" },
-        grade: { nameEn: "Secondary 2", educationSystem: { nameEn: "Egyptian National" } },
+        grade: { nameEn: "Grade 11" },
+        educationSystem: { nameEn: "Egyptian National" },
       },
       select: {
         id: true,
@@ -1667,7 +1706,7 @@ async function main() {
       },
     });
     check(
-      "Downtown: English · Secondary 2 on Saturdays 16:00–18:00, active, Instant, open, no one enrolled",
+      "Downtown: English · Grade 11 on Saturdays 16:00–18:00, active, Instant, open, no one enrolled",
       clashClass !== null &&
         clashClass.active &&
         clashClass.acceptsNewStudents &&
@@ -1687,7 +1726,7 @@ async function main() {
           center: { slug: Y_DOWNTOWN },
           active: true,
           subject: { nameEn: "Mathematics" },
-          grade: { nameEn: "Secondary 2" },
+          grade: { nameEn: "Grade 11" },
           schedules: { some: { dayOfWeek: SATURDAY, startTime: "16:00", endTime: "18:00" } },
         },
       },
@@ -1697,7 +1736,7 @@ async function main() {
         },
       },
     });
-    check("…student.downtown is ACTIVE in Mathematics · Secondary 2 at Downtown, Saturdays 16:00–18:00", held !== null);
+    check("…student.downtown is ACTIVE in Mathematics · Grade 11 at Downtown, Saturdays 16:00–18:00", held !== null);
     const clashes =
       clashClass && held
         ? findStudentClashes(
@@ -1707,7 +1746,7 @@ async function main() {
                   kind: "class",
                   centerId: held.classGroup.centerId,
                   classGroupId: held.classGroup.id,
-                  label: "Mathematics · Secondary 2",
+                  label: "Mathematics · Grade 11",
                   place: "Center 60 — Downtown",
                   privateClass: false,
                   teacherName: null,
@@ -1734,8 +1773,8 @@ async function main() {
   // ── Y18 ───────────────────────────────────────────────────────────────────
   console.log("  Y18 — the school year's end");
   {
-    // Egyptian National ends on 30 June; student.downtown (Secondary 2) is owed
-    // the prompt and blocked by running classes; student.both (Secondary 2) stayed.
+    // Egyptian National ends on 30 June; student.downtown (Grade 11) is owed
+    // the prompt and blocked by running classes; student.both (Grade 11) stayed.
     const system = await prisma.catalogEducationSystem.findFirst({
       where: { nameEn: "Egyptian National" },
       select: { id: true, yearEndMonth: true, yearEndDay: true },
@@ -1747,23 +1786,24 @@ async function main() {
     );
     const now = new Date();
     const yearKey = currentYearKey({ month: 6, day: 30 }, now);
-    const accountOf = (local: string) => prisma.user.findUnique({ where: { email: mail(local) }, select: { id: true, grade: { select: { nameEn: true } } } });
+    const accountOf = (local: string) => prisma.user.findUnique({ where: { email: mail(local) }, select: { id: true, grade: { select: { nameEn: true } }, educationSystem: { select: { nameEn: true } } } });
     const prompted = await accountOf("student.downtown");
     const owed = prompted ? await pendingYearPrompt(prisma, prompted.id, now) : null;
     check(
-      `student.downtown (account grade Secondary 2) is owed the ${yearKey} prompt, with no decision`,
-      prompted?.grade?.nameEn === "Secondary 2" &&
+      `student.downtown (account: Egyptian National, Grade 11) is owed the ${yearKey} prompt, with no decision`,
+      prompted?.grade?.nameEn === "Grade 11" &&
+        prompted.educationSystem?.nameEn === "Egyptian National" &&
         owed?.yearKey === yearKey &&
         owed.systemId === system?.id &&
         (await prisma.studentYearDecision.count({ where: { userId: prompted.id } })) === 0,
     );
     const blockers = prompted ? await gradeChangeBlockers(prisma, prompted.id, owed?.fromGrade.id ?? null, now) : [];
-    check("…and their Move is refused while their running Secondary 2 classes block it (at least one)", blockers.length > 0, String(blockers.length));
+    check("…and their Move is refused while their running Grade 11 classes block it (at least one)", blockers.length > 0, String(blockers.length));
     const stayed = await accountOf("student.both");
     const stay = stayed ? await prisma.studentYearDecision.findFirst({ where: { userId: stayed.id, systemId: system?.id, yearKey: yearKey ?? 0 } }) : null;
     check(
-      "student.both chose Stay this year: STAYED, still Secondary 2, nothing owed",
-      stay?.decision === "STAYED" && stayed?.grade?.nameEn === "Secondary 2" && (stayed ? await pendingYearPrompt(prisma, stayed.id, now) : 1) === null,
+      "student.both chose Stay this year: STAYED, still Grade 11, nothing owed",
+      stay?.decision === "STAYED" && stayed?.grade?.nameEn === "Grade 11" && (stayed ? await pendingYearPrompt(prisma, stayed.id, now) : 1) === null,
     );
     check("No other year decision is seeded", (await prisma.studentYearDecision.count()) === (stay ? 1 : 0));
   }
@@ -1969,8 +2009,8 @@ async function main() {
     });
     const coverNames = covers.map((row) => `${row.subject?.nameEn ?? "?"} · ${row.grade?.nameEn ?? "?"}`).sort();
     check(
-      "Downtown: two class covers — Mathematics · Secondary 2 and Physics · Secondary 3 (classGroup.cover.update)",
-      coverNames.join() === ["Mathematics · Secondary 2", "Physics · Secondary 3"].join() &&
+      "Downtown: two class covers — Mathematics · Grade 11 and Physics · Grade 12 (classGroup.cover.update)",
+      coverNames.join() === ["Mathematics · Grade 11", "Physics · Grade 12"].join() &&
         (await Promise.all(covers.map(async (row) => (await stored(LOGOS_BUCKET, row.centerId, row.coverKey)) && (await audited("classGroup.cover.update", row.id))))).every(Boolean),
       coverNames.join(", ") || "none",
     );
@@ -2013,10 +2053,10 @@ async function main() {
   // ── Z4 (D-Z04) ────────────────────────────────────────────────────────────
   console.log("  Z4 — expected only while enrolled (the late joiner, and the rule over the whole seed world)");
   {
-    // Hand-written: Downtown's English · Primary 6 has one student who joined
+    // Hand-written: Downtown's English · Grade 6 has one student who joined
     // 14 days into the 35-day history (prisma/seed-data/plan.ts is the seed's side).
     const classRow = await prisma.classGroup.findFirst({
-      where: { center: { slug: Y_DOWNTOWN }, subject: { nameEn: "English" }, grade: { nameEn: "Primary 6" } },
+      where: { center: { slug: Y_DOWNTOWN }, subject: { nameEn: "English" }, grade: { nameEn: "Grade 6" } },
       select: { id: true },
     });
     const enrolments = classRow
@@ -2044,7 +2084,7 @@ async function main() {
       : -1;
     const joinedDay = joiner ? Math.round((joiner.activeSince.getTime() - (Date.now() - 35 * 24 * 60 * 60 * 1000)) / (24 * 60 * 60 * 1000)) : -1;
     check(
-      "Downtown English · Primary 6: exactly one student joined 14 days into the history (activeSince after the class's first closed sessions)",
+      "Downtown English · Grade 6: exactly one student joined 14 days into the history (activeSince after the class's first closed sessions)",
       late.length === 1 && before.length > 0 && after.length > 0 && Math.abs(joinedDay - 14) <= 1,
       JSON.stringify({ late: late.length, before: before.length, after: after.length, joinedDay }),
     );

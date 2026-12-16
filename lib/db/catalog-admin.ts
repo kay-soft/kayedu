@@ -30,22 +30,16 @@ import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
  * Rules (docs/00 §5.1 "Global academic catalog"):
  * - both `nameAr` and `nameEn` are required, trimmed, 1..80 characters;
  * - a name may not repeat — compared case-insensitively, for `nameEn` and
- *   `nameAr` each — among: all education systems; the grades of one system
- *   (or the systemless grades); and, since U3, **all subjects** (a subject
- *   exists once), deactivated entries included;
- * - a subject links to zero or more grades (`CatalogSubjectGrade`, any
- *   system). Removing a link is refused while an **active** class anywhere
- *   uses that (grade, subject) pair, with the count;
+ *   `nameAr` each — among the entries of its own kind (AA4: all systems, all
+ *   grades, all subjects), deactivated entries included;
  * - delete is a hard delete **only** if nothing references the row; otherwise
- *   it is refused with the counts, and Deactivate is the way out. A subject's
- *   own grade links never block its delete; a grade's subject links do.
+ *   it is refused with the counts, and Deactivate is the way out.
  *   Deactivated entries vanish from every picker but still resolve in history.
- * - Y7 (D-Y07): grades have an order inside their education system
- *   (`sortOrder`; the systemless grades are one group). A new grade, or a
- *   grade moved to another system, goes last there; `moveCatalogGrade` and
- *   `reorderCatalogGrades` renumber a whole system 1..n in one transaction,
- *   audited `platform.catalog.reorder` (the system's grade ids, before and
- *   after — ids only).
+ * - Y7 (D-Y07), AA4 (D-AA4-1): the grades are one ordered list shared by
+ *   every education system (`sortOrder`). A new grade goes last;
+ *   `moveCatalogGrade` and `reorderCatalogGrades` renumber the list 1..n in
+ *   one transaction, audited `platform.catalog.reorder` (the grade ids,
+ *   before and after — ids only).
  */
 
 type Kind = CatalogEntryKind;
@@ -59,15 +53,12 @@ export type CatalogWriteError =
   | "nameEnTooLong"
   | "duplicateNameAr"
   | "duplicateNameEn"
-  | "parentNotFound"
-  | "gradeNotFound"
-  | "linkInUse"
   | "invalidShare"
   // Y18 — a year end that is half set or not a real day of the year.
   | "invalidYearEnd"
   | "alreadyInState"
   | "inUse"
-  // Y7 — a reorder that does not name exactly the system's grades, or a move past either end.
+  // Y7 — a reorder that does not name exactly the catalog's grades, or a move past either end.
   | "orderMismatch"
   | "cannotMove";
 
@@ -76,25 +67,16 @@ export type CatalogUsage = {
   /** Centres that picked it (one `CenterCatalogSelection` each). */
   centres: number;
   classes: number;
-  /** Student profiles whose grade it is (grades only). */
+  /** Student records, accounts and promotions that name it (grades and systems). */
   students: number;
-  /** One-time sessions that name it (grades and subjects). */
+  /** One-time sessions that name it. */
   sessions: number;
-  /** Child entries: a system's grades; a grade's subject links (U3). */
-  children: number;
 };
-
-/** A grade link an edit tried to remove while active classes still use the pair (U3). */
-export type CatalogLinkInUse = { gradeId: string; classes: number };
 
 export type CatalogEntrySnapshot = {
   kind: Kind;
   nameAr: string;
   nameEn: string;
-  /** A grade's education system; null for a system and (since U3) a subject. */
-  parentId: string | null;
-  /** A subject's linked grades, sorted (U3); null for a system or a grade. */
-  gradeIds: string[] | null;
   /** Piastres — education systems only; null elsewhere. */
   defaultFixedCenterShare: number | null;
   /** Y18 — an education system's school-year end (both null = none); null elsewhere. */
@@ -106,10 +88,6 @@ export type CatalogEntrySnapshot = {
 export type CatalogEntryInput = {
   nameAr: string;
   nameEn: string;
-  /** A grade's education system. Optional (null = none); ignored for a system and a subject. */
-  parentId?: string | null;
-  /** A subject's grades (U3) — the complete set after the write; ignored for a system and a grade. */
-  gradeIds?: string[];
   /** Piastres. Education systems only; ignored elsewhere. */
   defaultFixedCenterShare?: number;
   /** Y18 — education systems only; both null (or absent) = no year end. Ignored elsewhere. */
@@ -119,7 +97,7 @@ export type CatalogEntryInput = {
 
 export type CatalogWriteResult =
   | { ok: true; id: string; before: CatalogEntrySnapshot | null; after: CatalogEntrySnapshot }
-  | { ok: false; error: CatalogWriteError; usage?: CatalogUsage; linksInUse?: CatalogLinkInUse[] };
+  | { ok: false; error: CatalogWriteError; usage?: CatalogUsage };
 
 export type CatalogDeleteResult =
   | { ok: true; before: CatalogEntrySnapshot }
@@ -155,8 +133,6 @@ async function loadEntry(
           kind,
           nameAr: row.nameAr,
           nameEn: row.nameEn,
-          parentId: null,
-          gradeIds: null,
           defaultFixedCenterShare: row.defaultFixedCenterShare,
           yearEndMonth: row.yearEndMonth,
           yearEndDay: row.yearEndDay,
@@ -164,33 +140,16 @@ async function loadEntry(
         }
       : null;
   }
-  if (kind === "GRADE") {
-    const row = await tx.catalogGrade.findUnique({ where: { id } });
-    return row
-      ? {
-          kind,
-          nameAr: row.nameAr,
-          nameEn: row.nameEn,
-          parentId: row.educationSystemId,
-          gradeIds: null,
-          defaultFixedCenterShare: null,
-          yearEndMonth: null,
-          yearEndDay: null,
-          active: row.active,
-        }
-      : null;
-  }
-  const row = await tx.catalogSubject.findUnique({
-    where: { id },
-    include: { gradeLinks: { select: { gradeId: true } } },
-  });
+  const named = { nameAr: true, nameEn: true, active: true } as const;
+  const row =
+    kind === "GRADE"
+      ? await tx.catalogGrade.findUnique({ where: { id }, select: named })
+      : await tx.catalogSubject.findUnique({ where: { id }, select: named });
   return row
     ? {
         kind,
         nameAr: row.nameAr,
         nameEn: row.nameEn,
-        parentId: null,
-        gradeIds: row.gradeLinks.map((link) => link.gradeId).sort(),
         defaultFixedCenterShare: null,
         yearEndMonth: null,
         yearEndDay: null,
@@ -206,15 +165,19 @@ export async function catalogEntryUsage(
   id: string,
 ): Promise<CatalogUsage> {
   if (kind === "EDUCATION_SYSTEM") {
-    const [centres, classes, children] = await Promise.all([
+    // AA4: a system is named by students (a branch's record, the account) and by
+    // one-time sessions too. A branch's subject limit always names a pick.
+    const [centres, classes, profiles, accounts, sessions] = await Promise.all([
       db.centerCatalogSelection.count({ where: { educationSystemId: id } }),
       db.classGroup.count({ where: { educationSystemId: id } }),
-      db.catalogGrade.count({ where: { educationSystemId: id } }),
+      db.studentProfile.count({ where: { educationSystemId: id } }),
+      db.user.count({ where: { educationSystemId: id } }),
+      db.session.count({ where: { educationSystemId: id } }),
     ]);
-    return { centres, classes, students: 0, sessions: 0, children };
+    return { centres, classes, students: profiles + accounts, sessions };
   }
   if (kind === "GRADE") {
-    const [centres, classes, students, sessions, children] = await Promise.all([
+    const [centres, classes, students, sessions] = await Promise.all([
       db.centerCatalogSelection.count({ where: { gradeId: id } }),
       db.classGroup.count({ where: { gradeId: id } }),
       // "Students" also counts what F4 points at a grade: accounts naming it as
@@ -225,23 +188,19 @@ export async function catalogEntryUsage(
         db.gradePromotionBatch.count({ where: { OR: [{ fromGradeId: id }, { toGradeId: id }] } }),
       ]).then((counts) => counts.reduce((sum, count) => sum + count, 0)),
       db.session.count({ where: { gradeId: id } }),
-      db.catalogSubjectGrade.count({ where: { gradeId: id } }),
     ]);
-    return { centres, classes, students, sessions, children };
+    return { centres, classes, students, sessions };
   }
-  // A subject's own grade links never block its delete (they go with it).
   const [centres, classes, sessions] = await Promise.all([
     db.centerCatalogSelection.count({ where: { subjectId: id } }),
     db.classGroup.count({ where: { subjectId: id } }),
     db.session.count({ where: { subjectId: id } }),
   ]);
-  return { centres, classes, students: 0, sessions, children: 0 };
+  return { centres, classes, students: 0, sessions };
 }
 
 function isUnused(usage: CatalogUsage): boolean {
-  return (
-    usage.centres + usage.classes + usage.students + usage.sessions + usage.children === 0
-  );
+  return usage.centres + usage.classes + usage.students + usage.sessions === 0;
 }
 
 // ── Validation shared by create and update ─────────────────────────────────
@@ -249,9 +208,6 @@ function isUnused(usage: CatalogUsage): boolean {
 type CheckedInput = {
   nameAr: string;
   nameEn: string;
-  parentId: string | null;
-  /** Subjects only: the de-duplicated, existing grade ids. */
-  gradeIds: string[];
   defaultFixedCenterShare: number | null;
   /** Y18 — education systems only. */
   yearEndMonth: number | null;
@@ -271,24 +227,6 @@ async function checkInput(
   if (nameAr.length > CATALOG_NAME_MAX) return { ok: false, error: "nameArTooLong" };
   if (nameEn.length > CATALOG_NAME_MAX) return { ok: false, error: "nameEnTooLong" };
 
-  let parentId: string | null = null;
-  if (kind === "GRADE" && input.parentId) {
-    const parent = await tx.catalogEducationSystem.findUnique({ where: { id: input.parentId }, select: { id: true } });
-    if (!parent) return { ok: false, error: "parentNotFound" };
-    parentId = parent.id;
-  }
-
-  // U3: a subject's grades, any system. Every id must exist (a deactivated
-  // grade may stay linked — history — but the form only offers active ones).
-  let gradeIds: string[] = [];
-  if (kind === "SUBJECT") {
-    gradeIds = [...new Set(input.gradeIds ?? [])].sort();
-    if (gradeIds.length > 0) {
-      const found = await tx.catalogGrade.count({ where: { id: { in: gradeIds } } });
-      if (found !== gradeIds.length) return { ok: false, error: "gradeNotFound" };
-    }
-  }
-
   let share: number | null = null;
   if (kind === "EDUCATION_SYSTEM") {
     share = input.defaultFixedCenterShare ?? 0;
@@ -306,18 +244,15 @@ async function checkInput(
     if (!isValidYearEnd(yearEndMonth, yearEndDay)) return { ok: false, error: "invalidYearEnd" };
   }
 
-  // Duplicate refusal — among this parent's entries (for a subject, since U3,
-  // among ALL subjects), deactivated ones too, compared through the one name
-  // normalizer, English and Arabic each.
+  // Duplicate refusal — among every entry of this kind, deactivated ones too,
+  // compared through the one name normalizer, English and Arabic each.
+  const named = { select: { id: true, nameAr: true, nameEn: true } } as const;
   const siblings: { id: string; nameAr: string; nameEn: string }[] =
     kind === "EDUCATION_SYSTEM"
-      ? await tx.catalogEducationSystem.findMany({ select: { id: true, nameAr: true, nameEn: true } })
+      ? await tx.catalogEducationSystem.findMany(named)
       : kind === "GRADE"
-        ? await tx.catalogGrade.findMany({
-            where: { educationSystemId: parentId },
-            select: { id: true, nameAr: true, nameEn: true },
-          })
-        : await tx.catalogSubject.findMany({ select: { id: true, nameAr: true, nameEn: true } });
+        ? await tx.catalogGrade.findMany(named)
+        : await tx.catalogSubject.findMany(named);
   const others = siblings.filter((row) => row.id !== selfId);
   if (others.some((row) => catalogNameKey(row.nameEn) === catalogNameKey(nameEn))) {
     return { ok: false, error: "duplicateNameEn" };
@@ -326,7 +261,7 @@ async function checkInput(
     return { ok: false, error: "duplicateNameAr" };
   }
 
-  return { ok: true, value: { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare: share, yearEndMonth, yearEndDay } };
+  return { ok: true, value: { nameAr, nameEn, defaultFixedCenterShare: share, yearEndMonth, yearEndDay } };
 }
 
 async function audit(
@@ -362,7 +297,7 @@ export async function createCatalogEntry(
   return db.$transaction(async (tx): Promise<CatalogWriteResult> => {
     const checked = await checkInput(tx, kind, input, null);
     if (!checked.ok) return checked;
-    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
+    const { nameAr, nameEn, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
 
     let id: string;
     if (kind === "EDUCATION_SYSTEM") {
@@ -372,16 +307,12 @@ export async function createCatalogEntry(
         })
       ).id;
     } else if (kind === "GRADE") {
-      // Y7: a new grade goes last in its system.
-      const sortOrder = await nextSortOrder(tx, parentId);
-      id = (await tx.catalogGrade.create({ data: { nameAr, nameEn, educationSystemId: parentId, sortOrder } })).id;
+      // Y7: a new grade goes last. The deprecated system column is never written.
+      const top = await tx.catalogGrade.aggregate({ _max: { sortOrder: true } });
+      id = (await tx.catalogGrade.create({ data: { nameAr, nameEn, sortOrder: (top._max.sortOrder ?? 0) + 1 } })).id;
     } else {
-      // U3: the deprecated `gradeId` column is never written.
-      id = (
-        await tx.catalogSubject.create({
-          data: { nameAr, nameEn, gradeLinks: { create: gradeIds.map((gradeId) => ({ gradeId })) } },
-        })
-      ).id;
+      // The deprecated `gradeId` column and grade links are never written.
+      id = (await tx.catalogSubject.create({ data: { nameAr, nameEn } })).id;
     }
 
     const after = (await loadEntry(tx, kind, id))!;
@@ -405,15 +336,7 @@ export async function updateCatalogEntry(
 
     const checked = await checkInput(tx, kind, input, id);
     if (!checked.ok) return checked;
-    const { nameAr, nameEn, parentId, gradeIds, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
-
-    if (kind === "SUBJECT") {
-      // A link may go only while no ACTIVE class anywhere teaches the pair
-      // (U3) — refused with the count per grade, nothing written.
-      const removed = (before.gradeIds ?? []).filter((gradeId) => !gradeIds.includes(gradeId));
-      const linksInUse = await activeClassesUsingPairs(tx, id, removed);
-      if (linksInUse.length > 0) return { ok: false, error: "linkInUse", linksInUse };
-    }
+    const { nameAr, nameEn, defaultFixedCenterShare, yearEndMonth, yearEndDay } = checked.value;
 
     if (kind === "EDUCATION_SYSTEM") {
       await tx.catalogEducationSystem.update({
@@ -421,45 +344,15 @@ export async function updateCatalogEntry(
         data: { nameAr, nameEn, defaultFixedCenterShare: defaultFixedCenterShare ?? 0, yearEndMonth, yearEndDay },
       });
     } else if (kind === "GRADE") {
-      // Y7: a grade moved to another system goes last there; otherwise it keeps its place.
-      const moved = before.parentId !== parentId;
-      await tx.catalogGrade.update({
-        where: { id },
-        data: { nameAr, nameEn, educationSystemId: parentId, ...(moved ? { sortOrder: await nextSortOrder(tx, parentId) } : {}) },
-      });
+      await tx.catalogGrade.update({ where: { id }, data: { nameAr, nameEn } });
     } else {
       await tx.catalogSubject.update({ where: { id }, data: { nameAr, nameEn } });
-      await tx.catalogSubjectGrade.deleteMany({ where: { subjectId: id, gradeId: { notIn: gradeIds } } });
-      await tx.catalogSubjectGrade.createMany({
-        data: gradeIds.map((gradeId) => ({ subjectId: id, gradeId })),
-        skipDuplicates: true,
-      });
     }
 
     const after = (await loadEntry(tx, kind, id))!;
     await audit(tx, actorUserId, "update", kind, id, before, after);
     return { ok: true, id, before, after };
   }, WRITE_TRANSACTION_OPTIONS);
-}
-
-/**
- * How many ACTIVE classes, in any centre, teach each (grade, `subjectId`) pair
- * among `gradeIds` — the pairs a subject edit would unlink (U3). Platform-wide
- * by design: a catalog link is global, so is what depends on it. Only the
- * pairs still in use come back.
- */
-async function activeClassesUsingPairs(
-  tx: Prisma.TransactionClient,
-  subjectId: string,
-  gradeIds: string[],
-): Promise<CatalogLinkInUse[]> {
-  if (gradeIds.length === 0) return [];
-  const rows = await tx.classGroup.groupBy({
-    by: ["gradeId"],
-    where: { subjectId, gradeId: { in: gradeIds }, active: true },
-    _count: { _all: true },
-  });
-  return rows.flatMap((row) => (row.gradeId ? [{ gradeId: row.gradeId, classes: row._count._all }] : []));
 }
 
 /** Deactivate / reactivate. Never touches names or references — history keeps resolving. */
@@ -522,28 +415,12 @@ export async function deleteCatalogEntry(
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
-// ── Y7: the order of grades inside a system ─────────────────────────────────
+// ── Y7: the order of the grades (one shared list since AA4) ─────────────────
 
-/** One past the highest `sortOrder` in a system (or among the systemless grades). */
-async function nextSortOrder(tx: Prisma.TransactionClient, educationSystemId: string | null): Promise<number> {
-  const top = await tx.catalogGrade.aggregate({ where: { educationSystemId }, _max: { sortOrder: true } });
-  return (top._max.sortOrder ?? 0) + 1;
-}
-
-/**
- * Locks every grade of one system (row locks, so two admins reordering the
- * same system serialise) and returns them in the current order.
- */
-async function lockSystemGrades(tx: Prisma.TransactionClient, educationSystemId: string | null) {
-  if (educationSystemId === null) {
-    await tx.$queryRaw`SELECT "id" FROM "CatalogGrade" WHERE "educationSystemId" IS NULL FOR UPDATE`;
-  } else {
-    await tx.$queryRaw`SELECT "id" FROM "CatalogGrade" WHERE "educationSystemId" = ${educationSystemId} FOR UPDATE`;
-  }
-  const rows = await tx.catalogGrade.findMany({
-    where: { educationSystemId },
-    select: { id: true, educationSystemId: true, sortOrder: true, createdAt: true },
-  });
+/** Locks every grade (row locks, so two admins reordering serialise) and returns them in the current order. */
+async function lockGrades(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT "id" FROM "CatalogGrade" ORDER BY "id" FOR UPDATE`;
+  const rows = await tx.catalogGrade.findMany({ select: { id: true, sortOrder: true, createdAt: true } });
   return rows.sort(compareGradeOrder);
 }
 
@@ -555,7 +432,6 @@ export type CatalogReorderResult =
 async function writeOrder(
   tx: Prisma.TransactionClient,
   actorUserId: string,
-  educationSystemId: string | null,
   current: { id: string; sortOrder: number }[],
   orderedIds: string[],
 ): Promise<CatalogReorderResult> {
@@ -574,49 +450,43 @@ async function writeOrder(
       centerId: null,
       actorUserId,
       action: "platform.catalog.reorder",
-      entityType: educationSystemId ? "CatalogEducationSystem" : "CatalogGrade",
-      // The systemless group has no row of its own: the first grade of the new order names it.
-      entityId: educationSystemId ?? orderedIds[0],
-      before: { educationSystemId, gradeIds: current.map((row) => row.id) },
-      after: { educationSystemId, gradeIds: orderedIds },
+      entityType: "CatalogGrade",
+      // The list has no row of its own: the first grade of the new order names it.
+      entityId: orderedIds[0],
+      before: { gradeIds: current.map((row) => row.id) },
+      after: { gradeIds: orderedIds },
     });
   }
   return { ok: true, changed: !sameOrder, gradeIds: orderedIds };
 }
 
 /**
- * Sets the whole order of one system's grades (the seed's writer). `orderedIds`
- * must name **exactly** the system's grades, deactivated ones included —
- * anything else is `orderMismatch` and nothing is written. The same order is
- * no write and no audit row; a system whose numbers merely have gaps or ties
- * is renumbered 1..n without an audit row (the order a reader sees is
- * unchanged).
+ * Sets the whole order of the grades (the seed's writer). `orderedIds` must
+ * name **exactly** the catalog's grades, deactivated ones included — anything
+ * else is `orderMismatch` and nothing is written. The same order is no write
+ * and no audit row; numbers that merely have gaps or ties are renumbered 1..n
+ * without an audit row (the order a reader sees is unchanged).
  */
 export async function reorderCatalogGrades(
   db: PrismaClient,
   actorUserId: string,
-  educationSystemId: string | null,
   orderedIds: string[],
 ): Promise<CatalogReorderResult> {
   if (!(await isPlatformAdminUser(db, actorUserId))) return { ok: false, error: "forbidden" };
 
   return db.$transaction(async (tx): Promise<CatalogReorderResult> => {
-    if (educationSystemId !== null) {
-      const system = await tx.catalogEducationSystem.findUnique({ where: { id: educationSystemId }, select: { id: true } });
-      if (!system) return { ok: false, error: "notFound" };
-    }
-    const current = await lockSystemGrades(tx, educationSystemId);
+    const current = await lockGrades(tx);
     const wanted = new Set(orderedIds);
     if (wanted.size !== orderedIds.length || wanted.size !== current.length || current.some((row) => !wanted.has(row.id))) {
       return { ok: false, error: "orderMismatch" };
     }
-    return writeOrder(tx, actorUserId, educationSystemId, current, orderedIds);
+    return writeOrder(tx, actorUserId, current, orderedIds);
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
 /**
- * The admin's up / down control: swaps one grade with its neighbour inside
- * its system. The first grade cannot move up nor the last down
+ * The admin's up / down control: swaps one grade with its neighbour in the
+ * list. The first grade cannot move up nor the last down
  * (`cannotMove`).
  */
 export async function moveCatalogGrade(
@@ -628,15 +498,14 @@ export async function moveCatalogGrade(
   if (!(await isPlatformAdminUser(db, actorUserId))) return { ok: false, error: "forbidden" };
 
   return db.$transaction(async (tx): Promise<CatalogReorderResult> => {
-    const grade = await tx.catalogGrade.findUnique({ where: { id: gradeId }, select: { educationSystemId: true } });
-    if (!grade) return { ok: false, error: "notFound" };
-    const current = await lockSystemGrades(tx, grade.educationSystemId);
+    const current = await lockGrades(tx);
     const index = current.findIndex((row) => row.id === gradeId);
+    if (index === -1) return { ok: false, error: "notFound" };
     const target = direction === "up" ? index - 1 : index + 1;
-    if (index === -1 || target < 0 || target >= current.length) return { ok: false, error: "cannotMove" };
+    if (target < 0 || target >= current.length) return { ok: false, error: "cannotMove" };
     const orderedIds = current.map((row) => row.id);
     [orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]];
-    return writeOrder(tx, actorUserId, grade.educationSystemId, current, orderedIds);
+    return writeOrder(tx, actorUserId, current, orderedIds);
   }, WRITE_TRANSACTION_OPTIONS);
 }
 
@@ -648,29 +517,18 @@ export type CatalogAdminRow = {
   nameAr: string;
   nameEn: string;
   active: boolean;
-  /** A grade's education system; null for a system and a subject. */
-  parentId: string | null;
-  parentNameAr: string | null;
-  parentNameEn: string | null;
-  /** A subject's linked grades (U3); empty for a system or a grade. */
-  gradeIds: string[];
   /** Piastres; education systems only. */
   defaultFixedCenterShare: number | null;
   /** Y18 — an education system's school-year end (both null = none); null for a grade or a subject. */
   yearEndMonth: number | null;
   yearEndDay: number | null;
-  /** Y7 — a grade's 1-based place in its system (deactivated grades counted); null for a system or a subject. */
+  /** Y7 — a grade's 1-based place in the list (deactivated grades counted); null for a system or a subject. */
   position: number | null;
-  /** Y7 — how many grades share this grade's system (its group); null for a system or a subject. */
-  groupSize: number | null;
   usage: CatalogUsage;
 };
 
-const NO_USAGE: CatalogUsage = { centres: 0, classes: 0, students: 0, sessions: 0, children: 0 };
-
 /**
- * Every entry of one kind, deactivated ones included, with its parent's names
- * and its usage counts (relation `_count`s — one query per kind, not one per
+ * Every entry of one kind, deactivated ones included, with its usage counts (relation `_count`s — one query per kind, not one per
  * row). A platform-wide read by design: global rows have no `centerId`.
  */
 export async function listCatalogAdminRows(
@@ -679,7 +537,9 @@ export async function listCatalogAdminRows(
 ): Promise<CatalogAdminRow[]> {
   if (kind === "EDUCATION_SYSTEM") {
     const rows = await db.catalogEducationSystem.findMany({
-      include: { _count: { select: { selections: true, classGroups: true, grades: true } } },
+      include: {
+        _count: { select: { selections: true, classGroups: true, studentProfiles: true, accountUsers: true, sessions: true } },
+      },
       orderBy: [{ active: "desc" }, { nameEn: "asc" }],
     });
     return rows.map((row) => ({
@@ -688,27 +548,21 @@ export async function listCatalogAdminRows(
       nameAr: row.nameAr,
       nameEn: row.nameEn,
       active: row.active,
-      parentId: null,
-      parentNameAr: null,
-      parentNameEn: null,
-      gradeIds: [],
       defaultFixedCenterShare: row.defaultFixedCenterShare,
       yearEndMonth: row.yearEndMonth,
       yearEndDay: row.yearEndDay,
       position: null,
-      groupSize: null,
       usage: {
-        ...NO_USAGE,
         centres: row._count.selections,
         classes: row._count.classGroups,
-        children: row._count.grades,
+        students: row._count.studentProfiles + row._count.accountUsers,
+        sessions: row._count.sessions,
       },
     }));
   }
   if (kind === "GRADE") {
     const rows = await db.catalogGrade.findMany({
       include: {
-        educationSystem: { select: { nameAr: true, nameEn: true } },
         _count: {
           select: {
             selections: true,
@@ -718,32 +572,19 @@ export async function listCatalogAdminRows(
             promotionsFrom: true,
             promotionsTo: true,
             sessions: true,
-            subjectLinks: true,
           },
         },
       },
     });
-    // Y7: grouped by system, in grade order (deactivated grades keep their place).
+    // Y7: in grade order (deactivated grades keep their place).
     rows.sort(compareGradeOrder);
-    const positions = new Map<string, number>();
-    const groupSizes = new Map<string | null, number>();
-    for (const row of rows) {
-      const next = (groupSizes.get(row.educationSystemId) ?? 0) + 1;
-      groupSizes.set(row.educationSystemId, next);
-      positions.set(row.id, next);
-    }
-    return rows.map((row) => ({
+    return rows.map((row, index) => ({
       id: row.id,
       kind,
       nameAr: row.nameAr,
       nameEn: row.nameEn,
       active: row.active,
-      position: positions.get(row.id) ?? null,
-      groupSize: groupSizes.get(row.educationSystemId) ?? null,
-      parentId: row.educationSystemId,
-      parentNameAr: row.educationSystem?.nameAr ?? null,
-      parentNameEn: row.educationSystem?.nameEn ?? null,
-      gradeIds: [],
+      position: index + 1,
       defaultFixedCenterShare: null,
       yearEndMonth: null,
       yearEndDay: null,
@@ -752,15 +593,11 @@ export async function listCatalogAdminRows(
         classes: row._count.classGroups,
         students: row._count.studentProfiles + row._count.accountUsers + row._count.promotionsFrom + row._count.promotionsTo,
         sessions: row._count.sessions,
-        children: row._count.subjectLinks,
       },
     }));
   }
   const rows = await db.catalogSubject.findMany({
-    include: {
-      gradeLinks: { select: { gradeId: true } },
-      _count: { select: { selections: true, classGroups: true, sessions: true } },
-    },
+    include: { _count: { select: { selections: true, classGroups: true, sessions: true } } },
     orderBy: [{ active: "desc" }, { nameEn: "asc" }],
   });
   return rows.map((row) => ({
@@ -769,19 +606,14 @@ export async function listCatalogAdminRows(
     nameAr: row.nameAr,
     nameEn: row.nameEn,
     active: row.active,
-    parentId: null,
-    parentNameAr: null,
-    parentNameEn: null,
-    gradeIds: row.gradeLinks.map((link) => link.gradeId),
     defaultFixedCenterShare: null,
     yearEndMonth: null,
     yearEndDay: null,
     position: null,
-    groupSize: null,
     usage: {
-      ...NO_USAGE,
       centres: row._count.selections,
       classes: row._count.classGroups,
+      students: 0,
       sessions: row._count.sessions,
     },
   }));

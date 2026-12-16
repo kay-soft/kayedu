@@ -17,7 +17,7 @@ import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teach
 import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import type { TenantContext } from "@/lib/auth/tenant";
 import { branchName, type BilingualName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabelWithSelection, type CatalogWithSelection } from "@/lib/catalog";
 import { assistantClassList, type AssistantClassListRow } from "@/lib/db/assistant-reads";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -31,7 +31,7 @@ import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { displayName, localDisplayName } from "@/lib/person-name";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 
 /** One class the Class filter offers, with where it is. */
 type ClassChoice = { row: AssistantClassListRow; ctx: TenantContext; workspace: boolean };
@@ -114,17 +114,28 @@ export default async function TeacherStudentsPage({
     ),
     ...workspaceContexts.map((ctx) => scoped(ctx).students.gradesOf(enrolledWithTeacherWhere(ctx.center.id, scope.user.id))),
   ]);
-  const gradeNames = new Map<string, string>();
-  for (const grade of gradeRows.flat()) {
-    const label = catalogLabelWithSelection(locale, grade);
-    if (label && !gradeNames.has(grade.id)) gradeNames.set(grade.id, label);
-  }
-  const gradeOptions: FilterOption[] = [...gradeNames]
-    .map(([value, label]) => ({ value, label }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale, { numeric: true }));
+  const optionsOf = (rows: (CatalogWithSelection & { id: string })[]): FilterOption[] => {
+    const names = new Map<string, string>();
+    for (const row of rows) {
+      const label = catalogLabelWithSelection(locale, row);
+      if (label && !names.has(row.id)) names.set(row.id, label);
+    }
+    return [...names].map(([value, label]) => ({ value, label }));
+  };
+  // Grades in their own order, shared by every branch (AA4).
+  const gradeOptions = optionsOf(gradeRows.flat().sort((a, b) => a.sortOrder - b.sortOrder));
   const grade = gradeOptions.some((option) => option.value === rawParams.grade) ? rawParams.grade! : "";
+  // AA4: and the education systems those same students are in.
+  const systemRows = await Promise.all([
+    ...perBranch.map(({ ctx, studentIds }) =>
+      scoped(ctx).students.systemsOf({ OR: [{ id: { in: studentIds } }, enrolledWithTeacherWhere(ctx.center.id, scope.user.id)] }),
+    ),
+    ...workspaceContexts.map((ctx) => scoped(ctx).students.systemsOf(enrolledWithTeacherWhere(ctx.center.id, scope.user.id))),
+  ]);
+  const systemOptions = optionsOf(systemRows.flat()).sort((a, b) => a.label.localeCompare(b.label, locale));
+  const system = systemOptions.some((option) => option.value === rawParams.system) ? rawParams.system! : "";
 
-  const gradeWhere = grade ? { gradeId: grade } : {};
+  const gradeWhere = { ...(grade ? { gradeId: grade } : {}), ...(system ? { educationSystemId: system } : {}) };
   const sources = await Promise.all(
     (chosen
       ? [{ ctx: chosen.ctx, workspace: chosen.workspace, base: enrolledInClassWhere(chosen.ctx.center.id, chosen.row.id) }]
@@ -158,6 +169,7 @@ export default async function TeacherStudentsPage({
     if (state.filters) {
       if (branchFilter) params.set("branch", branchFilter);
       if (grade) params.set("grade", grade);
+      if (system) params.set("system", system);
       if (chosen) params.set("class", chosen.row.id);
     }
     if (state.page && state.page > 1) params.set("page", String(state.page));
@@ -175,7 +187,7 @@ export default async function TeacherStudentsPage({
     const when = row.schedules.map((slot) => `${dayNames[slot.dayOfWeek]} ${formatTimeRange(slot.startTime, slot.endTime, locale)}`).join(locale === "ar" ? "، " : ", ");
     return [name, twins.length > 1 && when ? when : null, place].filter(Boolean).join(" · ");
   };
-  const filtered = query !== "" || grade !== "" || chosen !== null;
+  const filtered = query !== "" || grade !== "" || system !== "" || chosen !== null;
   const showPlace = withBranch || (chosen?.workspace ?? false);
 
   return (
@@ -204,6 +216,8 @@ export default async function TeacherStudentsPage({
             branches={withBranch ? scope.inView.map((ctx) => ({ value: ctx.center.id, label: branchName(ctx.center, locale) })) : []}
             grade={grade}
             grades={gradeOptions}
+            system={system}
+            systems={systemOptions}
             classId={chosen?.row.id ?? ""}
             classes={choices.map((choice) => ({ value: choice.row.id, label: classLabel(choice) }))}
             resetHref={listHref({ filters: false })}
@@ -240,7 +254,7 @@ export default async function TeacherStudentsPage({
                         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                           {showPlace ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
                           <span dir="ltr">{row.studentCode}</span>
-                          <span>{row.grade ? catalogLabelWithSelection(locale, row.grade) : tCommon("none")}</span>
+                          <span>{sessionLabelParts(locale, row).gradeName ?? tCommon("none")}</span>
                         </p>
                       </div>
                     </Link>

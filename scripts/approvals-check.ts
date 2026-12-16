@@ -58,6 +58,9 @@ import { createAttendance } from "../lib/db/attendance.ts";
 import { recordPayment } from "../lib/db/payments.ts";
 import { refundPayment } from "../lib/db/refunds.ts";
 import { createPaymentMethod } from "../lib/db/payment-methods.ts";
+import { selectCatalogEntry, updateCatalogSelection } from "../lib/db/catalog.ts";
+import { requestTerms } from "../lib/db/request-terms.ts";
+import { splitShare } from "../lib/money.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../lib/db/session-lifecycle.ts";
 
 const prisma = await gatePrisma();
@@ -99,6 +102,7 @@ async function cleanup() {
   await prisma.user.deleteMany({ where: { email: { startsWith: "approvals-check-" } } });
   // Global catalog rows (M13) don't cascade away with the centers above.
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "Approvals-Check" } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: { startsWith: "Approvals-Check" } } });
 }
 
 async function makeTeacher(centerId: string, tag: string) {
@@ -557,12 +561,69 @@ async function checkOpenRequests(managerId: string): Promise<void> {
     legacy.slots.length === 1 && legacy.slots[0].dayOfWeek === 1 && legacy.startDate === null && legacy.proposedPrice === null && legacy.sessionBookingMode === null,
     JSON.stringify(legacy),
   );
-  const parsedLegacyPost = classRequestSchema.safeParse({ locale: "en", centerId: centerC.id, dayOfWeek: "2", startTime: "10:00", endTime: "11:00" });
+  // AA4 (T55), OLD -> NEW (listed): "proposedPrice optional" -> "required for NEW_CLASS".
+  const legacyPost = { locale: "en", centerId: centerC.id, dayOfWeek: "2", startTime: "10:00", endTime: "11:00" };
+  const parsedLegacyPost = classRequestSchema.safeParse({ ...legacyPost, proposedPrice: "120", educationSystemId: "system" });
   check(
-    "classRequestSchema still accepts a pre-Y9 post (one day/start/end) as one weekly row",
-    parsedLegacyPost.success && parsedLegacyPost.data.details.slots.length === 1 && parsedLegacyPost.data.details.slots[0].dayOfWeek === 2,
+    "classRequestSchema still reads a pre-Y9 post (one day/start/end) as one weekly row — with a price and a system, which it now needs",
+    parsedLegacyPost.success && parsedLegacyPost.data.details.slots.length === 1 && parsedLegacyPost.data.details.slots[0].dayOfWeek === 2 &&
+      !classRequestSchema.safeParse(legacyPost).success,
     parsedLegacyPost.success ? "" : JSON.stringify(parsedLegacyPost.error.issues),
   );
+
+  // ── AA4 (T20, T55, D-AA4-12): the cut a teacher is shown before asking ──
+  const system = await prisma.catalogEducationSystem.create({
+    data: { nameEn: "Approvals-Check System", nameAr: "Approvals-Check System", defaultFixedCenterShare: 5_000 },
+  });
+  const terms = (price: number | null) => requestTerms(prisma, { centerId: centerC.id, educationSystemId: system.id, price });
+  const unpicked = await terms(20_000);
+  check("AA4: a system the branch has not picked has no cut to show (the branch sets it when it approves)", unpicked.cut === null && unpicked.split === null);
+  const pick = await selectCatalogEntry(prisma, centerC.id, "EDUCATION_SYSTEM", system.id, { displayNameAr: null, displayNameEn: null }, {
+    basePrice: 18_000,
+    defaultShareType: null,
+    defaultShareValue: null,
+  });
+  if (!pick.ok) throw new Error(`system pick: ${pick.error}`);
+  const selection = await prisma.centerCatalogSelection.findFirstOrThrow({ where: scopedWhere(centerC.id, { educationSystemId: system.id }) });
+  const fallback = await terms(20_000);
+  const platform = splitShare(20_000, "FIXED", 5_000);
+  check(
+    "AA4: with no branch default the platform's is shown: 50 EGP of 200 → the split is lib/money.ts's, 50 and 150",
+    fallback.usualPrice === 18_000 && fallback.cut?.type === "FIXED" && fallback.cut.value === 5_000 &&
+      fallback.split?.branchTakes === platform.centerShare && fallback.split.teacherReceives === platform.teacherShare &&
+      fallback.split.branchTakes === 5_000 && fallback.split.teacherReceives === 15_000,
+    JSON.stringify(fallback),
+  );
+  await updateCatalogSelection(prisma, selection.id, {
+    displayNameAr: null,
+    displayNameEn: null,
+    defaults: { basePrice: 18_000, defaultShareType: "PERCENTAGE", defaultShareValue: 15 },
+  });
+  for (const price of [1, 333, 8_777, 20_000]) {
+    const shown = await terms(price);
+    const money = splitShare(price, "PERCENTAGE", 15);
+    check(
+      `AA4: the branch's own 15 % wins, and the preview of ${price} piastres is exactly what lib/money.ts records`,
+      shown.cut?.type === "PERCENTAGE" && shown.split?.branchTakes === money.centerShare && shown.split.teacherReceives === money.teacherShare &&
+        shown.split.branchTakes + shown.split.teacherReceives === price,
+      JSON.stringify(shown),
+    );
+  }
+  await updateCatalogSelection(prisma, selection.id, {
+    displayNameAr: null,
+    displayNameEn: null,
+    defaults: { basePrice: null, defaultShareType: "FIXED", defaultShareValue: 9_000 },
+  });
+  const below = await terms(8_000);
+  const noPrice = await terms(null);
+  check(
+    "AA4: a price under the branch's fixed cut shows the cut and a warning, never a negative share; no price yet, no split",
+    below.cut?.value === 9_000 && below.cutAbovePrice && below.split === null && noPrice.cut?.value === 9_000 && noPrice.split === null && !noPrice.cutAbovePrice,
+    JSON.stringify([below, noPrice]),
+  );
+  const elsewhere = await requestTerms(prisma, { centerId: centerD.id, educationSystemId: system.id, price: 20_000 });
+  check("AA4: one branch's default cut is never shown for another", elsewhere.cut === null && elsewhere.usualPrice === null, JSON.stringify(elsewhere));
+
 
   // ── Rule 1: who may ask ──
   check("A non-member may ask an open branch", requestRefusal(await teacherRequestStanding(prisma, centerC.id, outsider.id)) === null);
@@ -734,6 +795,7 @@ async function checkOpenRequests(managerId: string): Promise<void> {
         title: "Revision day",
         subjectId: null,
         gradeId: null,
+        educationSystemId: null,
         proposedPrice: 8_000,
         date: dateKey(addDays(saturday, 1)),
         startTime: "12:00",

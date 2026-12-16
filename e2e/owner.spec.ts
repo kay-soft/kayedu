@@ -7,7 +7,7 @@ import { SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { t, type AppLocale } from "./support/i18n";
 import { E2E_PASSWORD, e2ePhone, signUp, signUpProjectOnly } from "./support/signup";
-import { dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
+import { SYSTEM_NAME, choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rowWith, selectBranch } from "./support/ui";
 
 /**
  * Journey 2 — the owner (SYS Part A): an organization with two branches, the
@@ -61,6 +61,60 @@ test("every settings screen renders, and its sub-nav lists all nine (no Branches
   // The owner-only branch access card sits on Users & roles.
   await page.goto(`/${appLocale}/settings/staff`);
   await expect(page.getByText(msg("Staff.branchGrants.title"), { exact: true })).toBeVisible();
+});
+
+// AA4 (T11, D-AA4-6): "Where we teach it" on a picked subject. Geography: no
+// seeded class teaches it at Downtown, so limiting it is never refused.
+test("@write Settings → Catalog: a subject limited to one grade leaves the class dialog elsewhere; everywhere again after", async ({ as, appLocale, msg }) => {
+  const page = await as("owner");
+  await selectBranch(page, appLocale);
+  const subject = appLocale === "ar" ? "الجغرافيا" : "Geography";
+  const [gradeOne, gradeTwelve] = appLocale === "ar" ? ["الصف الأول", "الصف الثاني عشر"] : ["Grade 1", "Grade 12"];
+  const setWhere = async (mode: "all" | "chosen") => {
+    await page.goto(`/${appLocale}/settings/catalog`);
+    await rowWith(page, subject).getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
+    const editing = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: msg("Settings.common.save"), exact: true }) }).first();
+    await choose(editing, msg("Settings.catalog.scope.label"), msg(`Settings.catalog.scope.${mode}`));
+    if (mode === "chosen") {
+      const box = editing.getByRole("checkbox", { name: gradeTwelve, exact: true });
+      if (!(await box.isChecked())) await box.click();
+    }
+    await editing.getByRole("button", { name: msg("Settings.common.save"), exact: true }).click();
+    await expect(page.getByRole("button", { name: msg("Settings.common.save"), exact: true })).toHaveCount(0);
+  };
+  /** Whether a new class here may be Geography in `grade`. */
+  const offeredIn = async (grade: string) => {
+    await page.goto(`/${appLocale}/classes`);
+    await page.getByRole("button", { name: msg("Classes.add"), exact: true }).click();
+    const dialog = openDialog(page);
+    await choose(dialog, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
+    await choose(dialog, msg("CatalogPicker.grade"), grade);
+    await dialog.getByLabel(field(msg("CatalogPicker.subject"))).first().click();
+    await expect(page.getByRole("option").first()).toBeVisible();
+    return (await page.getByRole("option", { name: subject, exact: true }).count()) > 0;
+  };
+  try {
+    await setWhere("chosen");
+    await expect(rowWith(page, subject)).toContainText(gradeTwelve);
+    expect(await offeredIn(gradeTwelve), "offered in the chosen grade").toBe(true);
+    expect(await offeredIn(gradeOne), "not offered in another grade").toBe(false);
+  } finally {
+    await setWhere("all");
+  }
+  expect(await offeredIn(gradeOne), "everywhere again").toBe(true);
+});
+
+// AA4 (T20, D-AA4-10): the default cut left Settings → General.
+test("the default price and cut are per education system on Settings → Catalog, not on General", async ({ as, appLocale, msg }) => {
+  const page = await as("owner");
+  await selectBranch(page, appLocale);
+  await page.goto(`/${appLocale}/settings`);
+  await expectHealthy(page, appLocale);
+  await expect(page.locator("[name=defaultShareType], [name=shareValue]")).toHaveCount(0);
+  await page.goto(`/${appLocale}/settings/catalog`);
+  await rowWith(page, "IGCSE").getByRole("button", { name: msg("Settings.common.edit"), exact: true }).click();
+  await expect(page.getByLabel(field(msg("Settings.catalog.fields.defaultPrice")))).toHaveValue(/^240/);
+  await expect(page.getByLabel(field(msg("Settings.catalog.fields.cutValuePct")))).toHaveValue("20");
 });
 
 test("a manager is refused the owner-only permissions matrix, by nav and by URL", async ({ as, appLocale, msg }) => {

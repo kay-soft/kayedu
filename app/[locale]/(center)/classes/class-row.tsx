@@ -26,6 +26,8 @@ export type ClassRowData = {
   teacherName: string;
   subjectName: string | null;
   gradeName: string | null;
+  /** AA4 — the same grade and subject in two systems are two classes. */
+  systemName: string | null;
   roomName: string | null;
   price: number;
   /** R3 — the room set's summed capacity; 0 = no seat limit. */
@@ -62,7 +64,7 @@ export function ClassRow({
   // double-booking comes back with the full list, confirmed here at once.
   const conflicts = useSlotConflicts(null, state.error ? state : undefined);
 
-  const subjectGrade = [classGroup.subjectName, classGroup.gradeName]
+  const subjectGrade = [classGroup.subjectName, classGroup.gradeName, classGroup.systemName]
     .filter(Boolean)
     .join(" · ");
 

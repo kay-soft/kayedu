@@ -9,7 +9,7 @@ import { branchName } from "@/lib/branch-name";
 import { catalogLabelWithSelection } from "@/lib/catalog";
 import type { PublicBranch, PublicRevision } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 
 /**
  * Where a teacher's name links on Explore (Y16, D-Y16): their profile, or —
@@ -21,7 +21,7 @@ export function exploreTeacherHref(slug: string, teacherUserId: string, hidden: 
 
 /** A public revision's display name: a one-time revision's title, else subject · grade (the branch's names). */
 export function publicRevisionName(locale: string, revision: PublicRevision): string {
-  return sessionDisplayName(locale, { title: revision.title, subject: revision.subject, grade: revision.grade });
+  return sessionDisplayName(locale, revision);
 }
 
 /**
@@ -76,7 +76,7 @@ export async function ExploreRevisionGrid({
             href={ROUTES.exploreRevision(revision.branch.slug, revision.id)}
             name={publicRevisionName(locale, revision)}
             subjectName={catalogLabelWithSelection(locale, revision.subject)}
-            gradeName={catalogLabelWithSelection(locale, revision.grade)}
+            gradeName={sessionLabelParts(locale, revision).gradeName}
             branchName={branchName(revision.branch, locale)}
             teacherName={revision.teacherName}
             teacherHref={exploreTeacherHref(revision.branch.slug, revision.teacherUserId, hidden)}

@@ -172,6 +172,7 @@ export default async function TeacherProfilePage() {
                   })}
                   teacherRating={null}
                   gradeName={catalogLabelWithSelection(locale, classGroup.grade)}
+                  systemName={catalogLabelWithSelection(locale, classGroup.educationSystem)}
                   schedules={schedules}
                   price={classGroup.price}
                   badge={{ variant: "success", label: t("classActive") }}

@@ -56,15 +56,15 @@ export function discoverClassSelect(centerId: string) {
         nameAr: true,
         nameEn: true,
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
-        // Y15 (D-Y15) — the grade's education system, with this centre's own name for it.
-        educationSystem: {
-          select: {
-            id: true,
-            nameAr: true,
-            nameEn: true,
-            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
-          },
-        },
+      },
+    },
+    // Y15 (D-Y15), AA4 — the class's own education system, with this centre's name for it.
+    educationSystem: {
+      select: {
+        id: true,
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
     // A card's "full" state is hard-capped by the class's room set (M15,
@@ -109,7 +109,7 @@ const TEACHER: Role = "TEACHER";
 export function discoverClassesForCenter(
   db: PrismaClient,
   centerId: string,
-  filters?: { subjectId?: string; gradeId?: string },
+  filters?: { subjectId?: string; gradeId?: string; educationSystemId?: string },
 ): Promise<DiscoverClassRow[]> {
   return db.classGroup.findMany({
     where: scopedWhere(centerId, {
@@ -117,6 +117,7 @@ export function discoverClassesForCenter(
       acceptsNewStudents: true,
       ...(filters?.subjectId ? { subjectId: filters.subjectId } : {}),
       ...(filters?.gradeId ? { gradeId: filters.gradeId } : {}),
+      ...(filters?.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
     }),
     select: discoverClassSelect(centerId),
     orderBy: [{ createdAt: "desc" }],

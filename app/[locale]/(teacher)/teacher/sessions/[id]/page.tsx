@@ -30,7 +30,6 @@ import {
 } from "@/components/ui/card";
 import { ctxCan } from "@/lib/auth/tenant";
 import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { consecutiveAbsenceCount } from "@/lib/db/attendance";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
@@ -38,7 +37,7 @@ import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { isWithinVisibilityWindow } from "@/lib/db/visibility";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
-import { sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { sessionDisplayName, sessionKind, sessionLabelParts } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -169,8 +168,8 @@ export default async function TeacherSessionDetailPage({
     displayStatus !== "CANCELLED" &&
     displayStatus !== "RESCHEDULED";
   const className = sessionDisplayName(locale, session);
-  // A class session's grade is its class's; a one-time session's is its own (R5).
-  const grade = session.classGroup ? session.classGroup.grade : session.grade;
+  // A class session's grade and system are its class's; a one-time session's are its own (R5, AA4).
+  const grade = sessionLabelParts(locale, session).gradeName ?? tCommon("none");
   const absentCount = roster.filter((row) => row.status === "ABSENT").length;
 
   // Y10 (D-Y10): ask the branch to reschedule or cancel this session — where it
@@ -196,7 +195,7 @@ export default async function TeacherSessionDetailPage({
       <PageHeader
         title={className}
         description={t("detailSubtitle", {
-          grade: catalogLabelWithSelection(locale, grade) ?? tCommon("none"),
+          grade,
           date: formatDate(session.date, locale),
         })}
         back={{ href: ROUTES.teacherSessions, label: t("backToList") }}
@@ -422,7 +421,7 @@ export default async function TeacherSessionDetailPage({
               <div className="flex justify-between gap-3">
                 <span className="text-text-secondary">{t("fields.grade")}</span>
                 <span className="font-medium text-text-primary">
-                  {catalogLabelWithSelection(locale, grade) ?? tCommon("none")}
+                  {grade}
                 </span>
               </div>
               <div className="flex justify-between gap-3">

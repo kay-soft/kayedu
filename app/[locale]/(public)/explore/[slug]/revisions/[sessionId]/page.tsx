@@ -14,6 +14,7 @@ import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { hiddenPublicProfiles, publicBranchBySlug, publicRevisionById } from "@/lib/db/public-catalog";
 import { ROUTES } from "@/lib/routes";
+import { sessionLabelParts } from "@/lib/session-label";
 
 type Params = { params: Promise<{ slug: string; sessionId: string }> };
 
@@ -74,7 +75,7 @@ export default async function ExploreRevisionPage({ params }: Params) {
           rating: null,
         }}
         subjectName={catalogLabelWithSelection(locale, revision.subject)}
-        gradeName={catalogLabelWithSelection(locale, revision.grade)}
+        gradeName={sessionLabelParts(locale, revision).gradeName}
         date={revision.date}
         startTime={revision.startTime}
         endTime={revision.endTime}

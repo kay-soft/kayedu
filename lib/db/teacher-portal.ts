@@ -353,10 +353,11 @@ export function studentSessionsWithTeacher(
     include: {
       session: {
         include: {
-          classGroup: { include: { subject: withSelection, grade: withSelection } },
+          classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection } },
           // R5 — a one-time session's own subject/grade (no class).
           subject: withSelection,
           grade: withSelection,
+          educationSystem: withSelection,
         },
       },
       payments: { where: { voided: false }, orderBy: [{ recordedAt: "desc" }, { id: "desc" }], take: 1 },

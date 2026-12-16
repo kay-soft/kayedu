@@ -3,18 +3,18 @@
 import { useTranslations } from "next-intl";
 
 import { FilterField } from "@/components/shared/filter-bar";
-import { GradeSubjectFilterFields } from "@/components/shared/grade-subject-filter";
+import { CatalogFilterFields } from "@/components/shared/catalog-filter-fields";
 import { ListFilters } from "@/components/shared/list-filters";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Select } from "@/components/ui/select";
-import type { CatalogSubjectOption } from "@/lib/catalog-picker";
+import type { CatalogPickerData } from "@/lib/catalog-picker";
 
 export type RevisionFilterOption = { value: string; label: string };
 
 /**
  * The Revisions tab's filters (Y16, D-Y16; docs/04 §11.47) on Discover and
- * Explore: **Branch**, grade → subject (the global catalog, as the class
- * filters), and **Date** (one day; cleared = every upcoming day). A plain GET
+ * Explore: **Branch**, education system → grade → subject (the global catalog,
+ * as the class filters), and **Date** (one day; cleared = every upcoming day). A plain GET
  * form on the URL like every filter row; the hidden `view` keeps the tab.
  * Z16 (D-Z16 item 4): a `ListFilters` — one **Filters · n** button and a
  * bottom sheet on a phone.
@@ -24,9 +24,9 @@ export function RevisionFilters({
   branches,
   grade,
   subject,
+  system,
   date,
-  grades,
-  subjects,
+  catalog,
   allLabel,
   todayIso,
   resetHref,
@@ -35,23 +35,23 @@ export function RevisionFilters({
   branches: RevisionFilterOption[];
   grade: string;
   subject: string;
+  system: string;
   /** "YYYY-MM-DD" or "". */
   date: string;
-  grades: RevisionFilterOption[];
-  subjects: CatalogSubjectOption[];
+  catalog: CatalogPickerData;
   allLabel: string;
   todayIso: string;
   /** Z16 — the Revisions tab without its filters (the phone sheet's Reset). */
   resetHref?: string;
 }) {
   const t = useTranslations("Revisions.filters");
-  const activeCount = [branch, grade, subject, date].filter((value) => value !== "").length;
+  const activeCount = [branch, system, grade, subject, date].filter((value) => value !== "").length;
 
   return (
     <ListFilters
       activeCount={activeCount}
       resetHref={resetHref}
-      inlineClassName="grid gap-3 md:grid-cols-2 lg:grid-cols-4"
+      inlineClassName="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       fields={(prefix) => (
         <>
           <input type="hidden" name="view" value="revisions" />
@@ -66,17 +66,18 @@ export function RevisionFilters({
             </Select>
           </FilterField>
 
-          <GradeSubjectFilterFields
+          <CatalogFilterFields
             idPrefix={prefix}
+            systemParam="system"
             gradeParam="grade"
             subjectParam="subject"
+            educationSystemId={system}
             gradeId={grade}
             subjectId={subject}
-            grades={grades}
-            subjects={subjects}
+            systems={catalog.systems}
+            grades={catalog.grades}
+            subjects={catalog.subjects}
             allLabel={allLabel}
-            gradeLabel={t("grade")}
-            subjectLabel={t("subject")}
             selectClassName="rounded-full"
           />
 

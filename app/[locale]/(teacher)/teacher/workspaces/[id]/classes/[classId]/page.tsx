@@ -72,8 +72,8 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
     workspaceSessions(prisma, ctx.center.id, { from: teacherPortalHistoryFloor(ctx), classId: row.id }),
     workspaceClassRoster(prisma, ctx.center.id, row.id),
     writable ? listCatalogEducationSystems(prisma, false) : Promise.resolve([]),
-    writable ? listCatalogGrades(prisma, undefined, false) : Promise.resolve([]),
-    writable ? listCatalogSubjects(prisma, undefined, false) : Promise.resolve([]),
+    writable ? listCatalogGrades(prisma, false) : Promise.resolve([]),
+    writable ? listCatalogSubjects(prisma, false) : Promise.resolve([]),
   ]);
   const dayNames = tClasses.raw("dayNames") as string[];
   const catalog = workspaceCatalogPicker(
@@ -195,6 +195,8 @@ export default async function WorkspaceClassPage({ params }: { params: Promise<{
             <NewWorkspaceSessionButton
               workspaceId={ctx.center.id}
               classes={[{ id: row.id, label }]}
+              catalog={catalog}
+              noneLabel={tCommon("none")}
               todayIso={dateKey(today)}
               defaultClassId={row.id}
             />

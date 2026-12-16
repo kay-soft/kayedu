@@ -431,7 +431,7 @@ export async function submitAttempt(
 
 const classLabelSelect = (centerId: string) => {
   const catalog = sessionLabelSelect(centerId).classGroup.select.subject;
-  return { subject: catalog, grade: catalog } as const;
+  return { subject: catalog, grade: catalog, educationSystem: catalog } as const;
 };
 
 type ClassLabel = Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
@@ -544,7 +544,11 @@ export async function listStudentAssessments(
       type: row.type,
       title: row.title,
       state: studentAssessmentState(row, attempt, now),
-      classGroup: { subject: row.classGroup.subject, grade: row.classGroup.grade },
+      classGroup: {
+        subject: row.classGroup.subject,
+        grade: row.classGroup.grade,
+        educationSystem: row.classGroup.educationSystem,
+      },
       windowStart: row.windowStart,
       windowEnd: row.windowEnd,
       deadline: row.deadline,
@@ -655,7 +659,11 @@ export async function readStudentAssessment(
     type: row.type,
     title: row.title,
     instructions: row.instructions,
-    classGroup: { subject: row.classGroup.subject, grade: row.classGroup.grade },
+    classGroup: {
+      subject: row.classGroup.subject,
+      grade: row.classGroup.grade,
+      educationSystem: row.classGroup.educationSystem,
+    },
     windowStart: row.windowStart,
     windowEnd: row.windowEnd,
     deadline: row.deadline,

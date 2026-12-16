@@ -10,6 +10,7 @@ import { createSessionRequestAction } from "@/app/[locale]/(teacher)/teacher/ses
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { RequestContactFields, type RequestContact } from "@/components/teacher/request-contact-fields";
+import { RequestPriceField } from "@/components/teacher/request-price-field";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -25,7 +26,8 @@ import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/te
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useDraftState } from "@/lib/client/form-draft";
 
-export type TeacherClassOption = { value: string; label: string };
+/** `price`: the class's own, formatted — an extra session is at that price (AA4, T55). */
+export type TeacherClassOption = { value: string; label: string; price: string };
 
 export type RequestBranchOption = {
   id: string;
@@ -44,8 +46,9 @@ type Mode = "class" | "oneOff";
 
 /**
  * "Request a new session" (spec §4.2 item 2; Y9, D-Y09): an extra session on
- * one of the teacher's classes at a branch where they teach, or a one-time
- * session (title, grade and subject, a proposed price), with the date, the
+ * one of the teacher's classes at a branch where they teach (its price is the
+ * class's, shown read-only), or a one-time session (title, education system,
+ * grade and subject, a required price — AA4), with the date, the
  * time and an optional preferred room. The room set and the centre cut are
  * never the teacher's to set — the branch decides both when it approves. A
  * branch where the teacher is not a member offers only the one-time session
@@ -58,11 +61,14 @@ type Mode = "class" | "oneOff";
 export function SessionRequestForm({
   branches,
   teacherId,
+  defaultSubjectId,
   contact,
   onCancel,
   onSent,
 }: {
   branches: RequestBranchOption[];
+  /** AA4 (T35) — the teacher's default subject: pre-selected, always changeable. */
+  defaultSubjectId?: string | null;
   /** W7b: set on an assistant's page — the request is filed for this teacher (D-W37). */
   teacherId?: string;
   contact?: RequestContact;
@@ -80,6 +86,10 @@ export function SessionRequestForm({
   const hasClasses = Boolean(branch && branch.member && branch.classes.length > 0);
   const [chosenMode, setMode] = useDraftState<Mode>("mode", "class");
   const mode: Mode = hasClasses ? chosenMode : "oneOff";
+  const [systemId, setSystemId] = useDraftState("systemId", "");
+  const system = branch?.catalog.systems.find((option) => option.value === systemId) ?? null;
+  const [classId, setClassId] = useDraftState("classId", "");
+  const chosenClass = branch?.classes.find((option) => option.value === classId) ?? null;
   const [round, setRound] = useState(0);
 
   const send = teacherId ? assistantCreateSessionRequestAction : createSessionRequestAction;
@@ -88,6 +98,8 @@ export function SessionRequestForm({
     // A sent request clears the form (a fresh mount); a refusal keeps it.
     if (next.status === "created") {
       setRound((value) => value + 1);
+      setSystemId("");
+      setClassId("");
       onSent?.(branch && !branch.member ? t("submittedTeachHere") : t("submitted"));
     }
     return next;
@@ -121,7 +133,12 @@ export function SessionRequestForm({
               id="session-request-branch"
               name="centerId"
               value={branchId}
-              onValueChange={setBranchId}
+              onValueChange={(next) => {
+                setBranchId(next);
+                // Each branch has its own classes and picks: the fields below start again.
+                setSystemId("");
+                setClassId("");
+              }}
               placeholder={tScope("branchPlaceholder")}
               required
               options={branches.map((entry) => ({
@@ -169,7 +186,7 @@ export function SessionRequestForm({
         {mode === "class" ? (
           <FieldGrid>
             <Field id="session-request-class" label={t("class")} error={error("classGroupId")}>
-              <Select id="session-request-class" name="classGroupId" defaultValue="" required>
+              <Select id="session-request-class" name="classGroupId" value={chosenClass ? classId : ""} onValueChange={setClassId} required>
                 <option value="" disabled>
                   {t("classPlaceholder")}
                 </option>
@@ -180,6 +197,15 @@ export function SessionRequestForm({
                 ))}
               </Select>
             </Field>
+            {chosenClass ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-sm font-medium text-text-primary">{t("classPrice")}</span>
+                <p className="flex min-h-11 md:dense:min-h-10 items-center rounded-lg bg-surface-subtle px-3 py-1 text-sm tabular-nums text-text-primary">
+                  {chosenClass.price}
+                </p>
+                <p className="-mt-1 text-xs text-text-muted">{t("classPriceHint")}</p>
+              </div>
+            ) : null}
           </FieldGrid>
         ) : (
           <FieldGrid cols={3}>
@@ -189,27 +215,26 @@ export function SessionRequestForm({
             <CatalogPickerFields
               idPrefix="session-request"
               data={branch?.catalog ?? { systems: [], grades: [], subjects: [] }}
-              systemName={null}
+              preferredSubjectId={defaultSubjectId}
+              onSystemChange={setSystemId}
               noneLabel={t("none")}
-              errors={{ gradeId: error("gradeId"), subjectId: error("subjectId") }}
+              errors={{
+                educationSystemId: error("educationSystemId"),
+                gradeId: error("gradeId"),
+                subjectId: error("subjectId"),
+              }}
             />
-            <Field
-              id="session-request-proposedPrice"
-              label={t("proposedPrice")}
-              hint={t("proposedPriceHint")}
-              optional
-              error={error("proposedPrice")}
-            >
-              <Input
-                id="session-request-proposedPrice"
-                name="proposedPrice"
-                type="number"
-                dir="ltr"
-                inputMode="decimal"
-                min={0}
-                step="0.01"
+            <div className="col-span-full">
+              <RequestPriceField
+                idPrefix="session-request"
+                label={t("proposedPrice")}
+                centerId={branchId}
+                educationSystemId={system?.value ?? ""}
+                systemName={system?.label ?? null}
+                teacherId={teacherId}
+                error={error("proposedPrice")}
               />
-            </Field>
+            </div>
           </FieldGrid>
         )}
 

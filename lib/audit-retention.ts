@@ -111,6 +111,7 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "center.logo.update",
   "center.logo.remove",
   "catalog.selection.update",
+  "catalog.scope.update",
   "paymentMethod.",
   "expenseCategory.",
   "workbook.create",

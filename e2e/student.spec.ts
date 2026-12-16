@@ -5,7 +5,7 @@ import { ACCOUNTS, SEED } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { signUp, signUpProjectOnly } from "./support/signup";
 import { rateThroughPopup } from "./support/ratings";
-import { choose, field } from "./support/ui";
+import { SYSTEM_NAME, choose, field } from "./support/ui";
 import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
 
 /**
@@ -17,7 +17,7 @@ import { stopHandlingYearEndDialog, yearEndDialog } from "./support/year-end";
  * tab, a branch page with its address and "Open in Maps", the Branch filter,
  * whole-card links and the class page's next 3 sessions. Y17: My classes,
  * a class page's three columns, the parent's read-only mirror, and the clash
- * warning on the seeded English · Secondary 2 class (cancelled, not joined).
+ * warning on the seeded English · Grade 11 class (cancelled, not joined).
  * Y18: the year-end dialog at sign-in (every other test answers it "Remind me
  * later" through the `as()` fixture's handler, which writes nothing), Move
  * refused while classes of the grade run, and Study details' refusal.
@@ -76,7 +76,7 @@ test("Discover (Y15): Branches tab, a branch page with its address and map, the 
   const centerId = branchUrl.split("/").pop()!;
 
   // The Branch filter narrows Discover to that branch's classes.
-  await page.goto(`/${appLocale}/student/discover?grade=all&branch=${centerId}`);
+  await page.goto(`/${appLocale}/student/discover?grade=all&system=all&branch=${centerId}`);
   await expectHealthy(page, appLocale);
   const cards = page.locator("article[data-class-card]");
   await expect(cards.first()).toBeVisible();
@@ -157,14 +157,28 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
   // grade, then an optional parent invite (skipped here), then Discover.
   await expect(page).toHaveURL(/\/student\/onboarding/);
   await expectHealthy(page, appLocale);
-  await choose(page, msg("Account.study.picker.system"), /.+/);
-  await choose(page, msg("Account.study.picker.grade"), /.+/);
+  // AA4 (D-AA4-8): the grade, then the education system — both required here.
+  await page.getByRole("button", { name: msg("Onboarding.student.continue"), exact: true }).click();
+  await expect(page.getByText(msg("Account.errors.gradeRequired"), { exact: true })).toBeVisible();
+  await expect(page.getByText(msg("Account.errors.systemRequired"), { exact: true })).toBeVisible();
+  await choose(page, msg("Account.study.picker.grade"), appLocale === "ar" ? "الصف العاشر" : "Grade 10");
+  await choose(page, msg("Account.study.picker.system"), SYSTEM_NAME.igcse);
   await page.getByRole("button", { name: msg("Onboarding.student.continue"), exact: true }).click();
   await page.getByRole("link", { name: msg("Onboarding.student.skip"), exact: true }).click();
   await expect(page).toHaveURL(/\/student\/discover/);
-  // Discover opens on the account grade; "All grades" keeps this journey
-  // independent of which grades the seeded branches teach.
-  await page.goto(`/${appLocale}/student/discover?grade=all`);
+  const db = new PrismaClient();
+  try {
+    const account = await db.user.findUniqueOrThrow({
+      where: { email: e2eEmail(tag, "student") },
+      select: { grade: { select: { nameEn: true } }, educationSystem: { select: { nameEn: true } } },
+    });
+    expect(account, "the account keeps the grade and the system").toEqual({ grade: { nameEn: "Grade 10" }, educationSystem: { nameEn: "IGCSE" } });
+  } finally {
+    await db.$disconnect();
+  }
+  // Discover opens on the account's grade and system; "All" for both keeps this
+  // journey independent of what the seeded branches teach.
+  await page.goto(`/${appLocale}/student/discover?grade=all&system=all`);
   await expectHealthy(page, appLocale);
 
   // U8: Enrol opens a confirmation first; nothing is joined until Confirm.
@@ -185,7 +199,7 @@ test("@write a new sign-up onboards, enrols instantly, completes the profile onc
 
   // U8: leave the class again from its page - behind a confirmation, and the
   // Enrol button is back afterwards.
-  await page.goto(`/${appLocale}/student/discover?grade=all`);
+  await page.goto(`/${appLocale}/student/discover?grade=all&system=all`);
   // Y15: a class card is an <article data-class-card>; its first link is the whole-card link.
   const card = page.locator("article[data-class-card]", { has: page.getByText(msg("StudentDiscover.card.enrolled"), { exact: true }) }).last();
   await card.getByRole("link").first().click();
@@ -287,7 +301,7 @@ test("My classes (Y17): the list with each class's next session, a class page's 
 
 test("Clash warning (Y17): enrolling in the seeded Saturday 16:00 English class warns about Mathematics and still allows it", async ({ as, appLocale, msg }) => {
   const page = await as("studentDowntown");
-  // Youssef's own grade pre-selects Secondary 2; the seeded clash class is English · Secondary 2 at Downtown.
+  // Youssef's own grade pre-selects Grade 11; the seeded clash class is English · Grade 11 at Downtown.
   await page.goto(`/${appLocale}/student/discover`);
   await expectHealthy(page, appLocale);
   const card = page.locator("article[data-class-card]", { hasText: /English|الإنجليزية/ }).filter({ hasText: SEED.downtown }).first();
@@ -304,15 +318,15 @@ test("Clash warning (Y17): enrolling in the seeded Saturday 16:00 English class 
   await expect(dialog).toBeHidden();
 });
 
-test("Year end (Y18): student.downtown is asked at sign-in; Move is refused while their Secondary 2 classes run, with Leave class; Remind me later writes nothing; Study details shows the prompt", async ({ as, appLocale, msg }) => {
+test("Year end (Y18): student.downtown is asked at sign-in; Move is refused while their Grade 11 classes run, with Leave class; Remind me later writes nothing; Study details shows the prompt", async ({ as, appLocale, msg }) => {
   const db = new PrismaClient();
   try {
     const user = await db.user.findUniqueOrThrow({
       where: { email: ACCOUNTS.studentDowntown.email },
-      select: { id: true, gradeId: true, grade: { select: { educationSystemId: true, sortOrder: true } } },
+      select: { id: true, gradeId: true, grade: { select: { sortOrder: true } } },
     });
     const next = await db.catalogGrade.findFirstOrThrow({
-      where: { educationSystemId: user.grade!.educationSystemId, sortOrder: user.grade!.sortOrder + 1 },
+      where: { sortOrder: user.grade!.sortOrder + 1 },
       select: { nameAr: true, nameEn: true },
     });
     const nextName = appLocale === "ar" ? next.nameAr : next.nameEn;
@@ -332,7 +346,7 @@ test("Year end (Y18): student.downtown is asked at sign-in; Move is refused whil
     await page.keyboard.press("Escape");
     await expect(dialog).toBeVisible();
 
-    // Move is refused while the Secondary 2 classes run: the list, each with Leave class.
+    // Move is refused while the Grade 11 classes run: the list, each with Leave class.
     await dialog.getByRole("button", { name: msg("YearEnd.move", { grade: nextName }), exact: true }).click();
     await expect(dialog.getByText(msg("YearEnd.blockers.title"), { exact: true })).toBeVisible();
     expect(await dialog.getByRole("button", { name: msg("YearEnd.blockers.leave"), exact: true }).count()).toBeGreaterThan(0);

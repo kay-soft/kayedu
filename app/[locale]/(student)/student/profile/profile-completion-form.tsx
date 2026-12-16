@@ -34,6 +34,7 @@ function ProfileCompletionFormFields({
   contact,
   student,
   grades,
+  systems,
   noneLabel,
 }: {
   centerId: string;
@@ -43,6 +44,8 @@ function ProfileCompletionFormFields({
   contact: ContactValues;
   student: StudentValues;
   grades: GradeOption[];
+  /** AA4 — the education systems this branch offers. */
+  systems: GradeOption[];
   noneLabel: string;
 }) {
   const t = useTranslations("StudentProfile");
@@ -78,6 +81,7 @@ function ProfileCompletionFormFields({
           idPrefix="profile"
           values={student}
           grades={grades}
+          systems={systems}
           fieldErrors={state.fieldErrors}
           noneLabel={noneLabel}
         />

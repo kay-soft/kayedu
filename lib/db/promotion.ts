@@ -66,7 +66,9 @@ export type PromotionPreviewRow = {
 };
 
 /**
- * Every **active** student at this branch whose grade on file is `fromGradeId`,
+ * Every **active** student at this branch whose grade on file is `fromGradeId`
+ * — and, when `educationSystemId` is given (AA4: grades are shared, and school
+ * years end at different times), whose education system on file is that one —
  * with the two facts the preview shows beside each: a differing account grade
  * and the active enrolments in classes of the From grade. Read-only.
  */
@@ -74,9 +76,14 @@ export async function promotionPreview(
   db: PrismaClient | Tx,
   centerId: string,
   fromGradeId: string,
+  educationSystemId?: string | null,
 ): Promise<PromotionPreviewRow[]> {
   const students = await db.studentProfile.findMany({
-    where: scopedWhere(centerId, { gradeId: fromGradeId, active: true }),
+    where: scopedWhere(centerId, {
+      gradeId: fromGradeId,
+      active: true,
+      ...(educationSystemId ? { educationSystemId } : {}),
+    }),
     orderBy: { studentCode: "asc" },
     select: {
       id: true,

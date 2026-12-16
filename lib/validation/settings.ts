@@ -12,7 +12,7 @@ import {
   DEFAULT_CARD_BACKGROUND,
 } from "../card-layout.ts";
 import { CATALOG_NAME_MAX } from "../catalog.ts";
-import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
+import { MAX_PRICE_PIASTRES, centerCutError, parseEgpToPiastres } from "../money.ts";
 import { ADDRESS_MAX, MAP_URL_MAX, parseMapUrl } from "../map-url.ts";
 import {
   DEFAULT_CENTER_VISIBILITY_DAYS,
@@ -120,10 +120,11 @@ export const termUpdateSchema = z
 // ── The academic catalog (M13, R8) ──────────────────────────────────────────
 // A centre picks a global catalog entry (never authors one — a platform admin
 // adds entries; a centre that needs one contacts us), and may edit only its
-// own price and its own display name for that pick — one optional name per
-// language, a blank field reverting to the catalog's name. There is no
+// own display name for that pick — one optional name per language, a blank
+// field reverting to the catalog's name — and, AA4: an education system's
+// default price and cut, and where a subject is taught. There is no
 // suggestion path. (docs/00-master-product-spec.md §5.1 "Global academic
-// catalog".)
+// catalog", D-AA4-6, D-AA4-10.)
 
 export const catalogEntryKindSchema = z.enum(["EDUCATION_SYSTEM", "GRADE", "SUBJECT"], {
   error: "notFound",
@@ -137,21 +138,80 @@ const catalogRename = z
   .optional()
   .transform((value) => (value && value.length > 0 ? value : null));
 
-export const catalogSelectSchema = z.object({
-  ...base,
-  kind: catalogEntryKindSchema,
-  catalogId: recordId,
-  /** Only meaningful for kind = EDUCATION_SYSTEM; ignored otherwise. */
+/**
+ * AA4 (T20, D-AA4-10) — an education system's default price and cut, as typed.
+ * Only meaningful for kind = EDUCATION_SYSTEM; the action ignores it otherwise.
+ * A blank price (or 0) and a blank cut are "none set".
+ */
+const systemDefaultFields = {
   basePrice: moneyEgp,
-});
+  defaultShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).default("FIXED"),
+  shareValue: z.string().trim().max(20, "invalidAmount").optional(),
+};
 
-export const catalogSelectionUpdateSchema = z.object({
-  ...base,
-  selectionId: recordId,
-  displayNameAr: catalogRename,
-  displayNameEn: catalogRename,
-  basePrice: moneyEgp,
-});
+type SystemDefaultInput = { basePrice: number; defaultShareType: "FIXED" | "PERCENTAGE"; shareValue?: string };
+
+/**
+ * The same rule a class's cut follows (`centerCutError`, lib/money.ts): a whole
+ * percent 0–100, or an amount no greater than the price — when there is a price.
+ */
+function resolveSystemDefaults(value: SystemDefaultInput, ctx: z.RefinementCtx) {
+  const basePrice = value.basePrice > 0 ? value.basePrice : null;
+  if (!value.shareValue) return { basePrice, defaultShareType: null, defaultShareValue: null };
+  const typed =
+    value.defaultShareType === "PERCENTAGE"
+      ? Number(value.shareValue)
+      : parseEgpToPiastres(value.shareValue, MAX_PRICE_PIASTRES);
+  const error =
+    typed === null ? "invalidAmount" : centerCutError(basePrice ?? MAX_PRICE_PIASTRES, value.defaultShareType, typed);
+  if (typed === null || error) {
+    ctx.addIssue({ code: "custom", path: ["shareValue"], message: error ?? "invalidAmount" });
+    return z.NEVER;
+  }
+  return { basePrice, defaultShareType: value.defaultShareType, defaultShareValue: typed };
+}
+
+/** A pick carries nothing else: a system's default price and cut are set on its row afterwards. */
+export const catalogSelectSchema = z.object({ ...base, kind: catalogEntryKindSchema, catalogId: recordId });
+
+export const catalogSelectionUpdateSchema = z
+  .object({
+    ...base,
+    selectionId: recordId,
+    displayNameAr: catalogRename,
+    displayNameEn: catalogRename,
+    ...systemDefaultFields,
+  })
+  .transform((value, ctx) => ({
+    locale: value.locale,
+    selectionId: value.selectionId,
+    displayNameAr: value.displayNameAr,
+    displayNameEn: value.displayNameEn,
+    defaults: resolveSystemDefaults(value, ctx),
+  }));
+
+/** The most grades and systems one limit may name — far past any real catalog. */
+const MAX_SCOPE_IDS = 60;
+
+/**
+ * AA4 (T11, D-AA4-6) — "Where we teach it" on a subject: `all` (everywhere, the
+ * default) or `chosen` grades and/or systems — at least one, else it would say
+ * "everywhere" while reading as a limit. Both lists are repeated form fields.
+ */
+export const subjectScopeSchema = z
+  .object({
+    mode: z.enum(["all", "chosen"]),
+    gradeIds: z.array(recordId).max(MAX_SCOPE_IDS),
+    educationSystemIds: z.array(recordId).max(MAX_SCOPE_IDS),
+  })
+  .transform((value, ctx) => {
+    if (value.mode === "all") return { gradeIds: [], educationSystemIds: [] };
+    if (value.gradeIds.length === 0 && value.educationSystemIds.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["scope"], message: "scopeEmpty" });
+      return z.NEVER;
+    }
+    return { gradeIds: value.gradeIds, educationSystemIds: value.educationSystemIds };
+  });
 
 export const catalogDeselectSchema = z.object({ ...base, selectionId: recordId });
 
@@ -161,7 +221,9 @@ export const catalogSelectionToggleSchema = z.object({
   active: checkbox,
 });
 
-// ── General settings (default center cut, timeout, late threshold) ─────────
+// ── General settings (timeout, late threshold, windows, requests) ──────────
+// AA4 (D-AA4-10): the branch-wide default cut left this form — it is set per
+// education system in Settings → Catalog.
 
 export const MAX_TIMEOUT_DAYS = 3650;
 export const MAX_LATE_THRESHOLD = 240;
@@ -183,11 +245,6 @@ export const visibilityWindowField = (fallback: number, max: number) =>
 export const generalSettingsSchema = z
   .object({
     ...base,
-    defaultShareType: z.enum(["FIXED", "PERCENTAGE"], {
-      error: "invalidShareType",
-    }),
-    /** Percent when PERCENTAGE, EGP when FIXED — resolved below. */
-    shareValue: z.string().trim().min(1, "required"),
     teacherTimeoutEnabled: checkbox,
     teacherTimeoutDays: z.string().trim().optional(),
     defaultLateThreshold: wholeNumber(MAX_LATE_THRESHOLD),
@@ -210,34 +267,6 @@ export const generalSettingsSchema = z
     // changes it (`setTeacherAssistantsAllowed`, /admin/centers/[id]).
   })
   .transform((value, ctx) => {
-    // The share value means two different things depending on the mode, so it
-    // is validated against the mode rather than in isolation.
-    let defaultShareValue: number;
-    if (value.defaultShareType === "PERCENTAGE") {
-      const percent = Number(value.shareValue);
-      if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["shareValue"],
-          message: "invalidPercent",
-        });
-        return z.NEVER;
-      }
-      defaultShareValue = percent;
-    } else {
-      // A default only (no price to compare yet): capped like a price (D-17).
-      const piastres = parseEgpToPiastres(value.shareValue, MAX_PRICE_PIASTRES);
-      if (piastres === null) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["shareValue"],
-          message: "invalidAmount",
-        });
-        return z.NEVER;
-      }
-      defaultShareValue = piastres;
-    }
-
     // "Teacher timeout: none" is stored as null, not as 0 days.
     let teacherTimeoutDays: number | null = null;
     if (value.teacherTimeoutEnabled) {
@@ -281,8 +310,6 @@ export const generalSettingsSchema = z
 
     return {
       locale: value.locale,
-      defaultShareType: value.defaultShareType,
-      defaultShareValue,
       teacherTimeoutDays,
       defaultLateThreshold: value.defaultLateThreshold,
       timezone: value.timezone,

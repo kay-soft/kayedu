@@ -321,6 +321,9 @@ export async function createWorkspaceSessionAction(
       : {
           kind: "oneOff" as const,
           title: parsed.data.title,
+          educationSystemId: parsed.data.educationSystemId,
+          gradeId: parsed.data.gradeId,
+          subjectId: parsed.data.subjectId,
           price: parsed.data.price,
           date: parsed.data.date,
           startTime: parsed.data.startTime,

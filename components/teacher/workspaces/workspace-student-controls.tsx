@@ -51,7 +51,16 @@ export type CopyableGroupOption = {
 };
 
 /** "Add student" — the D-W39 item 1 form. */
-export function AddWorkspaceStudentButton({ workspaceId, grades }: { workspaceId: string; grades: GradeOption[] }) {
+export function AddWorkspaceStudentButton({
+  workspaceId,
+  grades,
+  systems,
+}: {
+  workspaceId: string;
+  grades: GradeOption[];
+  /** AA4 — every active education system (a workspace picks none). */
+  systems: GradeOption[];
+}) {
   const t = useTranslations("WorkspaceStudents.add");
   return (
     <DialogLauncher
@@ -62,7 +71,7 @@ export function AddWorkspaceStudentButton({ workspaceId, grades }: { workspaceId
           {t("button")}
         </Button>
       )}
-      render={(dialog) => <AddStudentDialog {...dialog} workspaceId={workspaceId} grades={grades} />}
+      render={(dialog) => <AddStudentDialog {...dialog} workspaceId={workspaceId} grades={grades} systems={systems} />}
     />
   );
 }
@@ -72,11 +81,13 @@ function AddStudentDialog({
   onOpenChange,
   workspaceId,
   grades,
+  systems,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   grades: GradeOption[];
+  systems: GradeOption[];
 }) {
   const t = useTranslations("WorkspaceStudents.add");
   const tPeople = useTranslations("People.fields");
@@ -118,6 +129,16 @@ function AddStudentDialog({
             {grades.map((grade) => (
               <option key={grade.id} value={grade.id}>
                 {grade.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field id="ws-student-system" label={t("system")} error={message(errors.educationSystemId)}>
+          <Select id="ws-student-system" name="educationSystemId" defaultValue="">
+            <option value="">{t("noGrade")}</option>
+            {systems.map((system) => (
+              <option key={system.id} value={system.id}>
+                {system.label}
               </option>
             ))}
           </Select>

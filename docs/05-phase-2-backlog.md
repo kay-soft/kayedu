@@ -278,7 +278,7 @@
 
 ## 27. ~~A real order for catalog grades (a "next grade" in promotion)~~ — delivered at Y7 (D-Y07)
 
-**Delivered, not dropped.** `CatalogGrade.sortOrder`, reordered at `/admin/catalog` and read through the one `nextGrade` helper; Promote students now moves a grade to its next grade only (`03-build-order.md` Y7, `00-master-product-spec.md` §5.1 D-Y07). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 11's automatic, term-driven promotion.
+**Delivered, not dropped** (and since AA4 one order shared by every education system, D-AA4-1). `CatalogGrade.sortOrder`, reordered at `/admin/catalog` and read through the one `nextGrade` helper; Promote students now moves a grade to its next grade only (`03-build-order.md` Y7, `00-master-product-spec.md` §5.1 D-Y07). The number is kept so older references still resolve; an item lives in one list only. What stays deferred is entry 11's automatic, term-driven promotion.
 
 ---
 
@@ -326,9 +326,9 @@
 
 ---
 
-## 32. Drop `CatalogSubject.gradeId` after the pilot
+## 32. Drop the catalog's deprecated columns and table after the pilot
 
-**What it is.** A migration that drops the deprecated `CatalogSubject.gradeId` column (U3) — the subject's old single parent grade.
+**What it is.** A migration that drops `CatalogSubject.gradeId` (U3 — the subject's old single parent grade) and, since AA4 (D-AA4-1, D-AA4-5, D-AA4-10), `CatalogGrade.educationSystemId`, the `CatalogSubjectGrade` table, and `CenterSettings.defaultShareType` / `defaultShareValue`. All are kept and unread.
 
 **Why deferred.** U3 made a subject grade-independent (links live in `CatalogSubjectGrade`) and its migration was expand-only, so the build deployed before U3 kept working on the migrated database until the new code shipped. Nothing reads or writes the column since U3, and its FK and index are already gone; dropping it is the one step that is not backward-compatible, so it waits until no build that reads it can be running and nobody needs the old values to look back at.
 
@@ -534,13 +534,9 @@
 
 ---
 
-## 55. A grade and subject on a workspace one-time session
+## 55. ~~A grade and subject on a workspace one-time session~~ — delivered at AA4 (D-AA4-4)
 
-**What it is.** The optional grade and subject a branch's one-time session can carry, on a workspace's one-time session.
-
-**Why deferred.** `createOneOffSession` resolves them through the centre's own `CenterCatalogSelection` rows, which a workspace does not have (D-W38: its offered pairs are the whole linked catalogue). W8a's workspace one-time session has a title and a price only.
-
-**Depends on.** The PERSONAL branch of the pair rule (`isWorkspacePairOffered`, W8a) applied in the one-time session writer.
+**Delivered, not dropped.** A workspace's one-time session now names its education system (required), grade and subject like a branch's, through the same picker and the one rule `isOffered`, whose PERSONAL branch offers every active catalog entry (`03-build-order.md` AA4, `00-master-product-spec.md` §5.1 D-AA4). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 

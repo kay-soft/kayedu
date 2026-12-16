@@ -3,7 +3,6 @@
 import { startTransition, useEffect, useState, type FormEvent } from "react";
 import { UserPlus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import type { ShareType } from "@prisma/client";
 
 import {
   createClassAction,
@@ -31,7 +30,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useDraftState } from "@/lib/client/form-draft";
-import { piastresToInputValue } from "@/lib/money";
+import type { SystemDefaults } from "@/lib/catalog";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { weeklySlotsError, type WeeklySlotRow } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
@@ -39,8 +38,6 @@ import { IDLE_CLASS_STATE, type ClassActionState } from "@/lib/validation/classe
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
 export type ClassFormDefaults = {
-  centerShareType: ShareType;
-  centerShareValue: number;
   lateThresholdMinutes: number;
   /** AA2 (T52): "Any teacher can send class and session requests" — the inline New teacher's switch reads on. */
   openToRequests: boolean;
@@ -84,14 +81,15 @@ export type ClassRequestPrefill = {
  *
  * The form keeps everything typed after a refusal: it submits through
  * `startTransition` rather than a `<form action>`, which React resets.
- * Defaults come from the centre's own general settings (docs/04 §5 "Dialog").
+ * The price and the cut start from the chosen education system's defaults (AA4,
+ * T20); everything else from the centre's general settings (docs/04 §5 "Dialog").
  */
 export function NewClassDialogContent({
   open,
   onOpenChange,
   teachers,
   catalog,
-  educationSystemDefaultFixedShare,
+  systemDefaults,
   rooms,
   roomLinks,
   terms,
@@ -106,7 +104,7 @@ export function NewClassDialogContent({
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
@@ -336,12 +334,10 @@ export function NewClassDialogContent({
             educationSystemId: "",
             roomId: "",
             extraRoomIds: [],
-            price: "0.00",
-            centerShareType: defaults.centerShareType,
-            centerShareValue:
-              defaults.centerShareType === "FIXED"
-                ? piastresToInputValue(defaults.centerShareValue)
-                : String(defaults.centerShareValue),
+            // AA4: empty until a system fills them in (or the request proposed a price).
+            price: "",
+            centerShareType: "FIXED",
+            centerShareValue: "",
             lateThresholdMinutes: String(defaults.lateThresholdMinutes),
             acceptsNewStudents: true,
             requiresConfirmation: false,
@@ -356,7 +352,10 @@ export function NewClassDialogContent({
             ...request?.values,
           }}
           catalog={catalog}
-          educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+          systemDefaults={systemDefaults}
+          preferredSubjectId={
+            !request && mode === "select" ? (teachers.find((teacher) => teacher.value === teacherId)?.defaultSubjectId ?? null) : null
+          }
           rooms={rooms}
           roomLinks={roomLinks}
           terms={terms}

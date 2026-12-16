@@ -436,11 +436,12 @@ export async function rescheduleSession(
           centerShareValue: session.centerShareValue,
           description: session.description,
           // R5: the replacement is the same kind of session as the original —
-          // a one-time session keeps its title, subject, grade and own cut
-          // (the invariant), and a manual one stays manual.
+          // a one-time session keeps its title, subject, grade, system and own
+          // cut (the invariant), and a manual one stays manual.
           title: session.title,
           subjectId: session.subjectId,
           gradeId: session.gradeId,
+          educationSystemId: session.educationSystemId,
           isManual: session.isManual,
           // Y16 (D-Y16): a moved revision stays a revision, with its own seats
           // and booking settings (its bookings are cancelled with the move, as
@@ -671,6 +672,13 @@ export function sessionListSelect(centerId: string) {
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
+    educationSystem: {
+      select: {
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+      },
+    },
     classGroup: {
       select: {
         subject: {
@@ -681,6 +689,13 @@ export function sessionListSelect(centerId: string) {
           },
         },
         grade: {
+          select: {
+            nameAr: true,
+            nameEn: true,
+            selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+          },
+        },
+        educationSystem: {
           select: {
             nameAr: true,
             nameEn: true,
@@ -721,9 +736,10 @@ export function sessionDetailInclude(centerId: string) {
     rescheduledFrom: { select: { date: true, startTime: true } },
     extraRooms: { include: { room: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     // Null on a one-time session (R5) — its own subject/grade below label it.
-    classGroup: { include: { subject: withSelection, grade: withSelection } },
+    classGroup: { include: { subject: withSelection, grade: withSelection, educationSystem: withSelection } },
     subject: withSelection,
     grade: withSelection,
+    educationSystem: withSelection,
     attendees: {
       include: {
         studentProfile: { include: { user: true } },
@@ -741,19 +757,23 @@ export function sessionListWhere(filters: {
   teacherId?: string | null;
   subjectId?: string | null;
   classGroupId?: string | null;
+  /** AA4 — the Sessions list filters by grade and education system too. */
+  gradeId?: string | null;
+  educationSystemId?: string | null;
 }): Prisma.SessionWhereInput {
   const where: Prisma.SessionWhereInput = {
     date: { gte: filters.from, lte: filters.to },
   };
   if (filters.teacherId) where.teacherId = filters.teacherId;
   if (filters.classGroupId) where.classGroupId = filters.classGroupId;
-  // A class session's subject is its class's; a one-time session's is its own (R5).
-  if (filters.subjectId) {
-    where.OR = [
-      { classGroup: { subjectId: filters.subjectId } },
-      { classGroupId: null, subjectId: filters.subjectId },
-    ];
-  }
+  // A class session's subject, grade and system are its class's; a one-time
+  // session's are its own (R5).
+  const catalog = {
+    ...(filters.subjectId ? { subjectId: filters.subjectId } : {}),
+    ...(filters.gradeId ? { gradeId: filters.gradeId } : {}),
+    ...(filters.educationSystemId ? { educationSystemId: filters.educationSystemId } : {}),
+  };
+  if (Object.keys(catalog).length > 0) where.OR = [{ classGroup: catalog }, { classGroupId: null, ...catalog }];
   return where;
 }
 

@@ -13,6 +13,7 @@ import { MatchPanel } from "@/components/center/match-panel";
 import { PersonFields } from "@/components/center/person-fields";
 import { PhoneLookupField } from "@/components/center/phone-lookup-field";
 import {
+  EducationSystemField,
   GradeField,
   ParentFields,
   type GradeOption,
@@ -46,11 +47,13 @@ export function StudentForm({
   open,
   onOpenChange,
   grades,
+  systems,
   noneLabel,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   grades: GradeOption[];
+  systems: GradeOption[];
   noneLabel: string;
 }) {
   const t = useTranslations("Students");
@@ -138,12 +141,20 @@ export function StudentForm({
               values={linkedMatch ? { phone: linkedMatch.phone ?? "", email: linkedMatch.email ?? "" } : undefined}
               fieldErrors={fieldErrors}
               afterEmail={
-                <GradeField
-                  idPrefix="student-create"
-                  grades={grades}
-                  fieldErrors={fieldErrors}
-                  noneLabel={noneLabel}
-                />
+                <>
+                  <GradeField
+                    idPrefix="student-create"
+                    grades={grades}
+                    fieldErrors={fieldErrors}
+                    noneLabel={noneLabel}
+                  />
+                  <EducationSystemField
+                    idPrefix="student-create"
+                    systems={systems}
+                    fieldErrors={fieldErrors}
+                    noneLabel={noneLabel}
+                  />
+                </>
               }
               belowPhone={
                 match ? (

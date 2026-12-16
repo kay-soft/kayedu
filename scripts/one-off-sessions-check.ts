@@ -55,7 +55,8 @@ import { studentSessionsWithTeacher, teacherSessionListWhere } from "../lib/db/t
 import { discoverClassesForCenter } from "../lib/db/discover.ts";
 import { reserveOrEnroll } from "../lib/db/reservations.ts";
 import { resolveSessionRequest } from "../lib/db/approvals.ts";
-import { sessionDisplayName, sessionKind, sessionLabelParts } from "../lib/session-label.ts";
+import { classDisplayName, sessionDisplayName, sessionKind, sessionLabelParts } from "../lib/session-label.ts";
+import { setSubjectScope } from "../lib/db/catalog.ts";
 import { readSource } from "./lib/source.ts";
 
 const prisma = await gatePrisma();
@@ -102,6 +103,7 @@ async function cleanup() {
   await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } } });
   await prisma.catalogGrade.deleteMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: { startsWith: CATALOG_PREFIX } } });
 }
 
 // ── Static assertions (no database) ─────────────────────────────────────────
@@ -249,12 +251,20 @@ function pureChecks() {
     oneOffSessionShapeError({ classGroupId: "c", title: null, teacherId: "t", priceSnapshot: 0, centerShareType: null, centerShareValue: null }) === null,
   );
 
+  const named = (nameEn: string) => ({ nameAr: nameEn, nameEn, selections: [{ displayNameAr: null, displayNameEn: null }] });
   const subject = { nameAr: "فيزياء", nameEn: "Physics", selections: [{ displayNameAr: null, displayNameEn: null }] };
   check(
-    "sessionDisplayName: one-time → title · subject; class → subject · grade; nothing → —",
+    "sessionDisplayName: one-time → title · subject; class → subject · grade · system (AA4); nothing → —",
     sessionDisplayName("en", { title: "Revision day", subject, classGroup: null }) === "Revision day · Physics" &&
-      sessionDisplayName("en", { classGroup: { subject, grade: null } }) === "Physics" &&
+      sessionDisplayName("en", { classGroup: { subject, grade: null, educationSystem: null } }) === "Physics" &&
+      sessionDisplayName("en", { classGroup: { subject, grade: named("Grade 10"), educationSystem: named("IGCSE") } }) === "Physics · Grade 10 · IGCSE" &&
       sessionDisplayName("en", { classGroup: null }) === "—",
+  );
+  check(
+    "AA4: two classes that differ only by system read differently; a one-time session's grade line names its system too",
+    classDisplayName("en", { subject, grade: named("Grade 10"), educationSystem: named("American") }) === "Physics · Grade 10 · American" &&
+      classDisplayName("en", { subject: null, grade: null, educationSystem: null }) === "—" &&
+      sessionLabelParts("en", { title: "Revision day", subject, grade: named("Grade 10"), educationSystem: named("IGCSE"), classGroup: null }).gradeName === "Grade 10 · IGCSE",
   );
   check(
     "sessionKind: no class → oneOff; manual class session → extra; engine session → class",
@@ -391,14 +401,17 @@ async function main() {
   const [gradeA, gradeB, gradeA2] = await Promise.all(
     ["g10", "g11", "g12"].map((tag) => prisma.catalogGrade.create({ data: { nameAr: tag, nameEn: `${CATALOG_PREFIX}${tag}` } })),
   );
-  // U3: physics is taught in g10 (linked); g12 is picked by A but not linked to it.
-  await prisma.catalogSubjectGrade.create({ data: { subjectId: subjectA.id, gradeId: gradeA.id } });
+  const [systemA, systemB] = await Promise.all(
+    ["igcse", "american"].map((tag) => prisma.catalogEducationSystem.create({ data: { nameAr: tag, nameEn: `${CATALOG_PREFIX}${tag}` } })),
+  );
   await prisma.centerCatalogSelection.createMany({
     data: [
       { centerId: A, kind: "SUBJECT", subjectId: subjectA.id, displayNameEn: "A's Physics" },
       { centerId: A, kind: "SUBJECT", subjectId: subjectOff.id, active: false },
       { centerId: A, kind: "GRADE", gradeId: gradeA.id },
       { centerId: A, kind: "GRADE", gradeId: gradeA2.id },
+      { centerId: A, kind: "EDUCATION_SYSTEM", educationSystemId: systemA.id },
+      { centerId: B, kind: "EDUCATION_SYSTEM", educationSystemId: systemB.id },
       { centerId: B, kind: "SUBJECT", subjectId: subjectB.id },
       { centerId: B, kind: "GRADE", gradeId: gradeB.id },
     ],
@@ -551,9 +564,20 @@ async function main() {
   check("A subject only another centre selected → subjectNotFound", !crossSubject.ok && crossSubject.error === "subjectNotFound", JSON.stringify(crossSubject));
   check("A grade only another centre selected → gradeNotFound", !crossGrade.ok && crossGrade.error === "gradeNotFound", JSON.stringify(crossGrade));
   check("A subject this centre deactivated → subjectNotFound", !inactiveSubject.ok && inactiveSubject.error === "subjectNotFound", JSON.stringify(inactiveSubject));
-  // U3: both picked and active here, but the catalog does not link the pair.
-  const unlinkedPair = await createOneOffSession(prisma, A, oneOff({ ...slot(t5.id, r5.id, "2026-10-21", "08:00", "09:00"), subjectId: subjectA.id, gradeId: gradeA2.id }), { confirmConflicts: true, now: NOW });
-  check("A subject the catalog does not link to the grade → subjectNotInGrade (U3)", !unlinkedPair.ok && unlinkedPair.error === "subjectNotInGrade", JSON.stringify(unlinkedPair));
+  // AA4 (T11, D-AA4-5), OLD -> NEW (listed): "offered when CatalogSubjectGrade links the pair"
+  // -> "offered unless the branch's own limit (CenterSubjectScope) leaves it out".
+  const crossSystem = await createOneOffSession(prisma, A, oneOff({ ...slot(t5.id, r5.id, "2026-10-21", "08:00", "09:00"), educationSystemId: systemB.id }), { confirmConflicts: true, now: NOW });
+  check("AA4: an education system only another centre selected → educationSystemNotFound", !crossSystem.ok && crossSystem.error === "educationSystemNotFound", JSON.stringify(crossSystem));
+  const physicsPick = await prisma.centerCatalogSelection.findFirstOrThrow({ where: { centerId: A, subjectId: subjectA.id } });
+  const limited = await setSubjectScope(prisma, { centerId: A, actorUserId: t1.id, selectionId: physicsPick.id, gradeIds: [gradeA.id], educationSystemIds: [] });
+  if (!limited.ok) throw new Error(`scope: ${limited.error}`);
+  const outsideLimit = await createOneOffSession(prisma, A, oneOff({ ...slot(t5.id, r5.id, "2026-10-21", "08:00", "09:00"), subjectId: subjectA.id, gradeId: gradeA2.id, educationSystemId: systemA.id }), { confirmConflicts: true, now: NOW });
+  check("AA4: a subject in a grade this branch does not teach it in → subjectNotInGrade", !outsideLimit.ok && outsideLimit.error === "subjectNotInGrade", JSON.stringify(outsideLimit));
+  await setSubjectScope(prisma, { centerId: A, actorUserId: t1.id, selectionId: physicsPick.id, gradeIds: [], educationSystemIds: [] });
+  const everywhere = await createOneOffSession(prisma, A, oneOff({ ...slot(t5.id, r5.id, "2026-10-21", "08:00", "09:00"), subjectId: subjectA.id, gradeId: gradeA2.id, educationSystemId: systemA.id }), { confirmConflicts: true, now: NOW });
+  const placed = everywhere.ok ? await prisma.session.findUniqueOrThrow({ where: { id: everywhere.sessionId } }) : null;
+  check("AA4: with the limit lifted the same session is created, with its own education system", placed?.educationSystemId === systemA.id && placed.gradeId === gradeA2.id, JSON.stringify(everywhere));
+  if (placed) await deleteManualSession(prisma, A, placed.id, { actorUserId: t1.id, now: NOW });
   const classIn = await prisma.classGroup.update({ where: { id: C3 }, data: { active: false } });
   const inactiveClass = await createManualSession(prisma, A, { classGroupId: C3, ...slot(t4.id, r4.id, "2026-11-04", "08:00", "09:00") }, { confirmConflicts: true, now: NOW });
   await prisma.classGroup.update({ where: { id: classIn.id }, data: { active: true } });

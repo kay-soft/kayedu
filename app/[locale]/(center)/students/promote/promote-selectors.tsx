@@ -8,7 +8,9 @@ import { Select } from "@/components/ui/select";
 export type GradeChoice = { value: string; label: string };
 
 /**
- * Step 1 — the From grade, and the To grade it leads to (docs/04 §11.23).
+ * Step 1 — the From grade, the To grade it leads to, and (AA4) optionally one
+ * education system (docs/04 §11.23): grades are shared by every system, and the
+ * systems end their years at different times, so a branch promotes one at a time.
  * Plain URL state through the one shared filter form: picking From puts
  * `?from=` in the address bar (soft, T4), the page reads it, and Back undoes
  * it. **Y7 (D-Y07): To is not a choice** — it is the From grade's next grade
@@ -19,11 +21,15 @@ export function PromoteSelectors({
   from,
   toLabel,
   fromGrades,
+  system,
+  systems,
 }: {
   from: string;
   /** The next grade's name, or null (no From yet, or no next grade). */
   toLabel: string | null;
   fromGrades: GradeChoice[];
+  system: string;
+  systems: GradeChoice[];
 }) {
   const t = useTranslations("Students.promote");
 
@@ -47,6 +53,16 @@ export function PromoteSelectors({
         >
           <span className="truncate">{toLabel ?? "—"}</span>
         </output>
+      </FilterField>
+      <FilterField label={t("system")} htmlFor="promote-system" className="sm:min-w-56">
+        <Select id="promote-system" name="system" defaultValue={system} submitOnChange>
+          <option value="">{t("allSystems")}</option>
+          {systems.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
       </FilterField>
       <p className="text-xs text-text-secondary sm:basis-full">{t("toFixedHint")}</p>
     </FilterBar>

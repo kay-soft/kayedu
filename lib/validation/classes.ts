@@ -138,7 +138,8 @@ const classGroupFields = {
   teacherId: recordId,
   subjectId: optionalRef,
   gradeId: optionalRef,
-  educationSystemId: optionalRef,
+  // AA4 (D-AA4-4): the same grade and subject in two systems are two classes.
+  educationSystemId: z.string().trim().min(1, "systemRequired").max(64, "notFound"),
   roomId: requiredRoom,
   extraRoomIds: extraRoomIdsField,
   price: moneyEgp,
@@ -427,6 +428,7 @@ export const classListFilterSchema = z.object({
   teacherId: optionalRef,
   subjectId: optionalRef,
   gradeId: optionalRef,
+  educationSystemId: optionalRef,
 });
 
 // ── Action state ────────────────────────────────────────────────────────────

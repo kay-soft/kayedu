@@ -257,6 +257,7 @@ export default async function TeacherClassesPage({
         catalog: buildCatalogPicker({ systems, grades, subjects }, (name) => `${name} · ${tCommon("inactive")}`),
         subjectNameById: new Map(subjects.map((subject) => [subject.id, subject.name])),
         gradeNameById: new Map(grades.map((grade) => [grade.id, grade.name])),
+        systemNameById: new Map(systems.map((system) => [system.id, system.name])),
         requests,
         targets,
       };
@@ -311,6 +312,7 @@ export default async function TeacherClassesPage({
               description={t("request.description")}
               cancelLabel={tCommon("cancel")}
               branches={requestBranches}
+              defaultSubjectId={scope.user.defaultSubjectId}
               contact={contact}
             />
           ) : undefined
@@ -336,7 +338,12 @@ export default async function TeacherClassesPage({
                   : null;
                 const payload = schedule ? null : readClassRequest(request.payload);
                 const subject = payload?.subjectId ? entry.subjectNameById.get(payload.subjectId) : undefined;
-                const grade = payload?.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined;
+                const grade = [
+                  payload?.gradeId ? entry.gradeNameById.get(payload.gradeId) : undefined,
+                  payload?.educationSystemId ? entry.systemNameById.get(payload.educationSystemId) : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
                 const headline = schedule
                   ? schedule.target ?? tRequests("targetGone")
                   : [subject, grade].filter(Boolean).join(" · ") || tCommon("none");

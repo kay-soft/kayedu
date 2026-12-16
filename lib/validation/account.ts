@@ -46,20 +46,40 @@ export const changeEmailSchema = z.object({
   locale: localeSchema,
 });
 
+const optionalCatalogId = z
+  .string()
+  .trim()
+  .max(64, "tooLong")
+  .optional()
+  .transform((value) => (value && value.length > 0 ? value : null));
+
 /**
- * Account → Study details and onboarding's "Your studies" (F4): the student's
- * own grade — a platform catalog grade id, or empty to clear it. Resolved
- * against the catalog server-side (`lib/db/account-study.ts`).
+ * Account → Study details and onboarding's "Your studies" (F4; AA4): the
+ * student's own grade and education system — platform catalog ids, or empty to
+ * clear. Onboarding posts `signUp`: there both are **required** (D-AA4-8).
+ * Resolved against the catalog server-side (`lib/db/account-study.ts`).
  */
-export const studyDetailsSchema = z.object({
-  locale: localeSchema,
-  gradeId: z
-    .string()
-    .trim()
-    .max(64, "tooLong")
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
-});
+export const studyDetailsSchema = z
+  .object({
+    locale: localeSchema,
+    signUp: z.string().optional(),
+    gradeId: optionalCatalogId,
+    educationSystemId: optionalCatalogId,
+  })
+  .superRefine((value, ctx) => {
+    if (value.signUp !== "true") return;
+    if (!value.gradeId) ctx.addIssue({ code: "custom", path: ["gradeId"], message: "gradeRequired" });
+    if (!value.educationSystemId) {
+      ctx.addIssue({ code: "custom", path: ["educationSystemId"], message: "systemRequired" });
+    }
+  });
+
+/** Account → "My subject" (AA4, T35): a platform catalog subject, or empty for none. */
+export const defaultSubjectSchema = z.object({ locale: localeSchema, defaultSubjectId: optionalCatalogId });
+
+export type DefaultSubjectState = { error?: string; status?: "saved" };
+
+export const IDLE_DEFAULT_SUBJECT_STATE: DefaultSubjectState = {};
 
 /**
  * The study-details form state (F4). Lives here, not in `study-actions.ts`: a

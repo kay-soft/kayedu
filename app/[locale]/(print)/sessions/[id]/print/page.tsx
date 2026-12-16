@@ -8,11 +8,10 @@ import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { closeSessionIfDayOver } from "@/lib/db/session-lifecycle";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatMoney } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -86,10 +85,8 @@ export default async function SessionPrintPage({
           { label: tSheet("teacher"), value: displayName(session.teacher, locale) },
           {
             label: tSheet("grade"),
-            value:
-              // A one-time session (R5) carries its own optional grade.
-              catalogLabelWithSelection(locale, session.classGroup ? session.classGroup.grade : session.grade) ??
-              tCommon("none"),
+            // Its class's grade and system, or a one-time session's own (R5, AA4).
+            value: sessionLabelParts(locale, session).gradeName ?? tCommon("none"),
           },
           { label: tSheet("room"), value: session.room?.name ?? tCommon("none") },
           { label: tSheet("price"), value: formatMoney(session.priceSnapshot, locale) },

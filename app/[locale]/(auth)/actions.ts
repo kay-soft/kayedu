@@ -188,6 +188,9 @@ export async function signUpAction(
   const { firstName, lastName, firstNameAr, lastNameAr, phone, email, password, locale, next } = parsed.data;
   const invite = "invite" in parsed.data ? parsed.data.invite : null;
   const signupIntent = "signupIntent" in parsed.data ? parsed.data.signupIntent : undefined;
+  // AA4 (T35): only a teacher's sign-up carries one.
+  const defaultSubjectId =
+    "defaultSubjectId" in parsed.data && signupIntent === "TEACHER" ? parsed.data.defaultSubjectId : undefined;
 
   if (invite) {
     // The invitation is bound to its email (D-01): the field is read-only on
@@ -232,6 +235,8 @@ export async function signUpAction(
         phone,
         locale,
         signup_intent: signupIntent,
+        // AA4: stored on the account at first sight, if it is still on offer.
+        default_subject: defaultSubjectId,
       },
     },
   });

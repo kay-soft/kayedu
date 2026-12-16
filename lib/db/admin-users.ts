@@ -304,7 +304,9 @@ const DETAIL_SELECT = {
   bannedBy: true,
   mustChangePassword: true,
   gradeId: true,
-  grade: { select: { id: true, nameAr: true, nameEn: true, educationSystem: { select: { nameAr: true, nameEn: true } } } },
+  grade: { select: { id: true, nameAr: true, nameEn: true } },
+  educationSystemId: true,
+  educationSystem: { select: { id: true, nameAr: true, nameEn: true } },
   memberships: {
     where: { removedAt: null },
     orderBy: { createdAt: "asc" },
@@ -773,24 +775,39 @@ export async function updateUserByAdmin(
 }
 
 /**
- * **The account grade**, set by a platform admin through the one writer,
- * `setAccountGrade` (Y18's rule holds: refused while running classes of the
- * current grade remain, with the list), audited `platform.user.update`
- * `{ fields: ["gradeId"] }` on the change's own transaction.
+ * **The account's study details**, set by a platform admin through the one
+ * writer, `setAccountGrade` (Y18's rule holds: a grade change is refused while
+ * running classes of the current grade remain, with the list), audited
+ * `platform.user.update` `{ fields: ["gradeId"] }` — and / or
+ * `"educationSystemId"` (AA4) — on the change's own transaction.
  */
 export async function setUserGradeByAdmin(
   db: PrismaClient,
-  input: { actorUserId: string | null | undefined; userId: string; gradeId: string | null; now?: Date },
+  input: {
+    actorUserId: string | null | undefined;
+    userId: string;
+    gradeId: string | null;
+    /** AA4 — absent leaves the account's system as it is. */
+    educationSystemId?: string | null;
+    now?: Date;
+  },
 ): Promise<AccountGradeResult | { ok: false; error: "forbidden" }> {
   if (!(await isPlatformAdminUser(db, input.actorUserId))) return { ok: false, error: "forbidden" };
-  return setAccountGrade(db, input.userId, input.gradeId, input.now, async (tx) => {
-    await writeAuditRow(tx, {
-      centerId: null,
-      actorUserId: input.actorUserId!,
-      action: ADMIN_USER_AUDIT_ACTIONS.update,
-      entityType: "User",
-      entityId: input.userId,
-      after: { fields: ["gradeId"] },
-    });
-  });
+  return setAccountGrade(
+    db,
+    input.userId,
+    input.gradeId,
+    input.now,
+    async (tx, changed) => {
+      await writeAuditRow(tx, {
+        centerId: null,
+        actorUserId: input.actorUserId!,
+        action: ADMIN_USER_AUDIT_ACTIONS.update,
+        entityType: "User",
+        entityId: input.userId,
+        after: { fields: changed },
+      });
+    },
+    input.educationSystemId,
+  );
 }

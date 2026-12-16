@@ -329,7 +329,7 @@ const fiveYear = [
 const thirtyDay = [
   "classGroup.create", "classGroup.update", "session.create", "session.cancel", "session.close", "room.update",
   "center.settings.update", "catalog.selection.update", "platform.catalog.reorder", "platform.announcement.publish",
-  "changeRequest.approve", "student.create", "workbook.create", "enrollment.create",
+  "changeRequest.approve", "student.create", "workbook.create", "enrollment.create", "catalog.scope.update",
 ];
 const wrong5 = fiveYear.filter((action) => auditRetentionTier(action) !== "FIVE_YEARS");
 const wrong30 = thirtyDay.filter((action) => auditRetentionTier(action) !== "THIRTY_DAYS");

@@ -132,11 +132,13 @@ export type WorkspaceStudentInput = {
   /** As typed; normalised through lib/phone.ts. */
   phone: string;
   gradeId: string | null;
+  /** AA4 — optional, like the grade. */
+  educationSystemId?: string | null;
 };
 
 export type AddWorkspaceStudentResult =
   | { ok: true; studentProfileId: string }
-  | { ok: false; error: WorkspaceAuthError | "rateLimited" | "invalidPhone" | "duplicatePhone" | "gradeNotFound" | "nameRequired" };
+  | { ok: false; error: WorkspaceAuthError | "rateLimited" | "invalidPhone" | "duplicatePhone" | "gradeNotFound" | "educationSystemNotFound" | "nameRequired" };
 
 type AddOptions = { now?: Date; source?: "typed" | "copied" };
 
@@ -171,6 +173,11 @@ export async function addWorkspaceStudent(
     const grade = await db.catalogGrade.findUnique({ where: { id: input.gradeId }, select: { active: true } });
     if (!grade?.active) return { ok: false, error: "gradeNotFound" };
   }
+  const educationSystemId = input.educationSystemId ?? null;
+  if (educationSystemId) {
+    const system = await db.catalogEducationSystem.findUnique({ where: { id: educationSystemId }, select: { active: true } });
+    if (!system?.active) return { ok: false, error: "educationSystemNotFound" };
+  }
 
   return db.$transaction(async (tx): Promise<AddWorkspaceStudentResult> => {
     const again = await regate(tx, actorUserId, workspaceId, now);
@@ -189,6 +196,7 @@ export async function addWorkspaceStudent(
         centerId: access.centerId,
         studentCode,
         gradeId: input.gradeId,
+        educationSystemId,
         firstName,
         lastName,
         firstNameAr,
@@ -214,7 +222,7 @@ export async function addWorkspaceStudent(
 
 /**
  * "Add from my other workspaces" (D-W39 item 2): a fresh profile here with the
- * name, phone and grade of one of the teacher's own profiles in another of
+ * name, phone, grade and education system of one of the teacher's own profiles in another of
  * their workspaces. The source is re-resolved for this owner, so another
  * teacher's workspace or profile is not-found. No branch's students are read.
  */
@@ -230,14 +238,14 @@ export async function copyWorkspaceStudent(
   if (!from) return { ok: false, error: "notFound" };
   const profile = await db.studentProfile.findFirst({
     where: scopedWhere(from.centerId, { id: source.studentProfileId }),
-    select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, phone: true, gradeId: true },
+    select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, phone: true, gradeId: true, educationSystemId: true },
   });
   if (!profile?.phone || !profile.firstName || !profile.lastName) return { ok: false, error: "notFound" };
   return addWorkspaceStudent(
     db,
     actorUserId,
     workspaceId,
-    { firstName: profile.firstName, lastName: profile.lastName, firstNameAr: profile.firstNameAr, lastNameAr: profile.lastNameAr, phone: profile.phone, gradeId: profile.gradeId },
+    { firstName: profile.firstName, lastName: profile.lastName, firstNameAr: profile.firstNameAr, lastNameAr: profile.lastNameAr, phone: profile.phone, gradeId: profile.gradeId, educationSystemId: profile.educationSystemId },
     { ...options, source: "copied" },
   );
 }
@@ -642,6 +650,7 @@ export type WorkspaceStudentRow = {
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
+  educationSystem: { nameAr: string; nameEn: string } | null;
   active: boolean;
   linked: boolean;
   activeClasses: number;
@@ -657,6 +666,7 @@ function toStudentRow(row: {
   phone: string | null;
   gradeId: string | null;
   grade: { nameAr: string; nameEn: string } | null;
+  educationSystem: { nameAr: string; nameEn: string } | null;
   active: boolean;
   user: { authId: string | null };
   _count: { enrollments: number };
@@ -671,6 +681,7 @@ function toStudentRow(row: {
     phone: row.phone,
     gradeId: row.gradeId,
     grade: row.grade,
+    educationSystem: row.educationSystem,
     active: row.active,
     linked: row.user.authId !== null,
     activeClasses: row._count.enrollments,
@@ -687,6 +698,7 @@ const STUDENT_ROW_SELECT = {
   phone: true,
   gradeId: true,
   grade: GRADE_NAME,
+  educationSystem: GRADE_NAME,
   active: true,
   // Only whether a login exists — never the account's name, email or id.
   user: { select: { authId: true } },

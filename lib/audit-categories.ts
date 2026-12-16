@@ -28,6 +28,7 @@ const PRICING_ACTIONS = [
   "workbook.update",
   "center.settings.update",
   "catalog.selection.update",
+  "catalog.scope.update",
 ];
 
 const FILTER_WHERE: Record<AuditCategory, Prisma.AuditLogWhereInput> = {

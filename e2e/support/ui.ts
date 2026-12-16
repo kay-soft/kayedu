@@ -55,6 +55,12 @@ export async function choose(scope: Page | Locator, label: string | RegExp, opti
   await page.getByRole("option", { name: option, exact: typeof option === "string", disabled: false }).first().click();
 }
 
+/** AA4: the seeded education systems, as a picker names them in either language. */
+export const SYSTEM_NAME = {
+  egyptian: /^(Egyptian National|المنهج المصري)$/,
+  igcse: /IGCSE/,
+} as const;
+
 /**
  * A calendar day `offset` days from today (UTC day marker), as the picker
  * labels it. "Today" is the **centre's** day, Cairo's - not the UTC day or the

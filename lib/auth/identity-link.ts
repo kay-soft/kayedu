@@ -68,6 +68,9 @@ const metadataSchema = z.object({
   // values is dropped. It routes onboarding and authorises nothing.
   signup_intent: z.enum(["STUDENT", "PARENT", "TEACHER"]).optional().catch(undefined),
   phone: capped(20).optional(),
+  // AA4 (T35): a teacher's default subject, picked on the sign-up form — checked
+  // against the catalog before it is stored, and dropped when it is not on offer.
+  default_subject: z.string().trim().max(64).optional().catch(undefined),
 });
 
 export function profileFromMetadata(identity: AuthIdentity): {
@@ -79,6 +82,8 @@ export function profileFromMetadata(identity: AuthIdentity): {
   signupIntent: SignupIntent | null;
   /** Z13: E.164 (lib/phone.ts), or null when absent or not an Egyptian mobile. */
   phone: string | null;
+  /** AA4: a catalog subject id as sent — never trusted; only with the TEACHER intent. */
+  defaultSubjectId: string | null;
 } {
   const parsed = metadataSchema.safeParse(identity.user_metadata ?? {});
   const meta = parsed.success ? parsed.data : {};
@@ -90,6 +95,7 @@ export function profileFromMetadata(identity: AuthIdentity): {
     firstNameAr: meta.first_name_ar || null,
     lastNameAr: meta.last_name_ar || null,
     phone: normalizePhone(meta.phone),
+    defaultSubjectId: (signupIntent === "TEACHER" && meta.default_subject) || null,
   };
   const first = meta.first_name ?? "";
   const last = meta.last_name ?? "";
@@ -161,6 +167,11 @@ export async function resolveAppIdentity(
   const mayLook = await checkRateLimits([{ name: "identityLookupPerUser", key: `signup-link:${identity.id}` }]);
   try {
     const run = async (tx: Prisma.TransactionClient): Promise<User> => {
+      // AA4 (T35): an unknown or deactivated subject is simply not kept — a
+      // preference never stands between a person and their account.
+      const subject = profile.defaultSubjectId
+        ? await tx.catalogSubject.findFirst({ where: { id: profile.defaultSubjectId, active: true }, select: { id: true } })
+        : null;
       // Rule 2: the automatic link.
       const target = mayLook ? await findLinkTarget(tx, { phone: profile.phone, email }) : null;
       if (target) {
@@ -173,7 +184,11 @@ export async function resolveAppIdentity(
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
         }, target);
-        if (linked) return linked;
+        if (linked) {
+          return subject && !linked.defaultSubjectId
+            ? tx.user.update({ where: { id: linked.id }, data: { defaultSubjectId: subject.id } })
+            : linked;
+        }
       }
 
       // Rule 3: a new account. An email only an unlinked person held globally
@@ -197,6 +212,7 @@ export async function resolveAppIdentity(
           lastNameAr: profile.lastNameAr,
           locale: profile.locale,
           signupIntent: profile.signupIntent,
+          defaultSubjectId: subject?.id ?? null,
         },
       });
     };

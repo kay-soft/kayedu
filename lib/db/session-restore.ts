@@ -46,11 +46,13 @@ export const RESTORE_SESSION_SELECT = {
   extraRooms: { select: { roomId: true } },
   subject: { select: { nameAr: true, nameEn: true } },
   grade: { select: { nameAr: true, nameEn: true } },
+  educationSystem: { select: { nameAr: true, nameEn: true } },
   classGroup: {
     select: {
       active: true,
       subject: { select: { nameAr: true, nameEn: true } },
       grade: { select: { nameAr: true, nameEn: true } },
+      educationSystem: { select: { nameAr: true, nameEn: true } },
     },
   },
 } satisfies Prisma.SessionSelect;

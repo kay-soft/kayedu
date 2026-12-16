@@ -10,9 +10,9 @@ export type FilterOption = { value: string; label: string };
 
 /**
  * The teacher's Students filters (AA2, T39; docs/04 §5 "Filter row"): **Branch**
- * (only under All branches with more than one), **Grade** and **Class** — the
+ * (only under All branches with more than one), **Education system** (AA4), **Grade** and **Class** — the
  * teacher's own classes, each naming its branch or workspace. URL state
- * (`?branch=`, `?grade=`, `?class=`), soft; a sheet on a phone (`ListFilters`).
+ * (`?branch=`, `?system=`, `?grade=`, `?class=`), soft; a sheet on a phone (`ListFilters`).
  * The page re-checks every value against what it offered, so a class left over
  * from another branch simply filters nothing.
  */
@@ -21,6 +21,8 @@ export function TeacherStudentFilters({
   branches,
   grade,
   grades,
+  system,
+  systems,
   classId,
   classes,
   resetHref,
@@ -30,13 +32,15 @@ export function TeacherStudentFilters({
   branches: FilterOption[];
   grade: string;
   grades: FilterOption[];
+  system: string;
+  systems: FilterOption[];
   classId: string;
   classes: FilterOption[];
   resetHref: string;
 }) {
   const t = useTranslations("TeacherStudents.filters");
   const tScope = useTranslations("TeacherScope");
-  const activeCount = [branch, grade, classId].filter(Boolean).length;
+  const activeCount = [branch, grade, system, classId].filter(Boolean).length;
 
   return (
     <ListFilters
@@ -55,6 +59,15 @@ export function TeacherStudentFilters({
               />
             </FilterField>
           ) : null}
+          <FilterField label={t("system")} htmlFor={`${prefix}-system`} className="md:w-52">
+            <Select
+              id={`${prefix}-system`}
+              name="system"
+              defaultValue={system}
+              submitOnChange
+              options={[{ value: "", label: t("allSystems") }, ...systems]}
+            />
+          </FilterField>
           <FilterField label={t("grade")} htmlFor={`${prefix}-grade`} className="md:w-52">
             <Select
               id={`${prefix}-grade`}

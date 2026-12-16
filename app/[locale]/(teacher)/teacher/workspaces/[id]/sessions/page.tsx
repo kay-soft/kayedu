@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { workspaceClassLabel } from "@/components/teacher/workspaces/labels";
+import { workspaceCatalogPicker, workspaceClassLabel } from "@/components/teacher/workspaces/labels";
 import { NewWorkspaceSessionButton } from "@/components/teacher/workspaces/workspace-session-controls";
 import { WorkspaceSessionList } from "@/components/teacher/workspaces/workspace-session-list";
 import { PageSection } from "@/components/shared/page-section";
 import { getWorkspaceContext, workspaceOffersWrites } from "@/lib/auth/workspace-context";
+import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceClasses, workspaceSessions } from "@/lib/db/workspaces";
@@ -28,13 +29,21 @@ export default async function WorkspaceSessionsPage({ params }: { params: Promis
   const { id } = await params;
   const ctx = await getWorkspaceContext(id);
   if (!ctx) notFound();
-  const [t, locale] = await Promise.all([getTranslations("Workspaces.sessions"), getLocale()]);
+  const [t, tCommon, locale] = await Promise.all([
+    getTranslations("Workspaces.sessions"),
+    getTranslations("Settings.common"),
+    getLocale(),
+  ]);
   const timeZone = centreTimeZone(ctx.settings);
   const today = todayInTimezone(timeZone);
   const writable = workspaceOffersWrites(ctx);
-  const [rows, classes] = await Promise.all([
+  const [rows, classes, systems, grades, subjects] = await Promise.all([
     workspaceSessions(prisma, ctx.center.id, { from: teacherPortalHistoryFloor(ctx) }),
     writable ? workspaceClasses(prisma, ctx.center.id, today) : Promise.resolve([]),
+    // AA4: a one-time session names its own system (and may name a grade and a subject).
+    writable ? listCatalogEducationSystems(prisma) : Promise.resolve([]),
+    writable ? listCatalogGrades(prisma) : Promise.resolve([]),
+    writable ? listCatalogSubjects(prisma) : Promise.resolve([]),
   ]);
   const options = classes
     .filter((row) => row.active)
@@ -45,7 +54,16 @@ export default async function WorkspaceSessionsPage({ params }: { params: Promis
       title={t("title")}
       description={t("description")}
       action={
-        writable ? <NewWorkspaceSessionButton workspaceId={ctx.center.id} classes={options} todayIso={dateKey(today)} /> : undefined
+        writable ? (
+          <NewWorkspaceSessionButton
+            workspaceId={ctx.center.id}
+            classes={options}
+            catalog={workspaceCatalogPicker(locale, { systems, grades, subjects }, (name) => name)}
+            noneLabel={tCommon("none")}
+            defaultSubjectId={ctx.user.defaultSubjectId}
+            todayIso={dateKey(today)}
+          />
+        ) : undefined
       }
     >
       <WorkspaceSessionList

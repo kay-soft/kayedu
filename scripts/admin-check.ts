@@ -402,6 +402,17 @@ async function main() {
       JSON.stringify(settingsRow),
     );
 
+    const picks = await prisma.centerCatalogSelection.findMany({
+      where: { centerId: centerA.id },
+      select: { kind: true, active: true, grade: { select: { nameEn: true } } },
+    });
+    check(
+      "AA4: it starts with the shared grades picked — Grade 1 to Grade 12 among them — and no system or subject",
+      picks.every((row) => row.kind === "GRADE" && row.active) &&
+        Array.from({ length: 12 }, (_, index) => `Grade ${index + 1}`).every((name) => picks.some((row) => row.grade?.nameEn === name)),
+      picks.map((row) => row.grade?.nameEn ?? row.kind).join(", "),
+    );
+
     const ownerInvitation = await prisma.invitation.findFirst({
       where: { centerId: centerA.id, role: "OWNER" },
     });

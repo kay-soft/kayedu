@@ -156,6 +156,7 @@ async function cleanup() {
   await prisma.user.deleteMany({ where: { email: { startsWith: "branches-check-" } } });
   // A global catalog row (M13) doesn't cascade away with the centers above.
   await prisma.catalogSubject.deleteMany({ where: { nameEn: { startsWith: "Branches-Check" } } });
+  await prisma.catalogEducationSystem.deleteMany({ where: { nameEn: { startsWith: "Branches-Check" } } });
 }
 
 async function makeTeacher(centerId: string, email: string) {
@@ -483,6 +484,18 @@ async function checkAdminAddBranch() {
   await prisma.centerCatalogSelection.create({
     data: scopedData(home.id, { kind: "SUBJECT", subjectId: subject.id, displayNameAr: "مادة", displayNameEn: "Our subject" }),
   });
+  // AA4 (D-AA4-6, D-AA4-10): the default price and cut per system, and where a subject is taught, are part of the picks.
+  const f1System = await prisma.catalogEducationSystem.create({ data: { nameAr: "Branches-Check F1 System", nameEn: "Branches-Check F1 System" } });
+  await prisma.centerCatalogSelection.create({
+    data: scopedData(home.id, {
+      kind: "EDUCATION_SYSTEM",
+      educationSystemId: f1System.id,
+      basePrice: 12_000,
+      defaultShareType: "FIXED",
+      defaultShareValue: 2_500,
+    }),
+  });
+  await prisma.centerSubjectScope.create({ data: scopedData(home.id, { subjectId: subject.id, educationSystemId: f1System.id }) });
   await prisma.centerPaymentMethod.create({ data: scopedData(home.id, { name: "Branches-Check bank" }) });
   await prisma.centerTerm.create({
     data: scopedData(home.id, { name: "F1 term", startDate: new Date("2026-09-01T00:00:00Z"), endDate: new Date("2027-01-31T00:00:00Z") }),
@@ -496,8 +509,6 @@ async function checkAdminAddBranch() {
   await prisma.centerSettings.update({
     where: { centerId: home.id },
     data: {
-      defaultShareType: "FIXED",
-      defaultShareValue: 2_500,
       defaultLateThreshold: 5,
       dataVisibilityDays: 45,
       centerDataVisibilityDays: 120,
@@ -603,7 +614,17 @@ async function checkAdminAddBranch() {
   const names = (rows: { name: string }[]) => rows.map((row) => row.name).sort().join("|");
   check(
     "Catalog picks are copied with the branch's own names",
-    selections.length === 1 && selections[0].subjectId === subject.id && selections[0].displayNameEn === "Our subject",
+    selections.length === 2 && selections.some((row) => row.subjectId === subject.id && row.displayNameEn === "Our subject"),
+  );
+  // AA4 (D-AA4-10), OLD -> NEW (listed): the default cut moved from CenterSettings to the branch's pick of each system.
+  const copiedSystem = selections.find((row) => row.educationSystemId === f1System.id);
+  const copiedScopes = await prisma.centerSubjectScope.findMany({ where: { centerId: created.center.id } });
+  check(
+    "AA4: …with each system's default price and cut, and where each subject is taught (the starter grades give way to the source's own)",
+    copiedSystem?.basePrice === 12_000 && copiedSystem.defaultShareType === "FIXED" && copiedSystem.defaultShareValue === 2_500 &&
+      copiedScopes.length === 1 && copiedScopes[0].subjectId === subject.id && copiedScopes[0].educationSystemId === f1System.id &&
+      copiedScopes[0].gradeId === null,
+    JSON.stringify([copiedSystem, copiedScopes]),
   );
   check("Payment methods are the source's active ones (the defaults replaced)", names(methods) === names(sourceMethods), names(methods));
   check("Terms and holidays are copied", terms.length === 1 && terms[0].name === "F1 term" && holidays.length === 1);
@@ -614,10 +635,8 @@ async function checkAdminAddBranch() {
       hasFullBaseline(await centerBaselineGaps(prisma, created.center.id)),
   );
   check(
-    "General settings are copied (cut, late threshold, window, edit deadline)",
-    settings?.defaultShareType === "FIXED" &&
-      settings.defaultShareValue === 2_500 &&
-      settings.defaultLateThreshold === 5 &&
+    "General settings are copied (late threshold, window, edit deadline)",
+    settings?.defaultLateThreshold === 5 &&
       settings.dataVisibilityDays === 45 &&
       settings.teacherEditDeadlineHours === 12,
     JSON.stringify(settings),
@@ -657,11 +676,14 @@ async function checkAdminAddBranch() {
   const bareGrants = bareCenter ? await loadPermissionGrants(prisma, bareCenter.id, "RECEPTIONIST") : {};
   const bareSettings = bareCenter ? await prisma.centerSettings.findUnique({ where: { centerId: bareCenter.id } }) : null;
   check(
-    "With no copy source, the branch gets the baseline only: default methods, no picks/terms/holidays, baseline grants and settings",
+    // AA4 (A.5): a new branch starts with the shared grades picked — and no system or subject.
+    "With no copy source, the branch gets the baseline only: default methods, the shared grades and no other pick, no terms/holidays, baseline grants and settings",
     raised.ok &&
       bareCenter !== null &&
       (await prisma.centerPaymentMethod.count({ where: { centerId: bareCenter.id } })) === 3 &&
-      (await prisma.centerCatalogSelection.count({ where: { centerId: bareCenter.id } })) === 0 &&
+      (await prisma.centerCatalogSelection.count({ where: { centerId: bareCenter.id, kind: { not: "GRADE" } } })) === 0 &&
+      (await prisma.centerCatalogSelection.count({ where: { centerId: bareCenter.id, kind: "GRADE", active: true } })) ===
+        (await prisma.catalogGrade.count({ where: { active: true } })) &&
       (await prisma.centerTerm.count({ where: { centerId: bareCenter.id } })) === 0 &&
       (await prisma.holiday.count({ where: { centerId: bareCenter.id } })) === 0 &&
       bareGrants["student.manage"] === true &&

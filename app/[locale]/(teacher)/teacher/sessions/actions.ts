@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
 import { branchName } from "@/lib/branch-name";
-import { isPairLinked } from "@/lib/db/catalog";
+import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { requestsAllowed, sessionRequestPayload } from "@/lib/teacher-requests";
 
 import { ctxCan } from "@/lib/auth/tenant";
@@ -163,18 +163,9 @@ export async function createSessionRequestAction(
     const classGroup = details.classGroupId ? await db.classGroups.findById(details.classGroupId) : null;
     if (!classGroup || classGroup.teacherId !== ctx.user.id) return REQUEST_NOT_FOUND;
   } else {
-    // A one-time session names only this branch's offered catalog entries (R8, U3).
-    if (details.subjectId) {
-      const subject = await db.subjects.findById(details.subjectId);
-      if (!subject || !subject.active || !subject.catalogActive) return { fieldErrors: { subjectId: "notFound" } };
-    }
-    if (details.gradeId) {
-      const grade = await db.grades.findById(details.gradeId);
-      if (!grade || !grade.active || !grade.catalogActive) return { fieldErrors: { gradeId: "notFound" } };
-    }
-    if (details.subjectId && details.gradeId && !(await isPairLinked(prisma, details.gradeId, details.subjectId))) {
-      return { fieldErrors: { subjectId: "subjectNotInGrade" } };
-    }
+    // A one-time session names only what this branch offers (R8, AA4).
+    const refused = await requestCatalogRefusal(prisma, ctx.center.id, details);
+    if (refused) return { fieldErrors: refused };
   }
   if (details.preferredRoomId) {
     const room = await db.rooms.findById(details.preferredRoomId);

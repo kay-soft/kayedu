@@ -5,6 +5,8 @@ import { AboutKayEduLink } from "@/components/shared/about-kayedu-link";
 import { AuthCard } from "@/components/shared/auth-card";
 import { FormMessage } from "@/components/shared/form-message";
 import { branchName } from "@/lib/branch-name";
+import { catalogLabel } from "@/lib/catalog";
+import { listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { invitationByToken } from "@/lib/db/platform";
 import { invitationProblem } from "@/lib/db/staff-membership";
@@ -39,6 +41,13 @@ export default async function RegisterPage({
       ? { token, email: invitation.email, branch: branchName(invitation.center, locale), role: invitation.role }
       : null;
 
+  // AA4 (T35): the catalog's subjects — public reference data, names only.
+  const subjects = joining
+    ? []
+    : (await listCatalogSubjects(prisma))
+        .map((subject) => ({ value: subject.id, label: catalogLabel(locale, subject) }))
+        .sort((a, b) => a.label.localeCompare(b.label, locale));
+
   return (
     <>
       <AuthCard title={t("title")} description={joining ? t("inviteSubtitle") : t("subtitle")}>
@@ -51,6 +60,7 @@ export default async function RegisterPage({
           next={joining ? undefined : safeNext}
           defaultEmail={joining ? undefined : email}
           defaultIntent={defaultIntent}
+          subjects={subjects}
           invite={joining ?? undefined}
         />
       </AuthCard>

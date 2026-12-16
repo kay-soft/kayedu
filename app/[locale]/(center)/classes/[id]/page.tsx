@@ -37,7 +37,8 @@ import { ROUTES } from "@/lib/routes";
 import { MAX_COVER_BYTES, classImageSrc } from "@/lib/storage-paths";
 import { piastresToInputValue } from "@/lib/money";
 import { buildCatalogPicker } from "@/lib/catalog-picker";
-import { catalogLabelWithSelection } from "@/lib/catalog";
+import { systemDefaultsById } from "@/lib/catalog";
+import { classDisplayName } from "@/lib/session-label";
 import { classSeatLimit, effectiveRoomIds, isOverRoomCapacity } from "@/lib/rooms";
 import { centreTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { termOption } from "@/lib/term-options";
@@ -206,6 +207,7 @@ export default async function ClassDetailPage({
     label: localDisplayName(row, row.user, locale),
     altLabel: otherLanguageName(localPersonName(row, row.user), locale),
     phone: row.phone,
+    defaultSubjectId: row.user.defaultSubjectId,
   }));
   // A class whose teacher has since been deactivated still shows them as
   // chosen (and can be saved unchanged) instead of an empty picker.
@@ -215,19 +217,10 @@ export default async function ClassDetailPage({
       label: `${localDisplayName(teacher, teacher.user, locale)} · ${tCommon("inactive")}`,
       altLabel: otherLanguageName(localPersonName(teacher, teacher.user), locale),
       phone: teacher.phone,
+      defaultSubjectId: teacher.user.defaultSubjectId,
     });
   }
 
-  const subjectGrade = [
-    classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-    classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  const educationSystemDefaultFixedShare = Object.fromEntries(
-    educationSystems.map((system) => [system.id, system.defaultFixedCenterShare]),
-  );
 
   const roomNames = roomSet.rooms.map((room) => room.name).join(" + ");
   const showCut = ctxCan(ctx, "center.profit.view");
@@ -235,7 +228,7 @@ export default async function ClassDetailPage({
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title={subjectGrade || t("columns.untitled")}
+        title={classDisplayName(locale, classGroup, t("columns.untitled"))}
         description={teacher ? localDisplayName(teacher, teacher.user, locale) : tCommon("none")}
         back={{ href: ROUTES.centerClasses, label: t("backToList") }}
         meta={
@@ -286,7 +279,7 @@ export default async function ClassDetailPage({
               }}
               teachers={teacherOptions}
               catalog={catalog}
-              educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+              systemDefaults={systemDefaultsById(educationSystems)}
               rooms={rooms.map((room) => ({
                 id: room.id,
                 name: room.name,

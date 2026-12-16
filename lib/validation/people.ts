@@ -140,6 +140,8 @@ export const studentFields = {
   phone: optionalPhone,
   altPhone: optionalPhone,
   gradeId: optionalRecordId,
+  // AA4 (D-AA4-8): this branch's record of the student's education system.
+  educationSystemId: optionalRecordId,
   // Z12: optional as a whole; all four once any is typed (`refineParentName`).
   ...parentNameFields,
   parentPhone: optionalPhone,

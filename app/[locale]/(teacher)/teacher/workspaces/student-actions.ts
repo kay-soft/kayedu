@@ -42,6 +42,7 @@ const ADD_FIELD_ERRORS: Record<string, string> = {
   duplicatePhone: "phone",
   nameRequired: "firstName",
   gradeNotFound: "gradeId",
+  educationSystemNotFound: "educationSystemId",
 };
 
 function revalidateStudents(locale: string, workspaceId: string, classId?: string): void {
@@ -62,8 +63,8 @@ export async function addWorkspaceStudentAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceStudentAddSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workspaceId, firstName, lastName, firstNameAr, lastNameAr, phone, gradeId } = parsed.data;
-  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, firstNameAr, lastNameAr, phone, gradeId });
+  const { locale, workspaceId, firstName, lastName, firstNameAr, lastNameAr, phone, gradeId, educationSystemId } = parsed.data;
+  const result = await addWorkspaceStudent(prisma, user.id, workspaceId, { firstName, lastName, firstNameAr, lastNameAr, phone, gradeId, educationSystemId });
   if (!result.ok) return addRefusal(result.error);
   revalidateStudents(locale, workspaceId);
   return { status: "added" };

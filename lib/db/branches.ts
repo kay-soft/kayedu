@@ -29,11 +29,19 @@ export async function copyBranchSetup(
   const applied: BranchCopyKey[] = [];
 
   if (wanted.has("catalog")) {
-    // The picks with the centre's own renames and base prices (M13, R8).
-    const selections = await tx.centerCatalogSelection.findMany({
-      where: { centerId: fromCenterId, active: true },
-    });
+    // The picks with the centre's own renames and default prices and cuts (M13,
+    // R8, AA4), and where it teaches each subject. A pick that is switched off
+    // comes too when a limit names it, still off: a limit never names something
+    // the branch has not picked.
+    const scopes = await tx.centerSubjectScope.findMany({ where: { centerId: fromCenterId } });
+    const limitedTo = new Set(scopes.flatMap((scope) => [scope.gradeId, scope.educationSystemId]));
+    const selections = (await tx.centerCatalogSelection.findMany({ where: { centerId: fromCenterId } })).filter(
+      (row) => row.active || limitedTo.has(row.gradeId ?? row.educationSystemId ?? ""),
+    );
     if (selections.length > 0) {
+      // The twelve grades every new branch starts with (AA4) give way to the
+      // source's own; nothing on this branch can name one yet.
+      await tx.centerCatalogSelection.deleteMany({ where: { centerId: toCenterId } });
       await tx.centerCatalogSelection.createMany({
         data: selections.map((row) => ({
           centerId: toCenterId,
@@ -44,7 +52,17 @@ export async function copyBranchSetup(
           displayNameAr: row.displayNameAr,
           displayNameEn: row.displayNameEn,
           basePrice: row.basePrice,
+          defaultShareType: row.defaultShareType,
+          defaultShareValue: row.defaultShareValue,
+          active: row.active,
         })),
+        skipDuplicates: true,
+      });
+      const copiedSubjects = new Set(selections.flatMap((row) => (row.subjectId ? [row.subjectId] : [])));
+      await tx.centerSubjectScope.createMany({
+        data: scopes
+          .filter((scope) => copiedSubjects.has(scope.subjectId))
+          .map(({ subjectId, gradeId, educationSystemId }) => ({ centerId: toCenterId, subjectId, gradeId, educationSystemId })),
         skipDuplicates: true,
       });
     }
@@ -129,8 +147,6 @@ export async function copyBranchSetup(
       await tx.centerSettings.update({
         where: { centerId: toCenterId },
         data: {
-          defaultShareType: settings.defaultShareType,
-          defaultShareValue: settings.defaultShareValue,
           defaultLateThreshold: settings.defaultLateThreshold,
           centerDataVisibilityDays: settings.centerDataVisibilityDays,
           teacherDataVisibilityDays: settings.teacherDataVisibilityDays,

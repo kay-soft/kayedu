@@ -10,6 +10,7 @@ import {
   deleteWorkspaceSessionAction,
   rescheduleWorkspaceSessionAction,
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
+import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
@@ -21,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -44,11 +46,18 @@ function dialogBanner(error: string | undefined): boolean {
 export function NewWorkspaceSessionButton({
   workspaceId,
   classes,
+  catalog,
+  noneLabel,
+  defaultSubjectId,
   todayIso,
   defaultClassId,
 }: {
   workspaceId: string;
   classes: WorkspaceClassOption[];
+  /** AA4 — a one-time session's own system, grade and subject. */
+  catalog: CatalogPickerData;
+  noneLabel: string;
+  defaultSubjectId?: string | null;
   todayIso: string;
   defaultClassId?: string;
 }) {
@@ -63,7 +72,16 @@ export function NewWorkspaceSessionButton({
         </Button>
       )}
       render={(dialog) => (
-        <NewSessionDialog {...dialog} workspaceId={workspaceId} classes={classes} todayIso={todayIso} defaultClassId={defaultClassId} />
+        <NewSessionDialog
+          {...dialog}
+          workspaceId={workspaceId}
+          classes={classes}
+          catalog={catalog}
+          noneLabel={noneLabel}
+          defaultSubjectId={defaultSubjectId}
+          todayIso={todayIso}
+          defaultClassId={defaultClassId}
+        />
       )}
     />
   );
@@ -74,6 +92,9 @@ function NewSessionDialog({
   onOpenChange,
   workspaceId,
   classes,
+  catalog,
+  noneLabel,
+  defaultSubjectId,
   todayIso,
   defaultClassId,
 }: {
@@ -81,6 +102,9 @@ function NewSessionDialog({
   onOpenChange: (open: boolean) => void;
   workspaceId: string;
   classes: WorkspaceClassOption[];
+  catalog: CatalogPickerData;
+  noneLabel: string;
+  defaultSubjectId?: string | null;
   todayIso: string;
   defaultClassId?: string;
 }) {
@@ -154,6 +178,22 @@ function NewSessionDialog({
             <Field id="ws-session-price" label={tFields("price")} hint={t("cutNote")} error={message(errors.price)}>
               <Input id="ws-session-price" name="price" type="number" dir="ltr" inputMode="decimal" min={0} step="0.01" defaultValue="0.00" />
             </Field>
+          </FieldGrid>
+        ) : null}
+        {/* AA4 (D-AA4-4): a session with no class names its own education system. */}
+        {kind === "oneOff" ? (
+          <FieldGrid cols={3}>
+            <CatalogPickerFields
+              idPrefix="ws-session"
+              data={catalog}
+              preferredSubjectId={defaultSubjectId}
+              noneLabel={noneLabel}
+              errors={{
+                educationSystemId: message(errors.educationSystemId),
+                gradeId: message(errors.gradeId),
+                subjectId: message(errors.subjectId),
+              }}
+            />
           </FieldGrid>
         ) : null}
         <FieldGrid cols={3}>

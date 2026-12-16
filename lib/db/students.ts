@@ -82,6 +82,13 @@ export function studentListSelect(centerId: string) {
         selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
       },
     },
+    educationSystem: {
+      select: {
+        nameAr: true,
+        nameEn: true,
+        selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
+      },
+    },
   } satisfies Prisma.StudentProfileSelect;
 }
 

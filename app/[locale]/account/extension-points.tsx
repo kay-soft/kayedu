@@ -11,6 +11,7 @@ import {
 import { LeaveAssistantButton } from "@/app/[locale]/account/assistant-controls";
 import { StudyDetailsForm } from "@/app/[locale]/account/study-details-form";
 import { YearEndChoice } from "@/components/student/year-end-choice";
+import { DefaultSubjectForm } from "@/app/[locale]/account/default-subject-form";
 import { TeacherHistoryForm } from "@/app/[locale]/account/teacher-history-form";
 import { AssistantPermissionList } from "@/components/assistants/assistant-permission-list";
 import { JoinAssistantForm } from "@/components/assistants/join-assistant-form";
@@ -23,26 +24,27 @@ import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { premiumStatus } from "@/lib/auth/premium";
 import { branchName } from "@/lib/branch-name";
-import { hasTeacherMembership } from "@/lib/db/account";
+import { hasDefaultSubject, hasTeacherMembership } from "@/lib/db/account";
 import { effectiveAssistantLinks } from "@/lib/db/assistants";
 import { showsStudyDetails } from "@/lib/db/account-study";
 import { currentYearDecision, pendingYearPrompt } from "@/lib/db/school-year";
 import { schoolYearLabel } from "@/lib/school-year";
 import { yearPromptView } from "@/lib/year-prompt-view";
-import { listCatalogGrades } from "@/lib/db/catalog";
+import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
-import { gradePickerData } from "@/lib/student-grade-options";
+import { studyPickerData } from "@/lib/student-grade-options";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { displayName } from "@/lib/person-name";
+import { catalogLabel } from "@/lib/catalog";
 
 /**
  * Account settings' two named extension points (F2). Each renders **nothing**
  * until the prompt that owns it fills it in — no heading, no empty card:
  *
  * - `StudyDetailsSection` — a student's own study details (F4, filled: the
- *   account grade);
+ *   account grade and education system);
  * - `FamilySection` — family links (F3, filled: parent onboarding, OD-6).
  *
  * They take the signed-in `User` and live on the page between Profile and
@@ -51,8 +53,8 @@ import { displayName } from "@/lib/person-name";
 export type AccountSectionProps = { user: User };
 
 /**
- * Account → Study details (F4, docs/04 §11.23): the student's own grade, for an
- * account that signed up as a student or holds a profile at any branch —
+ * Account → Study details (F4, docs/04 §11.23): the student's own grade and
+ * education system (AA4), for an account that signed up as a student or holds a profile at any branch —
  * nothing for anyone else. It says plainly that it never changes a branch's
  * record: each branch keeps its own grade on file.
  */
@@ -60,21 +62,18 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
   if (!(await showsStudyDetails(prisma, user))) return null;
 
   const now = new Date();
-  const [t, tPicker, tCommon, tYear, locale, grades, prompt, decision] = await Promise.all([
+  const [t, tCommon, tYear, locale, grades, systems, prompt, decision] = await Promise.all([
     getTranslations("Account.study"),
-    getTranslations("Account.study.picker"),
     getTranslations("Settings.common"),
     getTranslations("YearEnd"),
     getLocale(),
-    listCatalogGrades(prisma, undefined, false),
-    // Y18 (D-Y18): this year's prompt, or this year's decision, for the account grade's system.
+    listCatalogGrades(prisma, false),
+    listCatalogEducationSystems(prisma, false),
+    // Y18 (D-Y18): this year's prompt, or this year's decision, for the account's own system (AA4).
     pendingYearPrompt(prisma, user.id, now),
     currentYearDecision(prisma, user.id, now),
   ]);
-  const data = gradePickerData(locale, grades, user.gradeId, {
-    noSystem: tPicker("noSystem"),
-    inactive: tCommon("inactive"),
-  });
+  const data = studyPickerData(locale, { grades, systems }, user, tCommon("inactive"));
   const promptView = prompt ? yearPromptView(prompt, locale) : null;
 
   return (
@@ -102,7 +101,11 @@ export async function StudyDetailsSection({ user }: AccountSectionProps) {
                 })}
               </p>
             ) : null}
-            <StudyDetailsForm data={data} gradeId={user.gradeId ?? ""} />
+            <StudyDetailsForm
+              data={data}
+              gradeId={user.gradeId ?? ""}
+              educationSystemId={user.educationSystemId ?? ""}
+            />
           </CardContent>
         </Card>
       </div>
@@ -254,6 +257,37 @@ export async function FamilySection({ user }: AccountSectionProps) {
           </Card>
         ) : null}
       </div>
+    </PageSection>
+  );
+}
+
+/**
+ * Account → "My subject" (AA4, T35; docs/04 §11.27): the teacher's default
+ * subject — for an account that signed up as a teacher or teaches anywhere.
+ */
+export async function DefaultSubjectSection({ user }: AccountSectionProps) {
+  if (!(await hasDefaultSubject(prisma, user))) return null;
+  const [t, tCommon, locale, subjects] = await Promise.all([
+    getTranslations("Account.defaultSubject"),
+    getTranslations("Settings.common"),
+    getLocale(),
+    listCatalogSubjects(prisma, false),
+  ]);
+  const options = subjects
+    .filter((subject) => subject.active || subject.id === user.defaultSubjectId)
+    .map((subject) => ({
+      value: subject.id,
+      label: subject.active ? catalogLabel(locale, subject) : `${catalogLabel(locale, subject)} · ${tCommon("inactive")}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
+
+  return (
+    <PageSection id="my-subject" title={t("title")} description={t("description")}>
+      <Card>
+        <CardContent>
+          <DefaultSubjectForm subjects={options} defaultSubjectId={user.defaultSubjectId ?? ""} />
+        </CardContent>
+      </Card>
     </PageSection>
   );
 }

@@ -176,7 +176,7 @@ type DowntownStudent = { key: string; userId: string; profileId: string; login: 
  */
 async function ensureDowntownProfile(
   ctx: Ctx,
-  spec: { key: string; userId: string; first: string; last: string; email: string | null; gradeId: string; phone: string | null; parentFirst: string; parentLast: string },
+  spec: { key: string; userId: string; first: string; last: string; email: string | null; gradeId: string; educationSystemId: string; phone: string | null; parentFirst: string; parentLast: string },
 ): Promise<string> {
   const centerId = ctx.downtown.centerId;
   const existing = await ctx.prisma.studentProfile.findFirst({ where: { centerId, userId: spec.userId }, select: { id: true } });
@@ -190,6 +190,7 @@ async function ensureDowntownProfile(
         centerId,
         studentCode,
         gradeId: spec.gradeId,
+        educationSystemId: spec.educationSystemId,
         ...bilingualName(spec.first, spec.last),
         email: spec.email?.toLowerCase() ?? null,
         phone: spec.phone,
@@ -213,8 +214,8 @@ async function ensureDowntownProfile(
   return profile.id;
 }
 
-/** The new non-login Secondary 2 students of teacher.premium's Downtown class (generated, deterministic). */
-async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<DowntownStudent[]> {
+/** The new non-login Grade 11 students of teacher.premium's Downtown class (generated, deterministic). */
+async function ensureNewDowntownStudents(ctx: Ctx, place: { gradeId: string; educationSystemId: string }): Promise<DowntownStudent[]> {
   const rng = makeRng(hashString("x1:downtown-physics"));
   const taken = new Set<string>();
   const out: DowntownStudent[] = [];
@@ -247,7 +248,8 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
       first: person.firstName,
       last: person.lastName,
       email,
-      gradeId,
+      gradeId: place.gradeId,
+      educationSystemId: place.educationSystemId,
       phone: phone.canonical,
       parentFirst: parent.name,
       parentLast: person.lastName,
@@ -259,12 +261,18 @@ async function ensureNewDowntownStudents(ctx: Ctx, gradeId: string): Promise<Dow
 
 // ── teacher.premium's Downtown class (FIXED cut, no history) ───────────────
 
-async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<{ id: string; gradeId: string }> {
+async function ensurePremiumDowntownClass(
+  ctx: Ctx,
+  teacherId: string,
+): Promise<{ id: string; gradeId: string; educationSystemId: string }> {
   const def = PREMIUM_DOWNTOWN_CLASS;
   const centerId = ctx.downtown.centerId;
-  const { subjectId, gradeId } = ctx.catalog.pair(def.system, def.grade, def.subject);
-  const existing = await ctx.prisma.classGroup.findFirst({ where: { centerId, subjectId, gradeId, teacherId }, select: { id: true } });
-  if (existing) return { id: existing.id, gradeId };
+  const { subjectId, gradeId, educationSystemId } = ctx.catalog.place(def.system, def.grade, def.subject);
+  const existing = await ctx.prisma.classGroup.findFirst({
+    where: { centerId, subjectId, gradeId, educationSystemId, teacherId },
+    select: { id: true },
+  });
+  if (existing) return { id: existing.id, gradeId, educationSystemId };
   // Sessions from tomorrow on: nothing of it is history, nothing is paid.
   const created = await createClassWithSessions(
     ctx.prisma,
@@ -273,7 +281,7 @@ async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<
       teacherId,
       subjectId,
       gradeId,
-      educationSystemId: ctx.catalog.systemIds[def.system],
+      educationSystemId,
       roomId: ctx.downtown.rooms[def.room].id,
       extraRoomIds: [],
       price: def.price,
@@ -291,7 +299,7 @@ async function ensurePremiumDowntownClass(ctx: Ctx, teacherId: string): Promise<
     { confirmConflicts: true, actorUserId: ctx.downtown.actorId, now: ctx.now },
   );
   if (!created.ok) failed("teacher.premium's Downtown class", created);
-  return { id: created.classGroupId, gradeId };
+  return { id: created.classGroupId, gradeId, educationSystemId };
 }
 
 /**
@@ -571,17 +579,20 @@ async function ensureWorkspaceClass(
   def: Pick<WorkspaceClassDef, "system" | "grade" | "subject" | "price" | "start" | "end">,
   period: { startDate: Date; endDate: Date; day: number },
   now: Date,
-): Promise<{ id: string; gradeId: string; price: number }> {
-  const { subjectId, gradeId } = ctx.catalog.pair(def.system, def.grade, def.subject);
-  const existing = await ctx.prisma.classGroup.findFirst({ where: { centerId: workspaceId, subjectId, gradeId }, select: { id: true } });
-  if (existing) return { id: existing.id, gradeId, price: def.price };
+): Promise<{ id: string; gradeId: string; educationSystemId: string; price: number }> {
+  const { subjectId, gradeId, educationSystemId } = ctx.catalog.place(def.system, def.grade, def.subject);
+  const existing = await ctx.prisma.classGroup.findFirst({
+    where: { centerId: workspaceId, subjectId, gradeId, educationSystemId },
+    select: { id: true },
+  });
+  if (existing) return { id: existing.id, gradeId, educationSystemId, price: def.price };
   // The cut is never posted: the writer forces PERCENTAGE 0 (D-W24, rule 15).
   const created = await createWorkspaceClass(
     ctx.prisma,
     ownerId,
     workspaceId,
     {
-      educationSystemId: ctx.catalog.systemIds[def.system],
+      educationSystemId,
       gradeId,
       subjectId,
       price: def.price,
@@ -593,7 +604,7 @@ async function ensureWorkspaceClass(
     { confirmConflicts: true, now },
   );
   if (!created.ok) failed(`workspace class ${def.subject} ${def.grade}`, created);
-  return { id: created.classGroupId, gradeId, price: def.price };
+  return { id: created.classGroupId, gradeId, educationSystemId, price: def.price };
 }
 
 /** A typed workspace student, found by its phone in this workspace, or added through the W8b writer. */
@@ -601,7 +612,7 @@ async function ensureWorkspaceStudent(
   ctx: Ctx,
   ownerId: string,
   workspaceId: string,
-  input: { first: string; last: string; phone: { raw: string; canonical: string }; gradeId: string },
+  input: { first: string; last: string; phone: { raw: string; canonical: string }; gradeId: string; educationSystemId: string },
   now: Date,
 ): Promise<string> {
   const existing = await ctx.prisma.studentProfile.findFirst({
@@ -613,7 +624,7 @@ async function ensureWorkspaceStudent(
     ctx.prisma,
     ownerId,
     workspaceId,
-    { ...bilingualName(input.first, input.last), phone: input.phone.raw, gradeId: input.gradeId },
+    { ...bilingualName(input.first, input.last), phone: input.phone.raw, gradeId: input.gradeId, educationSystemId: input.educationSystemId },
     { now },
   );
   if (!added.ok) failed(`workspace student ${input.first}`, added);
@@ -827,7 +838,7 @@ async function seedWorkspaceSession(
  * Z8 (D-Z08) — teacher.premium's own workbook and codes product in Premium
  * Physics, through the real writers, idempotent and resumable (each step
  * looks for what it would write first):
- *  - the workbook (the Secondary 3 class's, 20 copies, `workspaceCreateWorkbook`
+ *  - the workbook (the Grade 12 class's, 20 copies, `workspaceCreateWorkbook`
  *    at the forced 0 cut);
  *  - a sale at a check-in on a closed extra session two days back: the
  *    check-in, then one transaction of the payment and the workbook sale
@@ -1082,7 +1093,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
 
   // ── teacher.premium at Downtown: the FIXED-cut class, its roster ─────────
   const downtownClass = await ensurePremiumDowntownClass(ctx, premiumId);
-  const newStudents = await ensureNewDowntownStudents(ctx, downtownClass.gradeId);
+  const newStudents = await ensureNewDowntownStudents(ctx, downtownClass);
   const invitedProfileId = await ensureDowntownProfile(ctx, {
     key: W_PEOPLE.invited.key,
     userId: invitedId,
@@ -1090,6 +1101,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     last: W_PEOPLE.invited.last,
     email: W_PEOPLE.invited.email,
     gradeId: downtownClass.gradeId,
+    educationSystemId: downtownClass.educationSystemId,
     phone: ctx.phones.forKey(W_PEOPLE.invited.key).canonical,
     parentFirst: "Hoda",
     parentLast: W_PEOPLE.invited.last,
@@ -1101,13 +1113,14 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     last: W_PEOPLE.multi.last,
     email: W_PEOPLE.multi.email,
     gradeId: downtownClass.gradeId,
+    educationSystemId: downtownClass.educationSystemId,
     phone: ctx.phones.forKey(W_PEOPLE.multi.key).canonical,
     parentFirst: "Sherif",
     parentLast: W_PEOPLE.multi.last,
   });
   const roster = [ctx.downtown.youssefProfileId, ...newStudents.map((s) => s.profileId), invitedProfileId, multiProfileId];
   const enrolled = await enrolDowntown(ctx, downtownClass.id, roster);
-  line(`  Downtown: Physics · Secondary 2 (teacher.premium, FIXED 30 EGP of 150): ${roster.length} enrolled (${enrolled} new), upcoming sessions only`);
+  line(`  Downtown: Physics · Grade 11 (teacher.premium, FIXED 30 EGP of 150): ${roster.length} enrolled (${enrolled} new), upcoming sessions only`);
 
   // ── multi.experience: student.new's parent (a FIXTURE) ────────────────────
   // FIXTURE the writer would refuse: `acceptFamilyCode` refuses a student
@@ -1134,7 +1147,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
   const wsRoomId = await workspaceRoomId(prisma, wsId);
   if (!wsRoomId) throw new Error("The workspace has no hidden room");
   const historyStart = addDays(ctx.today, -PREMIUM_WORKSPACE.historyDays);
-  const wsClasses = new Map<string, { id: string; gradeId: string; price: number; def: WorkspaceClassDef }>();
+  const wsClasses = new Map<string, { id: string; gradeId: string; educationSystemId: string; price: number; def: WorkspaceClassDef }>();
   for (const def of PREMIUM_WORKSPACE.classes) {
     const row = await ensureWorkspaceClass(ctx, premiumId, wsId, def, { startDate: historyStart, endDate: ctx.fullYearEnd, day: def.day }, ctx.now);
     wsClasses.set(def.key, { ...row, def });
@@ -1151,7 +1164,7 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
       if (!user.phone) throw new Error(`${def.account} has no User.phone to be invited by`);
       phone = { raw: user.phone, canonical: user.phone };
     }
-    const profileId = await ensureWorkspaceStudent(ctx, premiumId, wsId, { first: def.first, last: def.last, phone, gradeId: klass.gradeId }, ctx.now);
+    const profileId = await ensureWorkspaceStudent(ctx, premiumId, wsId, { first: def.first, last: def.last, phone, gradeId: klass.gradeId, educationSystemId: klass.educationSystemId }, ctx.now);
     wsProfiles.set(def.key, profileId);
     if (accountId) {
       const state = await settleInvitation(ctx, premiumId, wsId, profileId, accountId, def.account === "wsStudent");
@@ -1324,7 +1337,7 @@ async function seedExpiredTeacher(ctx: Ctx, expiredId: string, assistantId: stri
     tick(2),
   );
   const phone = ctx.phones.forKey(def.student.key);
-  const profileId = await ensureWorkspaceStudent(ctx, expiredId, wsId, { first: def.student.first, last: def.student.last, phone, gradeId: klass.gradeId }, tick(3));
+  const profileId = await ensureWorkspaceStudent(ctx, expiredId, wsId, { first: def.student.first, last: def.student.last, phone, gradeId: klass.gradeId, educationSystemId: klass.educationSystemId }, tick(3));
   await ensureWorkspaceEnrolment(ctx, expiredId, wsId, klass.id, profileId, tick(4));
 
   // Its one past session (the class engine made it on the backdated clock): checked in, paid, closed.

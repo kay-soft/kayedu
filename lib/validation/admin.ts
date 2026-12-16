@@ -201,19 +201,10 @@ const catalogEntryFields = {
   kind: catalogKind,
   nameAr: catalogNameField,
   nameEn: catalogNameField,
-  /** "" (the "none" option) means no parent. */
-  parentId: z
-    .string()
-    .trim()
-    .max(64, "parentNotFound")
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
   defaultFixedCenterShare: catalogShareEgp,
   /** Y18 — an education system's school-year end (month 1–12, day 1–31; both empty = none). */
   yearEndMonth: catalogYearEndPart,
   yearEndDay: catalogYearEndPart,
-  /** A subject's grades (U3), posted as repeated `gradeIds` fields — the action reads them with `getAll`. */
-  gradeIds: z.array(z.string().trim().min(1, "gradeNotFound").max(64, "gradeNotFound")).max(500).default([]),
 };
 
 export const catalogEntryCreateSchema = z.object(catalogEntryFields);
@@ -388,15 +379,19 @@ export const adminUserProfileSchema = z.object({
   preferredLocale: localeSchema,
 });
 
+const optionalCatalogEntry = z
+  .string()
+  .trim()
+  .max(64, "notFound")
+  .optional()
+  .transform((value) => (value && value.length > 0 ? value : null));
+
+/** AA4: the account's grade and its education system — either may be empty. */
 export const adminUserGradeSchema = z.object({
   locale: localeSchema,
   userId: userIdField,
-  gradeId: z
-    .string()
-    .trim()
-    .max(64, "notFound")
-    .optional()
-    .transform((value) => (value && value.length > 0 ? value : null)),
+  gradeId: optionalCatalogEntry,
+  educationSystemId: optionalCatalogEntry,
 });
 
 // ── Support mode (Y20, D-Y20) ───────────────────────────────────────────────

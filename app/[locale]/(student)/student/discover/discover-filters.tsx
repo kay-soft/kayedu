@@ -3,21 +3,21 @@
 import { useTranslations } from "next-intl";
 
 import { FilterField } from "@/components/shared/filter-bar";
-import { GradeSubjectFilterFields } from "@/components/shared/grade-subject-filter";
+import { CatalogFilterFields } from "@/components/shared/catalog-filter-fields";
 import { ListFilters } from "@/components/shared/list-filters";
 import { Select } from "@/components/ui/select";
-import type { CatalogSubjectOption } from "@/lib/catalog-picker";
+import type { CatalogPickerData } from "@/lib/catalog-picker";
 
 export type DiscoverFilterOption = { value: string; label: string };
 
 /**
- * Grade/subject/day filter pills (docs/04-design-system.md §10). A plain GET
+ * System/grade/subject/day filter pills (docs/04-design-system.md §10). A plain GET
  * form — state lives in the URL, exactly like every other list filter in this
  * app (`TeacherSessionFilters`, `SessionFilters`). Subject/grade options carry
  * the global catalog id as of M13 (`CatalogSubject`/`CatalogGrade` — a single
  * id now means the same thing at every centre, docs/02-architecture.md §14),
- * with a locale-resolved label. Grade comes first and narrows the subjects to
- * the ones linked to it; with no grade every subject appears once (U3).
+ * with a locale-resolved label. AA4: education system, grade, then subject —
+ * each subject once, and none a chosen branch does not teach there.
  * Y15 (D-Y15): a **Branch** filter first, when the page passes `branches`
  * (Discover: the accessible branches, by id; Explore: the listed ones, by slug).
  * Z16 (D-Z16 item 4): a `ListFilters` — inline from `md`, one **Filters · n**
@@ -27,10 +27,11 @@ export type DiscoverFilterOption = { value: string; label: string };
 export function DiscoverFilters({
   subject,
   grade,
+  system,
   allGradesValue = "",
+  allSystemsValue = "",
   day,
-  subjects,
-  grades,
+  catalog,
   dayNames,
   allLabel,
   branch = "",
@@ -40,15 +41,16 @@ export function DiscoverFilters({
 }: {
   subject: string;
   grade: string;
+  system: string;
   /**
-   * What the grade filter's "All" posts. Empty — unless the student's account
-   * grade pre-selects one (F4): an empty value drops the param, which would
-   * read as "use my grade" again, so "All" is the explicit `all`.
+   * What the grade (and, AA4, the system) filter's "All" posts. Empty — unless
+   * the student's account pre-selects one (F4): an empty value drops the param,
+   * which would read as "use mine" again, so "All" is the explicit `all`.
    */
   allGradesValue?: string;
+  allSystemsValue?: string;
   day: string;
-  subjects: CatalogSubjectOption[];
-  grades: DiscoverFilterOption[];
+  catalog: CatalogPickerData;
   dayNames: string[];
   allLabel: string;
   /** Y15 — the chosen branch's value ("" = every branch). */
@@ -62,13 +64,18 @@ export function DiscoverFilters({
 }) {
   const t = useTranslations("StudentDiscover.filters");
   const count =
-    activeCount ?? [branch, subject, day, grade !== allGradesValue ? grade : ""].filter((value) => value !== "").length;
+    activeCount ??
+    [branch, subject, day, grade !== allGradesValue ? grade : "", system !== allSystemsValue ? system : ""].filter(
+      (value) => value !== "",
+    ).length;
 
   return (
     <ListFilters
       activeCount={count}
       resetHref={resetHref}
-      inlineClassName={branches ? "grid gap-3 md:grid-cols-2 lg:grid-cols-4" : "grid gap-3 md:grid-cols-3"}
+      inlineClassName={
+        branches ? "grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" : "grid gap-3 md:grid-cols-2 lg:grid-cols-4"
+      }
       fields={(prefix) => (
         <>
           {branches ? (
@@ -84,18 +91,20 @@ export function DiscoverFilters({
             </FilterField>
           ) : null}
 
-          <GradeSubjectFilterFields
+          <CatalogFilterFields
             idPrefix={prefix}
+            systemParam="system"
             gradeParam="grade"
             subjectParam="subject"
+            educationSystemId={system}
             gradeId={grade}
             subjectId={subject}
-            grades={grades}
-            subjects={subjects}
+            systems={catalog.systems}
+            grades={catalog.grades}
+            subjects={catalog.subjects}
             allLabel={allLabel}
+            allSystemsValue={allSystemsValue}
             allGradesValue={allGradesValue}
-            gradeLabel={t("grade")}
-            subjectLabel={t("subject")}
             selectClassName="rounded-full"
           />
 

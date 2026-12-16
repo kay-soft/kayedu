@@ -5,6 +5,9 @@ import { BookOpenCheck, CalendarClock, CalendarPlus, Banknote, Layers } from "lu
 import { useLocale, useTranslations } from "next-intl";
 import type { ShareType } from "@prisma/client";
 
+import { useSystemDefaults } from "@/components/center/use-system-defaults";
+import type { SystemDefaults } from "@/lib/catalog";
+
 import { createSessionAction } from "@/app/[locale]/(center)/sessions/actions";
 import { approveSessionRequestAction } from "@/app/[locale]/(center)/approvals/request-actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
@@ -33,7 +36,7 @@ import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { formatMoney } from "@/lib/format";
 import { useRouter } from "@/lib/i18n/navigation";
 import { Checkbox } from "@/components/ui/checkbox";
-import { MAX_PRICE_PIASTRES, parseEgpToPiastres, piastresToInputValue, splitShare } from "@/lib/money";
+import { MAX_PRICE_PIASTRES, parseEgpToPiastres, splitShare } from "@/lib/money";
 import { ROUTES } from "@/lib/routes";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
@@ -77,6 +80,8 @@ export type SessionRequestPrefill = {
   title: string;
   subjectId: string;
   gradeId: string;
+  /** AA4 — "" on a request from before. */
+  educationSystemId: string;
   /** EGP as typed — the teacher's proposal, "" when none. */
   price: string;
   /** Y16 (D-Y16) — the teacher marked it a revision; staff may still change it. */
@@ -98,11 +103,12 @@ function slotFor(option: NewSessionClassOption | undefined, isoDate: string) {
 type NewSessionProps = {
   classes: NewSessionClassOption[];
   teachers: TeacherOption[];
-  /** U3 — the centre's offered systems → grades → subjects; the system only narrows (a session stores none). */
+  /** The centre's offered systems → grades → subjects; a one-time session stores all three (AA4). */
   catalog: CatalogPickerData;
+  /** AA4 (T20) — the branch's default price and cut per education system. */
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
-  defaultCut: { centerShareType: ShareType; centerShareValue: number };
   todayIso: string;
   noneLabel: string;
 };
@@ -116,9 +122,10 @@ type NewSessionProps = {
  *   searchable list. Picking it fills the teacher (a substitute may be
  *   chosen), the room set and the time from the class's slot on that weekday;
  *   price and centre cut are the class's and are not asked for.
- * - **One-time session** — no class: a title, an optional subject and grade,
- *   teacher, room set, price and centre cut (defaulting to the centre's own
- *   default cut). Everyone attending is a drop-in.
+ * - **One-time session** — no class: a title, its education system (required,
+ *   AA4), an optional grade and subject, teacher, room set, price and centre
+ *   cut (both filled in from the system's defaults). Everyone attending is a
+ *   drop-in.
  *
  * Date defaults to today; a past date is refused by the server in the
  * centre's timezone. Conflicts preview live in `SlotConflictNotice` — right
@@ -150,7 +157,7 @@ export function NewSessionDialogContent({
   catalog,
   rooms,
   roomLinks,
-  defaultCut,
+  systemDefaults,
   todayIso,
   noneLabel,
   request,
@@ -193,14 +200,15 @@ export function NewSessionDialogContent({
   });
   // Bumped whenever a class fills the room set, so the picker remounts on it.
   const [roomKey, setRoomKey] = useState(0);
-  const [shareType, setShareType] = useDraftState<ShareType>("shareType", defaultCut.centerShareType);
-  const [shareValue, setShareValue] = useDraftState(
-    "shareValue",
-    defaultCut.centerShareType === "FIXED"
-      ? piastresToInputValue(defaultCut.centerShareValue)
-      : String(defaultCut.centerShareValue),
-  );
-  const [price, setPrice] = useDraftState("price", request?.price ?? "");
+  // AA4 (T20): the price and the cut follow the chosen system until typed over;
+  // a teacher's proposed price is already a typed one.
+  const money = useSystemDefaults("new-session", systemDefaults, {
+    educationSystemId: request?.educationSystemId ?? "",
+    price: request?.price ?? "",
+    shareType: "FIXED",
+    shareValue: "",
+  });
+  const { price, shareType, shareValue } = money;
   // D-26 (b): a free one-time session is allowed, after an explicit tick.
   const [confirmZeroPrice, setConfirmZeroPrice] = useDraftState("confirmZeroPrice", false);
   // Y16 (D-Y16): a revision — its own seats, booking mode and cap (and, on a
@@ -440,10 +448,17 @@ export function NewSessionDialogContent({
                 <CatalogPickerFields
                   idPrefix="new-session"
                   data={catalog}
-                  defaultValues={request ? { educationSystemId: "", gradeId: request.gradeId, subjectId: request.subjectId } : undefined}
-                  systemName={null}
+                  defaultValues={request}
+                  preferredSubjectId={
+                    request ? null : (teachers.find((teacher) => teacher.value === teacherId)?.defaultSubjectId ?? null)
+                  }
                   noneLabel={noneLabel}
-                  errors={{ gradeId: error("gradeId"), subjectId: error("subjectId") }}
+                  errors={{
+                    educationSystemId: error("educationSystemId"),
+                    gradeId: error("gradeId"),
+                    subjectId: error("subjectId"),
+                  }}
+                  onSystemChange={money.chooseSystem}
                 />
                 <div className="col-span-full">{teacherField}</div>
               </FieldGrid>
@@ -613,7 +628,7 @@ export function NewSessionDialogContent({
                     min={0}
                     step="0.01"
                     value={price}
-                    onChange={(event) => setPrice(event.target.value)}
+                    onChange={(event) => money.typePrice(event.target.value)}
                     aria-invalid={state.fieldErrors?.price ? true : undefined}
                   />
                 </Field>
@@ -622,7 +637,7 @@ export function NewSessionDialogContent({
                     id="new-session-shareType"
                     name="centerShareType"
                     value={shareType}
-                    onValueChange={(next) => setShareType(next as ShareType)}
+                    onValueChange={(next) => money.chooseShareType(next as ShareType)}
                   >
                     <option value="PERCENTAGE">{tClasses("fields.percentage")}</option>
                     <option value="FIXED">{tClasses("fields.fixed")}</option>
@@ -642,7 +657,7 @@ export function NewSessionDialogContent({
                     min={0}
                     {...(shareType === "FIXED" ? { step: "0.01" } : { step: 1, max: 100 })}
                     value={shareValue}
-                    onChange={(event) => setShareValue(event.target.value)}
+                    onChange={(event) => money.typeShareValue(event.target.value)}
                     aria-invalid={state.fieldErrors?.shareValue ? true : undefined}
                   />
                 </Field>

@@ -1,5 +1,5 @@
 import { formatDay, formatTimeRange } from "@/lib/format";
-import { sessionDisplayName, type SessionLabelSource } from "@/lib/session-label";
+import { classDisplayName, sessionDisplayName, type ClassLabelSource, type SessionLabelSource } from "@/lib/session-label";
 import {
   readCancelRequest,
   readEndClassRequest,
@@ -17,7 +17,6 @@ import {
  */
 
 type SessionTarget = SessionLabelSource & { date: Date; startTime: string; endTime: string };
-type ClassTarget = { subject: SessionLabelSource["subject"]; grade: SessionLabelSource["grade"] };
 
 export type ScheduleRequestSummary = {
   type: ScheduleRequestType;
@@ -42,7 +41,7 @@ const day = (key: string) => new Date(`${key}T00:00:00.000Z`);
 export function summarizeScheduleRequest(
   locale: string,
   request: { type: ScheduleRequestType; payload: unknown },
-  targets: { sessions: Map<string, SessionTarget>; classes: Map<string, ClassTarget> },
+  targets: { sessions: Map<string, SessionTarget>; classes: Map<string, ClassLabelSource> },
 ): ScheduleRequestSummary {
   if (request.type === "END_CLASS") {
     const details = readEndClassRequest(request.payload);
@@ -51,7 +50,7 @@ export function summarizeScheduleRequest(
       type: request.type,
       sessionId: null,
       classGroupId: details.classGroupId || null,
-      target: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
+      target: classGroup ? classDisplayName(locale, classGroup) : null,
       current: null,
       proposed: null,
       lastDate: /^\d{4}-\d{2}-\d{2}$/.test(details.lastDate) ? formatDay(day(details.lastDate), locale) : null,

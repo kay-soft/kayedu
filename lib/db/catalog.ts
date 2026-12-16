@@ -2,15 +2,22 @@ import type {
   CatalogEntryKind,
   Prisma,
   PrismaClient,
+  ShareType,
 } from "@prisma/client";
 
 import {
-  CATALOG_OVERRIDE_SELECT,
+  compareGradeOrder,
   nextInGradeOrder,
   normalizeCatalogName,
+  scopeAllows,
+  scopeLists,
+  scopeRows,
   type CatalogNameOverride,
-  type CatalogWithSelection,
+  type ScopeTarget,
+  type SubjectScope,
 } from "../catalog.ts";
+import { writeAuditRow } from "./audit-row.ts";
+import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
 /**
  * The global academic catalog, as a *centre* sees it (M13, docs/01-data-model.md
@@ -44,64 +51,34 @@ export function listCatalogEducationSystems(db: Db, activeOnly = true) {
   });
 }
 
-export function listCatalogGrades(
-  db: Db,
-  educationSystemId?: string,
-  activeOnly = true,
-) {
+/** The one list of grades (AA4, D-AA4-1), in order — never by name: "Grade 10" is not before "Grade 2". */
+export function listCatalogGrades(db: Db, activeOnly = true) {
   return db.catalogGrade.findMany({
-    where: {
-      ...(activeOnly ? { active: true } : {}),
-      ...(educationSystemId ? { educationSystemId } : {}),
-    },
-    include: { educationSystem: true },
-    // Y7: in grade order inside each system (never by name — "Grade 10" is not before "Grade 2").
-    orderBy: [{ active: "desc" }, { educationSystemId: "asc" }, { sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    where: activeOnly ? { active: true } : undefined,
+    omit: { educationSystemId: true },
+    orderBy: [{ active: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
 }
 
 /**
- * Y7 (D-Y07) — **the one "next grade" helper**: the grade right after
- * `gradeId` in its education system's order (`sortOrder`, then `createdAt`,
- * then `id` — `compareGradeOrder`), or null for the last grade of the system
- * (or an unknown id). A platform-wide read of global rows (no `centerId`).
- * It does **not** skip a deactivated grade — the caller decides whether the
- * next grade is on offer (Promote students refuses when it is not).
+ * Y7 (D-Y07), AA4 — **the one "next grade" helper**: the grade right after
+ * `gradeId` in the one shared list (`sortOrder`, then `createdAt`, then `id` —
+ * `compareGradeOrder`), or null for the last one (or an unknown id). A
+ * platform-wide read of global rows (no `centerId`). It does **not** skip a
+ * deactivated grade — the caller decides whether the next grade is on offer
+ * (Promote students refuses when it is not).
  */
 export async function nextGrade(db: Db, gradeId: string) {
-  const self = await db.catalogGrade.findUnique({ where: { id: gradeId }, select: { educationSystemId: true } });
-  if (!self) return null;
-  const siblings = await db.catalogGrade.findMany({ where: { educationSystemId: self.educationSystemId } });
-  return nextInGradeOrder(siblings, gradeId);
+  return nextInGradeOrder(await db.catalogGrade.findMany({ omit: { educationSystemId: true } }), gradeId);
 }
 
-/** The grade links every subject read carries (U3) — flattened to `gradeIds`. */
-const GRADE_LINKS = { gradeLinks: { select: { gradeId: true } } } as const;
-
-function withGradeIds<T extends { gradeLinks: { gradeId: string }[] }>(row: T) {
-  const { gradeLinks, ...rest } = row;
-  return { ...rest, gradeIds: gradeLinks.map((link) => link.gradeId) };
-}
-
-/**
- * Every subject once (U3 — a subject is grade-independent), each with the
- * grades it links to. `gradeId` narrows to the subjects linked to that grade.
- */
-export async function listCatalogSubjects(
-  db: Db,
-  gradeId?: string,
-  activeOnly = true,
-) {
-  const rows = await db.catalogSubject.findMany({
-    where: {
-      ...(activeOnly ? { active: true } : {}),
-      ...(gradeId ? { gradeLinks: { some: { gradeId } } } : {}),
-    },
+/** Every subject once (U3). AA4: offered with every grade and system, unless a branch limits it. */
+export function listCatalogSubjects(db: Db, activeOnly = true) {
+  return db.catalogSubject.findMany({
+    where: activeOnly ? { active: true } : undefined,
     omit: { gradeId: true },
-    include: GRADE_LINKS,
     orderBy: [{ active: "desc" }, { nameEn: "asc" }],
   });
-  return rows.map(withGradeIds);
 }
 
 // ── A centre's own selections, joined with the catalog entry ──────────────
@@ -119,17 +96,14 @@ type CenterEntryBase = CatalogNameOverride & {
 
 export type CenterEducationSystemView = CenterEntryBase & {
   id: string; // the CatalogEducationSystem id — what ClassGroup.educationSystemId stores
-  basePrice: number;
+  /** The branch's default price per session, piastres; null or 0 = none. */
+  basePrice: number | null;
+  /** AA4 (T20) — the branch's default cut for this system; both null = the catalog's amount below. */
+  defaultShareType: ShareType | null;
+  defaultShareValue: number | null;
+  /** The catalog's own fixed amount (M13), piastres; 0 = none. */
   defaultFixedCenterShare: number;
 };
-
-/** The parent shown beside a grade/subject, with this centre's own rename already joined in. */
-const PARENT_WITH_OVERRIDE = (centerId: string) =>
-  ({
-    include: {
-      selections: { where: { centerId }, select: CATALOG_OVERRIDE_SELECT, take: 1 },
-    },
-  }) as const;
 
 function systemView(
   row: Prisma.CenterCatalogSelectionGetPayload<{ include: { educationSystem: true } }>,
@@ -141,7 +115,9 @@ function systemView(
     nameEn: row.educationSystem!.nameEn,
     displayNameAr: row.displayNameAr,
     displayNameEn: row.displayNameEn,
-    basePrice: row.basePrice ?? 0,
+    basePrice: row.basePrice,
+    defaultShareType: row.defaultShareType,
+    defaultShareValue: row.defaultShareValue,
     defaultFixedCenterShare: row.educationSystem!.defaultFixedCenterShare,
     active: row.active,
     catalogActive: row.educationSystem!.active,
@@ -174,14 +150,9 @@ export async function centerEducationSystemById(
 
 export type CenterGradeView = CenterEntryBase & {
   id: string; // CatalogGrade id
-  educationSystemId: string | null;
-  /** The parent system, resolvable with `catalogLabelWithSelection` (this centre's rename of it included). */
-  educationSystem: CatalogWithSelection | null;
 };
 
-type GradeRow = Prisma.CenterCatalogSelectionGetPayload<{
-  include: { grade: { include: { educationSystem: { include: { selections: { select: typeof CATALOG_OVERRIDE_SELECT } } } } } };
-}>;
+type GradeRow = Prisma.CenterCatalogSelectionGetPayload<{ include: { grade: true } }>;
 
 function gradeView(row: GradeRow): CenterGradeView {
   return {
@@ -191,8 +162,6 @@ function gradeView(row: GradeRow): CenterGradeView {
     nameEn: row.grade!.nameEn,
     displayNameAr: row.displayNameAr,
     displayNameEn: row.displayNameEn,
-    educationSystemId: row.grade!.educationSystemId,
-    educationSystem: row.grade!.educationSystem,
     active: row.active,
     catalogActive: row.grade!.active,
   };
@@ -204,17 +173,16 @@ export async function centerGrades(
 ): Promise<CenterGradeView[]> {
   const rows = await db.centerCatalogSelection.findMany({
     where: { centerId, kind: KIND.GRADE },
-    include: { grade: { include: { educationSystem: PARENT_WITH_OVERRIDE(centerId) } } },
-    // Y7: the branch's grades in catalog order inside each system.
+    include: { grade: true },
+    // The branch's grades in the one catalog order (Y7, AA4).
     orderBy: [
       { active: "desc" },
-      { grade: { educationSystemId: "asc" } },
       { grade: { sortOrder: "asc" } },
       { grade: { createdAt: "asc" } },
       { createdAt: "asc" },
     ],
   });
-  return rows.filter((row) => row.grade).map((row) => gradeView(row as GradeRow));
+  return rows.filter((row) => row.grade).map(gradeView);
 }
 
 export async function centerGradeById(
@@ -224,22 +192,20 @@ export async function centerGradeById(
 ): Promise<CenterGradeView | null> {
   const row = await db.centerCatalogSelection.findFirst({
     where: { centerId, kind: KIND.GRADE, gradeId: catalogId },
-    include: { grade: { include: { educationSystem: PARENT_WITH_OVERRIDE(centerId) } } },
+    include: { grade: true },
   });
-  return row?.grade ? gradeView(row as GradeRow) : null;
+  return row?.grade ? gradeView(row) : null;
 }
 
 export type CenterSubjectView = CenterEntryBase & {
   id: string; // CatalogSubject id
-  /** Every grade the subject links to in the catalog (U3) — not only this centre's picks. */
-  gradeIds: string[];
+  /** AA4 (D-AA4-6) — where this branch limits it; empty = every grade and system. */
+  scopes: SubjectScope[];
 };
 
-type SubjectRow = Prisma.CenterCatalogSelectionGetPayload<{
-  include: { subject: { include: typeof GRADE_LINKS } };
-}>;
+type SubjectRow = Prisma.CenterCatalogSelectionGetPayload<{ include: { subject: true } }>;
 
-function subjectView(row: SubjectRow): CenterSubjectView {
+function subjectView(row: SubjectRow, scopes: SubjectScope[]): CenterSubjectView {
   return {
     selectionId: row.id,
     id: row.subject!.id,
@@ -247,22 +213,37 @@ function subjectView(row: SubjectRow): CenterSubjectView {
     nameEn: row.subject!.nameEn,
     displayNameAr: row.displayNameAr,
     displayNameEn: row.displayNameEn,
-    gradeIds: row.subject!.gradeLinks.map((link) => link.gradeId),
+    scopes,
     active: row.active,
     catalogActive: row.subject!.active,
   };
+}
+
+/** Every limit this branch set, by subject id — one query; a subject not in the map is taught everywhere. */
+export async function centerSubjectScopes(db: Db, centerId: string): Promise<Map<string, SubjectScope[]>> {
+  const rows = await db.centerSubjectScope.findMany({
+    where: { centerId },
+    select: { subjectId: true, gradeId: true, educationSystemId: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const bySubject = new Map<string, SubjectScope[]>();
+  for (const { subjectId, ...scope } of rows) bySubject.set(subjectId, [...(bySubject.get(subjectId) ?? []), scope]);
+  return bySubject;
 }
 
 export async function centerSubjects(
   db: Db,
   centerId: string,
 ): Promise<CenterSubjectView[]> {
-  const rows = await db.centerCatalogSelection.findMany({
-    where: { centerId, kind: KIND.SUBJECT },
-    include: { subject: { include: GRADE_LINKS } },
-    orderBy: [{ active: "desc" }, { createdAt: "asc" }],
-  });
-  return rows.filter((row) => row.subject).map((row) => subjectView(row as SubjectRow));
+  const [rows, scopes] = await Promise.all([
+    db.centerCatalogSelection.findMany({
+      where: { centerId, kind: KIND.SUBJECT },
+      include: { subject: true },
+      orderBy: [{ active: "desc" }, { createdAt: "asc" }],
+    }),
+    centerSubjectScopes(db, centerId),
+  ]);
+  return rows.filter((row) => row.subject).map((row) => subjectView(row, scopes.get(row.subjectId!) ?? []));
 }
 
 export async function centerSubjectById(
@@ -270,66 +251,189 @@ export async function centerSubjectById(
   centerId: string,
   catalogId: string,
 ): Promise<CenterSubjectView | null> {
-  const row = await db.centerCatalogSelection.findFirst({
-    where: { centerId, kind: KIND.SUBJECT, subjectId: catalogId },
-    include: { subject: { include: GRADE_LINKS } },
-  });
-  return row?.subject ? subjectView(row as SubjectRow) : null;
+  const [row, scopes] = await Promise.all([
+    db.centerCatalogSelection.findFirst({
+      where: { centerId, kind: KIND.SUBJECT, subjectId: catalogId },
+      include: { subject: true },
+    }),
+    db.centerSubjectScope.findMany({
+      where: { centerId, subjectId: catalogId },
+      select: { gradeId: true, educationSystemId: true },
+    }),
+  ]);
+  return row?.subject ? subjectView(row, scopes) : null;
 }
 
-// ── The (grade, subject) pair rule (U3) ────────────────────────────────────
-
-/** Is the subject linked to the grade in the global catalog? */
-export async function isPairLinked(db: Db, gradeId: string, subjectId: string): Promise<boolean> {
-  const link = await db.catalogSubjectGrade.findUnique({
-    where: { subjectId_gradeId: { subjectId, gradeId } },
-    select: { subjectId: true },
-  });
-  return link !== null;
-}
+// ── What is offered here (U3; re-decided at AA4, D-AA4-5) ──────────────────
 
 /**
- * A (grade, subject) pair is **offered** at a centre when the grade is picked
- * and active there (and not deactivated by the platform), the subject is too,
- * and the pair is linked (docs/00 §5.1 R8 rules, U3). The one rule every class,
- * one-time session and teacher request that sets or changes a pair passes —
- * refused as `subjectNotInGrade` otherwise.
+ * **The one rule**: is this subject, in this grade and education system,
+ * offered at this centre? Every part named must be picked and active there
+ * (and not deactivated by the platform), and the branch's own limits on the
+ * subject (`CenterSubjectScope`, no rows = everywhere) must allow the grade and
+ * the system. A part that is null has nothing to check. Every class, one-time
+ * session, teacher request and approval that sets or changes the three passes
+ * it — refused as `subjectNotInGrade` on the subject otherwise; the pickers
+ * run the same `scopeAllows`.
+ *
+ * W8a (D-W38): a PERSONAL workspace picks nothing and limits nothing, so it is
+ * offered every active entry of the global catalogue.
  */
-export async function isPairOffered(
+export async function isOffered(
   db: Db,
   centerId: string,
-  gradeId: string,
-  subjectId: string,
+  educationSystemId: string | null,
+  gradeId: string | null,
+  subjectId: string | null,
 ): Promise<boolean> {
-  const [center, grade, subject, linked] = await Promise.all([
-    db.center.findUnique({ where: { id: centerId }, select: { kind: true } }),
-    centerGradeById(db, centerId, gradeId),
-    centerSubjectById(db, centerId, subjectId),
-    isPairLinked(db, gradeId, subjectId),
+  const center = await db.center.findUnique({ where: { id: centerId }, select: { kind: true } });
+  if (center?.kind === "PERSONAL") return isOfferedEverywhere(db, educationSystemId, gradeId, subjectId);
+  const [system, grade, subject] = await Promise.all([
+    educationSystemId ? centerEducationSystemById(db, centerId, educationSystemId) : null,
+    gradeId ? centerGradeById(db, centerId, gradeId) : null,
+    subjectId ? centerSubjectById(db, centerId, subjectId) : null,
   ]);
-  // W8a (D-W38): a PERSONAL workspace picks nothing (it has no
-  // CenterCatalogSelection rows), so it is offered every active catalogue
-  // pair linked in CatalogSubjectGrade — an unlinked pair is still refused.
-  if (center?.kind === "PERSONAL") return isWorkspacePairOffered(db, gradeId, subjectId);
+  const usable = (id: string | null, row: CenterEntryBase | null) =>
+    id === null || (row !== null && row.active && row.catalogActive);
+  const target: ScopeTarget = { gradeId, educationSystemId };
   return (
-    linked &&
-    grade !== null && grade.active && grade.catalogActive &&
-    subject !== null && subject.active && subject.catalogActive
+    usable(educationSystemId, system) &&
+    usable(gradeId, grade) &&
+    usable(subjectId, subject) &&
+    scopeAllows(subject?.scopes ?? [], target)
   );
 }
 
 /**
- * The PERSONAL-only branch of the pair rule (W8a, D-W38): both entries active
- * in the global catalogue and linked. Used by `isPairOffered` for a workspace,
- * and by the workspace class writer (`lib/db/workspaces.ts`).
+ * The same rule with no branch to ask: every part named exists and is active
+ * in the global catalogue. A workspace's rule (D-W38), and what a request to a
+ * branch where the teacher is not a member yet is held to before the branch's.
  */
-export async function isWorkspacePairOffered(db: Db, gradeId: string, subjectId: string): Promise<boolean> {
-  const [grade, subject, linked] = await Promise.all([
-    db.catalogGrade.findUnique({ where: { id: gradeId }, select: { active: true } }),
-    db.catalogSubject.findUnique({ where: { id: subjectId }, select: { active: true } }),
-    isPairLinked(db, gradeId, subjectId),
+export async function isOfferedEverywhere(
+  db: Db,
+  educationSystemId: string | null,
+  gradeId: string | null,
+  subjectId: string | null,
+): Promise<boolean> {
+  const [system, grade, subject] = await Promise.all([
+    educationSystemId
+      ? db.catalogEducationSystem.findUnique({ where: { id: educationSystemId }, select: { active: true } })
+      : null,
+    gradeId ? db.catalogGrade.findUnique({ where: { id: gradeId }, select: { active: true } }) : null,
+    subjectId ? db.catalogSubject.findUnique({ where: { id: subjectId }, select: { active: true } }) : null,
   ]);
-  return linked && grade?.active === true && subject?.active === true;
+  const usable = (id: string | null, row: { active: boolean } | null) => id === null || row?.active === true;
+  return usable(educationSystemId, system) && usable(gradeId, grade) && usable(subjectId, subject);
+}
+
+/** Why a subject's limit was not saved. */
+export type SubjectScopeError = "notFound" | "scopeInUse";
+
+export type SetSubjectScopeResult =
+  | { ok: true; changed: boolean }
+  /** `classes`: how many active classes here teach it outside the new limit. */
+  | { ok: false; error: SubjectScopeError; classes?: number };
+
+/**
+ * AA4 (D-AA4-6) — **the one writer of `CenterSubjectScope`**: sets where this
+ * branch teaches one of its picked subjects. Both lists empty = everywhere.
+ * Refused while an **active** class here teaches the subject outside the new
+ * limit (with the count) — nothing written. The rows and the audit row
+ * (`catalog.scope.update`, ids only) are one transaction; the pick is locked,
+ * so two people saving at once leave one whole answer. A grade or system this
+ * branch has not picked is `notFound`.
+ */
+export function setSubjectScope(
+  db: PrismaClient,
+  input: {
+    centerId: string;
+    actorUserId: string;
+    selectionId: string;
+    gradeIds: readonly string[];
+    educationSystemIds: readonly string[];
+  },
+): Promise<SetSubjectScopeResult> {
+  const { centerId } = input;
+  return db.$transaction(async (tx): Promise<SetSubjectScopeResult> => {
+    await tx.$queryRaw`SELECT "id" FROM "CenterCatalogSelection" WHERE "id" = ${input.selectionId} AND "centerId" = ${centerId} FOR UPDATE`;
+    const pick = await tx.centerCatalogSelection.findFirst({
+      where: { id: input.selectionId, centerId, kind: KIND.SUBJECT },
+      select: { id: true, subjectId: true },
+    });
+    if (!pick?.subjectId) return { ok: false, error: "notFound" };
+    const subjectId = pick.subjectId;
+
+    const next = scopeRows(input.gradeIds, input.educationSystemIds);
+    const lists = scopeLists(next);
+    // A limit names only what this branch picked (switched off here or not).
+    const [grades, systems, current, classes] = await Promise.all([
+      tx.centerCatalogSelection.count({ where: { centerId, kind: KIND.GRADE, gradeId: { in: lists.gradeIds } } }),
+      tx.centerCatalogSelection.count({
+        where: { centerId, kind: KIND.EDUCATION_SYSTEM, educationSystemId: { in: lists.educationSystemIds } },
+      }),
+      tx.centerSubjectScope.findMany({ where: { centerId, subjectId }, select: { gradeId: true, educationSystemId: true } }),
+      tx.classGroup.findMany({
+        where: { centerId, subjectId, active: true },
+        select: { gradeId: true, educationSystemId: true },
+      }),
+    ]);
+    if (grades !== lists.gradeIds.length || systems !== lists.educationSystemIds.length) return { ok: false, error: "notFound" };
+
+    const key = (rows: readonly SubjectScope[]) => rows.map((row) => `${row.gradeId}|${row.educationSystemId}`).sort().join();
+    if (key(current) === key(next)) return { ok: true, changed: false };
+
+    const outside = classes.filter((row) => !scopeAllows(next, row)).length;
+    if (outside > 0) return { ok: false, error: "scopeInUse", classes: outside };
+
+    await tx.centerSubjectScope.deleteMany({ where: { centerId, subjectId } });
+    await tx.centerSubjectScope.createMany({ data: next.map((row) => ({ centerId, subjectId, ...row })) });
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId: input.actorUserId,
+      action: "catalog.scope.update",
+      entityType: "CenterCatalogSelection",
+      entityId: pick.id,
+      before: { subjectId, ...scopeLists(current) },
+      after: { subjectId, ...lists },
+    });
+    return { ok: true, changed: true };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+/** How many subjects here are limited to this grade or system — it stays picked while any is (AA4). */
+export async function countSubjectsLimitedTo(
+  db: Db,
+  centerId: string,
+  entry: { gradeId: string } | { educationSystemId: string },
+): Promise<number> {
+  const rows = await db.centerSubjectScope.findMany({
+    where: { centerId, ...entry },
+    distinct: ["subjectId"],
+    select: { subjectId: true },
+  });
+  return rows.length;
+}
+
+/**
+ * AA4 (T11) — a new branch starts with every active grade of the shared list
+ * picked (the twelve). Idempotent: a grade already picked is left as it is.
+ * Called only when a branch is created (`lib/db/platform.ts`, the seed) — an
+ * existing branch's picks are its own.
+ */
+export async function pickStarterGrades(tx: Db, centerId: string): Promise<number> {
+  const grades = (await tx.catalogGrade.findMany({ where: { active: true } })).sort(compareGradeOrder);
+  // One timestamp each, a millisecond apart: pick lists read oldest first.
+  const from = Date.now();
+  const created = await tx.centerCatalogSelection.createMany({
+    data: grades.map((grade, index) => ({
+      centerId,
+      kind: KIND.GRADE,
+      gradeId: grade.id,
+      createdAt: new Date(from + index),
+    })),
+    skipDuplicates: true,
+  });
+  return created.count;
 }
 
 // ── Selecting / renaming / deselecting a catalog entry ────────────────────
@@ -346,6 +450,13 @@ function overrideColumns(names: Partial<CatalogNameOverride> | null | undefined)
   };
 }
 
+/** What a branch may set on its pick of an education system (AA4, T20): piastres, and a cut or none. */
+export type SelectionDefaults = {
+  basePrice: number | null;
+  defaultShareType: ShareType | null;
+  defaultShareValue: number | null;
+};
+
 /**
  * A centre picks one global catalog entry — never writes to the canonical
  * row, and only an *active* entry can be picked (a deactivated one is
@@ -357,7 +468,8 @@ export async function selectCatalogEntry(
   kind: "EDUCATION_SYSTEM" | "GRADE" | "SUBJECT",
   catalogId: string,
   names: Partial<CatalogNameOverride> | null,
-  basePrice: number | null,
+  /** An education system's default price and cut (AA4); ignored for a grade or a subject. */
+  defaults: SelectionDefaults | null,
 ): Promise<SelectCatalogEntryResult> {
   const exists =
     kind === "EDUCATION_SYSTEM"
@@ -385,7 +497,7 @@ export async function selectCatalogEntry(
       centerId,
       kind: KIND[kind],
       ...overrideColumns(names),
-      basePrice: kind === "EDUCATION_SYSTEM" ? (basePrice ?? 0) : null,
+      ...(kind === "EDUCATION_SYSTEM" ? (defaults ?? {}) : {}),
       ...(kind === "EDUCATION_SYSTEM"
         ? { educationSystemId: catalogId }
         : kind === "GRADE"
@@ -401,21 +513,27 @@ export function findSelectionById(db: Db, centerId: string, selectionId: string)
   return db.centerCatalogSelection.findFirst({ where: { id: selectionId, centerId } });
 }
 
-/** A centre edits only its own pick: the two optional names, and (for an education system) the price. */
+/** A centre edits only its own pick: the two optional names, and (for an education system) its default price and cut. */
 export function updateCatalogSelection(
   db: Db,
   selectionId: string,
-  data: Partial<CatalogNameOverride> & { basePrice?: number | null },
+  data: Partial<CatalogNameOverride> & { defaults?: SelectionDefaults },
 ) {
-  const { basePrice, ...names } = data;
+  const { defaults, ...names } = data;
   return db.centerCatalogSelection.update({
     where: { id: selectionId },
-    data: { ...overrideColumns(names), ...(basePrice === undefined ? {} : { basePrice }) },
+    data: { ...overrideColumns(names), ...(defaults ?? {}) },
   });
 }
 
-export function removeCatalogSelection(db: Db, selectionId: string) {
-  return db.centerCatalogSelection.delete({ where: { id: selectionId } });
+/** Removes a pick — and, for a subject, the limits set on it: picked again, it starts everywhere. */
+export async function removeCatalogSelection(db: PrismaClient, selectionId: string) {
+  await db.$transaction(async (tx) => {
+    const removed = await tx.centerCatalogSelection.delete({ where: { id: selectionId } });
+    if (removed.kind === KIND.SUBJECT && removed.subjectId) {
+      await tx.centerSubjectScope.deleteMany({ where: { centerId: removed.centerId, subjectId: removed.subjectId } });
+    }
+  });
 }
 
 /** Deactivating a pick (not deleting it) — docs/01-data-model.md §6. */
@@ -423,20 +541,14 @@ export function setCatalogSelectionActive(db: Db, selectionId: string, active: b
   return db.centerCatalogSelection.update({ where: { id: selectionId }, data: { active } });
 }
 
-/** Blocks deselecting an education system while the centre still has grade picks under it. */
-export function countCenterGradeSelectionsUnderSystem(
-  db: Db,
-  centerId: string,
-  educationSystemId: string,
-) {
-  return db.centerCatalogSelection.count({
-    where: { centerId, kind: KIND.GRADE, grade: { educationSystemId } },
-  });
-}
-
 /** Canonical subjects by id — for a request naming one this centre has not picked (SYS). */
 export function catalogSubjectsByIds(db: Db, ids: string[]) {
   return db.catalogSubject.findMany({ where: { id: { in: ids } } });
+}
+
+/** Canonical education systems by id — for a request naming one this centre has not picked (AA4). */
+export function catalogSystemsByIds(db: Db, ids: string[]) {
+  return db.catalogEducationSystem.findMany({ where: { id: { in: ids } } });
 }
 
 /** Canonical grades by id — for a request naming one this centre has not picked (SYS). */

@@ -23,7 +23,6 @@ import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardAction,
@@ -35,7 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { CATALOG_NAME_MAX, catalogLabel } from "@/lib/catalog";
-import type { CatalogAdminRow, CatalogLinkInUse, CatalogUsage } from "@/lib/db/catalog-admin";
+import type { CatalogAdminRow, CatalogUsage } from "@/lib/db/catalog-admin";
 import { piastresToInputValue } from "@/lib/money";
 import { foldPickerText } from "@/lib/picker-search";
 import { cn } from "@/lib/utils";
@@ -56,21 +55,12 @@ const KIND_KEY: Record<Kind, "educationSystem" | "grade" | "subject"> = {
   SUBJECT: "subject",
 };
 
-/** A grade's label with its education system, so two "Grade 1"s under different systems are distinct. */
-function gradeWithSystem(locale: string, grade: CatalogAdminRow): string {
-  const system =
-    grade.parentNameAr !== null && grade.parentNameEn !== null
-      ? catalogLabel(locale, { nameAr: grade.parentNameAr, nameEn: grade.parentNameEn })
-      : null;
-  return catalogLabel(locale, grade) + (system ? ` — ${system}` : "");
-}
-
 /**
  * The management surface behind `/admin/catalog` (R8): three kinds in tabs
  * (the lists are small and already loaded, so switching is instant), a
- * type-ahead search over both names and the parent (a subject's grades, U3),
- * a grade filter on the subject tab, and the add-via-dialog
- * pattern (docs/04 §5) with side-by-side English and Arabic fields.
+ * type-ahead search over both names, and the add-via-dialog pattern (docs/04
+ * §5) with side-by-side English and Arabic fields. AA4: the three lists are
+ * independent — grades are one ordered list, and a subject has no grades.
  * Responsive per docs/04 §6: tabs are an equal-width three-up control, rows
  * are stacked cards below `md`, 44px targets, the dialog a full-screen sheet
  * below `sm`.
@@ -88,14 +78,6 @@ export function CatalogManager({
   const tabLocale = useLocale();
   const [kind, setKind] = useState<Kind>("EDUCATION_SYSTEM");
   const [query, setQuery] = useState("");
-  // U3 — the subject tab narrows to one grade's subjects.
-  const [gradeFilter, setGradeFilter] = useState("");
-  const gradeById = new Map(grades.map((grade) => [grade.id, grade]));
-  const gradeNames = (row: CatalogAdminRow) =>
-    row.gradeIds.flatMap((id) => {
-      const grade = gradeById.get(id);
-      return grade ? [grade.nameEn, grade.nameAr] : [];
-    });
 
   const rowsByKind: Record<Kind, CatalogAdminRow[]> = {
     EDUCATION_SYSTEM: systems,
@@ -107,16 +89,11 @@ export function CatalogManager({
   // A short, client-side list: filtered on each render (the React compiler
   // memoises what is worth it).
   const words = foldPickerText(query).split(" ").filter(Boolean);
-  const inGrade = kind === "SUBJECT" && gradeFilter ? rows.filter((row) => row.gradeIds.includes(gradeFilter)) : rows;
   const visible =
     words.length === 0
-      ? inGrade
-      : inGrade.filter((row) => {
-          const haystack = foldPickerText(
-            [row.nameEn, row.nameAr, row.parentNameEn, row.parentNameAr, ...gradeNames(row)]
-              .filter(Boolean)
-              .join(" "),
-          );
+      ? rows
+      : rows.filter((row) => {
+          const haystack = foldPickerText(`${row.nameEn} ${row.nameAr}`);
           return words.every((word) => haystack.includes(word));
         });
 
@@ -138,7 +115,6 @@ export function CatalogManager({
               onClick={() => {
                 setKind(tabKind);
                 setQuery("");
-                setGradeFilter("");
               }}
               className={cn(
                 "focus-ring flex min-h-11 min-w-0 flex-col items-center justify-center rounded-lg px-2 py-1.5 text-sm font-medium transition-ui-fast sm:flex-row sm:gap-2",
@@ -169,70 +145,35 @@ export function CatalogManager({
                 </Button>
               )}
               render={(dialog) => (
-                <EntryDialog {...dialog} mode="create" kind={kind} systems={systems} grades={grades} />
+                <EntryDialog {...dialog} mode="create" kind={kind} />
               )}
             />
           </CardAction>
         </CardHeader>
         <CardContent id="catalog-panel" role="tabpanel" aria-labelledby={`catalog-tab-${kind}`} className="flex flex-col gap-4">
-          <div className={cn("grid gap-3", kind === "SUBJECT" && "sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]")}>
-            <div className="relative">
-              <Search
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-text-muted"
-              />
-              <Input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder={t("searchPlaceholder")}
-                aria-label={t("search")}
-                className="ps-9"
-              />
-            </div>
-            {kind === "SUBJECT" ? (
-              <Select
-                id="catalog-grade-filter"
-                aria-label={t("gradeFilter")}
-                value={gradeFilter}
-                onValueChange={setGradeFilter}
-              >
-                <option value="">{t("allGrades")}</option>
-                {grades.map((grade) => (
-                  <option key={grade.id} value={grade.id}>
-                    {gradeWithSystem(tabLocale, grade)}
-                  </option>
-                ))}
-              </Select>
-            ) : null}
+          <div className="relative">
+            <Search
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-text-muted"
+            />
+            <Input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("searchPlaceholder")}
+              aria-label={t("search")}
+              className="ps-9"
+            />
           </div>
 
           {rows.length === 0 ? (
             <EmptyState compact icon={<Library />} title={t(`sections.${key}.empty`)} description={t("emptyHint")} />
           ) : visible.length === 0 ? (
             <EmptyState compact icon={<Search />} title={t("noMatches")} description={t("noMatchesHint")} />
-          ) : kind === "GRADE" ? (
-            // Y7: grades sit under their education system, in grade order.
-            <div className="flex flex-col gap-5">
-              {gradeGroups(visible).map((group) => (
-                <section key={group.parentId ?? "none"} className="flex flex-col gap-2" aria-labelledby={`grade-group-${group.parentId ?? "none"}`}>
-                  <h3 id={`grade-group-${group.parentId ?? "none"}`} className="text-sm font-semibold text-text-primary">
-                    {group.rows[0].parentNameAr !== null && group.rows[0].parentNameEn !== null
-                      ? catalogLabel(tabLocale, { nameAr: group.rows[0].parentNameAr, nameEn: group.rows[0].parentNameEn })
-                      : t("noEducationSystem")}
-                  </h3>
-                  <ul className="flex flex-col gap-3">
-                    {group.rows.map((row) => (
-                      <CatalogRow key={row.id} row={row} systems={systems} grades={grades} />
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
           ) : (
             <ul className="flex flex-col gap-3">
               {visible.map((row) => (
-                <CatalogRow key={row.id} row={row} systems={systems} grades={grades} />
+                <CatalogRow key={row.id} row={row} total={rows.length} />
               ))}
             </ul>
           )}
@@ -242,28 +183,16 @@ export function CatalogManager({
   );
 }
 
-/** Consecutive grade rows of one system (the rows arrive grouped and in order — `listCatalogAdminRows`). */
-function gradeGroups(rows: CatalogAdminRow[]): { parentId: string | null; rows: CatalogAdminRow[] }[] {
-  const groups: { parentId: string | null; rows: CatalogAdminRow[] }[] = [];
-  for (const row of rows) {
-    const last = groups.at(-1);
-    if (last && last.parentId === row.parentId) last.rows.push(row);
-    else groups.push({ parentId: row.parentId, rows: [row] });
-  }
-  return groups;
-}
-
 // ── One entry ───────────────────────────────────────────────────────────────
 
-/** The parts of a usage record worth naming — zero counts are left out. A grade's children are its subject links (U3). */
-function usageParts(kind: Kind, usage: CatalogUsage, t: ReturnType<typeof useTranslations>): string[] {
+/** The parts of a usage record worth naming — zero counts are left out. */
+function usageParts(usage: CatalogUsage, t: ReturnType<typeof useTranslations>): string[] {
   return (
     [
       ["centres", usage.centres],
       ["classes", usage.classes],
       ["students", usage.students],
       ["sessions", usage.sessions],
-      [kind === "GRADE" ? "linkedSubjects" : "children", usage.children],
     ] as const
   )
     .filter(([, count]) => count > 0)
@@ -272,15 +201,7 @@ function usageParts(kind: Kind, usage: CatalogUsage, t: ReturnType<typeof useTra
 
 type Confirming = "deactivate" | "delete" | null;
 
-function CatalogRow({
-  row,
-  systems,
-  grades,
-}: {
-  row: CatalogAdminRow;
-  systems: CatalogAdminRow[];
-  grades: CatalogAdminRow[];
-}) {
+function CatalogRow({ row, total }: { row: CatalogAdminRow; total: number }) {
   const t = useTranslations("AdminCatalog");
   const tErrors = useTranslations("AdminCatalog.errors");
   const locale = useLocale();
@@ -298,21 +219,7 @@ function CatalogRow({
   // what closes its confirmation: the panel only shows for an active entry.
   const confirmingDeactivate = confirming === "deactivate" && row.active;
 
-  const parentLabel =
-    row.parentNameAr !== null && row.parentNameEn !== null
-      ? catalogLabel(locale, { nameAr: row.parentNameAr, nameEn: row.parentNameEn })
-      : null;
-  // U3 — a subject's grades, as chips (each with its system).
-  const linkedGrades =
-    row.kind === "SUBJECT"
-      ? grades.filter((grade) => row.gradeIds.includes(grade.id)).map((grade) => ({
-          id: grade.id,
-          label: gradeWithSystem(locale, grade),
-          active: grade.active,
-        }))
-      : [];
   const meta = [
-    parentLabel,
     row.defaultFixedCenterShare !== null
       ? t("defaultShareValue", { amount: formatMoney(row.defaultFixedCenterShare, locale) })
       : null,
@@ -323,7 +230,7 @@ function CatalogRow({
     t("usage.summary", { centres: row.usage.centres, classes: row.usage.classes }),
   ].filter(Boolean);
 
-  const blockers = deleteState.error === "inUse" && deleteState.usage ? usageParts(row.kind, deleteState.usage, t) : [];
+  const blockers = deleteState.error === "inUse" && deleteState.usage ? usageParts(deleteState.usage, t) : [];
   const error = toggleState.error ?? (deleteState.error === "inUse" ? undefined : deleteState.error);
 
   return (
@@ -351,24 +258,11 @@ function CatalogRow({
             </p>
           </div>
           <p className="text-xs text-text-secondary sm:col-span-2">{meta.join(" · ")}</p>
-          {row.kind === "SUBJECT" ? (
-            <div className="flex flex-wrap gap-1.5 sm:col-span-2" aria-label={t("fields.grades")}>
-              {linkedGrades.length === 0 ? (
-                <span className="text-xs text-text-muted">{t("noGrades")}</span>
-              ) : (
-                linkedGrades.map((grade) => (
-                  <Badge key={grade.id} variant="neutral" className={cn(!grade.active && "opacity-60")}>
-                    {grade.active ? grade.label : `${grade.label} · ${t("inactive")}`}
-                  </Badge>
-                ))
-              )}
-            </div>
-          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {row.kind === "GRADE" && row.position !== null && row.groupSize !== null ? (
-            <GradeOrderControls row={row} position={row.position} groupSize={row.groupSize} />
+          {row.kind === "GRADE" && row.position !== null ? (
+            <GradeOrderControls row={row} position={row.position} total={total} />
           ) : null}
           <Badge variant={row.active ? "success" : "neutral"}>{row.active ? t("active") : t("inactive")}</Badge>
           <DialogLauncher
@@ -378,9 +272,7 @@ function CatalogRow({
                 {t("edit")}
               </Button>
             )}
-            render={(dialog) => (
-              <EntryDialog {...dialog} mode="edit" kind={row.kind} row={row} systems={systems} grades={grades} />
-            )}
+            render={(dialog) => <EntryDialog {...dialog} mode="edit" kind={row.kind} row={row} />}
           />
           {row.active ? (
             <Button
@@ -472,7 +364,7 @@ function CatalogRow({
   );
 }
 
-// ── Y7: a grade's place in its system ───────────────────────────────────────
+// ── Y7: a grade's place in the list ─────────────────────────────────────────
 
 /**
  * "3 of 12" with a Move up and a Move down button (D-Y07): each is a real
@@ -482,7 +374,7 @@ function CatalogRow({
  * The first grade has no Move up, the last no Move down (disabled, still
  * announced).
  */
-function GradeOrderControls({ row, position, groupSize }: { row: CatalogAdminRow; position: number; groupSize: number }) {
+function GradeOrderControls({ row, position, total }: { row: CatalogAdminRow; position: number; total: number }) {
   const t = useTranslations("AdminCatalog");
   const tErrors = useTranslations("AdminCatalog.errors");
   const locale = useLocale();
@@ -490,10 +382,10 @@ function GradeOrderControls({ row, position, groupSize }: { row: CatalogAdminRow
   return (
     <div className="flex items-center gap-1" role="group" aria-label={t("order.label", { name })}>
       <span className="pe-1 text-xs tabular-nums text-text-secondary">
-        {t("order.position", { position: formatNumber(position, locale), total: formatNumber(groupSize, locale) })}
+        {t("order.position", { position: formatNumber(position, locale), total: formatNumber(total, locale) })}
       </span>
       <MoveGradeButton id={row.id} direction="up" disabled={position <= 1} label={t("order.up", { name })} errorLabel={tErrors} />
-      <MoveGradeButton id={row.id} direction="down" disabled={position >= groupSize} label={t("order.down", { name })} errorLabel={tErrors} />
+      <MoveGradeButton id={row.id} direction="down" disabled={position >= total} label={t("order.down", { name })} errorLabel={tErrors} />
     </div>
   );
 }
@@ -548,16 +440,12 @@ function EntryDialog({
   mode,
   kind,
   row,
-  systems,
-  grades,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: "create" | "edit";
   kind: Kind;
   row?: CatalogAdminRow;
-  systems: CatalogAdminRow[];
-  grades: CatalogAdminRow[];
 }) {
   const t = useTranslations("AdminCatalog");
   const tErrors = useTranslations("AdminCatalog.errors");
@@ -571,16 +459,6 @@ function EntryDialog({
   useEffect(() => {
     if (state.status === "created" || state.status === "saved") onOpenChange(false);
   }, [state.status, onOpenChange]);
-
-  // A grade's parent is an education system. A subject has no parent since
-  // U3: it links to any number of grades (GradeLinksField below).
-  const parentOptions =
-    kind === "GRADE"
-      ? systems.map((system) => ({
-          value: system.id,
-          label: catalogLabel(locale, system) + (system.active ? "" : ` · ${t("inactive")}`),
-        }))
-      : [];
 
   const idPrefix = `catalog-${mode}-${row?.id ?? kind}`;
   const fieldErrors = state.fieldErrors ?? {};
@@ -603,30 +481,7 @@ function EntryDialog({
         <input type="hidden" name="kind" value={kind} />
         {row ? <input type="hidden" name="id" value={row.id} /> : null}
 
-        {state.error === "linkInUse" && state.linksInUse ? (
-          <LinksInUseMessage linksInUse={state.linksInUse} grades={grades} />
-        ) : state.error ? (
-          <FormMessage>{tErrors(state.error)}</FormMessage>
-        ) : null}
-
-        {kind === "GRADE" ? (
-          <Field
-            id={`${idPrefix}-parent`}
-            label={t("fields.educationSystem")}
-            hint={t("fields.educationSystemHint")}
-            error={fieldError("parentId")}
-            optional
-          >
-            <Select id={`${idPrefix}-parent`} name="parentId" defaultValue={row?.parentId ?? ""}>
-              <option value="">{t("noEducationSystem")}</option>
-              {parentOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        ) : null}
+        {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
 
         <FieldGrid>
           <Field id={`${idPrefix}-name-en`} label={t("fields.nameEn")} error={fieldError("nameEn")}>
@@ -656,16 +511,6 @@ function EntryDialog({
             />
           </Field>
         </FieldGrid>
-
-        {kind === "SUBJECT" ? (
-          <GradeLinksField
-            idPrefix={idPrefix}
-            systems={systems}
-            grades={grades}
-            defaultGradeIds={row?.gradeIds ?? []}
-            error={fieldError("gradeIds")}
-          />
-        ) : null}
 
         {kind === "EDUCATION_SYSTEM" ? (
           <Field
@@ -739,105 +584,4 @@ function EntryDialog({
       </div>
     </DialogShell>
   );
-}
-
-// ── A subject's grades (U3) ─────────────────────────────────────────────────
-
-/**
- * The grades a subject is taught in: a checkbox list grouped by education
- * system (then the systemless grades), posted as repeated `gradeIds` fields.
- * Active grades are offered; a deactivated one shows only while it is
- * already linked, so an edit never drops it silently.
- */
-function GradeLinksField({
-  idPrefix,
-  systems,
-  grades,
-  defaultGradeIds,
-  error,
-}: {
-  idPrefix: string;
-  systems: CatalogAdminRow[];
-  grades: CatalogAdminRow[];
-  defaultGradeIds: string[];
-  error?: string;
-}) {
-  const t = useTranslations("AdminCatalog");
-  const locale = useLocale();
-  const [chosen, setChosen] = useState<string[]>(defaultGradeIds);
-
-  const offered = grades.filter((grade) => grade.active || defaultGradeIds.includes(grade.id));
-  const groups = [
-    ...systems.map((system) => ({
-      id: system.id,
-      label: catalogLabel(locale, system),
-      grades: offered.filter((grade) => grade.parentId === system.id),
-    })),
-    { id: "none", label: t("noEducationSystem"), grades: offered.filter((grade) => grade.parentId === null) },
-  ].filter((group) => group.grades.length > 0);
-
-  function toggle(gradeId: string, on: boolean) {
-    setChosen((current) => (on ? [...current, gradeId] : current.filter((id) => id !== gradeId)));
-  }
-
-  return (
-    <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
-      <legend className="px-1 text-sm font-medium text-text-primary">{t("fields.grades")}</legend>
-      <p className="text-xs text-text-muted">{t("fields.gradesHint")}</p>
-      {chosen.map((gradeId) => (
-        <input key={gradeId} type="hidden" name="gradeIds" value={gradeId} />
-      ))}
-      {groups.length === 0 ? (
-        <p className="text-xs text-text-muted">{t("noGradesYet")}</p>
-      ) : (
-        groups.map((group) => (
-          <div key={group.id} className="flex flex-col gap-1">
-            <p className="text-xs font-semibold text-text-secondary">{group.label}</p>
-            <ul className="grid gap-x-3 sm:grid-cols-2">
-              {group.grades.map((grade) => (
-                <li key={grade.id}>
-                  <label
-                    htmlFor={`${idPrefix}-grade-${grade.id}`}
-                    className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-1 text-sm hover:bg-surface-hover"
-                  >
-                    <Checkbox
-                      id={`${idPrefix}-grade-${grade.id}`}
-                      checked={chosen.includes(grade.id)}
-                      onCheckedChange={(checked) => toggle(grade.id, checked === true)}
-                    />
-                    <span className="min-w-0 flex-1 text-text-primary">
-                      {catalogLabel(locale, grade)}
-                      {grade.active ? null : <span className="text-text-muted"> · {t("inactive")}</span>}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))
-      )}
-      {error ? <p className="text-xs text-danger-fg">{error}</p> : null}
-    </fieldset>
-  );
-}
-
-/** "Can't remove Grade 10 — 3 active classes teach it", one line per refused link (U3). */
-function LinksInUseMessage({
-  linksInUse,
-  grades,
-}: {
-  linksInUse: CatalogLinkInUse[];
-  grades: CatalogAdminRow[];
-}) {
-  const t = useTranslations("AdminCatalog");
-  const locale = useLocale();
-  const gradeById = new Map(grades.map((grade) => [grade.id, grade]));
-  const rows = linksInUse.map((link) => {
-    const grade = gradeById.get(link.gradeId);
-    return t("linkInUseRow", {
-      grade: grade ? gradeWithSystem(locale, grade) : link.gradeId,
-      count: link.classes,
-    });
-  });
-  return <FormMessage>{`${t("errors.linkInUse")} ${rows.join(" · ")}`}</FormMessage>;
 }

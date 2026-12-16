@@ -15,7 +15,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { getCurrentUser } from "@/lib/auth/session";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import {
   EXPLORE_BRANCH_PAGE_SIZE,
@@ -37,6 +37,7 @@ import {
   type ExploreView,
 } from "@/lib/validation/explore";
 import { parsePageParam } from "@/lib/validation/people";
+import { catalogFilterOptions } from "@/lib/catalog-picker";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("Explore");
@@ -147,7 +148,7 @@ async function ClassesView({
   const now = new Date();
   const [classes, options, branchOptions, user] = await Promise.all([
     searchPublicClasses(prisma, now, filters, locale),
-    publicFilterOptions(prisma),
+    publicFilterOptions(prisma, filters.branch),
     // Y15 — the Branch filter: every listed branch.
     publicBranchOptions(prisma),
     getCurrentUser(),
@@ -158,18 +159,13 @@ async function ClassesView({
   const total = classes.length;
   const pageEntries = classes.slice((page - 1) * EXPLORE_CLASS_PAGE_SIZE, page * EXPLORE_CLASS_PAGE_SIZE);
 
-  const subjectOptions = options.subjects
-    .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry), gradeIds: entry.gradeIds }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  const gradeOptions = options.grades
-    .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
 
   const buildHref = (target: number) => {
     const params = new URLSearchParams({ view: "classes" });
     if (filters.branch) params.set("branch", filters.branch);
     if (filters.subjectId) params.set("subject", filters.subjectId);
     if (filters.gradeId) params.set("grade", filters.gradeId);
+    if (filters.educationSystemId) params.set("system", filters.educationSystemId);
     if (filters.day !== undefined) params.set("day", String(filters.day));
     if (target > 1) params.set("page", String(target));
     return `${ROUTES.explore}?${params.toString()}`;
@@ -184,9 +180,9 @@ async function ClassesView({
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
         subject={filters.subjectId ?? ""}
         grade={filters.gradeId ?? ""}
+        system={filters.educationSystemId ?? ""}
         day={filters.day !== undefined ? String(filters.day) : ""}
-        subjects={subjectOptions}
-        grades={gradeOptions}
+        catalog={catalogFilterOptions(locale, options)}
         dayNames={dayNames}
         allLabel={allLabel}
         resetHref={`${ROUTES.explore}?view=classes`}
@@ -213,7 +209,7 @@ async function ClassesView({
                     imageUrl={item.imageUrl}
                     teacherRating={item.teacherRating}
                     gradeName={catalogLabelWithSelection(locale, item.grade)}
-                    systemName={catalogLabelWithSelection(locale, item.grade?.educationSystem)}
+                    systemName={catalogLabelWithSelection(locale, item.educationSystem)}
                     schedules={item.schedules}
                     price={item.price}
                     badge={await seatBadge(item.seats)}
@@ -266,9 +262,10 @@ async function RevisionsView({
       branch: filters.branchSlug,
       subjectId: filters.subjectId,
       gradeId: filters.gradeId,
+      educationSystemId: filters.educationSystemId,
       date: filters.date ? dayMarker(filters.date) : undefined,
     }, locale),
-    publicFilterOptions(prisma),
+    publicFilterOptions(prisma, filters.branchSlug),
     publicBranchOptions(prisma),
     getCurrentUser(),
   ]);
@@ -280,6 +277,7 @@ async function RevisionsView({
     if (filters.branchSlug) params.set("branch", filters.branchSlug);
     if (filters.subjectId) params.set("subject", filters.subjectId);
     if (filters.gradeId) params.set("grade", filters.gradeId);
+    if (filters.educationSystemId) params.set("system", filters.educationSystemId);
     if (filters.date) params.set("date", filters.date);
     if (target > 1) params.set("page", String(target));
     return `${ROUTES.explore}?${params.toString()}`;
@@ -294,13 +292,9 @@ async function RevisionsView({
           .sort((a, b) => a.label.localeCompare(b.label, locale))}
         grade={filters.gradeId ?? ""}
         subject={filters.subjectId ?? ""}
+        system={filters.educationSystemId ?? ""}
         date={filters.date ?? ""}
-        grades={options.grades
-          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry) }))
-          .sort((a, b) => a.label.localeCompare(b.label))}
-        subjects={options.subjects
-          .map((entry) => ({ value: entry.id, label: catalogLabel(locale, entry), gradeIds: entry.gradeIds }))
-          .sort((a, b) => a.label.localeCompare(b.label))}
+        catalog={catalogFilterOptions(locale, options)}
         allLabel={allLabel}
         todayIso={dateKey(todayInTimezone(DEFAULT_TIMEZONE, now))}
         resetHref={`${ROUTES.explore}?view=revisions`}

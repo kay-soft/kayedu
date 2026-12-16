@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1357,6 +1357,14 @@ Items T45 T19 T33 (spelling).
 **Built:** migration `20261216090000_aa3_user_theme` (`User.theme`, nullable, no backfill), applied to staging and dev. **Drafts** (`lib/client/draft-store.ts`, `form-draft.tsx`): every shared field keeps itself inside a `FormDraft`; the exam and homework builder, the class, session, student, teacher, request, workbook, room, announcement and workspace dialogs, expenses, the settings forms, sign-up, onboarding and account settings are wired; the note "Restored what you typed" with Start again; the toggle in a drafted dialog's header, which opens the dialog again after the switch; "You have unsaved changes — switch anyway?" for every other form. **Dark mode**: a second, measured value for every colour token, `ThemeToggle` beside the language toggle in every shell, `ThemeScript` before the first paint, a branch colour chosen by contrast (`lib/brand-color.ts`), print always light. **English messages** say enroll and enrollment (46 texts).
 
 **Done when:** switching language on the exam builder keeps every question; the app is usable in dark in both locales at 375 and 1280; `en.json` says enroll / enrollment; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA4 — One list of grades, the education system on class, session and student (delivered 16 Dec 2026)
+
+Items T11 T20 T35 T55.
+
+**Built:** migration `20261216150000_aa4_shared_grades_systems_scopes`, applied to staging and dev: the twelve shared grades, every reference moved to them, the old grade's system copied onto what named it; `StudentProfile` / `Session` / `User.educationSystemId`, `User.defaultSubjectId`, `CenterSubjectScope`, the default cut on `CenterCatalogSelection`. `isOffered` (`lib/db/catalog.ts`) replaces the linked pair; `systemDefaults` and `useSystemDefaults` fill in the price and the cut; `requestTerms` (`lib/db/request-terms.ts`) shows a teacher the branch's cut and the split. **Where we teach it**, **Default price** and **Branch cut** on Settings → Catalog; the default cut left Settings → General. The system is in every class and session name, in every form that names one, and a filter wherever Grade is. The seed's catalog is rewritten; **a reseed is needed** for its demo cut, limit and grade names.
+
+**Done when:** one list of grades; a class, a one-time session and a student carry a system; a subject is offered everywhere unless the branch limits it; the branch's price and cut per system fill in forms; a teacher's request shows the cut and needs a price; a teacher's subject pre-selects; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

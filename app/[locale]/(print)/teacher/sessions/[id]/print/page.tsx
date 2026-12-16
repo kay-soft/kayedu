@@ -6,13 +6,12 @@ import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { SessionPrintSheet } from "@/components/shared/session-print-sheet";
 import { findInBranches, getTeacherScope } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
-import { catalogLabelWithSelection } from "@/lib/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { isWithinVisibilityWindow } from "@/lib/db/visibility";
 import { closeSessionIfDayOver } from "@/lib/db/session-lifecycle";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { formatMoney } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -89,10 +88,8 @@ export default async function TeacherSessionPrintPage({
         contextRows={[
           {
             label: tSheet("grade"),
-            value:
-              // A one-time session (R5) carries its own optional grade.
-              catalogLabelWithSelection(locale, session.classGroup ? session.classGroup.grade : session.grade) ??
-              tCommon("none"),
+            // Its class's grade and system, or a one-time session's own (R5, AA4).
+            value: sessionLabelParts(locale, session).gradeName ?? tCommon("none"),
           },
           { label: tSheet("room"), value: session.room?.name ?? tCommon("none") },
           { label: tSheet("price"), value: formatMoney(session.priceSnapshot, locale) },

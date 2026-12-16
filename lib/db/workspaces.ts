@@ -8,7 +8,7 @@ import { LIMITS, limitValue } from "../limits.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
 import { CONFLICT_POLICY } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
-import { isWorkspacePairOffered } from "./catalog.ts";
+import { isOfferedEverywhere } from "./catalog.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
 import {
   createClassWithSessions,
@@ -508,33 +508,29 @@ export type WorkspaceClassInput = {
   centerShareValue?: number | null;
 };
 
-export type WorkspaceCatalogError = "educationSystemNotFound" | "gradeNotFound" | "subjectNotFound" | "subjectNotInGrade";
+export type WorkspaceCatalogError = "educationSystemNotFound" | "gradeNotFound" | "subjectNotFound";
 
 /**
  * The class's catalogue entries, against the **global** catalogue (a
- * workspace picks nothing): each must exist and be active — unless it is the
- * class's current value, which may stay (as at a branch, R8) — and the pair
- * must be linked (`isWorkspacePairOffered`).
+ * workspace picks nothing and limits nothing, AA4): each must exist and be
+ * active — unless it is the class's current value, which may stay (as at a
+ * branch, R8).
  */
 async function workspaceCatalogError(
   db: Db,
   ids: { educationSystemId: string | null; gradeId: string | null; subjectId: string | null },
   current: { educationSystemId: string | null; gradeId: string | null; subjectId: string | null } | null = null,
 ): Promise<WorkspaceCatalogError | null> {
+  // Only what the edit changes is checked: the class's current value may stay.
+  const changed = (id: string | null, currentId: string | null | undefined) => (current && id === currentId ? null : id);
   const [system, grade, subject] = await Promise.all([
-    ids.educationSystemId ? db.catalogEducationSystem.findUnique({ where: { id: ids.educationSystemId }, select: { active: true } }) : null,
-    ids.gradeId ? db.catalogGrade.findUnique({ where: { id: ids.gradeId }, select: { active: true } }) : null,
-    ids.subjectId ? db.catalogSubject.findUnique({ where: { id: ids.subjectId }, select: { active: true } }) : null,
+    isOfferedEverywhere(db, changed(ids.educationSystemId, current?.educationSystemId), null, null),
+    isOfferedEverywhere(db, null, changed(ids.gradeId, current?.gradeId), null),
+    isOfferedEverywhere(db, null, null, changed(ids.subjectId, current?.subjectId)),
   ]);
-  const usable = (id: string | null, row: { active: boolean } | null, currentId: string | null | undefined) =>
-    id === null || (row !== null && (row.active || id === currentId));
-  if (!usable(ids.educationSystemId, system, current?.educationSystemId)) return "educationSystemNotFound";
-  if (!usable(ids.gradeId, grade, current?.gradeId)) return "gradeNotFound";
-  if (!usable(ids.subjectId, subject, current?.subjectId)) return "subjectNotFound";
-  const pairChanged = !current || current.gradeId !== ids.gradeId || current.subjectId !== ids.subjectId;
-  if (ids.gradeId && ids.subjectId && pairChanged && !(await isWorkspacePairOffered(db, ids.gradeId, ids.subjectId))) {
-    return "subjectNotInGrade";
-  }
+  if (!system) return "educationSystemNotFound";
+  if (!grade) return "gradeNotFound";
+  if (!subject) return "subjectNotFound";
   return null;
 }
 
@@ -676,13 +672,24 @@ export async function writeWorkspaceClassSlot(
 
 export type WorkspaceSessionInput =
   | { kind: "extra"; classGroupId: string; date: Date; startTime: string; endTime: string }
-  | { kind: "oneOff"; title: string; price: number; date: Date; startTime: string; endTime: string };
+  | {
+      kind: "oneOff";
+      title: string;
+      price: number;
+      date: Date;
+      startTime: string;
+      endTime: string;
+      /** AA4 — the form requires the system and offers the other two. */
+      educationSystemId?: string | null;
+      gradeId?: string | null;
+      subjectId?: string | null;
+    };
 
 /**
  * An extra session for a workspace class, or a one-time session — the
  * engine's two manual-session writers, with the owner, the hidden room and
- * (one-time) the forced 0 cut. A workspace one-time session carries no
- * grade or subject in W8a (D-W38).
+ * (one-time) the forced 0 cut. AA4: a one-time session names its education
+ * system, and may name a grade and a subject, like a branch's.
  */
 export async function createWorkspaceSession(
   db: PrismaClient,
@@ -713,7 +720,15 @@ export async function createWorkspaceSession(
   return createOneOffSession(
     db,
     gate.access.centerId,
-    { ...slot, title: input.title, subjectId: null, gradeId: null, price: input.price, ...WORKSPACE_CUT },
+    {
+      ...slot,
+      title: input.title,
+      subjectId: input.subjectId ?? null,
+      gradeId: input.gradeId ?? null,
+      educationSystemId: input.educationSystemId ?? null,
+      price: input.price,
+      ...WORKSPACE_CUT,
+    },
     engine,
   );
 }
@@ -887,7 +902,8 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
       priceSnapshot: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
-      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME } },
+      educationSystem: CATALOG_NAME,
+      classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, educationSystem: CATALOG_NAME } },
       rescheduledFrom: { select: { date: true, startTime: true } },
     },
   });

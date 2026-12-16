@@ -811,7 +811,9 @@ const Y18_SYSTEM = `${STEM} Y18 System`;
  * account grade and is refused while classes of the current grade run (an
  * ended class doesn't block); Stay records and changes nothing; a grade the
  * student sets themselves answers the year (CHANGED); no year end, or the
- * last grade, asks nothing; the payload's one non-id key.
+ * last grade, asks nothing; the payload's one non-id key. AA4 (D-AA4-8),
+ * OLD -> NEW (listed): "system = the account grade's system" -> "system =
+ * User.educationSystemId"; the next grade is the next of the one shared list.
  */
 async function checkYearEnd() {
   console.log("\n16. Y18 — the year-end prompt, computed on read");
@@ -822,18 +824,19 @@ async function checkYearEnd() {
   const system = await prisma.catalogEducationSystem.create({
     data: { nameAr: `${Y18_SYSTEM} ar`, nameEn: Y18_SYSTEM, yearEndMonth: month, yearEndDay: dayOfMonth === 29 && month === 2 ? 28 : dayOfMonth },
   });
+  // AA4: one list of grades — these sit after every real one, the third last of all.
   const grade = (n: number) =>
-    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, educationSystemId: system.id, sortOrder: n } });
+    prisma.catalogGrade.create({ data: { nameAr: `${Y18_SYSTEM} ${n} ar`, nameEn: `${Y18_SYSTEM} ${n}`, sortOrder: 100_000 + n } });
   const [g1, g2, g3] = [await grade(1), await grade(2), await grade(3)];
   const yearKey = currentYearKey({ month: system.yearEndMonth!, day: system.yearEndDay! }, now)!;
   check("The year end is reached on its own day (this Cairo year's key)", yearKey === Number(today.slice(0, 4)), String(yearKey));
 
   const center = await makeCenter(SLUG_Y18);
   const teacher = await makeUser("y18-teacher");
-  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id } });
-  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const mover = await prisma.user.create({ data: { firstName: "N", lastName: "mover", email: `${STEM}-y18-mover@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
+  const stayer = await prisma.user.create({ data: { firstName: "N", lastName: "stayer", email: `${STEM}-y18-stayer@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   const newcomer = await makeUser("y18-newcomer");
-  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id } });
+  const last = await prisma.user.create({ data: { firstName: "N", lastName: "last", email: `${STEM}-y18-last@kayedu.test`, locale: "en", gradeId: g3.id, educationSystemId: system.id } });
 
   const profile = await prisma.studentProfile.create({
     data: { centerId: center.id, userId: mover.id, studentCode: "y18-mover", firstName: "S", lastName: "mover", gradeId: g1.id },
@@ -850,8 +853,10 @@ async function checkYearEnd() {
     "A student whose account grade has a next grade is owed the prompt: this system, this year, grade 1 → grade 2",
     prompt?.systemId === system.id && prompt.yearKey === yearKey && prompt.fromGrade.id === g1.id && prompt.toGrade.id === g2.id,
   );
-  check("The last grade of a system is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
+  check("The last grade of the list is never asked", (await pendingYearPrompt(prisma, last.id, now)) === null);
   check("No account grade, no prompt", (await pendingYearPrompt(prisma, newcomer.id, now)) === null);
+  const noSystem = await prisma.user.create({ data: { firstName: "N", lastName: "nosystem", email: `${STEM}-y18-nosystem@kayedu.test`, locale: "en", gradeId: g1.id } });
+  check("AA4: a grade but no education system on the account, no prompt — the grade no longer says which year end applies", (await pendingYearPrompt(prisma, noSystem.id, now)) === null);
 
   await syncYearEndNotice(prisma, mover.id, now);
   await syncYearEndNotice(prisma, mover.id, now);
@@ -935,7 +940,7 @@ async function checkYearEnd() {
   ]);
   check("Answering again is notPending either way", !concurrentA.ok && !concurrentB.ok && (await prisma.studentYearDecision.count({ where: { userId: stayer.id } })) === 1);
 
-  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now);
+  const fresh = await setAccountGrade(prisma, newcomer.id, g1.id, now, undefined, system.id);
   check(
     "A grade the student sets themselves answers this year (CHANGED): a new sign-up is not asked about a year end before their first grade",
     fresh.ok && (await prisma.studentYearDecision.findFirst({ where: { userId: newcomer.id } }))?.decision === "CHANGED" &&
@@ -944,7 +949,7 @@ async function checkYearEnd() {
 
   console.log("\n19. Y18 — no year end, no prompt");
   await prisma.catalogEducationSystem.update({ where: { id: system.id }, data: { yearEndMonth: null, yearEndDay: null } });
-  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id } });
+  const unset = await prisma.user.create({ data: { firstName: "N", lastName: "unset", email: `${STEM}-y18-unset@kayedu.test`, locale: "en", gradeId: g1.id, educationSystemId: system.id } });
   check("A system with no year end asks nothing", (await pendingYearPrompt(prisma, unset.id, now)) === null);
   check("…and the old notice stays hidden", (await countUnread(prisma, mover.id, await reachOf(mover.id))) === 0);
   let halfRefused = false;

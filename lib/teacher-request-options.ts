@@ -1,13 +1,15 @@
 import type { RequestContact } from "@/components/teacher/request-contact-fields";
 import type { TenantContext } from "@/lib/auth/tenant";
-import { catalogLabel, catalogLabelWithSelection } from "@/lib/catalog";
+import { catalogLabel } from "@/lib/catalog";
 import { buildCatalogPicker, type CatalogPickerData } from "@/lib/catalog-picker";
 import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { listCenterTerms } from "@/lib/db/terms";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { scopedWhere } from "@/lib/db/tenant-scope";
+import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
+import { classDisplayName } from "@/lib/session-label";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
 import { termOption, type TermOption } from "@/lib/term-options";
 import { displayName } from "@/lib/person-name";
@@ -23,7 +25,7 @@ import { displayName } from "@/lib/person-name";
 
 const byLabel = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-/** The active global catalog, system → grade → subject (U3). */
+/** The active global catalog: every system, grade and subject — the branch's limits apply when it decides. */
 export async function globalRequestCatalog(locale: string): Promise<CatalogPickerData> {
   const [systems, subjects, grades] = await Promise.all([
     listCatalogEducationSystems(prisma),
@@ -32,6 +34,7 @@ export async function globalRequestCatalog(locale: string): Promise<CatalogPicke
   ]);
   const pick = <T extends { nameAr: string; nameEn: string }>(row: T) => ({
     ...row,
+    scopes: [],
     name: catalogLabel(locale, row),
     active: true,
     catalogActive: true,
@@ -83,17 +86,13 @@ export async function ownClassOptions(
   ctx: TenantContext,
   locale: string,
   noneLabel: string,
-): Promise<{ value: string; label: string }[]> {
+): Promise<{ value: string; label: string; price: string }[]> {
   const classes = await scoped(ctx).classGroups.list({ teacherId: ctx.user.id, active: true });
   return classes.map((classGroup) => ({
     value: classGroup.id,
-    label:
-      [
-        classGroup.subject ? catalogLabelWithSelection(locale, classGroup.subject) : null,
-        classGroup.grade ? catalogLabelWithSelection(locale, classGroup.grade) : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || noneLabel,
+    label: classDisplayName(locale, classGroup, noneLabel),
+    // AA4 (T55): an extra session is at the class's own price — shown, never asked.
+    price: formatMoney(classGroup.price, locale),
   }));
 }
 

@@ -12,6 +12,7 @@ import type { RoomOption } from "@/components/center/room-set-picker";
 import type { TeacherOption } from "@/components/center/teacher-picker";
 import { DialogLauncher } from "@/components/shared/dialog-shell";
 import { Button } from "@/components/ui/button";
+import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 
@@ -19,7 +20,7 @@ import type { RoomLinkPair } from "@/lib/rooms";
 export function AddClassDialog({
   teachers,
   catalog,
-  educationSystemDefaultFixedShare,
+  systemDefaults,
   rooms,
   roomLinks,
   terms,
@@ -29,7 +30,7 @@ export function AddClassDialog({
   teachers: TeacherOption[];
   /** The centre's offered systems → grades → subjects (U3). */
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
@@ -52,7 +53,7 @@ export function AddClassDialog({
           {...dialog}
           teachers={teachers}
           catalog={catalog}
-          educationSystemDefaultFixedShare={educationSystemDefaultFixedShare}
+          systemDefaults={systemDefaults}
           rooms={rooms}
           roomLinks={roomLinks}
           terms={terms}

@@ -206,6 +206,41 @@ export async function hasTeacherMembership(db: Db, userId: string): Promise<bool
   return count > 0;
 }
 
+// ── Default subject (AA4, T35) ──────────────────────────────────────────────
+
+/**
+ * Who has a "My subject": an account that signed up as a teacher, or holds an
+ * active TEACHER membership anywhere — a branch or a workspace of their own.
+ */
+export async function hasDefaultSubject(
+  db: Db,
+  user: { id: string; signupIntent: "STUDENT" | "PARENT" | "TEACHER" | null },
+): Promise<boolean> {
+  if (user.signupIntent === "TEACHER") return true;
+  return (await db.membership.count({ where: { userId: user.id, role: "TEACHER", active: true } })) > 0;
+}
+
+/**
+ * Sets (or clears) the person's own `User.defaultSubjectId`. A subject the
+ * platform deactivated can be kept but not newly chosen (R8). A preference: it
+ * writes that one column, is not audited, and decides nothing.
+ */
+export async function setDefaultSubject(
+  db: Db,
+  userId: string,
+  subjectId: string | null,
+): Promise<{ ok: true } | { ok: false; error: "notFound" }> {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { defaultSubjectId: true } });
+  if (!user) return { ok: false, error: "notFound" };
+  if (subjectId === user.defaultSubjectId) return { ok: true };
+  if (subjectId !== null) {
+    const subject = await db.catalogSubject.findFirst({ where: { id: subjectId, active: true }, select: { id: true } });
+    if (!subject) return { ok: false, error: "notFound" };
+  }
+  await db.user.update({ where: { id: userId }, data: { defaultSubjectId: subjectId } });
+  return { ok: true };
+}
+
 export type TeacherHistoryResult = { ok: true } | { ok: false; error: "forbidden" };
 
 /**

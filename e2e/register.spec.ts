@@ -1,4 +1,5 @@
 import { expect, expectHealthy, test } from "./support/fixtures";
+import { escapeRegExp } from "./support/ui";
 
 /**
  * Sign-up's "I'm joining as" and its name fields (AA1, D-AA1; T2, T6) —
@@ -21,6 +22,18 @@ test("the three role cards are one word each, the same size, in one row on a des
   const phone = (page.viewportSize()?.width ?? 1280) < 768;
   const axis = phone ? "x" : "y";
   for (const box of boxes) expect(Math.abs(box[axis] - boxes[0][axis])).toBeLessThanOrEqual(1);
+});
+
+// AA4 (T35, D-AA4-14): a teacher may name the subject they teach; nobody else is asked.
+test("Teacher is offered an optional subject; Student and Parent are not", async ({ page, path, msg, appLocale, problems }) => {
+  void problems;
+  await page.goto(path("/register"));
+  await expectHealthy(page, appLocale);
+  const subject = page.getByLabel(new RegExp(`^${escapeRegExp(msg("Auth.register.subject"))}`));
+  for (const [intent, shown] of [["STUDENT", 0], ["TEACHER", 1], ["PARENT", 0]] as const) {
+    await page.locator("label").filter({ has: page.locator(`input[name="signupIntent"][value="${intent}"]`) }).click();
+    await expect(subject).toHaveCount(shown);
+  }
 });
 
 test("a name is typed English first, and each field takes its own letters only", async ({ page, path, msg, appLocale, problems }) => {

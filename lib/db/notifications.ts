@@ -739,7 +739,7 @@ export type NotificationSession = {
 } & Prisma.SessionGetPayload<{ select: ReturnType<typeof sessionLabelSelect> }>;
 
 export type NotificationClass = Prisma.ClassGroupGetPayload<{
-  select: { id: true; subject: ReturnType<typeof sessionLabelSelect>["subject"]; grade: ReturnType<typeof sessionLabelSelect>["grade"] };
+  select: { id: true } & ReturnType<typeof sessionLabelSelect>["classGroup"]["select"];
 }>;
 
 export type NotificationAssessment = Prisma.AssessmentGetPayload<{
@@ -751,9 +751,7 @@ export type NotificationAssessment = Prisma.AssessmentGetPayload<{
     windowEnd: true;
     deadline: true;
     session: { select: { timezone: true } };
-    classGroup: {
-      select: { subject: ReturnType<typeof sessionLabelSelect>["subject"]; grade: ReturnType<typeof sessionLabelSelect>["grade"] };
-    };
+    classGroup: ReturnType<typeof sessionLabelSelect>["classGroup"];
   };
 }>;
 
@@ -898,7 +896,7 @@ export async function loadNotificationSubjects(
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
-                select: { id: true, subject: label.subject, grade: label.grade },
+                select: { id: true, ...label.classGroup.select },
               })
             : Promise.resolve([]),
           wanted.sessionIds.size
@@ -919,7 +917,7 @@ export async function loadNotificationSubjects(
                   windowEnd: true,
                   deadline: true,
                   session: { select: { timezone: true } },
-                  classGroup: { select: { subject: label.subject, grade: label.grade } },
+                  classGroup: label.classGroup,
                 },
               })
             : Promise.resolve([]),

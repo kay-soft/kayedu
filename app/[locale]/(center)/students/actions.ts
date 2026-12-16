@@ -123,6 +123,18 @@ async function resolveGrade(
   return { ok: true, id: gradeId };
 }
 
+/** The same rule for the student's education system (AA4). */
+async function resolveSystem(
+  db: ScopedDb,
+  educationSystemId: string | null,
+  currentId: string | null = null,
+): Promise<{ ok: true; id: string | null } | { ok: false }> {
+  if (educationSystemId === null) return { ok: true, id: null };
+  const system = await db.educationSystems.findById(educationSystemId);
+  if (!system || (!system.catalogActive && educationSystemId !== currentId)) return { ok: false };
+  return { ok: true, id: educationSystemId };
+}
+
 // ── Live type-ahead (M18, docs/04 §11.8) ────────────────────────────────────
 
 /**
@@ -218,6 +230,7 @@ export async function createStudentAction(
     phone,
     altPhone,
     gradeId,
+    educationSystemId,
     parentFirstName,
     parentLastName,
     parentFirstNameAr,
@@ -228,8 +241,12 @@ export async function createStudentAction(
   } = parsed.data;
   const centerId = scope.ctx.center.id;
 
-  const grade = await resolveGrade(scope.db, gradeId);
+  const [grade, system] = await Promise.all([
+    resolveGrade(scope.db, gradeId),
+    resolveSystem(scope.db, educationSystemId),
+  ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
+  if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
   const contact = { email, phone };
   const resolution = await resolveContact(
@@ -288,6 +305,7 @@ export async function createStudentAction(
           userId: personId,
           studentCode: code,
           gradeId: grade.id,
+          educationSystemId: system.id,
           firstName: name.firstName,
           lastName: name.lastName,
           firstNameAr: name.firstNameAr,
@@ -360,6 +378,7 @@ export async function updateStudentAction(
     phone,
     altPhone,
     gradeId,
+    educationSystemId,
     parentFirstName,
     parentLastName,
     parentFirstNameAr,
@@ -371,8 +390,12 @@ export async function updateStudentAction(
   const student = await scope.db.students.findDetailById(studentProfileId);
   if (!student) return NOT_FOUND;
 
-  const grade = await resolveGrade(scope.db, gradeId, student.gradeId);
+  const [grade, system] = await Promise.all([
+    resolveGrade(scope.db, gradeId, student.gradeId),
+    resolveSystem(scope.db, educationSystemId, student.educationSystemId),
+  ]);
   if (!grade.ok) return { fieldErrors: { gradeId: "notFound" } };
+  if (!system.ok) return { fieldErrors: { educationSystemId: "notFound" } };
 
   // This center's own record — name included — is always editable, with no
   // lock of any kind (docs/01 §6). The student code is never part of this
@@ -383,6 +406,7 @@ export async function updateStudentAction(
     firstNameAr,
     lastNameAr,
     gradeId: grade.id,
+    educationSystemId: system.id,
     email,
     phone,
     altPhone,

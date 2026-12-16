@@ -13,7 +13,7 @@ import {
   approveSessionRequest,
   declineTeacherRequest,
 } from "@/lib/db/approvals";
-import { isPairOffered } from "@/lib/db/catalog";
+import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
@@ -106,8 +106,8 @@ export async function approveClassRequestAction(
   const db = scoped(ctx);
 
   // Every catalog reference re-resolved inside this branch (docs/02 §5): an
-  // entry the platform deactivated cannot be newly chosen (R8), and the pair
-  // must be offered here (U3).
+  // entry the platform deactivated cannot be newly chosen (R8), and the three
+  // together must be offered here (AA4, `isOffered`).
   const [subject, grade, system] = await Promise.all([
     value.subjectId ? db.subjects.findById(value.subjectId) : null,
     value.gradeId ? db.grades.findById(value.gradeId) : null,
@@ -118,7 +118,7 @@ export async function approveClassRequestAction(
   if (value.educationSystemId && (!system || !system.catalogActive)) {
     return { fieldErrors: { educationSystemId: "notFound" } };
   }
-  if (value.gradeId && value.subjectId && !(await isPairOffered(prisma, ctx.center.id, value.gradeId, value.subjectId))) {
+  if (!(await isOffered(prisma, ctx.center.id, value.educationSystemId, value.gradeId, value.subjectId))) {
     return { fieldErrors: { subjectId: "subjectNotInGrade" } };
   }
 
@@ -171,6 +171,7 @@ export async function approveClassRequestAction(
 const SESSION_FIELD_ERRORS: Record<string, string> = {
   pastDate: "date",
   invalidTimeRange: "endTime",
+  educationSystemNotFound: "educationSystemId",
   subjectNotFound: "subjectId",
   gradeNotFound: "gradeId",
   subjectNotInGrade: "subjectId",
@@ -216,6 +217,7 @@ export async function approveSessionRequestAction(
           title: value.title,
           subjectId: value.subjectId,
           gradeId: value.gradeId,
+          educationSystemId: value.educationSystemId,
           price: value.price,
           centerShareType: value.centerShareType,
           centerShareValue: value.centerShareValue,

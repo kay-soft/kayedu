@@ -2,10 +2,12 @@ import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX } from "../scripts/lib/e2e-users";
 import { e2eOneOffSessionWhere, removeE2eOneOffSessions } from "../scripts/lib/e2e-sessions";
+import { formatMoney } from "../lib/format";
 import { ACCOUNTS, SEED, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, primaryNav, test } from "./support/fixtures";
+import { t } from "./support/i18n";
 import { insertOneOffSession } from "./support/session-fixtures";
-import { escapeRegExp, openDialog } from "./support/ui";
+import { SYSTEM_NAME, choose, escapeRegExp, openDialog } from "./support/ui";
 
 /**
  * Journey 6 — the teacher at one centre, at two centres and at none (SYS
@@ -273,7 +275,17 @@ test("@write a teacher with no branch requests a full class at another branch", 
     const end = card.getByLabel(new RegExp(`^${escapeRegExp(msg("Classes.schedule.end"))}`)).first();
     await end.fill("18:00");
     await end.press("Tab");
+    // AA4 (T55): a system and a price are required — refused first, with both named.
+    await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
+    await expect(card.getByText(msg("TeacherRequests.errors.systemRequired"), { exact: true })).toBeVisible();
+    await expect(card.getByText(msg("TeacherRequests.errors.priceRequired"), { exact: true })).toBeVisible();
+    await choose(card, msg("CatalogPicker.educationSystem"), SYSTEM_NAME.egyptian);
     await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.proposedPrice"))}`)).fill("150");
+    // AA4 (T20): the branch's cut for the system, and the live split, both from the server.
+    const egp = (pounds: number) => formatMoney(pounds * 100, appLocale);
+    await expect(
+      card.getByText(t(appLocale, "TeacherRequests.terms.split", { price: egp(150), branch: egp(30), teacher: egp(120) }), { exact: true }),
+    ).toBeVisible();
     await card.getByLabel(new RegExp(`^${escapeRegExp(msg("TeacherRequests.class.note"))}`)).fill(note);
     await card.getByRole("button", { name: msg("TeacherRequests.class.submit") }).click();
     await expect(page.getByText(msg("TeacherRequests.class.submittedTeachHere"))).toBeVisible();

@@ -37,7 +37,7 @@ import {
 import { cleanAddress, safeMapUrl } from "@/lib/map-url";
 import { classSeatLimit } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
-import { sessionDisplayName } from "@/lib/session-label";
+import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
 import { centerLogoSrc, classImageSrc, teacherPhotoSrc } from "@/lib/storage-paths";
 
 /**
@@ -56,7 +56,7 @@ export type DiscoverCard = {
   classGroupId: string;
   subjectName: string | null;
   gradeName: string | null;
-  /** Y15 — the branch's own name for the grade's education system. */
+  /** Y15, AA4 — the branch's own name for the class's education system. */
   systemName: string | null;
   teacherUserId: string;
   teacherName: string;
@@ -97,12 +97,15 @@ export async function loadDiscover({
   locale,
   subjectId,
   gradeId,
+  educationSystemId,
   centerId,
 }: {
   userId: string;
   locale: string;
   subjectId?: string;
   gradeId?: string;
+  /** AA4 */
+  educationSystemId?: string;
   /** Y15 — one branch only (the Branch filter, or a Discover branch page). */
   centerId?: string;
 }): Promise<{ cards: DiscoverCard[]; branches: DiscoverBranch[]; allBranches: { id: string; name: string }[] }> {
@@ -116,7 +119,7 @@ export async function loadDiscover({
 
   // SEC-32: at most DISCOVER_CENTER_CONCURRENCY centres in flight at once.
   const perCenter = await mapWithConcurrency(centers, DISCOVER_CENTER_CONCURRENCY, async (center) => {
-    const classes = await discoverClassesForCenter(prisma, center.id, { subjectId, gradeId });
+    const classes = await discoverClassesForCenter(prisma, center.id, { subjectId, gradeId, educationSystemId });
     const teacherIds = [...new Set(classes.map((row) => row.teacherId))];
     const [teacherNames, photoKeys, pause, location] = await Promise.all([
       teacherDisplayNames(prisma, center.id, teacherIds, await getLocale()),
@@ -160,7 +163,7 @@ export async function loadDiscover({
         classGroupId: row.id,
         subjectName: catalogLabelWithSelection(locale, row.subject),
         gradeName: catalogLabelWithSelection(locale, row.grade),
-        systemName: catalogLabelWithSelection(locale, row.grade?.educationSystem),
+        systemName: catalogLabelWithSelection(locale, row.educationSystem),
         teacherUserId: row.teacherId,
         teacherName: teacherNames.get(row.teacherId) ?? "—",
         teacherHref: hiddenProfiles.has(row.teacherId) ? null : ROUTES.studentDiscoverTeacher(row.teacherId),
@@ -246,6 +249,7 @@ export async function loadDiscoverRevisions({
   centerId,
   subjectId,
   gradeId,
+  educationSystemId,
   date,
   teacherId,
   sessionId,
@@ -255,6 +259,7 @@ export async function loadDiscoverRevisions({
   centerId?: string;
   subjectId?: string;
   gradeId?: string;
+  educationSystemId?: string;
   date?: Date;
   teacherId?: string;
   sessionId?: string;
@@ -270,7 +275,7 @@ export async function loadDiscoverRevisions({
     const timeZone = await branchTimeZone(prisma, center.id);
     const blocked = blockedByCenter.get(center.id);
     const rows = (
-      await upcomingRevisionsAt(prisma, center.id, timeZone, now, { subjectId, gradeId, date, teacherId, sessionId })
+      await upcomingRevisionsAt(prisma, center.id, timeZone, now, { subjectId, gradeId, educationSystemId, date, teacherId, sessionId })
     ).filter((row) => !revisionBlocked(row, blocked));
     const [names, mine, pause] = await Promise.all([
       teacherDisplayNames(prisma, center.id, [...new Set(rows.map((row) => row.teacherUserId))], await getLocale()),
@@ -293,7 +298,8 @@ export async function loadDiscoverRevisions({
     .flatMap(({ center, rows, names, mine, pausedUntil }) =>
       rows.map((row): DiscoverRevision => {
         const subjectName = catalogLabelWithSelection(locale, row.subject);
-        const gradeName = catalogLabelWithSelection(locale, row.grade);
+        // With its education system (AA4): "Grade 10 · IGCSE".
+        const { gradeName } = sessionLabelParts(locale, { grade: row.grade, educationSystem: row.educationSystem });
         const booking = mine.get(row.id);
         return {
           id: row.id,
@@ -303,7 +309,7 @@ export async function loadDiscoverRevisions({
           date: row.date,
           startTime: row.startTime,
           endTime: row.endTime,
-          name: sessionDisplayName(locale, { title: row.title, subject: row.subject, grade: row.grade }),
+          name: sessionDisplayName(locale, row),
           subjectName,
           gradeName,
           teacherUserId: row.teacherUserId,

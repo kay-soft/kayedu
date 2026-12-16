@@ -1236,8 +1236,9 @@ async function checkDeskEnrol(centerId: string, teacherId: string, managerId: st
     await prisma.centerCatalogSelection.create({ data: scopedData(centerId, { kind: "GRADE", gradeId: grade.id }) });
   }
   check(
-    "isHigherGrade: later in the same system's order is higher; earlier, the same grade or another system is not",
-    isHigherGrade(g6, g5) && !isHigherGrade(g5, g6) && !isHigherGrade(g5, g5) && !isHigherGrade({ ...g6, educationSystemId: "other" }, g5),
+    // AA4 (D-AA4-1), OLD -> NEW (listed): grades are one shared list, so the order is the whole rule.
+    "isHigherGrade: later in the shared order is higher; earlier or the same grade is not",
+    isHigherGrade(g6, g5) && !isHigherGrade(g5, g6) && !isHigherGrade(g5, g5),
   );
   const mover = await makeStudentProfile(centerId, "z4-mover");
   await prisma.studentProfile.update({ where: { id: mover.profile.id }, data: { gradeId: g5.id } });

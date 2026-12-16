@@ -107,7 +107,7 @@ export async function isAssessmentLocked(db: Db, centerId: string, assessmentId:
 
 export const classLabelSelect = (centerId: string) => {
   const catalog = sessionLabelSelect(centerId).classGroup.select.subject;
-  return { id: true, active: true, subject: catalog, grade: catalog } as const;
+  return { id: true, active: true, subject: catalog, grade: catalog, educationSystem: catalog } as const;
 };
 
 const sessionSummarySelect = {

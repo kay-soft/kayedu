@@ -21,7 +21,7 @@ export const WORKSPACE_STUDENT_NAME_MAX_LENGTH = PERSON_NAME_MAX_LENGTH;
 /** Required here: a workspace student is added by phone (D-W27). */
 const requiredPhone = optionalPhone.refine((value): value is string => value !== null, "phoneRequired");
 
-const optionalGrade = z
+const optionalCatalogId = z
   .string()
   .trim()
   .max(64, "notFound")
@@ -35,7 +35,9 @@ export const workspaceStudentAddSchema = z.object({
   // Z12 (D-Z12): English + Arabic, both required.
   ...personNameFields,
   phone: requiredPhone,
-  gradeId: optionalGrade,
+  gradeId: optionalCatalogId,
+  // AA4: the student's education system, optional like the grade.
+  educationSystemId: optionalCatalogId,
 });
 
 export const workspaceStudentCopySchema = z.object({

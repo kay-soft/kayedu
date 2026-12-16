@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
 import { ctxCan } from "@/lib/auth/tenant";
 import { teacherBranchContext } from "@/lib/auth/teacher-scope";
-import { isPairLinked } from "@/lib/db/catalog";
+import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ROUTES } from "@/lib/routes";
@@ -47,29 +47,9 @@ export async function createClassRequestAction(
 
   // A request names only entries this branch has picked and the platform
   // still offers — a deactivated one is no more requestable than it is
-  // pickable (R8).
-  if (details.educationSystemId) {
-    const system = await db.educationSystems.findById(details.educationSystemId);
-    if (!system || !system.active || !system.catalogActive) {
-      return { fieldErrors: { educationSystemId: "notFound" } };
-    }
-  }
-  if (details.subjectId) {
-    const subject = await db.subjects.findById(details.subjectId);
-    if (!subject || !subject.active || !subject.catalogActive) {
-      return { fieldErrors: { subjectId: "notFound" } };
-    }
-  }
-  if (details.gradeId) {
-    const grade = await db.grades.findById(details.gradeId);
-    if (!grade || !grade.active || !grade.catalogActive) {
-      return { fieldErrors: { gradeId: "notFound" } };
-    }
-  }
-  // U3: both picked and active here (above), and linked in the catalog.
-  if (details.subjectId && details.gradeId && !(await isPairLinked(prisma, details.gradeId, details.subjectId))) {
-    return { fieldErrors: { subjectId: "subjectNotInGrade" } };
-  }
+  // pickable (R8) — and a subject only where the branch teaches it (AA4).
+  const refused = await requestCatalogRefusal(prisma, ctx.center.id, details);
+  if (refused) return { fieldErrors: refused };
 
   // A member's contact is on their membership here — the request carries no phone.
   await db.changeRequests.create({

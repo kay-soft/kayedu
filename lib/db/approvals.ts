@@ -484,6 +484,8 @@ export type ApproveSessionRequestInput = {
     title: string;
     subjectId: string | null;
     gradeId: string | null;
+    /** AA4 — the dialog requires it; a gate may leave it out. */
+    educationSystemId?: string | null;
     price: number;
     centerShareType: ShareType;
     centerShareValue: number;

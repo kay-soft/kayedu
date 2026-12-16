@@ -18,6 +18,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import type { SystemDefaults } from "@/lib/catalog";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
 import type { RoomLinkPair } from "@/lib/rooms";
 import { IDLE_APPROVALS_STATE } from "@/lib/validation/approvals";
@@ -26,7 +27,7 @@ import { useGuardedActionState } from "@/lib/ui/action-feedback";
 /** What both approve dialogs share — read once by the page, passed to every card. */
 export type ApproveDialogData = {
   catalog: CatalogPickerData;
-  educationSystemDefaultFixedShare: Record<string, number>;
+  systemDefaults: Record<string, SystemDefaults>;
   rooms: RoomOption[];
   roomLinks: RoomLinkPair[];
   terms: TermOption[];
@@ -73,7 +74,7 @@ export function TeacherRequestActions(props: Props) {
               request={props.prefill}
               teachers={[]}
               catalog={props.data.catalog}
-              educationSystemDefaultFixedShare={props.data.educationSystemDefaultFixedShare}
+              systemDefaults={props.data.systemDefaults}
               rooms={props.data.rooms}
               roomLinks={props.data.roomLinks}
               terms={props.data.terms}
@@ -89,7 +90,7 @@ export function TeacherRequestActions(props: Props) {
               catalog={props.data.catalog}
               rooms={props.data.rooms}
               roomLinks={props.data.roomLinks}
-              defaultCut={props.data.defaults}
+              systemDefaults={props.data.systemDefaults}
               todayIso={props.data.todayIso}
               noneLabel={props.data.noneLabel}
             />

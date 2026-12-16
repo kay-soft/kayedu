@@ -12,7 +12,7 @@ import { isPremium } from "@/lib/auth/premium";
 import { requireTeacherUser } from "@/lib/auth/tenant";
 import { branchName } from "@/lib/branch-name";
 import { catalogLabel } from "@/lib/catalog";
-import { catalogGradesByIds, catalogSubjectsByIds } from "@/lib/db/catalog";
+import { catalogGradesByIds, catalogSubjectsByIds, catalogSystemsByIds } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
 import { formatDate, formatDay, formatTimeRange } from "@/lib/format";
@@ -74,17 +74,21 @@ export default async function TeacherCentersPage() {
     .slice(0, 20);
   const subjectIds = new Set<string>();
   const gradeIds = new Set<string>();
+  const systemIds = new Set<string>();
   for (const request of ownRequests) {
     const details = request.type === "NEW_CLASS" ? readClassRequest(request.payload) : readSessionRequest(request.payload);
     if (details.subjectId) subjectIds.add(details.subjectId);
     if (details.gradeId) gradeIds.add(details.gradeId);
+    if (details.educationSystemId) systemIds.add(details.educationSystemId);
   }
-  const [subjects, grades] = await Promise.all([
+  const [subjects, grades, systems] = await Promise.all([
     subjectIds.size > 0 ? catalogSubjectsByIds(prisma, [...subjectIds]) : [],
     gradeIds.size > 0 ? catalogGradesByIds(prisma, [...gradeIds]) : [],
+    systemIds.size > 0 ? catalogSystemsByIds(prisma, [...systemIds]) : [],
   ]);
   const subjectName = new Map(subjects.map((row) => [row.id, catalogLabel(locale, row)]));
   const gradeName = new Map(grades.map((row) => [row.id, catalogLabel(locale, row)]));
+  const systemName = new Map(systems.map((row) => [row.id, catalogLabel(locale, row)]));
 
   return (
     <div className="flex flex-col gap-6">
@@ -128,6 +132,7 @@ export default async function TeacherCentersPage() {
                 rooms: extrasById.get(branch.id)?.rooms ?? [],
               }}
               catalog={catalog}
+              defaultSubjectId={session.user.defaultSubjectId}
               contact={contact}
             />
           ))}
@@ -148,7 +153,12 @@ export default async function TeacherCentersPage() {
                 const one = isClass ? null : readSessionRequest(request.payload);
                 const details = klass ?? one!;
                 const headline =
-                  [one?.title, details.subjectId ? subjectName.get(details.subjectId) : null, details.gradeId ? gradeName.get(details.gradeId) : null]
+                  [
+                    one?.title,
+                    details.subjectId ? subjectName.get(details.subjectId) : null,
+                    details.gradeId ? gradeName.get(details.gradeId) : null,
+                    details.educationSystemId ? systemName.get(details.educationSystemId) : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ") || tCommon("none");
                 return (
