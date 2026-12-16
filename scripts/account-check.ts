@@ -115,8 +115,8 @@ check("updateAccountProfile writes the user row only", /tx\.user\.update\(/.test
 // AA3 (D-AA3-8): the light/dark pick, like the language: own row, one column, no audit.
 const themeWrite = exportedBody("lib/db/account.ts", "saveUserTheme");
 check(
-  "AA3: saveUserTheme writes the person's own User.theme alone — null for system — and no audit row",
-  /user\.updateMany\(\{ where: \{ id: userId \}, data: \{ theme: theme === "system" \? null : theme \} \}\)/.test(themeWrite) && !/audit/i.test(themeWrite),
+  "AA3: saveUserTheme writes the person's own User.theme alone, and no audit row",
+  /user\.updateMany\(\{ where: \{ id: userId \}, data: \{ theme \} \}\)/.test(themeWrite) && !/audit/i.test(themeWrite),
 );
 const themeAction = exportedBody("app/[locale]/account/theme-actions.ts", "saveOwnThemeAction");
 check(

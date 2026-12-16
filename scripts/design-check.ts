@@ -83,7 +83,7 @@ import {
 } from "../lib/client/draft-store.ts";
 import { ERROR_BOUNDARIES } from "../lib/error-boundaries.ts";
 import { centerInitial, nameInitial, personInitials } from "../lib/initials.ts";
-import { THEME_COOKIE, THEME_SCRIPT, isDark, parseTheme, themeFromCookies } from "../lib/theme.ts";
+import { THEME_COOKIE, THEME_SCRIPT, parseTheme, themeFromCookies } from "../lib/theme.ts";
 import { EMPTY_TRAIL, backStep, nextTrail, type Visit } from "../lib/ui/nav-trail.ts";
 import { mergeFilterParams } from "../lib/ui/url-filter-params.ts";
 import { readSource } from "./lib/source.ts";
@@ -300,8 +300,10 @@ const TOKEN_DURATION = /duration-(?:\(--motion-|\[var\(--motion-)/;
 
 function checkMotion() {
   console.log("\nMotion and phone density (Z16)");
-  const css = read("app/globals.css");
-  const root = css.slice(css.indexOf(":root {"), css.indexOf("}", css.indexOf(":root {")));
+  const css = stripComments(read("app/globals.css"));
+  // AA3: the light block is `:root, .theme-light`.
+  const rootAt = css.search(/:root,\s*\.theme-light\s*\{/);
+  const root = css.slice(rootAt, css.indexOf("}", rootAt));
 
   // 1. The tokens, with the decided values.
   const token = (name: string) => root.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
@@ -823,17 +825,19 @@ function checkTheme() {
   check("The shell hands the branch's colour over in both themes ([data-brand])", /data-brand style=\{brandStyle\(brand\.themeColor\)\}/.test(read("components/shell/app-shell.tsx")) && /\.dark \[data-brand\]/.test(css));
 
   // The pick: one cookie, the same answer before React and in it.
-  check("parseTheme: light and dark are picks, anything else follows the device", parseTheme("dark") === "dark" && parseTheme("light") === "light" && parseTheme(null) === "system" && parseTheme("blue") === "system");
-  const run = (cookie: string, deviceIsDark: boolean): boolean => {
+  check("parseTheme: light and dark are picks, anything else is none", parseTheme("dark") === "dark" && parseTheme("light") === "light" && parseTheme(null) === null && parseTheme("system") === null);
+  check("With no pick the app is light", themeFromCookies("") === "light" && themeFromCookies(`${THEME_COOKIE}=system`) === "light");
+  const run = (cookie: string): boolean => {
     let on = false;
     const page = { cookie, documentElement: { classList: { toggle: (_name: string, force: boolean) => (on = force) } } };
-    new Function("document", "matchMedia", THEME_SCRIPT)(page, () => ({ matches: deviceIsDark }));
+    // A dark device throughout: it must make no difference.
+    new Function("document", "matchMedia", THEME_SCRIPT)(page, () => ({ matches: true }));
     return on;
   };
   const cookies = ["", `${THEME_COOKIE}=dark`, `a=1; ${THEME_COOKIE}=light; b=2`, `${THEME_COOKIE}=system`, `x${THEME_COOKIE}=dark`];
   check(
-    "The script in <head> and isDark(themeFromCookies()) agree for every cookie and device",
-    cookies.every((cookie) => [true, false].every((device) => run(cookie, device) === isDark(themeFromCookies(cookie), device))),
+    "The script in <head> and themeFromCookies() agree for every cookie, whatever the device",
+    cookies.every((cookie) => run(cookie) === (themeFromCookies(cookie) === "dark")),
   );
   const layout = stripComments(read("app/[locale]/layout.tsx"));
   check("The root layout mounts ThemeScript and reads no cookie (the static /kayedu page, Z14)", /<ThemeScript \/>/.test(layout) && /suppressHydrationWarning/.test(layout) && !/cookies\(/.test(layout));
@@ -1181,7 +1185,8 @@ function checkShellBrandName() {
   // (two lines at 375px, an ellipsis below it) instead of bare text — same rule, new markup.
   check(
     "The header's own label is brand.name (KayEdu's logo where the brand is the platform's)",
-    /\{brand\.platform \? \(\s*<KayEduLogo size="sm" \/>\s*\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
+    // AA3: the platform's side also shows the mark alone on a phone with the role switcher.
+    /\{brand\.platform \? \([\s\S]{0,400}?<KayEduLogo size="sm" \/>[\s\S]{0,80}?\) : \(\s*<span\s+title=\{brand\.name\}[^>]*>\s*\{brand\.name\}\s*<\/span>\s*\)\}\s*<\/span>/.test(shell),
   );
 
   // `name.charAt(0)` (half a surrogate pair, takes a quote mark, ignores the

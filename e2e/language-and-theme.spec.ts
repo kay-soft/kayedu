@@ -121,7 +121,7 @@ test("sign-up keeps the name through a switch, never the password, and says so",
   expect(problems).toEqual([]);
 });
 
-test("dark mode: follows the device until someone picks, then the pick stays — and paper is always light", async ({ page, appLocale }) => {
+test("dark mode: light until someone picks, then the pick stays — and paper is always light", async ({ page, appLocale }) => {
   const html = page.locator("html");
   const canvas = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim());
   const pick = (key: "toDark" | "toLight") => page.getByRole("button", { name: t(appLocale, `ThemeToggle.${key}`), exact: true }).first();
@@ -129,8 +129,7 @@ test("dark mode: follows the device until someone picks, then the pick stays —
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`/${appLocale}/explore`);
   await expectHealthy(page, appLocale);
-  await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
-  await page.emulateMedia({ colorScheme: "light" });
+  // A dark device is not a pick.
   await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
   expect(await canvas()).toBe("#ffffff");
 
@@ -156,7 +155,7 @@ test("dark mode: follows the device until someone picks, then the pick stays —
 });
 
 test("nothing scrolls sideways at this width in dark, and both toggles show", async ({ page, appLocale }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
+  await page.context().addCookies([{ name: "kayedu_theme", value: "dark", url: test.info().project.use.baseURL! }]);
   for (const path of ["/explore", "/kayedu", "/login", "/register"]) {
     await page.goto(`/${appLocale}${path}`);
     await expectHealthy(page, appLocale);

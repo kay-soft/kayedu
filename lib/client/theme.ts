@@ -1,22 +1,17 @@
-import { THEME_COOKIE, THEME_COOKIE_MAX_AGE, isDark, themeFromCookies, type Theme } from "@/lib/theme";
+import { THEME_COOKIE, THEME_COOKIE_MAX_AGE, THEME_LEFT_COOKIE, themeFromCookies, type Theme } from "@/lib/theme";
 
-const DEVICE_DARK = "(prefers-color-scheme: dark)";
-
-/** Puts the stored pick — or the device's own setting — on `<html>`. */
+/** Puts the stored pick — light when there is none — on `<html>` and the browser's own bar. */
 export function applyTheme(): void {
-  const dark = isDark(themeFromCookies(document.cookie), window.matchMedia(DEVICE_DARK).matches);
+  const dark = themeFromCookies(document.cookie) === "dark";
   document.documentElement.classList.toggle("dark", dark);
-}
-
-/** Runs `apply` whenever the device changes its own setting. Returns its undo. */
-export function onDeviceThemeChange(apply: () => void): () => void {
-  const device = window.matchMedia(DEVICE_DARK);
-  device.addEventListener("change", apply);
-  return () => device.removeEventListener("change", apply);
+  // The --bg-canvas of each theme (the viewport in the root layout states the light one).
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0e1422" : "#f5f6f8");
 }
 
 /** A pick, at once: the cookie (plain, like the sidebar's — a preference) and the page. */
 export function pickTheme(theme: Theme): void {
   document.cookie = `${THEME_COOKIE}=${theme}; path=/; max-age=${THEME_COOKIE_MAX_AGE}; samesite=lax`;
+  // Picked here and now, so it is no longer what someone else left behind.
+  document.cookie = `${THEME_LEFT_COOKIE}=; path=/; max-age=0`;
   applyTheme();
 }

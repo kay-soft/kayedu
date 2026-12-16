@@ -126,10 +126,11 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA3-5 — A drafted dialog has the language toggle in its header and opens again by itself after the switch.
 - D-AA3-6 — Any other form with unsaved typing asks "You have unsaved changes — switch anyway?" first; filters and searches do not.
 - D-AA3-7 — The theme is set by a script in `<head>`, not by the server, so there is no flash and `/kayedu` stays static.
-- D-AA3-8 — `User.theme`, null = follows the device; sign-in brings the person's pick, sign-out forgets it on that device.
+- D-AA3-8 — `User.theme`; sign-in brings the person's pick (its null and sign-out rules replaced by D-AA3-12).
 - D-AA3-9 — A branch's colour is an accent whose text is chosen by measured contrast, in light as well as dark.
 - D-AA3-10 — Dark is on screen only; prints and print pages are always light; branch logos sit on a white plate.
 - D-AA3-11 — enroll / enrollment in the English messages only; keys, code, routes and audit actions unchanged.
+- D-AA3-12 — User's decision after review: light and English by default whatever the device says; both picks remembered, through sign-out too.
 
 ## Needs your approval
 
@@ -292,10 +293,10 @@ Questions and doubts a prompt could not settle.
   - **In a dialog** the AR/EN button is now in the dialog's own header, because the page's button is behind it. The dialog opens again after the switch.
   - **Everything else** that has something typed asks "You have unsaved changes — switch anyway?" first (Keep editing / Switch anyway). A list of workbook codes is never stored, so it asks too.
   - **Passwords** are never kept; the note says to type it again.
-  - **Dark mode (T19).** A moon / sun button beside AR/EN on every page: the signed-in shells, the hub, sign-in and sign-up, Explore, What is KayEdu?, the suspended and change-password pages, the 404 and error pages. Until someone picks, the app follows the device. The pick stays on that device and, for a signed-in person, follows them to the next one.
+  - **Dark mode (T19).** A moon / sun button beside AR/EN on every page: the signed-in shells, the hub, sign-in and sign-up, Explore, What is KayEdu?, the suspended and change-password pages, the 404 and error pages. Until someone picks, the app is light. The pick stays on that device and, for a signed-in person, follows them to the next one.
   - **Prints** — receipts, slips, ID cards, the paper record, session sheets — are light, on paper and on their print page.
   - **Spelling (T33).** 46 English texts say enroll, enrolls, enrollment or enrollments.
-- Decisions taken (D-AA3): 1–11, in the register above; full text in `docs/00` §5.1 "AA-batch". Given by the prompt: drafts in sessionStorage cleared on submit, theme default = the device, print always light.
+- Decisions taken (D-AA3): 1–11, in the register above; full text in `docs/00` §5.1 "AA-batch". Given by the prompt: drafts in sessionStorage cleared on submit, theme default = the device (later changed to light, D-AA3-12), print always light.
 - Pages that fall back from the in-place switch: **all of them** (D-AA3-1).
 - Migration: `20261216090000_aa3_user_theme` — applied to staging and dev. One nullable column, `User.theme`; no backfill, no data changed. Staging dropped the connection on the first try (P1001, before anything ran) and took it on the retry.
 - Seed: none needed. A null theme is right for every seeded person.
@@ -308,7 +309,7 @@ Questions and doubts a prompt could not settle.
 - Tests written (not run):
   - `check:design`: every colour token has a dark value; WCAG AA for each pair in both themes; no white or black utility and no `dark:` styling outside the allowlist; a branch's colour in both themes; the head script agrees with the rule; both toggles in every shell; the 22 long forms are wired; what a draft may never store, its key, its 12 hours; en.json has no "enrol".
   - `check:account`: the theme is written to the person's own row only, unaudited, and taken from the session.
-  - e2e `language-and-theme.spec.ts`: the builder with two questions, there and back (@write); the New class dialog (@write); sign-up keeps the name and never the password; dark follows the device, then the pick, survives a reload and a language switch, and prints light; nothing scrolls sideways in dark on the public pages.
+  - e2e `language-and-theme.spec.ts`: the builder with two questions, there and back (@write); the New class dialog (@write); sign-up keeps the name and never the password; light until someone picks, then the pick survives a reload and a language switch, and prints light; nothing scrolls sideways in dark on the public pages.
 - Assertions changed: none protected.
   - `scripts/design-check.ts`: the reason beside the root layout on the hex allowlist (it holds two values now).
   - `scripts/reception-check.ts` and `e2e/reception.spec.ts`: "Enrol in the class" -> "Enroll in the class", in one check's name and two comments.
@@ -318,7 +319,7 @@ Questions and doubts a prompt could not settle.
   2. Classes → New class: fill some fields, add a second weekly row, choose New teacher and type a name. Press AR in the dialog's header: it opens again in Arabic, filled in. Cancel, then New class: empty. The same with New session, Add student and a teacher's Request a class.
   3. Sign-up: type a name, a phone and a password, then switch: the name and phone stay, the password is empty and the note says so.
   4. Type in a form with no draft (Expenses → Void on a row → the reason; or edit a weekly time on a class page), then press AR: it asks. Keep editing keeps it. In Workbooks → Add codes, type codes and press AR in the dialog: it asks.
-  5. Press the moon on Explore, sign-in, each portal, the hub, Account and an admin page. Reload: no flash of white. Switch the language: still dark. Sign out, then sign in on another browser: dark again.
+  5. Press the moon on Explore, sign-in, each portal, the hub, Account and an admin page. Reload: no flash of white. Switch the language: still dark. Sign out: the screen stays dark. Sign in on another browser: dark again. In a private window with the device set to dark and Arabic, the site opens light and in English.
   6. In dark, look at: Reception and its check-in panel, Sessions and a live session's roster, a student's page and Absent / Late / Paid badges, Analytics, the calendar, an exam being taken, Discover cards, the inbox, a class dialog with a date and a time picker open. Every text reads; green, amber, red and blue keep their meaning.
   7. Set a branch's colour to amber, then to a very dark navy: the active menu item, links and avatars read in light and dark. A branch with an uploaded logo: the logo shows on white.
   8. In dark, open a receipt, a teacher's slip, an ID card and the paper record, and print preview each, and a receipt from a session page: all light.
@@ -327,6 +328,6 @@ Questions and doubts a prompt could not settle.
 - For review:
   1. **"Not requiring refresh" (T45).** There is no browser refresh, but the page's content is rebuilt in the other language and the typing put back; Next offers no way to swap the language under a page that stays (D-AA3-1). A page with slow data shows its loading state for a moment, as before. What is not typing is not kept: an open menu, a student picked at the desk.
   2. **Dark mode has not been seen by anyone yet.** The colours pass by measurement; how it looks is yours to judge (checks 5–9).
-  3. **No way back to "follow the device".** The toggle has two states, as asked. The stored value exists, so a third choice in Account settings would be small — say if you want it.
+  3. **No "follow the device" (D-AA3-12).** Light is the default and the toggle has two states.
   4. **One visible change in light mode:** branches with an amber, green or teal colour now have dark text on it instead of white, which did not pass.
   5. The 12-hour life of a draft and "closing a dialog forgets it" are my choices (D-AA3-3, D-AA3-5).

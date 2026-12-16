@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * The light/dark toggle (AA3, T19; docs/04 §5 "Theme toggle") — beside the
  * language toggle in every shell, and the same size and shape. It shows what
  * you would *switch to*, like the language toggle: a moon in light, a sun in
- * dark. Until someone picks, the app follows the device.
+ * dark. Until someone picks, the app is light.
  *
  * Both faces are always rendered and the theme class shows one (`dark:`), so it
  * is right on the first paint without knowing the theme in React.

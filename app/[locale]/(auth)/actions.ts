@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db/client";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser, syncUserFromAuth } from "@/lib/auth/session";
 import { accountRestriction, restrictedPath } from "@/lib/auth/account-status";
-import { adoptTheme, forgetTheme } from "@/lib/auth/theme-cookie";
+import { adoptTheme, leaveTheme } from "@/lib/auth/theme-cookie";
 import { requireEmailConfirmation } from "@/lib/auth/auth-config";
 import { clientIp } from "@/lib/auth/request-ip";
 import {
@@ -333,7 +333,7 @@ export async function signOutAction(formData: FormData): Promise<void> {
   await supabase.auth.signOut();
   await clearActiveCenterId();
   await setTeacherBranchId(null);
-  await forgetTheme();
+  await leaveTheme();
 
   // Y3: "Sign out and continue" on an invitation signed in as another email
   // comes back to it after the next sign-in (a same-origin path only).

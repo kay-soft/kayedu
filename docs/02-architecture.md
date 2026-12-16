@@ -698,7 +698,7 @@ Every centre-creating path calls it and **only** it: `lib/db/platform.ts`'s **`p
 
 ## 8. i18n & RTL
 
-- **next-intl** with a `[locale]` segment; `en` default, `ar` fully supported. **Y1:** for a signed-in person the language toggle also saves the choice to their own `User.locale` (§3 "Preferred language"); the `NEXT_LOCALE` cookie (set by `proxy.ts`) remains the whole mechanism for guests. The shell's active nav item is the longest matching href (`lib/nav-active.ts`). All copy in `messages/ar.json` + `messages/en.json`, never hardcoded.
+- **next-intl** with a `[locale]` segment; `en` default, `ar` fully supported. **Y1:** for a signed-in person the language toggle also saves the choice to their own `User.locale` (§3 "Preferred language"); the `NEXT_LOCALE` cookie (set by `proxy.ts`, kept for a year) remains the whole mechanism for guests. **English is the default whatever the device's language (D-AA3-12):** `proxy.ts` drops `Accept-Language` before next-intl sees it. The shell's active nav item is the longest matching href (`lib/nav-active.ts`). All copy in `messages/ar.json` + `messages/en.json`, never hardcoded.
 - `<html lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>`.
 - **Tailwind logical properties only:** `ps-*/pe-*`, `ms-*/me-*`, `text-start/text-end`, `start-0/end-0`. No `left/right`.
 - Arabic-Indic vs Latin numerals: Arabic-Indic in `ar` (`ar-EG-u-nu-arab`), Latin in `en`. Always format through `lib/format.ts` (`formatNumber`, `formatDate`, `formatTime`, `formatTimeRange`) — never `toLocaleString()` inline.
@@ -745,11 +745,11 @@ In practice the app shell sets `--brand` inline on its root element from `center
 
 **Since AA3 (D-AA3-9)** the shell's root element is `[data-brand]` and carries `brandStyle(themeColor)` (`lib/brand-color.ts`): the fill, what is written on it and the colour as text, **for both themes at once**, and `app/globals.css` picks. `bg-brand` is the fill, `text-brand-foreground` what goes on it, `text-brand` its own readable shade (`--brand-text`). `--primary`, `--ring` and `--sidebar-primary` are set on `:root`, so they are KayEdu's blue in every branch — a variable is resolved where it is declared, and a dialog is mounted outside the shell. An inline colour anywhere else (an avatar, a subject accent) takes its text from `readableOn(hex)`.
 
-### 9.1 Light and dark (AA3, T19, D-AA3-7…10)
+### 9.1 Light and dark (AA3, T19, D-AA3-7…10, D-AA3-12)
 
 - **One class.** `dark` on `<html>`; every colour follows from the tokens (`docs/04` §2 "Dark mode"). No component has dark styles of its own — `dark:` only shows or hides one of two things (a logo file, the toggle's icon), and `check:design` holds that.
-- **Before the first paint.** `ThemeScript` (`components/shell/theme-script.tsx`, root layout) puts `THEME_SCRIPT` (`lib/theme.ts`) in `<head>` through `useServerInsertedHTML`: the `kayedu_theme` cookie (`light` | `dark` | `system`), else `prefers-color-scheme`. The root layout reads no cookie, so `/kayedu` stays static (Z14). In the browser the same component keeps the class right when the device changes its setting, after a sign-in, and after a language switch (which rebuilds `<html>`).
-- **The pick.** `ThemeToggle` writes the cookie and, for a signed-in person, `saveOwnThemeAction` → `saveUserTheme` (`lib/db/account.ts`): own row, unaudited, a no-op for a guest. `adoptTheme` / `forgetTheme` (`lib/auth/theme-cookie.ts`) run at sign-in, sign-up and sign-out.
+- **Before the first paint.** `ThemeScript` (`components/shell/theme-script.tsx`, root layout) puts `THEME_SCRIPT` (`lib/theme.ts`) in `<head>` through `useServerInsertedHTML`: the `kayedu_theme` cookie (`light` | `dark`), else light — the device's setting is never read (D-AA3-12). The root layout reads no cookie, so `/kayedu` stays static (Z14). In the browser the same component keeps the class (and the `theme-color` meta) right after a sign-in and after a language switch (which rebuilds `<html>`).
+- **The pick.** `ThemeToggle` writes the cookie and, for a signed-in person, `saveOwnThemeAction` → `saveUserTheme` (`lib/db/account.ts`): own row, unaudited, a no-op for a guest. `adoptTheme` (`lib/auth/theme-cookie.ts`) runs at sign-in and sign-up, `leaveTheme` at sign-out: the cookie stays, marked `kayedu_theme_left`, so the signed-out screen is as it was left and the next account with no pick of its own starts light.
 - **Print.** The dark values sit inside `@media screen`, so paper always takes the light set. `(print)`'s layout is `theme-light`: those pages are light on screen too.
 
 ---

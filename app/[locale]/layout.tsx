@@ -50,13 +50,10 @@ export function generateMetadata(): Metadata {
 // The mobile browser's chrome takes the canvas colour (--bg-canvas), so the
 // page and the bar above it read as one surface (DES).
 export const viewport: Viewport = {
-  // AA3: the browser's own chrome follows the device, as the app does until
-  // someone picks (the --bg-canvas of each theme, which Next needs as literals).
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f5f6f8" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e1422" },
-  ],
-  colorScheme: "light dark",
+  // AA3 (D-AA3-12): light until someone picks; `applyTheme` repaints the bar for
+  // a dark pick (the --bg-canvas of the light theme, which Next needs as a literal).
+  themeColor: "#f5f6f8",
+  colorScheme: "light",
 };
 
 export function generateStaticParams() {
