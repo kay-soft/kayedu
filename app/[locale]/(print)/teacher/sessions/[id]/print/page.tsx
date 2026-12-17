@@ -1,27 +1,24 @@
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
+import { loadReceiptPayer, loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { PrintToolbar } from "@/components/shared/print-toolbar";
 import { SessionPrintSheet } from "@/components/shared/session-print-sheet";
 import { findInBranches, getTeacherScope } from "@/lib/auth/teacher-scope";
-import { branchName } from "@/lib/branch-name";
+import { ctxCan } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { isWithinVisibilityWindow } from "@/lib/db/visibility";
-import { closeSessionIfDayOver } from "@/lib/db/session-lifecycle";
-import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
-import { attendanceDisplay } from "@/lib/attendance-rules";
-import { formatMoney } from "@/lib/format";
+import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
+import { sessionDisplayName } from "@/lib/session-label";
 import { ROUTES } from "@/lib/routes";
-import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { localDisplayName } from "@/lib/person-name";
+import { centreTimeZone } from "@/lib/scheduling";
+import { displayName } from "@/lib/person-name";
 
 /**
- * "Print" for a teacher's own session (spec §4.2 item 2) — a simple A4 sheet:
- * grade, roster with attendance, and the receipt with the earning/center-
- * earning split. Same ownership check as the on-screen detail page: a
+ * "Print" for a teacher's own session (spec §4.2 item 2) — the one-page
+ * receipt: the totals, who came and what they paid (AA7). Same ownership check as the on-screen detail page: a
  * session id that resolves to another teacher (even at this same center) is
  * not found here either. The sheet itself is shared with the staff print
  * route (`components/shared/session-print-sheet.tsx`, R2).
@@ -51,26 +48,17 @@ export default async function TeacherSessionPrintPage({
 
   const locale = await getLocale();
   const tPrint = await getTranslations("TeacherSessions.print");
-  const tSheet = await getTranslations("SessionPrint");
-  const tCommon = await getTranslations("Settings.common");
-  const timeZone = ctx.settings?.timezone ?? DEFAULT_TIMEZONE;
+  const timeZone = sessionTimeZone(session, centreTimeZone(ctx.settings));
 
-  const receipt = await loadSessionReceiptView(ctx.center.id, session, timeZone);
-  const roster = session.attendees
-    .filter((attendee) => attendee.studentProfileId)
-    .map((attendee) => ({
-      id: attendee.id,
-      name: localDisplayName(attendee.studentProfile!, attendee.studentProfile!.user, locale),
-      studentCode: attendee.studentProfile!.studentCode,
-      // T5 — "Not arrived", never Absent, for a live ABSENT row or a drop-in's.
-      status: attendanceDisplay(attendee, session.closedAt !== null),
-    }));
-
+  const [receipt, payer] = await Promise.all([
+    loadSessionReceiptView(ctx.center.id, session, timeZone),
+    loadReceiptPayer(ctx.center.id, session.id),
+  ]);
   const className = sessionDisplayName(locale, session);
 
   return (
     <>
-      <style>{`@page { size: A4; margin: 14mm; }`}</style>
+      <style>{`@page { size: A4; margin: 12mm; }`}</style>
 
       <PrintToolbar
         title={className}
@@ -82,23 +70,17 @@ export default async function TeacherSessionPrintPage({
 
       <SessionPrintSheet
         teacherView
-        centerName={branchName(ctx.center, locale)}
+        center={ctx.center}
         className={className}
         session={session}
-        contextRows={[
-          {
-            label: tSheet("grade"),
-            // Its class's grade and system, or a one-time session's own (R5, AA4).
-            value: sessionLabelParts(locale, session).gradeName ?? tCommon("none"),
-          },
-          { label: tSheet("room"), value: session.room?.name ?? tCommon("none") },
-          { label: tSheet("price"), value: formatMoney(session.priceSnapshot, locale) },
-        ]}
+        teacherName={displayName(session.teacher, locale)}
+        roomNames={
+          session.room ? [session.room, ...session.extraRooms.map((extra) => extra.room)].map((room) => room.name).join(" + ") : null
+        }
         receipt={receipt}
-        // The teacher's own session — their earning and the centre's cut on
-        // it are always shown (spec §4.2 item 2), as on the detail page.
-        showProfit
-        roster={roster}
+        payer={payer}
+        // SEC-15: the same cell as the receipt on the teacher's session page.
+        showProfit={ctxCan(ctx, "analytics.own.view")}
         locale={locale}
         timeZone={timeZone}
       />

@@ -865,6 +865,12 @@ model Membership {
   // teacher (their portal) or by the branch (`teacher.manage`); either can
   // replace or remove it. Null: the initial avatar.
   photoKey         String?
+  // Centre staff only (AA7, D-AA7-2): this person's signature AT THIS BRANCH —
+  // a key in the private `signatures` bucket under `{centerId}/`, never a URL.
+  // A small PNG, drawn or uploaded, set by the person (Users & Roles or Account)
+  // or by an OWNER of the branch. Printed beside "Paid by" on a slip or receipt
+  // through a 10-minute link made for that page; never copied onto a record.
+  signatureKey     String?
   // Teacher-only (M10): gates the "request a new class/session" forms
   // (spec §4.2 items 2 & 4 say "a trusted teacher"). Defaults true so the
   // M7/M9 behavior ("every active TEACHER membership is trusted") is

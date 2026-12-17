@@ -126,3 +126,114 @@ export async function insertCopyableClass(db: PrismaClient) {
     },
   };
 }
+
+/**
+ * A closed one-time session at Downtown for the receipt and the slip (AA7):
+ * teacher.downtown's, yesterday, ten seeded students present and paid (EGP 100
+ * each: the branch 30, the teacher 70), the teacher paid by `payerEmail`.
+ * `remove` deletes every row it made, money first.
+ */
+export async function insertPaidSession(db: PrismaClient, tag: string, payerEmail: string) {
+  assertSafeToWrite("the e2e receipt fixtures");
+  const membership = await db.membership.findFirstOrThrow({
+    where: {
+      role: "TEACHER",
+      active: true,
+      user: { email: ACCOUNTS.teacherDowntown.email },
+      center: { kind: "BRANCH", name: SEED.downtown },
+    },
+    select: { centerId: true, userId: true },
+  });
+  const { centerId, userId: teacherId } = membership;
+  const [payer, method, students] = await Promise.all([
+    db.user.findFirstOrThrow({ where: { email: payerEmail }, select: { id: true } }),
+    db.centerPaymentMethod.findFirstOrThrow({ where: { centerId, active: true }, orderBy: { createdAt: "asc" } }),
+    db.studentProfile.findMany({ where: { centerId, active: true }, orderBy: { studentCode: "asc" }, take: 10, select: { id: true } }),
+  ]);
+  if (students.length < 10) throw new Error("e2e: Downtown has fewer than ten active students");
+
+  const title = `${tag}-paid`;
+  const [price, branchPart, teacherPart] = [10_000, 3_000, 7_000];
+  const closedAt = new Date();
+  const session = await db.session.create({
+    data: {
+      centerId,
+      classGroupId: null,
+      title,
+      isManual: true,
+      teacherId,
+      date: dayFromToday(-1),
+      startTime: "05:00",
+      endTime: "06:00",
+      status: "COMPLETED",
+      closedAt,
+      closedBy: payer.id,
+      closeMode: "MANUAL",
+      priceSnapshot: price,
+      centerShareType: "FIXED",
+      centerShareValue: branchPart,
+    },
+    select: { id: true },
+  });
+  const remove = async () => {
+    await db.settlementClaim.deleteMany({ where: { centerId, payment: { sessionId: session.id } } });
+    await db.settlement.deleteMany({ where: { centerId, sessionId: session.id } });
+    await db.payment.deleteMany({ where: { centerId, sessionId: session.id } });
+    await db.sessionAttendee.deleteMany({ where: { centerId, sessionId: session.id } });
+    await db.session.deleteMany({ where: { centerId, id: session.id } });
+  };
+  try {
+    const settlement = await db.settlement.create({
+      data: {
+        centerId,
+        teacherId,
+        sessionId: session.id,
+        totalAmount: teacherPart * students.length,
+        status: "PAID",
+        createdBy: payer.id,
+        approvedBy: payer.id,
+        approvedAt: closedAt,
+        paidBy: payer.id,
+        paidAt: closedAt,
+      },
+      select: { id: true },
+    });
+    for (const student of students) {
+      const attendee = await db.sessionAttendee.create({
+        data: { centerId, sessionId: session.id, studentProfileId: student.id, isDropIn: true, attendanceStatus: "PRESENT", recordedBy: payer.id },
+        select: { id: true },
+      });
+      const payment = await db.payment.create({
+        data: {
+          centerId,
+          sessionId: session.id,
+          teacherId,
+          sessionAttendeeId: attendee.id,
+          studentProfileId: student.id,
+          paymentMethodId: method.id,
+          methodLabelSnapshot: method.name,
+          amount: price,
+          priceSnapshot: price,
+          centerShareSnapshot: branchPart,
+          teacherShareSnapshot: teacherPart,
+          recordedBy: payer.id,
+        },
+        select: { id: true },
+      });
+      await db.settlementClaim.create({
+        data: { centerId, settlementId: settlement.id, paymentId: payment.id, teacherShare: teacherPart },
+      });
+    }
+  } catch (error) {
+    await remove();
+    throw error;
+  }
+  return {
+    sessionId: session.id,
+    title,
+    collected: price * students.length,
+    branchShare: branchPart * students.length,
+    teacherShare: teacherPart * students.length,
+    remove,
+  };
+}

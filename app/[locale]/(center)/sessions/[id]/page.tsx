@@ -13,6 +13,7 @@ import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/re
 import { SessionCheckInProvider } from "@/app/[locale]/(center)/sessions/[id]/session-check-in-provider";
 import { SessionLifecycleActions } from "@/app/[locale]/(center)/sessions/[id]/session-lifecycle-actions";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { SessionRoster, type RosterRowData } from "@/app/[locale]/(center)/sessions/[id]/session-roster";
 import { SessionWorkbooksCard } from "@/components/workbooks/session-workbooks-card";
 import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
@@ -21,6 +22,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
 import { PageHeader } from "@/components/shared/page-header";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { SessionDiscountBadge, SessionDiscountButton } from "@/components/center/session-discount-button";
 import { sessionDiscountStamp, sessionDiscountView } from "@/lib/db/discounts";
@@ -412,21 +414,35 @@ export default async function SessionDetailPage({
 
   const receiptCard = (
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
-      <SessionReceipt
-        totals={receipt.totals}
-        attendance={receipt.attendance}
-        showProfit={ctxCan(ctx, "center.profit.view")}
-        locale={locale}
-        timeZone={timeZone}
-        closure={receipt.closure}
-        changes={receipt.changes}
-        cutChanges={receipt.cutChanges}
-        voids={receipt.voids}
-        refunds={receipt.refunds}
-        unpaid={receipt.unpaid}
-        discounts={receipt.discounts}
-        workbooks={receipt.workbooks}
-        showOpenNote={!closed && !rosterReadOnly}
+      {/* AA7 (T18): the receipt that prints first; the full log is its Details tab. */}
+      <ReceiptTabs
+        receipt={
+          <SessionReceiptShort
+            receipt={receipt}
+            showProfit={ctxCan(ctx, "center.profit.view")}
+            locale={locale}
+            timeZone={timeZone}
+            showOpenNote={!closed && !rosterReadOnly}
+          />
+        }
+        details={
+          <SessionReceipt
+            totals={receipt.totals}
+            attendance={receipt.attendance}
+            showProfit={ctxCan(ctx, "center.profit.view")}
+            locale={locale}
+            timeZone={timeZone}
+            closure={receipt.closure}
+            changes={receipt.changes}
+            cutChanges={receipt.cutChanges}
+            voids={receipt.voids}
+            refunds={receipt.refunds}
+            unpaid={receipt.unpaid}
+            discounts={receipt.discounts}
+            workbooks={receipt.workbooks}
+            showOpenNote={!closed && !rosterReadOnly}
+          />
+        }
       />
       {closed ? (
         <LinkButton href={ROUTES.centerSessionPrint(session.id)} className="w-full sm:w-fit">

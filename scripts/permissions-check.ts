@@ -102,6 +102,7 @@ import {
 import { readSource } from "./lib/source.ts";
 import { endSupportSession, isSupportReadOnlyMoneyError, startSupportSession } from "../lib/db/support-sessions.ts";
 import { createWorkbook, payWorkbookTeacher } from "../lib/db/workbooks.ts";
+import { signatureCases } from "./lib/aa7-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -346,6 +347,8 @@ async function main() {
   );
 
   await checkStaffRemoval(centerA.id, centerB.id);
+  // AA7 (T29) — whose signature a person may set.
+  await signatureCases(prisma, check);
 
   await checkProvisioningBaseline();
   checkBranchCreatePermission();

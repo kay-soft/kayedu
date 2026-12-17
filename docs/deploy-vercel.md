@@ -97,7 +97,7 @@ Every branch logo, teacher photo, class cover, student photo and generated ID ca
 After setting the variables (step 3 of §6) and before the first deploy that uses them:
 1. **`npm run check:cloudinary`** from your machine with the deployment's three values (it needs no database): every line PASS — private upload, a 10-minute link, the unsigned URL refused, an altered or expired link refused, the same bytes back, the test objects deleted. Run it per environment (`KAYEDU_ENV=staging npm run check:cloudinary` for staging).
 2. **Copy the existing files** — `npm run media:to-cloudinary` (dry run: counts only), then the same with `-- --apply`. Per environment; the exact commands are below. It never deletes from Supabase and skips what is already copied, so it is safe to repeat.
-3. In the Cloudinary **Media Library**: everything sits under `kayedu/<env>/…` (`avatars`, `id-cards`, `logos`), each asset's type is **private** (an ID card is a *raw* file), and nothing of ours is `upload` (public) type. Nothing appears directly under the root.
+3. In the Cloudinary **Media Library**: everything sits under `kayedu/<env>/…` (`avatars`, `id-cards`, `logos`, `signatures`), each asset's type is **private** (an ID card is a *raw* file), and nothing of ours is `upload` (public) type. Nothing appears directly under the root.
 4. In the app (DevTools → Network on a student page, a teacher's photo, a class card, a branch logo): an image request is either our route (`/api/logos/…` → 302) or `api.cloudinary.com/…/download?…&expires_at=…` — never `res.cloudinary.com/…/upload/…`. Opening an image link after 10 minutes gives 401.
 5. Print a student's ID card: it still shows the student's photo and the branch logo (they are inlined into the card).
 
@@ -118,10 +118,10 @@ It refuses a production target without `--production`, and `--production` when t
 
 ### Supabase Storage (the fallback adapter, kept)
 
-Buckets: `avatars`, `id-cards`, `logos`, `session-uploads`. The `20261017090100_sec2a_data_api_lockdown` migration creates them **private** with size and MIME caps (it only warns if the migration role lacks privilege on `storage.buckets` — then create them by hand).
+Buckets: `avatars`, `id-cards`, `logos`, `session-uploads`, `signatures`. The `20261017090100_sec2a_data_api_lockdown` migration (and `20261217150000_aa7_membership_signature`, for `signatures`) creates them **private** with size and MIME caps (it only warns if the migration role lacks privilege on `storage.buckets` — then create them by hand).
 
 After `migrate deploy`, in Supabase → Storage check:
-- All four buckets exist and show **Private** (no "Public" badge).
+- All five buckets exist and show **Private** (no "Public" badge).
 - No policy exists on `storage.objects` (zero policies = deny for everyone but the service role).
 - `npm run check:rls` prints the bucket check clean.
 - While the Supabase adapter is the one in use (no Cloudinary variables), a photo/logo URL is a short-lived **signed** URL (`…/object/sign/<bucket>/…?token=…`), never `/object/public/…`. Nothing is deleted from these buckets when Cloudinary takes over; they stay as the fallback and as the source of `media:to-cloudinary`.

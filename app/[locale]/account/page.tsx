@@ -13,6 +13,7 @@ import {
   FamilySection,
   PremiumSection,
   PrivateClassSection,
+  SignatureSection,
   StudyDetailsSection,
   TeacherHistorySection,
 } from "@/app/[locale]/account/extension-points";
@@ -147,6 +148,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/[locale]
             account it does not apply to, and an empty column gives up its width. */}
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
           <div className="flex min-w-0 flex-1 flex-col gap-6 empty:hidden">
+            {/* AA7 (T29): a staff member's own signature, per branch. */}
+            <SignatureSection user={user} />
             {/* W7a (D-W36): the assistant roles sit with the roles above — every account. */}
             <AssistantSection user={user} />
             {/* W10 (D-W43), Z3 (D-Z03 item 1): "Join a private class" — students and parents only. */}

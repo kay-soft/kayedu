@@ -9,6 +9,7 @@ import {
   UnlinkChildButton,
 } from "@/app/[locale]/account/family-controls";
 import { LeaveAssistantButton } from "@/app/[locale]/account/assistant-controls";
+import { removeOwnSignatureAction, saveOwnSignatureAction } from "@/app/[locale]/account/signature-actions";
 import { StudyDetailsForm } from "@/app/[locale]/account/study-details-form";
 import { YearEndChoice } from "@/components/student/year-end-choice";
 import { DefaultSubjectForm } from "@/app/[locale]/account/default-subject-form";
@@ -20,6 +21,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageSection } from "@/components/shared/page-section";
+import { SignatureControls } from "@/components/shared/signature-button";
 import { PremiumStatusBadge, premiumDayLabel } from "@/components/shared/premium-status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { premiumStatus } from "@/lib/auth/premium";
@@ -33,6 +35,8 @@ import { yearPromptView } from "@/lib/year-prompt-view";
 import { listCatalogEducationSystems, listCatalogGrades, listCatalogSubjects } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { FAMILY_LIMITS, familyForAccount } from "@/lib/db/parents";
+import { ownSignatureRows, signatureUrl } from "@/lib/db/signatures";
+import { mediaUploadsEnabled } from "@/lib/media";
 import { studyPickerData } from "@/lib/student-grade-options";
 import { formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
@@ -442,6 +446,52 @@ export async function AssistantSection({ user }: AccountSectionProps) {
           </CardContent>
         </Card>
       </div>
+    </PageSection>
+  );
+}
+
+/**
+ * Account → Signature (AA7, T29; docs/04 §11.43): the person's own signature at
+ * each branch they work at as staff — printed beside "Paid by" when they pay a
+ * teacher. Nothing for anyone who is not centre staff (a teacher signs by hand).
+ */
+export async function SignatureSection({ user }: AccountSectionProps) {
+  const rows = await ownSignatureRows(prisma, user.id);
+  if (rows.length === 0) return null;
+  const [t, tRoles, locale, urls] = await Promise.all([
+    getTranslations("Signatures"),
+    getTranslations("Roles"),
+    getLocale(),
+    Promise.all(rows.map((row) => signatureUrl(row.centerId, row.signatureKey))),
+  ]);
+
+  return (
+    <PageSection id="signature" title={t("section.title")} description={t("section.description")}>
+      <Card>
+        <CardContent>
+          <ul className="flex flex-col divide-y divide-border-subtle">
+            {rows.map((row, index) => (
+              <li key={row.membershipId} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium break-words text-text-primary">{branchName(row.center, locale)}</p>
+                  <p className="text-xs text-text-secondary">
+                    {tRoles(row.role)} · {row.signatureKey ? t("onFile") : t("none")}
+                  </p>
+                </div>
+                <SignatureControls
+                  membershipId={row.membershipId}
+                  personName={null}
+                  hasSignature={row.signatureKey !== null}
+                  signatureUrl={urls[index]}
+                  enabled={mediaUploadsEnabled()}
+                  saveAction={saveOwnSignatureAction}
+                  removeAction={removeOwnSignatureAction}
+                />
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
     </PageSection>
   );
 }

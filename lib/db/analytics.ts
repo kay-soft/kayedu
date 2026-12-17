@@ -133,11 +133,13 @@ export async function revenueTotals(
 
 // ── Discounts (Y11, D-Y11 item 8) ──────────────────────────────────────────
 //
-// Read off the frozen `Payment` discount columns only, with the same rows as
-// `revenueTotals`: non-voided payments, refunded ones included (the discount
-// was given; the refund reverses only what was collected, P − D). So for any
-// range: gross − discounts − refunds = collected, and the parts add up to
-// the total (a CHECK on every row).
+// Read off the frozen `Payment` discount columns only, over the payments that
+// stand: neither voided **nor refunded** (AA7, D-AA7-1 — a refund gives the
+// whole collected amount back, so that payment's discount was never a cost).
+// Every function below, and the receipt's and the settlements day view's
+// figures, read the same rows. So for any range: gross − discounts =
+// collected (`revenueTotals`, net of refunds), and the parts add up to the
+// total (a CHECK on every row).
 
 export type DiscountTotals = {
   /** Σ priceSnapshot — what the same payments would have collected at full price. */
@@ -148,7 +150,7 @@ export type DiscountTotals = {
   centerPart: number;
   /** The part the teacher's share absorbed. */
   teacherPart: number;
-  /** Discounted payments. */
+  /** Discounted payments that stand (neither voided nor refunded). */
   count: number;
 };
 
@@ -171,7 +173,7 @@ export async function discountTotals(
            (COUNT(*) FILTER (WHERE p."discountSnapshot" > 0))::int AS "count"
     FROM "Payment" p
     JOIN "Session" s ON s."id" = p."sessionId"
-    WHERE p."centerId" = ${centerId} AND p."voided" = false
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."refunded" = false
       ${teacherId ? Prisma.sql`AND p."teacherId" = ${teacherId}` : Prisma.empty}
       ${dayRangeSql(SESSION_DATE, range)}`;
   const row = rows[0];
@@ -206,7 +208,7 @@ export async function discountsByStaff(
            COUNT(*)::int AS "count"
     FROM "Payment" p
     JOIN "Session" s ON s."id" = p."sessionId"
-    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."refunded" = false AND p."discountSnapshot" > 0
       ${teacherId ? Prisma.sql`AND p."teacherId" = ${teacherId}` : Prisma.empty}
       ${dayRangeSql(SESSION_DATE, range)}
     GROUP BY p."recordedBy"`;
@@ -224,7 +226,7 @@ export async function discountsByStaff(
 // ── The Discounts page (Z5, D-Z05 item 2) ──────────────────────────────────
 //
 // `/analytics/discounts`: the same frozen columns and the same rows as
-// `discountTotals` (non-voided payments, refunded ones included), grouped
+// `discountTotals` (payments neither voided nor refunded), grouped
 // three more ways. Every grouping is the same rows split differently, so each
 // one's totals add up to `discountTotals` over the same range — the page and
 // `check:analytics` reconcile them. Ids only: the page resolves names.
@@ -245,7 +247,7 @@ export async function discountsByTeacher(
            COUNT(*)::int AS "count"
     FROM "Payment" p
     JOIN "Session" s ON s."id" = p."sessionId"
-    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."refunded" = false AND p."discountSnapshot" > 0
       ${dayRangeSql(SESSION_DATE, range)}
     GROUP BY p."teacherId"`;
   return rows
@@ -290,7 +292,7 @@ export async function discountsBySession(
            (COUNT(*) OVER ())::int AS "sessionCount"
     FROM "Payment" p
     JOIN "Session" s ON s."id" = p."sessionId"
-    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."discountSnapshot" > 0
+    WHERE p."centerId" = ${centerId} AND p."voided" = false AND p."refunded" = false AND p."discountSnapshot" > 0
       ${dayRangeSql(SESSION_DATE, range)}
     GROUP BY p."sessionId"
     ORDER BY SUM(p."discountSnapshot") DESC, p."sessionId" ASC
@@ -318,7 +320,7 @@ export type SessionWideDiscountRow = {
   branchPercent: number | null;
   setBy: string | null;
   setAt: Date | null;
-  /** Non-voided payments recorded with it (source SESSION), and what they took off. */
+  /** Payments recorded with it (source SESSION) that stand — neither voided nor refunded — and what they took off. */
   paymentCount: number;
   total: number;
 };
@@ -356,7 +358,7 @@ export async function sessionWideDiscounts(
            COALESCE(SUM(p."discountSnapshot"), 0)::bigint AS "total"
     FROM "Session" s
     LEFT JOIN "Payment" p ON p."sessionId" = s."id" AND p."centerId" = ${centerId}
-      AND p."voided" = false AND p."discountSource" = 'SESSION'
+      AND p."voided" = false AND p."refunded" = false AND p."discountSource" = 'SESSION'
     WHERE s."centerId" = ${centerId} AND s."discountKind" IS NOT NULL
       ${dayRangeSql(SESSION_DATE, range)}
     GROUP BY s."id"

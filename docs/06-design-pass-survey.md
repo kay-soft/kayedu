@@ -594,10 +594,13 @@ Print sheet. No change.
 **DES:** the shared `PrintToolbar`; labels stack over values (`DetailRow stacked`); the card prints at true size.
 
 ### `app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx`
-Print sheet. No change.
+Print sheet. **AA7:** the one-page receipt, as the branch's (docs/04 §5 "Session receipt"), without workbook money.
+
+### `app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx` — **AA7 (new)**
+The teacher's own payment slip: the branch's sheet (`SettlementSlipSheet`) under the shared `PrintToolbar`, read-only; back to their Settlements. `?print=1` opens the print window. Another teacher's session, or one not paid, is "not found". docs/04 §11.43.
 
 ### `app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx` — **Y12 (new)**
-The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines. `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
+The teacher payment slip: the shared `PrintToolbar`, then one A4 page — branch, teacher, session, date, time, attended, collected, discounts by who bore them, the branch share (`center.profit.view`), the teacher share paid in a bordered box, paid by, paid at, and two signature lines (**AA7:** the payer's stored signature on theirs). `settlement.manage`; a session no PAID settlement holds is "not found". docs/04 §11.43.
 
 **DES:** its own toolbar is deleted for the shared `PrintToolbar`; the sheet sorts the roster itself, so this print is no longer unsorted.
 

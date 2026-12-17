@@ -16,9 +16,11 @@ import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { CancelBookingButton } from "@/components/center/cancel-booking-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -444,20 +446,33 @@ export default async function TeacherSessionDetailPage({
                   the teacher's own `analytics.own.view` (TEACHER baseline),
                   never the centre staff's broader center.profit.view. SEC-15:
                   a centre that revokes the cell hides the money. */}
-              <SessionReceipt
-                totals={receipt.totals}
-                attendance={receipt.attendance}
-                showProfit={ctxCan(ctx, "analytics.own.view")}
-                locale={locale}
-                timeZone={timeZone}
-                closure={receipt.closure}
-                changes={receipt.changes}
-                cutChanges={receipt.cutChanges}
-                voids={receipt.voids}
-                refunds={receipt.refunds}
-                unpaid={receipt.unpaid}
-                discounts={receipt.discounts}
-                teacherView
+              <ReceiptTabs
+                receipt={
+                  <SessionReceiptShort
+                    receipt={receipt}
+                    showProfit={ctxCan(ctx, "analytics.own.view")}
+                    locale={locale}
+                    timeZone={timeZone}
+                    teacherView
+                  />
+                }
+                details={
+                  <SessionReceipt
+                    totals={receipt.totals}
+                    attendance={receipt.attendance}
+                    showProfit={ctxCan(ctx, "analytics.own.view")}
+                    locale={locale}
+                    timeZone={timeZone}
+                    closure={receipt.closure}
+                    changes={receipt.changes}
+                    cutChanges={receipt.cutChanges}
+                    voids={receipt.voids}
+                    refunds={receipt.refunds}
+                    unpaid={receipt.unpaid}
+                    discounts={receipt.discounts}
+                    teacherView
+                  />
+                }
               />
             </CardContent>
           </Card>

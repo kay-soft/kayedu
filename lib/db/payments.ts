@@ -2,7 +2,7 @@ import type { Payment, Prisma, PrismaClient, SessionAttendanceChange } from "@pr
 // Relative imports on purpose — `npm run check:payments` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/sessions.ts and lib/validation/classes.ts).
-import { attendanceDisplay } from "../attendance-rules.ts";
+import { attendanceDisplay, type AttendanceDisplay } from "../attendance-rules.ts";
 import { discountedSplit, type DiscountError, type DiscountInput } from "../money.ts";
 import { resetAttendanceAfterReversal } from "./attendance-change.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -632,6 +632,8 @@ export type SessionReceiptTotals = {
   sessionClosed: boolean;
   /** Refunds on this session's payments (SEC-19). */
   refundedCount: number;
+  /** AA7 — how many students those refunds went to (one student can be refunded twice). */
+  refundedStudents: number;
   refundedAmount: number;
   /**
    * Voided payments (SEC-07, D-06 (a)) — never counted, always shown. AA6: not
@@ -645,9 +647,11 @@ export type SessionReceiptTotals = {
   /** A session priced at 0 (D-26 (b)) — flagged on the receipt. */
   zeroPriced: boolean;
   /**
-   * Y11 (D-Y11 item 8) — non-voided payments, refunded ones included (the
-   * discount was given; a refund reverses only what was collected):
-   * gross − discountCenter − discountTeacher − refundedAmount = collected.
+   * Y11 (D-Y11 item 8), AA7 (D-AA7-1) — the payments that stand: neither voided
+   * **nor refunded**. A refund gives the whole collected amount back, so that
+   * payment's discount was never a cost, and its price is out with it:
+   * gross − discountCenter − discountTeacher = collected. Refunds are their
+   * own figures above.
    */
   gross: number;
   discountCount: number;
@@ -685,10 +689,10 @@ export async function sessionReceiptTotals(
       }[]
     >`
       SELECT
-        COALESCE(SUM(p."priceSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "gross",
-        (COUNT(*) FILTER (WHERE NOT p."voided" AND p."discountSnapshot" > 0))::int AS "discountCount",
-        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountCenter",
-        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "discountTeacher",
+        COALESCE(SUM(p."priceSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "gross",
+        (COUNT(*) FILTER (WHERE NOT p."voided" AND NOT p."refunded" AND p."discountSnapshot" > 0))::int AS "discountCount",
+        COALESCE(SUM(p."discountCenterPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountCenter",
+        COALESCE(SUM(p."discountTeacherPartSnapshot") FILTER (WHERE NOT p."voided" AND NOT p."refunded"), 0)::bigint AS "discountTeacher",
         COALESCE(SUM(p."amount") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paid",
         COALESCE(SUM(p."centerShareSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paidCenter",
         COALESCE(SUM(p."teacherShareSnapshot") FILTER (WHERE NOT p."voided"), 0)::bigint AS "paidTeacher",
@@ -697,9 +701,10 @@ export async function sessionReceiptTotals(
         COALESCE(SUM(p."amount") FILTER (WHERE p."voided" AND p."voidReason" IS DISTINCT FROM ${CUT_CHANGED_REASON}), 0)::bigint AS "voidedAmount"
       FROM "Payment" p
       WHERE p."centerId" = ${centerId} AND p."sessionId" = ${sessionId}`,
-    db.$queryRaw<{ count: number; amount: bigint; center: bigint; teacher: bigint }[]>`
+    db.$queryRaw<{ count: number; students: number; amount: bigint; center: bigint; teacher: bigint }[]>`
       SELECT
         COUNT(*)::int AS "count",
+        (COUNT(DISTINCT p."studentProfileId"))::int AS "students",
         COALESCE(SUM(r."amount"), 0)::bigint AS "amount",
         COALESCE(SUM(r."centerShareReversed"), 0)::bigint AS "center",
         COALESCE(SUM(r."teacherShareReversed"), 0)::bigint AS "teacher"
@@ -746,6 +751,7 @@ export async function sessionReceiptTotals(
     notArrivedCount: counts.NOT_ARRIVED,
     sessionClosed: closed,
     refundedCount: refunds.count,
+    refundedStudents: refunds.students,
     refundedAmount: moneyNumber(refunds.amount),
     voidedCount: paid.voidedCount,
     voidedAmount: moneyNumber(paid.voidedAmount),
@@ -798,7 +804,7 @@ export type ReceiptDiscountLine = {
   splitValue: number | null;
   /** What was collected: price − discount. */
   amount: number;
-  /** Given back since (the discount stays on the line; the refund is listed under Refunds). */
+  /** Given back since: the line stays, marked, but is in no discount total (D-AA7-1). */
   refunded: boolean;
 };
 
@@ -961,6 +967,51 @@ export async function sessionReceiptLines(
       refunded: row.refunded,
     })),
   };
+}
+
+/** AA7 — one student on the one-page receipt. */
+export type ReceiptStudentLine = {
+  attendeeId: string;
+  studentProfileId: string;
+  studentName: PersonName;
+  status: AttendanceDisplay;
+  /** What they paid, net of their discount: the payment that stands, else null. */
+  paid: number | null;
+};
+
+/** Everyone on the session's roster, with what stands of their payment (AA7, T18). */
+export async function sessionReceiptStudents(
+  db: Db,
+  centerId: string,
+  sessionId: string,
+  closed: boolean,
+): Promise<ReceiptStudentLine[]> {
+  const rows = await db.sessionAttendee.findMany({
+    where: { centerId, sessionId, studentProfileId: { not: null } },
+    select: {
+      id: true,
+      studentProfileId: true,
+      attendanceStatus: true,
+      isDropIn: true,
+      studentProfile: {
+        select: {
+          firstName: true,
+          lastName: true,
+          firstNameAr: true,
+          lastNameAr: true,
+          user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+        },
+      },
+      payments: { where: { centerId, voided: false, refunded: false }, select: { amount: true }, take: 1 },
+    },
+  });
+  return rows.map((row) => ({
+    attendeeId: row.id,
+    studentProfileId: row.studentProfileId!,
+    studentName: localPersonName(row.studentProfile, row.studentProfile?.user),
+    status: attendanceDisplay(row, closed),
+    paid: row.payments[0]?.amount ?? null,
+  }));
 }
 
 /** Staff names at this centre: the local `Membership` name over the global one. */

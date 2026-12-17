@@ -143,6 +143,8 @@ export const ROUTES = {
   teacherApprovals: "/teacher/approvals",
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
+  /** AA7 (T47) — the slip the branch printed, for the teacher's own settled session. */
+  teacherSettlementSlip: (sessionId: string) => `/teacher/settlements/${sessionId}/slip`,
   // Y13 (D-Y13 item 6): the teacher's own workbooks per branch, read-only.
   teacherWorkbooks: "/teacher/workbooks",
   // Z7 (D-Z07): the teacher's own codes products per branch, read-only.

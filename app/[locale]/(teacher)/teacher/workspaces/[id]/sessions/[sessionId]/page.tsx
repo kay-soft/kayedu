@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import {
   workspaceCheckInAction,
@@ -26,6 +27,7 @@ import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { DetailRow } from "@/components/shared/field";
 import { BackLink } from "@/components/shared/back-link";
 import { LinkButton } from "@/components/shared/link-button";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -125,19 +127,34 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
 
   const receiptCard = (
     <DetailCard title={t("receiptTitle")} description={t("receiptDescription")}>
-      <SessionReceipt
-        totals={receipt.totals}
-        attendance={receipt.attendance}
-        showProfit
-        locale={locale}
-        timeZone={timeZone}
-        closure={receipt.closure}
-        changes={receipt.changes}
-        voids={receipt.voids}
-        refunds={receipt.refunds}
-        unpaid={receipt.unpaid}
-        discounts={receipt.discounts}
-        showOpenNote={!readOnly}
+      {/* The workspace's workbook sales have their own card, so neither tab repeats them. */}
+      <ReceiptTabs
+        receipt={
+          <SessionReceiptShort
+            receipt={receipt}
+            showProfit
+            locale={locale}
+            timeZone={timeZone}
+            withWorkbooks={false}
+            showOpenNote={!readOnly}
+          />
+        }
+        details={
+          <SessionReceipt
+            totals={receipt.totals}
+            attendance={receipt.attendance}
+            showProfit
+            locale={locale}
+            timeZone={timeZone}
+            closure={receipt.closure}
+            changes={receipt.changes}
+            voids={receipt.voids}
+            refunds={receipt.refunds}
+            unpaid={receipt.unpaid}
+            discounts={receipt.discounts}
+            showOpenNote={!readOnly}
+          />
+        }
       />
     </DetailCard>
   );

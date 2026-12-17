@@ -21,8 +21,9 @@ import type { SessionCut } from "@/lib/session-hours";
 import { cn } from "@/lib/utils";
 
 /**
- * Session receipt (docs/04-design-system.md §5 "Receipt / money summary"):
- * bordered panel, right-aligned figures, label→value rows, with attendance
+ * The session receipt's **Details** tab (AA7, D-AA7-5; docs/04 §5 "Session
+ * receipt") — the long view, on screen only. What opens first, and what prints,
+ * is `SessionReceiptShort`. A bordered panel, right-aligned figures, label→value rows, with attendance
  * counts alongside. Center/teacher profit is only shown to a role permitted
  * `center.profit.view` (spec §7 acceptance criterion 9 — a receptionist
  * denied profit) — `showProfit` decides that, resolved server-side.
@@ -35,15 +36,14 @@ import { cn } from "@/lib/utils";
  * nothing that took money off the books is invisible — the receipt counts and
  * lists every **refund**, every **voided** payment (who, how much, by whom,
  * why) and every **present-but-unpaid** attendee, and flags a session priced
- * at 0. Each section is absent when empty. The printed receipt renders the
- * same data (`components/shared/session-print-sheet.tsx`), loaded through the
- * same `loadSessionReceiptView`.
+ * at 0. Each section is absent when empty.
  *
  * Y11 (D-Y11 item 8): with any discount, the totals read **Gross** (the full
  * prices), the discounts **borne by the branch** and **by the teacher**, then
  * Collected and the shares (already net); a **Discounts** section lists each
- * discounted payment — price, discount, who bore it, collected. A receipt
- * with no discount reads exactly as before.
+ * discounted payment — price, discount, who bore it, collected. AA7 (D-AA7-1):
+ * a refunded payment is in neither Gross nor the discounts — its line stays,
+ * marked — and Refunded is its own row.
  *
  * Y14 (D-Y14 item 4): a **Workbooks** section — who bought what at this
  * session (copies, amount; a voided sale marked), then its own totals:
@@ -57,14 +57,12 @@ import { cn } from "@/lib/utils";
  * instead of the payments it voided and recorded again. Only with
  * `showProfit`: a cut says what the shares are.
  *
- * Z5 (D-Z05 item 3) — read at a glance, on screen and printed, centre and
- * teacher alike: a **summary block** first (Collected, the largest figure;
+ * Z5 (D-Z05 item 3) — read at a glance, centre and teacher alike: a
+ * **summary block** first (Collected, the largest figure;
  * then — with `showProfit` — the teacher's and the branch's share; attended /
  * expected; Discounts and Refunds when there are any), then the **totals
- * table** with a bold last row (gross − discounts − refunds = collected),
- * the attendance counts and the close; the named lists follow. `part` lets
- * the printed sheet put its roster between the two halves, so the totals are
- * always on the first page.
+ * table** (gross − discounts = collected, bold, then the two shares of it),
+ * the attendance counts and the close; the named lists follow.
  */
 export async function SessionReceipt({
   totals,
@@ -82,7 +80,6 @@ export async function SessionReceipt({
   workbooks,
   showOpenNote = false,
   teacherView = false,
-  part = "all",
 }: {
   totals: SessionReceiptTotals;
   /** Z5 — attended (Present + Late) and expected (null: a session with no class). */
@@ -97,7 +94,7 @@ export async function SessionReceipt({
   voids?: ReceiptVoid[];
   refunds?: ReceiptRefund[];
   unpaid?: ReceiptUnpaid[];
-  /** Y11 — every non-voided discounted payment. */
+  /** Y11 — every non-voided discounted payment, a refunded one marked. */
   discounts?: ReceiptDiscount[];
   /** Y14 — the workbooks sold at this session (absent: no Workbooks section). */
   workbooks?: ReceiptWorkbooks;
@@ -105,19 +102,12 @@ export async function SessionReceipt({
   teacherView?: boolean;
   /** Say plainly that an un-closed session's figures can still change. */
   showOpenNote?: boolean;
-  /**
-   * Z5 — `summary`: the summary block, totals, counts and close; `details`:
-   * the workbooks and the named lists; `all` (the screen): both, in that order.
-   */
-  part?: "all" | "summary" | "details";
 }) {
   const t = await getTranslations("Sessions.receipt");
   const tAttendance = await getTranslations("Sessions.attendance");
   const money = (piastres: number) => formatMoney(piastres, locale);
   const cutText = (cut: SessionCut) => (cut.type === "FIXED" ? money(cut.value) : formatPercent(cut.value, locale));
   const discountTotal = totals.discountCenter + totals.discountTeacher;
-  const showSummary = part !== "details";
-  const showDetails = part !== "summary";
 
   const summary = (
     <>
@@ -134,7 +124,7 @@ export async function SessionReceipt({
           <span className="text-sm text-text-secondary">{t("collected")}</span>
           <span
             data-receipt-collected
-            className="text-3xl font-bold leading-tight tabular-nums break-words text-text-primary print:text-2xl"
+            className="text-3xl font-bold leading-tight tabular-nums break-words text-text-primary"
           >
             {money(totals.collected)}
           </span>
@@ -168,7 +158,7 @@ export async function SessionReceipt({
         </dl>
       </div>
 
-      {/* The totals table: gross − discounts − refunds = collected, the last row bold. */}
+      {/* The totals table: gross − discounts = collected (bold), then its two shares (T22). */}
       <section className="mt-4 border-t border-border-subtle pt-4">
         <h3 className="text-sm font-semibold text-text-primary">{t("totalsTitle")}</h3>
         <dl data-receipt-totals className="mt-2 flex flex-col gap-1.5 text-sm">
@@ -188,16 +178,19 @@ export async function SessionReceipt({
               ) : null}
             </>
           ) : null}
-          {totals.refundedCount > 0 ? (
-            <Row
-              label={t("refundedLine", { count: totals.refundedCount })}
-              value={money(-totals.refundedAmount)}
-            />
-          ) : null}
           <Row label={t("collected")} value={money(totals.collected)} total />
+          {showProfit ? (
+            <>
+              <Row label={t("centerShare")} value={money(totals.centerShare)} />
+              <Row label={t("teacherShare")} value={money(totals.teacherShare)} />
+            </>
+          ) : null}
         </dl>
-        <dl className="mt-3 flex flex-col gap-1.5 text-sm">
+        <dl className="mt-3 flex flex-col gap-1.5 border-t border-border-subtle pt-3 text-sm">
         <Row label={t("paidCount")} value={formatNumber(totals.paidCount, locale)} />
+        {totals.refundedCount > 0 ? (
+          <Row label={t("refundedLine", { count: totals.refundedCount })} value={money(totals.refundedAmount)} />
+        ) : null}
         {totals.voidedCount > 0 ? (
           <Row
             label={t("voidedLine", { count: totals.voidedCount })}
@@ -253,7 +246,7 @@ export async function SessionReceipt({
       {workbooks && workbooks.lines.length > 0 ? (
         // Y14 / D-Z05 item 3 — workbook money in its own block, never mixed
         // into the attendance totals above.
-        <section data-receipt-workbooks className={cn(showSummary && "mt-4 border-t border-border-subtle pt-4")}>
+        <section data-receipt-workbooks className="mt-4 border-t border-border-subtle pt-4">
           <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
             <BookOpen className="size-4 text-text-secondary" aria-hidden />
             {t("workbooksTitle")}
@@ -480,23 +473,17 @@ export async function SessionReceipt({
   );
 
   return (
-    <div
-      className={cn(
-        "rounded-xl border border-border bg-surface p-4 print:p-3",
-        // The details half on its own (the printed sheet): its first list needs no rule above it.
-        part === "details" && "[&>section:first-child]:mt-0 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0",
-      )}
-    >
-      {showSummary ? summary : null}
-      {showDetails ? details : null}
+    <div data-receipt-details className="rounded-xl border border-border bg-surface p-4">
+      {summary}
+      {details}
     </div>
   );
 }
 
-/** One figure of the summary block (D-Z05 item 3). Printed, it keeps an edge. */
+/** One figure of the summary block (D-Z05 item 3). */
 function SummaryTile({ label, value, tone }: { label: string; value: string; tone?: "success" }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-subtle px-3 py-2 print:border print:border-border">
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-surface-subtle px-3 py-2">
       <dt className="min-w-0 break-words text-xs text-text-secondary">{label}</dt>
       <dd
         className={cn(
@@ -659,9 +646,8 @@ function Count({
 }) {
   return (
     // A zero takes no status colour — an Arabic zero is a dot, and a red or
-    // amber dot read as a status, not a count (DES, docs/04 §14.7). Printed,
-    // the tile keeps an edge (background tints are dropped by most printers).
-    <div className="flex flex-col items-center gap-1 rounded-lg bg-surface-subtle py-2 print:border print:border-border">
+    // amber dot read as a status, not a count (DES, docs/04 §14.7).
+    <div className="flex flex-col items-center gap-1 rounded-lg bg-surface-subtle py-2">
       <span className={`text-xl font-bold tabular-nums ${value === 0 ? "text-text-secondary" : TONE_TEXT[tone]}`}>
         {formatNumber(value, locale)}
       </span>

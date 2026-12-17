@@ -321,6 +321,7 @@ const fiveYear = [
   "expense.create", "expense.void",
   "workbook.sale", "workbook.sale.void", "workbook.teacher.pay", "workbook.delete", "workbook.stock.received",
   "permission.matrix.update", "membership.role.change", "membership.branch.grant", "membership.create",
+  "membership.signature.update", "membership.signature.remove",
   "attendance.correct",
   "user.sessions.cutoff", "platform.user.ban", "platform.user.unban", "platform.support.start", "platform.support.access",
   "platform.billing.plan.set", "platform.payment.record", "platform.payment.void", "platform.premium.grant",

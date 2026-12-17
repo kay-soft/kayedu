@@ -1,10 +1,11 @@
-import { HandCoins } from "lucide-react";
+import { FileText, HandCoins, Printer } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { DateFilter } from "@/components/shared/date-filter";
 import { EmptyState } from "@/components/shared/empty-state";
 import { FilterBar } from "@/components/shared/filter-bar";
 import { FormMessage } from "@/components/shared/form-message";
+import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { BranchFilter } from "@/components/teacher/branch-filter";
@@ -20,6 +21,7 @@ import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, commonTimeZone, dateKey, todayInTimezone } from "@/lib/scheduling";
 import { sessionDisplayName } from "@/lib/session-label";
+import { cn } from "@/lib/utils";
 import {
   EARNINGS_PRESETS,
   earningsFilterValue,
@@ -32,7 +34,8 @@ import {
  * branch, per closed session of theirs: **Settled** (the day it was paid and
  * the amount) or **Held by the branch** (the share not paid yet — a legacy
  * draft or approved settlement counts as held too), with each branch's two
- * totals. Read-only, as before. The period is the teacher portal's own (the
+ * totals. Read-only, as before; AA7 (T47): a settled session opens the slip the
+ * branch printed (View slip), or prints it. The period is the teacher portal's own (the
  * last 7 / 30 / 90 days or this month, a custom range; the last 30 days by
  * default) through the shared date filter, read from each branch's calendar.
  *
@@ -164,7 +167,7 @@ async function TeacherBranchCard({
                     {formatDate(row.session.date, locale)} · {formatTimeRange(row.session.startTime, row.session.endTime, locale)}
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-3 md:w-72 md:shrink-0 md:justify-end">
+                <div className="flex items-center justify-between gap-3 md:w-60 md:shrink-0 md:justify-end">
                   <div className="flex flex-col md:items-end">
                     <Badge variant={isSettled ? "success" : "warning"} className="w-fit">
                       {isSettled ? tTeacher("settled") : tTeacher("held")}
@@ -176,6 +179,21 @@ async function TeacherBranchCard({
                     ) : null}
                   </div>
                   <span className="text-sm font-medium tabular-nums text-text-primary">{formatMoney(amount, locale)}</span>
+                </div>
+                {/* Held rows keep the column, so every amount stays under the one above. */}
+                <div className={cn("grid grid-cols-2 gap-2 md:flex md:w-64 md:shrink-0 md:justify-end", !isSettled && "hidden md:flex")}>
+                  {isSettled ? (
+                    <>
+                      <LinkButton href={ROUTES.teacherSettlementSlip(row.session.id)}>
+                        <FileText className="size-4" aria-hidden />
+                        {tTeacher("viewSlip")}
+                      </LinkButton>
+                      <LinkButton href={`${ROUTES.teacherSettlementSlip(row.session.id)}?print=1`}>
+                        <Printer className="size-4" aria-hidden />
+                        {tTeacher("print")}
+                      </LinkButton>
+                    </>
+                  ) : null}
                 </div>
               </li>
             );

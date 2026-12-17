@@ -652,8 +652,9 @@ function checkBrand() {
   const appShell = stripComments(read("components/shell/app-shell.tsx"));
   check("A branch's sidebar keeps its BrandAvatar and ends with Powered by KayEdu", /brand\.platform \?/.test(appShell) && /<BrandAvatar\b/.test(appShell) && /<PoweredByKayEdu\b/.test(appShell));
   // Print: a credit in the footer of receipts and slips, never on the ID card.
+  // AA7: the slip's sheet is a component now, shared with the teacher's own view of it.
   for (const file of [
-    "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx",
+    "components/shared/settlement-slip-sheet.tsx",
     "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx",
     "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx",
     "components/shared/session-print-sheet.tsx",
@@ -1103,6 +1104,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(print)/students/[id]/paper/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/teacher/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
   "app/[locale]/(print)/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (Y12 payment slip)",
+  "app/[locale]/(print)/teacher/settlements/[sessionId]/slip/page.tsx": "print sheet — no app chrome (AA7, the teacher's own slip)",
   "app/[locale]/(print)/workbooks/[id]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Y13 workbook sale receipt)",
   "app/[locale]/(print)/teacher/workspaces/[id]/workbooks/[bookId]/sales/[saleId]/receipt/page.tsx": "print sheet — no app chrome (Z8 workspace sale receipt)",
 };

@@ -92,7 +92,7 @@ export type SourceEarnings = {
   net: number;
   /**
    * Y11 (D-Y11 item 8) — the discount parts this teacher's share absorbed
-   * (`discountTeacherPartSnapshot`, non-voided payments). Already out of
+   * (`discountTeacherPartSnapshot`, payments neither voided nor refunded — D-AA7-1). Already out of
    * `teacherShare`: shown so the teacher sees why, never subtracted again.
    */
   discountsBorne: number;

@@ -493,6 +493,10 @@
     "removeConfirm": {
       "title": "إزالة {name} من {branch}؟",
       "body": "سيُزال {name} من المستخدمين والصلاحيات في {branch} ومن كل قوائم الموظفين. يبقى سجله كما هو: سجل التدقيق والمدفوعات والتسويات تظل تعرض اسمه. لإعادته، أرسل دعوة إلى البريد نفسه مرة أخرى."
+    },
+    "signature": {
+      "onFile": "التوقيع محفوظ",
+      "none": "لا يوجد توقيع"
     }
   },
   "People": {
@@ -1547,7 +1551,7 @@
       "discountBorneBranch": "يتحمّله الفرع",
       "discountBorneTeacher": "يتحمّله المعلّم",
       "discountBorneSplit": "مقسوم: الفرع {branch} ({branchPercent})، المعلّم {teacher} ({teacherPercent})",
-      "discountRefunded": "تم استرداده لاحقًا",
+      "discountRefunded": "مُستردة — غير محسوبة",
       "workbooksTitle": "المذكرات",
       "workbooksApart": "بيعت في هذه الحصة. منفصلة عن أموال الحضور أعلاه.",
       "workbookWalkIn": "زائر",
@@ -1563,7 +1567,28 @@
       "summaryDiscounts": "الخصومات",
       "summaryRefunds": "المستردات",
       "totalsTitle": "الإجماليات",
-      "discountsLine": "الخصومات ({count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}})"
+      "discountsLine": "الخصومات ({count, plural, zero {لا دفعات} one {دفعة واحدة} two {دفعتان} few {# دفعات} many {# دفعة} other {# دفعة}})",
+      "tabs": {
+        "label": "طريقة عرض الإيصال",
+        "receipt": "الإيصال",
+        "details": "التفاصيل"
+      },
+      "short": {
+        "refunded": "المسترد: {count, plural, one {طالب واحد} two {طالبان} few {{count, number, arab} طلاب} many {{count, number, arab} طالبًا} other {{count, number, arab} طالب}}",
+        "discounts": "الخصومات الممنوحة",
+        "discountParts": "الفرع {branch} · المدرس {teacher}",
+        "workbooks": "المذكرات والأكواد المباعة ({count, plural, one {نسخة واحدة} two {نسختان} few {{count, number, arab} نسخ} many {{count, number, arab} نسخة} other {{count, number, arab} نسخة}})",
+        "workbooksApart": "منفصلة عن أموال الحصة",
+        "students": "الطلاب ({count, number, arab})",
+        "counts": "حاضر {present, number, arab} · متأخر {late, number, arab} · غائب {absent, number, arab}",
+        "countsLive": "حاضر {present, number, arab} · متأخر {late, number, arab} · لم يصل {notArrived, number, arab}",
+        "noStudents": "لا يوجد طلاب في القائمة.",
+        "bought": "+ مذكرة {title}",
+        "boughtCode": "+ كود {title}",
+        "changes": "التغييرات",
+        "voidedAmount": "أُلغيت دفعة {amount}",
+        "refundedAmount": "اُسترد {amount}"
+      }
     },
     "settlement": {
       "notClosedHint": "يمكن تسوية حصة المدرس بعد إنهاء الحصة.",
@@ -2512,16 +2537,19 @@
       "paidAt": "وقت الدفع",
       "periodLabel": "سُوّيت ضمن",
       "period": "تسوية الفترة {from} – {to}",
-      "signatureTeacher": "توقيع المدرس",
-      "signatureStaff": "توقيع من دفع",
-      "attendanceOnly": "أموال الحضور فقط. تُدفع أموال المذكرات من صفحة المذكرات."
+      "signatureTeacher": "المدرس (التوقيع):",
+      "signatureStaff": "دفعها:",
+      "attendanceOnly": "أموال الحضور فقط. تُدفع أموال المذكرات من صفحة المذكرات.",
+      "teacherHint": "الإيصال الذي طبعه الفرع عندما دفع لك عن هذه الحصة."
     },
     "teacher": {
       "invalidPeriod": "تعذّرت قراءة هذه الفترة، فتُعرض آخر ٣٠ يومًا.",
       "branchTotals": "مسوّى {settled} · محتجز لدى الفرع {held}",
       "settled": "مسوّاة",
       "held": "محتجزة لدى الفرع",
-      "paidOn": "دُفعت {date}"
+      "paidOn": "دُفعت {date}",
+      "viewSlip": "عرض الإيصال",
+      "print": "طباعة"
     }
   },
   "Settings": {
@@ -4442,22 +4470,12 @@
     "hint": "تُطبع الورقة أدناه فقط.",
     "print": "طباعة",
     "back": "العودة إلى الحصة",
-    "printedOn": "طُبعت {date}",
-    "sessionTitle": "الحصة",
-    "receiptTitle": "الإيصال",
-    "rosterTitle": "قائمة الطلاب",
-    "rosterEmpty": "لا يوجد طلاب في القائمة.",
-    "grade": "الصف",
-    "room": "القاعة",
-    "price": "السعر",
-    "teacher": "المدرس",
-    "columns": {
-      "number": "#",
-      "name": "الطالب",
-      "code": "الكود",
-      "status": "الحضور"
-    },
-    "detailsTitle": "تفاصيل الإيصال"
+    "receiptTitle": "إيصال الحصة",
+    "teacherFact": "المدرس: {name}",
+    "roomFact": "القاعة: {room}",
+    "paidBy": "دفعها:",
+    "teacherSignature": "المدرس:",
+    "printedAt": "طُبع {time}"
   },
   "Pickers": {
     "teacher": {
@@ -4652,6 +4670,10 @@
         "delete": "أُزيل عضو",
         "role": {
           "change": "تغيّر الدور"
+        },
+        "signature": {
+          "update": "حُفظ التوقيع",
+          "remove": "أُزيل التوقيع"
         }
       },
       "parentLink": {
@@ -8221,6 +8243,52 @@
       "title": "جاهزون حين يكون مركزك جاهزًا",
       "lead": "أنشئ حسابًا لتتعرّف على كايإدو، أو استكشف المجموعات الموجودة عليه بالفعل.",
       "contact": "لديك أسئلة، أو مستعد لتجهيز مركزك؟ تواصل مع فريق كايإدو — بيانات التواصل قريبًا."
+    }
+  },
+  "Signatures": {
+    "add": "إضافة توقيع",
+    "change": "تغيير التوقيع",
+    "addFor": "إضافة توقيع {name}",
+    "changeFor": "تغيير توقيع {name}",
+    "remove": "إزالة التوقيع",
+    "removeFor": "إزالة توقيع {name}",
+    "title": "توقيعك",
+    "titleFor": "توقيع {name}",
+    "description": "يُطبع بجانب «دفعها» على إيصالات المدرسين المدفوع لهم في هذا الفرع.",
+    "current": "المستخدم الآن",
+    "currentAlt": "التوقيع المستخدم الآن",
+    "noPreview": "لا يمكن عرض الصورة الآن.",
+    "draw": "ارسمه هنا",
+    "drawNew": "ارسم توقيعًا جديدًا",
+    "padLabel": "مساحة التوقيع: ارسم بالإصبع أو القلم أو الفأرة",
+    "clear": "مسح",
+    "upload": "أو ارفع صورة",
+    "uploadHint": "PNG فقط. تُقص الحواف الفارغة وتُصغَّر الصورة تلقائيًا.",
+    "uploadChosen": "سيُحفظ {name}.",
+    "save": "حفظ التوقيع",
+    "saved": "تم حفظ التوقيع.",
+    "removed": "تمت إزالة التوقيع.",
+    "onFile": "التوقيع محفوظ",
+    "none": "لا يوجد توقيع",
+    "removeConfirm": {
+      "title": "إزالة هذا التوقيع؟",
+      "body": "ستبقى الخانة فارغة في الإيصالات التي تُطبع من الآن، وفي القديمة إذا أُعيدت طباعتها."
+    },
+    "section": {
+      "title": "التوقيع",
+      "description": "توقيع لكل فرع تعمل فيه. يُطبع بجانب «دفعها» عندما تدفع لمدرس هناك."
+    },
+    "errors": {
+      "signatureMissing": "ارسم توقيعًا أو اختر صورة أولًا.",
+      "signatureType": "يجب أن تكون الصورة بصيغة PNG.",
+      "signatureTooLarge": "الصورة كبيرة جدًا. جرّب صورة أبسط.",
+      "storage": "تعذّر حفظ الصورة. حاول مرة أخرى.",
+      "mediaNotConnected": "تخزين الصور غير متصل بعد، فلم يُحفظ شيء.",
+      "forbidden": "لا يمكنك تغيير هذا التوقيع.",
+      "notFound": "لم يعد هذا الشخص من موظفي هذا الفرع.",
+      "supportNoSignature": "لا يمكن لـ KayEdu تغيير توقيع في وضع الدعم.",
+      "pickBranch": "اختر فرعًا أولًا. لا يمكن تعديل بيانات فرع واحد من الإدارة الكاملة.",
+      "failed": "حدث خطأ ما. حاول مرة أخرى."
     }
   }
 }

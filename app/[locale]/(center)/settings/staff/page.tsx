@@ -34,6 +34,8 @@ import { membershipBranchGrantsFor } from "@/lib/db/permissions";
 import { scoped } from "@/lib/db/scoped";
 import { formatDate } from "@/lib/format";
 import { EmptyState } from "@/components/shared/empty-state";
+import { signatureUrl } from "@/lib/db/signatures";
+import { mediaUploadsEnabled } from "@/lib/media";
 import { displayName } from "@/lib/person-name";
 
 export default async function StaffSettingsPage() {
@@ -66,8 +68,25 @@ export default async function StaffSettingsPage() {
   // still lets them activate/deactivate, never touch the role itself.
   const canAssignRole = ctxCan(ctx, "membership.role.assign");
 
+  // AA7 (T29): one's own signature, or anyone's for an Owner; never in support
+  // mode. A link to the picture is made only for a row the viewer may change.
+  const canSign = (member: (typeof members)[number]) =>
+    ctx.support === null && (canAssignRole || (member.active && member.userId === ctx.user.id));
+  const signatureUrls = new Map(
+    await Promise.all(
+      members
+        .filter((member) => member.signatureKey !== null && canSign(member))
+        .map(async (member) => [member.id, await signatureUrl(ctx.center.id, member.signatureKey)] as const),
+    ),
+  );
+
   const rows: MemberRowData[] = members.map((member) => ({
     membershipId: member.id,
+    signature: {
+      has: member.signatureKey !== null,
+      url: signatureUrls.get(member.id) ?? null,
+      canEdit: canSign(member),
+    },
     name: displayName(member.user, locale),
     email: member.user.email,
     role: member.role,
@@ -167,6 +186,7 @@ export default async function StaffSettingsPage() {
                   member={member}
                   branchName={branchName(ctx.center, locale)}
                   actionsSize={actionsSize}
+                  signaturesEnabled={mediaUploadsEnabled()}
                 />
               ))}
             </SettingsList>

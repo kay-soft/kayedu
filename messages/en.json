@@ -493,6 +493,10 @@
     "removeConfirm": {
       "title": "Remove {name} from {branch}?",
       "body": "{name} leaves Users & roles at {branch} and every staff list. Their history stays: audit entries, payments and settlements still show their name. To bring them back, invite the same email again."
+    },
+    "signature": {
+      "onFile": "Signature on file",
+      "none": "No signature"
     }
   },
   "People": {
@@ -1547,7 +1551,7 @@
       "discountBorneBranch": "Borne by the branch",
       "discountBorneTeacher": "Borne by the teacher",
       "discountBorneSplit": "Split: branch {branch} ({branchPercent}), teacher {teacher} ({teacherPercent})",
-      "discountRefunded": "refunded since",
+      "discountRefunded": "refunded — not counted",
       "workbooksTitle": "Workbooks",
       "workbooksApart": "Sold at this session. Separate from the attendance money above.",
       "workbookWalkIn": "Walk-in",
@@ -1563,7 +1567,28 @@
       "summaryDiscounts": "Discounts",
       "summaryRefunds": "Refunds",
       "totalsTitle": "Totals",
-      "discountsLine": "Discounts ({count, plural, one {# payment} other {# payments}})"
+      "discountsLine": "Discounts ({count, plural, one {# payment} other {# payments}})",
+      "tabs": {
+        "label": "Receipt view",
+        "receipt": "Receipt",
+        "details": "Details"
+      },
+      "short": {
+        "refunded": "Refunded: {count, plural, one {# student} other {# students}}",
+        "discounts": "Discounts given",
+        "discountParts": "Branch {branch} · Teacher {teacher}",
+        "workbooks": "Workbooks and codes sold ({count, plural, one {# copy} other {# copies}})",
+        "workbooksApart": "Separate from the session money",
+        "students": "Students ({count})",
+        "counts": "{present} present · {late} late · {absent} absent",
+        "countsLive": "{present} present · {late} late · {notArrived} not arrived",
+        "noStudents": "No students on the roster.",
+        "bought": "+ workbook {title}",
+        "boughtCode": "+ code {title}",
+        "changes": "Changes",
+        "voidedAmount": "Payment voided {amount}",
+        "refundedAmount": "Refunded {amount}"
+      }
     },
     "settlement": {
       "notClosedHint": "The teacher's share can be settled once the session is ended.",
@@ -2512,16 +2537,19 @@
       "paidAt": "Paid at",
       "periodLabel": "Settled in",
       "period": "the period settlement {from} – {to}",
-      "signatureTeacher": "Teacher's signature",
-      "signatureStaff": "Paid by (signature)",
-      "attendanceOnly": "Attendance money only. Workbook money is paid from Workbooks."
+      "signatureTeacher": "Teacher (signature):",
+      "signatureStaff": "Paid by:",
+      "attendanceOnly": "Attendance money only. Workbook money is paid from Workbooks.",
+      "teacherHint": "The slip the branch printed when it paid you for this session."
     },
     "teacher": {
       "invalidPeriod": "That period couldn't be read, so the last 30 days are shown.",
       "branchTotals": "Settled {settled} · Held by the branch {held}",
       "settled": "Settled",
       "held": "Held by the branch",
-      "paidOn": "Paid {date}"
+      "paidOn": "Paid {date}",
+      "viewSlip": "View slip",
+      "print": "Print"
     }
   },
   "Settings": {
@@ -4442,22 +4470,12 @@
     "hint": "Only the sheet below is printed.",
     "print": "Print",
     "back": "Back to the session",
-    "printedOn": "Printed {date}",
-    "sessionTitle": "Session",
-    "receiptTitle": "Receipt",
-    "rosterTitle": "Roster",
-    "rosterEmpty": "No students on the roster.",
-    "grade": "Grade",
-    "room": "Room",
-    "price": "Price",
-    "teacher": "Teacher",
-    "columns": {
-      "number": "#",
-      "name": "Student",
-      "code": "Code",
-      "status": "Attendance"
-    },
-    "detailsTitle": "Receipt details"
+    "receiptTitle": "Session receipt",
+    "teacherFact": "Teacher: {name}",
+    "roomFact": "Room: {room}",
+    "paidBy": "Paid by:",
+    "teacherSignature": "Teacher:",
+    "printedAt": "Printed {time}"
   },
   "Pickers": {
     "teacher": {
@@ -4652,6 +4670,10 @@
         "delete": "Member removed",
         "role": {
           "change": "Role changed"
+        },
+        "signature": {
+          "update": "Signature saved",
+          "remove": "Signature removed"
         }
       },
       "parentLink": {
@@ -8221,6 +8243,52 @@
       "title": "Ready when your centre is",
       "lead": "Create an account to look around, or explore the classes already on KayEdu.",
       "contact": "Questions, or ready to set up your centre? Contact the KayEdu team — contact details coming soon."
+    }
+  },
+  "Signatures": {
+    "add": "Add signature",
+    "change": "Change signature",
+    "addFor": "Add {name}'s signature",
+    "changeFor": "Change {name}'s signature",
+    "remove": "Remove signature",
+    "removeFor": "Remove {name}'s signature",
+    "title": "Your signature",
+    "titleFor": "{name}'s signature",
+    "description": "It prints beside “Paid by” on the papers of teachers paid at this branch.",
+    "current": "In use now",
+    "currentAlt": "The signature in use now",
+    "noPreview": "The picture can't be shown right now.",
+    "draw": "Draw it here",
+    "drawNew": "Draw a new one",
+    "padLabel": "Signature box: draw with a finger, a pen or the mouse",
+    "clear": "Clear",
+    "upload": "Or upload a picture",
+    "uploadHint": "PNG only. The empty edges are cut off and the picture is made small for you.",
+    "uploadChosen": "{name} will be saved.",
+    "save": "Save signature",
+    "saved": "The signature is saved.",
+    "removed": "The signature is removed.",
+    "onFile": "Signature on file",
+    "none": "No signature",
+    "removeConfirm": {
+      "title": "Remove this signature?",
+      "body": "Receipts and slips printed from now on leave the line empty, older ones printed again too."
+    },
+    "section": {
+      "title": "Signature",
+      "description": "One for each branch you work at. It prints beside “Paid by” when you pay a teacher there."
+    },
+    "errors": {
+      "signatureMissing": "Draw a signature or choose a picture first.",
+      "signatureType": "The picture must be a PNG.",
+      "signatureTooLarge": "That picture is too large. Try a simpler one.",
+      "storage": "The picture couldn't be saved. Try again.",
+      "mediaNotConnected": "Picture storage isn't connected yet, so nothing was saved.",
+      "forbidden": "You can't change this signature.",
+      "notFound": "This person isn't on this branch's staff any more.",
+      "supportNoSignature": "KayEdu can't change a signature in support mode.",
+      "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
+      "failed": "Something went wrong. Try again."
     }
   }
 }

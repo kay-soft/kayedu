@@ -18,6 +18,12 @@ export const teacherPhotoSchema = z.object({
   membershipId: recordId,
 });
 
+/** AA7: one staff membership's signature — Users & Roles and Account alike. */
+export const signatureSchema = z.object({
+  ...base,
+  membershipId: recordId,
+});
+
 /** Branch side: one class of the active branch. */
 export const classCoverSchema = z.object({
   ...base,

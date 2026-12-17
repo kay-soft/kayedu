@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1381,6 +1381,14 @@ Items T17 T21.
 **Built:** migration `20261217090000_aa6_session_cut_change` (`SessionCutChange`, `Session.originalStartTime`/`originalEndTime`, `session.cut.change` on the support-mode money list), applied to staging and dev. **Change hours** beside Reschedule on a session's page, and **Overtime** under End session on a live card at the desk: one dialog for the hours, the branch cut for that session and what happens to the payments on it (`lib/db/session-hours.ts`, `components/shared/session-hours-dialog.tsx`). The same, without a cut, for a teacher's own workspace sessions. A new cut voids and records the standing payments again, shown as one line on every receipt. A reschedule refused over payments names who paid, with links to each row.
 
 **Done when:** a session moves within two hours with its students and payments kept, or with every payment voided for a reason; overtime and a new cut work from the desk, and the receipt shows one line for the cut; a class edit leaves the new hours alone; reschedule is unchanged but for its message; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA7 — The one-page receipt, signatures, the teacher's slip (delivered 17 Dec 2026)
+
+Items T18 T22 T29 T47.
+
+**Built:** migration `20261217150000_aa7_membership_signature` (`Membership.signatureKey`, the private `signatures` bucket), applied to staging and dev. Every discount figure leaves refunded payments out (`lib/db/payments.ts`, `analytics.ts`, `settlement-board.ts`). The session receipt is one page (`session-receipt-short.tsx`), on the session page, the desk, the teacher's session and a workspace, and on both prints; the long one is the **Details** tab (`components/shared/receipt-tabs.tsx`). **Signature** in Users & Roles and Account: draw or upload (`components/shared/signature-button.tsx`, `signature-pad.tsx`, `lib/db/signatures.ts`), printed beside "Paid by". The slip is a shared sheet (`settlement-slip-sheet.tsx`), and the teacher's Settlements has **View slip** and **Print**.
+
+**Done when:** refunding a discounted payment takes its discount out of every total, the same everywhere; ten students print on one page with both shares under Collected; the payer's signature prints, and the teacher's line stays blank; a teacher opens the slip of their own paid session and no other; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

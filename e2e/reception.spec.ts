@@ -1,4 +1,4 @@
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { formatMoney } from "@/lib/format";
 
@@ -111,11 +111,18 @@ test("@write the daily loop: register, check in, switch to Absent (voids), end, 
   await desk.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true }).first().click();
   await openDialog(desk).getByRole("button", { name: msg("Sessions.endSession.confirm"), exact: true }).click();
   await expect(desk.getByText(msg("Sessions.closure.locked")).first()).toBeVisible();
+  // AA7 old → new: the receipt opens on the short one — the void is one line under Changes;
+  // the Voided payments section is the Details tab's.
+  await expect(desk.locator("[data-receipt-short-changes]").first()).toContainText("e2e: checked in by mistake");
+  await openReceiptDetails(desk, appLocale);
   await expect(desk.getByText(new RegExp(t(appLocale, "Sessions.receipt.voidsTitle"))).first()).toBeVisible();
 
-  // The print view renders on its own.
+  // The print view renders on its own: the short receipt, the two signature lines, no Details.
   await desk.goto(`${sessionPath}/print`.replace(`/${appLocale}/sessions`, `/${appLocale}/sessions`));
   await expectHealthy(desk, appLocale);
+  await expect(desk.locator("[data-receipt-short-changes]")).toContainText("e2e: checked in by mistake");
+  await expect(desk.locator("[data-print-signatures]")).toContainText(msg("SessionPrint.teacherSignature"));
+  await expect(desk.locator("[data-receipt-details]")).toHaveCount(0);
 
   // Y8: the manager enrols the new student from their page — a class of another
   // grade stops at "Is this the right student?" before anything is written.
@@ -226,11 +233,16 @@ test("@write discounts: a session-wide discount pre-fills at the desk, one stude
     const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
     await expect(row.getByLabel(tPattern(appLocale, "Discounts.badgeLabel"))).toBeVisible();
   }
-  // Z5 (D-Z05 item 3) — the receipt reads at a glance: the summary block
-  // first (Collected, large; a Discounts figure), then the totals table with
-  // a bold Collected row — gross, the discounts each side bore.
-  await expect(manager.locator("[data-receipt-collected]").first()).toBeVisible();
-  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(msg("Sessions.receipt.summaryDiscounts"));
+  // AA7 (T18, T22) — the short receipt first: Collected, the two shares straight
+  // under it, and the discounts given with each side's part.
+  const shortTotals = manager.locator("[data-receipt-short] [data-receipt-summary]").first();
+  await expect(shortTotals.locator("[data-receipt-collected]")).toBeVisible();
+  for (const key of ["centerShare", "teacherShare", "short.discounts"]) {
+    await expect(shortTotals).toContainText(msg(`Sessions.receipt.${key}`));
+  }
+  // Z5 (D-Z05 item 3) — the Details tab: the totals table with a bold Collected
+  // row — gross, the discounts each side bore.
+  await openReceiptDetails(manager, appLocale);
   await expect(manager.locator("[data-receipt-total-row]").first()).toContainText(msg("Sessions.receipt.collected"));
   await expect(manager.getByText(msg("Sessions.receipt.gross"), { exact: true })).toBeVisible();
   await expect(manager.getByText(msg("Sessions.receipt.discountsTeacher"), { exact: true })).toBeVisible();
@@ -273,7 +285,12 @@ test("@write workbooks at check-in: attach to a one-off, tick Bought at the desk
   await expect(row.getByLabel(tPattern(appLocale, "Workbooks.checkIn.badgeLabel"))).toBeVisible();
   // exact: the payment's own "Void — recorded by mistake" sits on the same row.
   await expect(row.getByRole("button", { name: msg("Workbooks.void.button"), exact: true })).toBeVisible();
-  // The receipt: a Workbooks section apart from the attendance money, with its own total.
+  // AA7: the short receipt names the workbook beside whoever bought it, and its money apart.
+  const short = manager.locator("[data-receipt-short]").first();
+  await expect(short.locator("[data-receipt-students]")).toContainText(tPattern(appLocale, "Sessions.receipt.short.bought"));
+  await expect(short.locator("[data-receipt-summary]")).toContainText(msg("Sessions.receipt.short.workbooksApart"));
+  // The Details tab: a Workbooks section apart from the attendance money, with its own total.
+  await openReceiptDetails(manager, appLocale);
   // In the page itself: the sidebar's Workbooks item has the same words (a closed drawer below lg).
   await expect(manager.locator("main").getByText(msg("Sessions.receipt.workbooksTitle"), { exact: true }).first()).toBeVisible();
   await expect(manager.getByText(tPattern(appLocale, "Sessions.receipt.workbooksCollected")).first()).toBeVisible();
@@ -444,6 +461,9 @@ test("@write AA6 overtime: the end and the branch cut change on the live session
   await expect(manager.getByText(msg("Sessions.status.LIVE"), { exact: true }).first()).toBeVisible();
   const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
   await expect(row.getByText(tPattern(appLocale, "Sessions.roster.paid")).first()).toBeVisible();
+  // AA7: the short receipt says it too, under Changes.
+  await expect(manager.locator("[data-receipt-short-changes]").first()).toContainText(formatMoney(6_000, appLocale));
+  await openReceiptDetails(manager, appLocale);
   const cutLines = manager.locator("[data-receipt-cut-changes]").getByRole("listitem");
   await expect(cutLines).toHaveCount(1);
   await expect(cutLines).toContainText(formatMoney(6_000, appLocale));
@@ -464,6 +484,12 @@ test("@write AA6 overtime: the end and the branch cut change on the live session
   await voidDialog.getByRole("button", { name: msg("Sessions.roster.confirmVoid"), exact: true }).click();
   await expect(row.getByText(msg("Sessions.attendance.NOT_ARRIVED"), { exact: true })).toBeVisible();
 });
+
+/** AA7 — the receipt opens on its short view; the long one is the Details tab. */
+async function openReceiptDetails(page: Page, locale: AppLocale) {
+  await page.getByRole("tab", { name: t(locale, "Sessions.receipt.tabs.details"), exact: true }).first().click();
+  await expect(page.locator("[data-receipt-details]").first()).toBeVisible();
+}
 
 /** Presses a slot dialog's submit, ticking a clash if one is listed, and stays in the dialog to read its refusal. */
 async function submitOnce(dialog: Locator, locale: AppLocale, submitName: string) {

@@ -14,11 +14,13 @@ import { SessionCards } from "@/app/[locale]/(center)/reception/session-cards";
 import { SessionCheckIn } from "@/app/[locale]/(center)/reception/session-check-in";
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
+import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { PageHeader } from "@/components/shared/page-header";
+import { ReceiptTabs } from "@/components/shared/receipt-tabs";
 import {
   Card,
   CardContent,
@@ -451,20 +453,32 @@ export default async function ReceptionPage({
           printLabel={t("receipt.print")}
           newTabLabel={t("receipt.opensInNewTab")}
         >
-          <SessionReceipt
-            totals={receiptView.totals}
-            attendance={receiptView.attendance}
-            showProfit={ctxCan(ctx, "center.profit.view")}
-            locale={locale}
-            timeZone={timeZone}
-            closure={receiptView.closure}
-            changes={receiptView.changes}
-            cutChanges={receiptView.cutChanges}
-            voids={receiptView.voids}
-            refunds={receiptView.refunds}
-            unpaid={receiptView.unpaid}
-            discounts={receiptView.discounts}
-            workbooks={receiptView.workbooks}
+          <ReceiptTabs
+            receipt={
+              <SessionReceiptShort
+                receipt={receiptView}
+                showProfit={ctxCan(ctx, "center.profit.view")}
+                locale={locale}
+                timeZone={timeZone}
+              />
+            }
+            details={
+              <SessionReceipt
+                totals={receiptView.totals}
+                attendance={receiptView.attendance}
+                showProfit={ctxCan(ctx, "center.profit.view")}
+                locale={locale}
+                timeZone={timeZone}
+                closure={receiptView.closure}
+                changes={receiptView.changes}
+                cutChanges={receiptView.cutChanges}
+                voids={receiptView.voids}
+                refunds={receiptView.refunds}
+                unpaid={receiptView.unpaid}
+                discounts={receiptView.discounts}
+                workbooks={receiptView.workbooks}
+              />
+            }
           />
         </ReceiptDialog>
       ) : null}

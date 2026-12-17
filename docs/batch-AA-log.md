@@ -15,7 +15,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA4 | T11 T20 T35 T55 | One list of grades 1–12, the education system on class, session and student, subjects offered everywhere unless a branch limits them, the branch's price and cut per system, teacher price required, teacher's default subject | `20261216150000_aa4_shared_grades_systems_scopes` (staging + dev) | Catalog, default cut, request price and year-end system (listed OLD -> NEW); two audit-content ones need approval | done |
 | AA5 | T4 T13 T42 T53 | Add class from a teacher's page, copy classes to the next term with their students, end a term's classes, Request a class on My classes, no requests for the past, sessions added up to 7 days late | `20261216180000_aa5_class_term_backdated` (staging + dev) | Term link, backdating and the request refusal (listed OLD -> NEW, or their direct consequence); none protected | done |
 | AA6 | T17 T21 | Change a session's hours in place (two hours either way), Overtime at the desk, a branch cut for one session that splits its recorded payments again, and a refused reschedule that names who paid | `20261217090000_aa6_session_cut_change` (staging + dev) | None; one gate reads the support list from the new migration, text and result unchanged | done |
-| AA7 | T18 T22 T29 T47 | — | — | — | pending |
+| AA7 | T18 T22 T29 T47 | A one-page session receipt with the branch's and teacher's shares under Collected, refunded discounts in no total, digital signatures beside "Paid by", and the teacher's own payment slip to view and print | `20261217150000_aa7_membership_signature` (staging + dev) | Discount totals in `check:payments` and `check:analytics` (listed); two gross sums wait for approval | done |
 | AA8 | T24 T25 T26 T28 T48 | — | — | — | pending |
 | AA9 | T1 T3 T5 T7 T8 T49 | — | — | — | pending |
 | AA10 | T32 T33(links) T37 | — | — | — | pending |
@@ -46,18 +46,18 @@ The user's wording, copied word for word (nothing fixed).
 | T15 | in sessions and any other filters choosing dates when i choose date for example 1/12 to 10/12 and then apply it works fine but then when i make the same filter which is from 1/12 to 10/12 change to 12/12 to 30/12 for example it doesn't change i have to reset the filter then make another filter its in sessions tab make sure its not in other tabs as well and fix it globally if it has same issue | AA1 | done |
 | T16 | remove show moved sessions button in sessions tab and make it default on | AA1 | done |
 | T17 | when rescheduling a session make it so that if i edit the session to be earlier or after 2 hours so + or - 2 hours it shows warning showing do you want to void all the students that paid if clicked then void all the payments and make the new session without having payments, and make another button in the pop up that will show up after clicking save new time which is to transfer students with their payments to that new time the ones who registered for the session, show this as pop up message with red warning as its important, but other than that if rescheduling to new day for example or more than 2 hours then we have to void them first or refund if there was payment made by students also make sure this change in the 2 hours mark doesn't close the session and point it as rescheduled just edit its hours in the same session in case it was in the 2 hours period not a day reschedule or more than 2 hours, and the 2 hours should check the start time of both only so for example if it was from 6 to 8 then it became 8 to 10 or 4 to 6 then fine more than that no. | AA6 | done |
-| T18 | receipt is soo long in sessions, only make the normal page of receipt including the total collected and branch share and summary of discounts and students who attended in small text and include to the student that he bought the workbook without so much pages and details of info of discounts and students and audit of what happened only should the ones i switched from present to absent or if i made refund or void only all in preferably 1 page or 2 maximum | AA7 | pending |
+| T18 | receipt is soo long in sessions, only make the normal page of receipt including the total collected and branch share and summary of discounts and students who attended in small text and include to the student that he bought the workbook without so much pages and details of info of discounts and students and audit of what happened only should the ones i switched from present to absent or if i made refund or void only all in preferably 1 page or 2 maximum | AA7 | done |
 | T19 | add dark mode for the whole system next to ar/en toggle white and dark | AA3 | done |
 | T20 | when making new class make it check for the academic catalog price to add the default price of it in the share when making new class, also the one in general settings Default branch cut remove it completely and make me able to edit the academic catalog price either percentage or fixed price for both which defaults in making new session or class when choosing the academic system depending on the chosen price fixed or percentage from settings, and make sure when teacher request class or session to show the price the center has default for his academic system chosen so he sets correct price and know how much the center will take from the price he sets for this class or session. | AA4 | done |
 | T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | done |
-| T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | pending |
+| T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | done |
 | T23 | add arabic name for categories in expenses not english only | AA1 | done |
 | T24 | make in workbooks who can buy anyone or the class's student remove this class students only, like i want anyone to buy or the second option anyone enrolled or attended to this teacher before or in the current session | AA8 | pending |
 | T25 | make codes like workbooks its physical qr code for example i have in my own hands to sell not a code entered or a file given to someone it should work like workbooks not by adding code or uploading files and i have quantity given to me physical bought or still to be settled its just different than workbooks as its like code cards i sell to students not a workbook and isn't linked to sessions or so on like workbooks | AA8 | pending |
 | T26 | make workbook able to assign to certian session only not just class overall like can be sold in a certian session/multiple sessions not overall in class in like after 4 weeks i still see it is wrong make me able to assign it to session specific and also have the ability to leave it as class only without assigning it is fine. | AA8 | pending |
 | T27 | in audit trail make me filter by users of the center as like recepioniests and so on not teachers remove teachers from the filter by who in center | AA1 | done |
 | T28 | when adding new codes to sell, add the quantity as well so i can add quantity overall while adding it without having to go inside of it | AA8 | pending |
-| T29 | add digital signature in users tab to each user when finishing settlement from his device his digital signature adds to the paid by (signature) by default or empty if he doesn't have one, and leave teacher empty to do by hand if needed, i want the receipt of session to be simple like that not so many pages and details make it way smaller like this | AA7 | pending |
+| T29 | add digital signature in users tab to each user when finishing settlement from his device his digital signature adds to the paid by (signature) by default or empty if he doesn't have one, and leave teacher empty to do by hand if needed, i want the receipt of session to be simple like that not so many pages and details make it way smaller like this | AA7 | done |
 | T30 | okay now im teacher portal and here is the edits i want beginning from now, first i want in sessions to have filter by upcoming this month not upcoming only because we said we will have the upcoming till month ahead only not the end of the month be careful | AA2 | done |
 | T31 | also add to the teacher dashboard his students how many enrolled right now not attended only or previous enroll and class is over enrolled currently only | AA2 | done |
 | T32 | add in sessions tab of teacher to filter by center or his private classes if he is premium and filter by grade and if choosen all show all his sessions either his private workspace ones or the center ones in the sessions tab, and link the workspace to the calendar and so on and make him while creating a workspace to give it a color to differentiate them, also give him little warning while creating a class or session if its conflicting with a current session or class he has in a different center or so on in his calendar that he can proceed but just a little warning while creaing a private workspace session or class thats conflicting | AA10 | pending |
@@ -75,7 +75,7 @@ The user's wording, copied word for word (nothing fixed).
 | T44 | in making new exam the area on the right showing ready to publish is not showing fully i have to zoom out to see it fully fix it because the pop up publish and save is draft is on top of it i have to scroll all the way down to see it fully or at least make it more good while scrolling like to show good | AA2 | done |
 | T45 | make sure when changing to arabic or english while in any mode to not reset the page and refresh and remove all the data i entered because i was making a long exam and when i switched to arabic it deleted all the data i had entered because it refreshed make sure that doesn't happen in any page again every and make the toggle update in frontend not requiring refresh | AA3 | done (see AA3 "For review" 1) |
 | T46 | make sure homework and exams can have essay questions not only choose from multiple choices and these can not make the exam auto score or see correct answers and the teacher while making exam doesn't have to add correct answer for the essay questions, but when the teachers wants to review exam submits or homeworks he goes in and gives mark for the questions and the teacher while making exams should choose if he want it 100% based exam or homeworks which sees perecentage of the exam solved or homework or points based on how many correct answers he gives to the homework or exam so if it has essay questions the teacher or assistant will review it and gives marks for the qeustions and can give for essay questions multiple points like 1 essay can be equivelent to 5 points for example and can give 3/5 for that questions and so on at the end he has the option while making the exam or homework as we said to make it point based or percentage based, and the limit for the essay answer is default in the exam header that the teacher can it it can hold how many words the essay quesitons make it default for now 200 and he can change it but for the whole exam answers not for every question to edit it just header number for all essay. | AA11 | pending |
-| T47 | make me able to see the settlements recipect preview and print if i want from my settlements as teacher | AA7 | pending |
+| T47 | make me able to see the settlements recipect preview and print if i want from my settlements as teacher | AA7 | done |
 | T48 | make the workbook also hold the workspace workbooks sold and anayltics and so on should see and have workspace money and analytics and so on it should be global | AA8 | pending |
 | T49 | make me connect student parent to workspace studnets as well like parents can see their child workspace sessions and so on as well and teacher is able to connect parent if he wants because currently adding a student to a workspace doesn't have parent info | AA9 | pending |
 | T50 | as a parent i want to be able to see my child homeworks and exams and track his results and attendances make sure i have access to his homeworks and exams and results but i can't do it for them just check results | AA12 | pending |
@@ -162,6 +162,14 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA6-7 — Students are told of new hours as they are of a reschedule; never once the session is live. **Not in the prompt.**
 - D-AA6-8 — A payment freezes the cut it finds once it holds the session's lock; it used to read it just before.
 - D-AA6-9 — A reschedule refused over payments lists who paid with Void and Refund links, also when approving a teacher's request and in a workspace.
+- D-AA7-1 — A refunded payment's discount is in no total, on any screen. (Given) The gross beside it leaves the payment out too, so the figures still add up. (Mine)
+- D-AA7-2 — A signature belongs to one person at one branch, centre staff only; their own, or anyone's for an Owner; PNG, 200 KB, trimmed. (Given; staff only is mine)
+- D-AA7-3 — KayEdu in support mode sets and removes no signature.
+- D-AA7-4 — "Paid by" is whoever paid the teacher, with the signature they have when the page is printed; blank until then. Anyone who may print the receipt sees it.
+- D-AA7-5 — Changes on the short receipt: Present or Late → Absent, voids, refunds, the cut. A void or refund and its reset are one line.
+- D-AA7-6 — The short receipt and its Details tab are on the session page, the desk, the teacher's session and a workspace session. The teacher's print hides the shares when their screen does.
+- D-AA7-7 — A signature is never taken from another branch; a removed person's no longer prints.
+- D-AA7-8 — The teacher's slip is the branch's slip, read-only, for their own paid sessions.
 
 ## Needs your approval
 
@@ -193,6 +201,15 @@ Protected assertions (money, permissions, tenant isolation, reveal rules, audit 
 7. `scripts/catalog-check.ts`, section 19.
    - Old: "One platform.catalog.reorder row per change: no centre, the system's grade ids before and after, nothing else" — `{ educationSystemId, gradeIds }`.
    - New: delete it. Grades have one order and no system, so the row holds every grade's id and no system; the check right after it already says so ("AA4: one platform.catalog.reorder row per change: no centre, every grade's id before and after, nothing else").
+
+**From AA7 (T22, D-AA7-1).** The prompt's OLD -> NEW covers the discount totals, not the gross beside them. With a refunded payment's discount left out, "gross − discounts − refunds = collected" cannot hold, whatever gross is: it is off by that discount. So gross leaves the refunded payment out too, and gross − discounts = collected. Until these two are changed, `check:payments` and `check:analytics` each fail on one check, and nothing else follows from them. The new sum is already asserted in `scripts/lib/aa7-cases.ts`.
+
+8. `scripts/payments-check.ts`, section Y11, "The receipt reconciles from the snapshots". Its discount half was in the same check and is now its own, updated.
+   - Old: "Receipt: gross 360, and gross − discounts − refunds = collected" — `receipt.gross === 36_000`, less the two discount parts and `refundedAmount`, equals `collected`.
+   - New: "Receipt: gross 240 (the refunded payment's price is out with it), and gross − discounts = collected" — `receipt.gross === 24_000` and `receipt.gross - receipt.discountCenter - receipt.discountTeacher === receipt.collected`.
+9. `scripts/analytics-check.ts`, section Y11, "Discounts line".
+   - Old: "gross − discounts − refunds = collected, read off the frozen columns" — `discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected`.
+   - New: "gross − discounts = collected, read off the frozen columns" — `discounts.gross === 36_000 && discounts.gross - discounts.total === revenue.collected`.
 
 ## For the reviewer
 
@@ -583,3 +600,68 @@ No grade maps to nothing, so none stays outside the twelve.
   2. **Two changes of two hours add up to four.** Each one is measured from the session's time now, as the prompt says. A session with payments could be walked further than two hours in steps. I can measure from the first time instead.
   3. **Students are told when hours change** (D-AA6-7). Not asked for; without it, a move that Reschedule used to announce would have become silent.
   4. **Exams and homework do not move with the session.** One already set on it keeps the times it was given.
+
+---
+
+## AA7 — The one-page receipt, signatures, the teacher's slip
+- Status: done
+- Testing items: T18 T22 T29 T47
+- Items: all four done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **The receipt is one page (T18).** Branch logo and name, the session, the date, time, teacher and room. Then the totals, every student in small columns (name, "+ workbook …" if they bought one here, Present / Late / Absent, what they paid), and the few changes worth knowing. Two pages at most for a big class.
+  - **Both shares sit straight under Total collected (T22),** after discounts and refunds. Refunded, Discounts given (the branch's part and the teacher's) and Workbooks and codes sold are beside them, each only when there is one.
+  - **Changes** lists only: Present or Late → Absent, voids and refunds with their reason, and a changed branch cut.
+  - **The long receipt is now a Details tab** on the session page, at the desk, on the teacher's session and in a workspace. It never prints.
+  - **Refunding a discounted payment now takes its discount away (T22),** as voiding did: on the receipt, in Analytics, in Settlements, on the slip and in the teacher's Earnings. The refund has its own line, "Refunded: 1 student, EGP 100".
+  - **Signatures (T29).** Settings → Users & Roles and each person's own Account page have **Add signature**: draw it or upload a PNG. A person sets their own at each branch; an Owner can set or remove anyone's at theirs. It prints beside "Paid by" on the receipt and on the teacher's payment slip. With none, the line is blank. The teacher's line is always blank.
+  - **The teacher's slip (T47).** In the teacher's Settlements, each paid session has **View slip** and **Print**: the same paper the branch prints.
+- The question in T22, in short:
+  - **Void** = the payment should never have been recorded (wrong student, entered twice). It never happened, so nothing of it counts.
+  - **Refund** = the payment was right and the cash went back to the student. It did happen, so it stays on the record and is taken off the total.
+  - One button could not tell those apart, and the cash in the drawer would no longer match the books. The discount staying after a refund was a fault, and is fixed.
+- Decisions taken (D-AA7): 1–8, in the register above; full text in `docs/00` §5.1 "AA-batch".
+- Migration: `20261217150000_aa7_membership_signature` — applied to staging and dev; tried first on a throwaway local database with every migration. One empty column and one empty private bucket. No row changed:
+
+| After | staging | dev |
+|---|---|---|
+| Staff and teacher memberships · with a signature | 34 · 0 | 38 · 0 |
+| Refunded payments · of those, with a discount | 1 · 0 | 4 · 2 |
+
+  Dev's two refunded discounts are the case you reported: they leave the totals with no data change.
+- Seed: no change. Nobody has a signature after a seed. **Reseed needed: no.**
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid; `npm run build` -> pass.
+  - The new cases (`scripts/lib/aa7-cases.ts`), run from a scratch script on the throwaway database: 46 of 46 pass. AA6's cut cases were run again beside them, and still pass.
+  - In scratch, no browser: the printed receipt, the Details tab, the slip and the signature buttons were rendered in English and Arabic. No text is missing.
+  - **Not checked:** that ten students really fit one printed page, the drawing pad, and a signature going to Cloudinary and back. The e2e spec and `check:cloudinary` cover them; both run at AA-FINAL.
+  - Not run: every `check:*` gate, `seed:verify` and the e2e suite (AA-FINAL).
+- Tests written (not run):
+  - There is no `check:storage`: a signature's path, type and size are in `check:cloudinary`, with a real round trip.
+  - `check:analytics`: one refunded discount leaves the receipt, every Discounts list, Settlements and Earnings together; gross − discounts = collected; a session-wide discount whose only payment was refunded; students counted once however many refunds.
+  - `check:payments`: what the short receipt lists; the shares' place and who sees them; the print is never the long view.
+  - `check:permissions`: whose signature a person may set; teacher, other branch, support mode; a refused or failed picture changes nothing; the audit rows; a deactivated and a removed person.
+  - `check:settlements`: the payer and signature on the slip; another branch's signature never used; a teacher reads only their own slip.
+  - `check:audit-retention`: the two new actions are kept 5 years.
+  - e2e: `receipt.spec.ts` (@write): draw a signature, ten students on one printed page (the PDF's pages are counted), both shares, the receptionist's print without them, the teacher's slip, another teacher refused, the signature removed.
+- Assertions changed:
+  - `payments-check` and `analytics-check`, discount totals: "over non-voided payments" -> "over payments neither voided nor refunded" (listed). The receipt: branch 22 / teacher 40 over three -> 10 / 40 over two. Analytics: 62 EGP over three -> 42 over two, and with the second session 86 over four -> 66 over three; by staff and by session follow.
+  - The gross half of each was **not** edited: see "Needs your approval", 8 and 9.
+  - `design-check`: the slip's KayEdu credit is looked for in the shared sheet, and the teacher's slip joins the print pages that need no page header.
+  - e2e receipt locators in `reception.spec.ts` open the Details tab first.
+- Docs changed: 00 (§2.1, §4.1, §5 "Void vs. refund", §5.1 D-Y11, D-Y12, "Session lifecycle" and "AA-batch"), 01, 02 (§2, §10), 03, 04 (§5, §11.11, §11.42, §11.43 and the workspace receipt), 06, deploy-vercel, staging, CLAUDE.md (rule 7), this log.
+- Manual checks (each in EN and AR, at 375px and 1280px, light and dark):
+  1. Open a closed session with about 10 students: the receipt opens on **Receipt**, with Branch share and Teacher share under Total collected. Press **Details**: the long one.
+  2. **Print receipt**: one page, light, with the branch's logo. Try your largest class: two pages at most.
+  3. Give five students a 10 EGP discount. Void one and refund one: Discounts given goes 50 → 40 → 30. The refund is on its own line, and both are under Changes with their reasons. Analytics → Discounts, Settlements and the teacher's Earnings say the same.
+  4. Sell a workbook at check-in: "+ workbook …" beside that student, and its money on its own line.
+  5. As a receptionist: no shares on the receipt, on screen or printed.
+  6. Settings → Users & Roles, your own row → **Add signature**: draw on a phone with a finger and at a desk with the mouse; Clear; Save. Then upload a PNG with wide white edges: they are cut off. A JPEG is refused.
+  7. As an Owner: change and remove a receptionist's. As a Manager: no button on anyone else's row.
+  8. A receptionist → Account → **Signature**: one row per branch they work at. Sign at one branch: the other stays empty.
+  9. Pay a teacher, then **Print slip**: your name and signature beside "Paid by", the teacher's line empty. Print that session's receipt: the same. Remove the signature and print again: blank.
+  10. As that teacher: Settlements → **View slip**, then **Print** (the print window opens by itself). Copy the slip's address into another teacher's browser: not found.
+  11. As KayEdu in support mode: no signature buttons in Users & Roles.
+- For review:
+  1. **The receipt's "Paid by" is empty until the teacher is paid** (D-AA7-4). Pay the teacher first, then print, if you want it signed.
+  2. **An Owner can only sign at a branch where they are on the staff list** (D-AA7-7). At a sibling branch they reach as the center's Owner, they have no row in Users & Roles, so they cannot add a signature and "Paid by" prints their name with a blank line. This follows from "one signature per branch membership". If an Owner pays teachers at several branches, the rule needs one more step: tell me.
+  3. **The teacher's printed receipt used to show both shares even where the branch had hidden them from teachers.** It now follows the same switch as their screen (D-AA7-6).
