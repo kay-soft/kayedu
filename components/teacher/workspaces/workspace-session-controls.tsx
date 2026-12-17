@@ -1,11 +1,12 @@
 "use client";
 
 import { startTransition, useState, type FormEvent } from "react";
-import { Ban, CalendarPlus, CalendarSync, Trash2 } from "lucide-react";
+import { Ban, CalendarPlus, CalendarSync, ClockPlus, Timer, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   cancelWorkspaceSessionAction,
+  changeWorkspaceSessionHoursAction,
   createWorkspaceSessionAction,
   deleteWorkspaceSessionAction,
   rescheduleWorkspaceSessionAction,
@@ -18,11 +19,19 @@ import { ConfirmAction } from "@/components/shared/confirm-action";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { PaidStudentsNotice } from "@/components/shared/paid-students-notice";
+import {
+  initialHoursDraft,
+  SessionHoursDialog,
+  type SessionHoursDraft,
+} from "@/components/shared/session-hours-dialog";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { CatalogPickerData } from "@/lib/catalog-picker";
+import { ROUTES } from "@/lib/routes";
+import type { SessionHoursView } from "@/lib/session-hours";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { IDLE_WORKSPACE_STATE } from "@/lib/validation/workspaces";
 import { useDraftState } from "@/lib/client/form-draft";
@@ -33,8 +42,10 @@ import { useDraftState } from "@/lib/client/form-draft";
  * one-time session with a title and a price and the forced 0 cut),
  * reschedule (a new session, the original kept and linked — M15), cancel
  * (refused once it has records it cannot drop) and delete (an extra or
- * one-time session that never ran). The workspace's conflict policy is WARN:
- * a clash is listed and needs the one tick.
+ * one-time session that never ran). AA6 (T17, T21): **Change hours** before it
+ * starts and **Overtime** once it is live — the same session, no cut (a
+ * workspace's is 0). The workspace's conflict policy is WARN: a clash is listed
+ * and needs the one tick.
  */
 
 export type WorkspaceClassOption = { id: string; label: string };
@@ -328,7 +339,17 @@ function RescheduleDialog({
       <input type="hidden" name="workspaceId" value={workspaceId} />
       <input type="hidden" name="sessionId" value={sessionId} />
       <div className="flex flex-col gap-3">
-        {dialogBanner(state.error) ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        {state.error === "hasPayments" && state.paidStudents ? (
+          // AA6 (T17): D-07 stands — void or refund first — and this is who.
+          <PaidStudentsNotice
+            message={message("hasPayments") ?? ""}
+            students={state.paidStudents}
+            sessionHref={ROUTES.teacherWorkspaceSession(workspaceId, sessionId)}
+            onFollow={() => onOpenChange(false)}
+          />
+        ) : dialogBanner(state.error) ? (
+          <FormMessage>{message(state.error)}</FormMessage>
+        ) : null}
         <Field id={`ws-reschedule-date-${sessionId}`} label={t("date")} error={message(errors.date)}>
           <DatePicker id={`ws-reschedule-date-${sessionId}`} name="date" defaultValue={defaults.date} todayIso={todayIso} required />
         </Field>
@@ -350,6 +371,123 @@ function RescheduleDialog({
         />
       </div>
     </DialogShell>
+  );
+}
+
+/**
+ * Change hours — or, on a live session, Overtime (AA6, T17, T21). A start moved
+ * too far, or another date, is a reschedule: the dialog says so and opens that
+ * one on what was typed.
+ */
+export function WorkspaceSessionHoursButton({
+  workspaceId,
+  session,
+  todayIso,
+}: {
+  workspaceId: string;
+  session: SessionHoursView;
+  todayIso: string;
+}) {
+  const t = useTranslations("Sessions.hours");
+  const mode = session.live ? "overtime" : "hours";
+  // What was typed here once it turned out to be a reschedule.
+  const [moving, setMoving] = useState<SessionHoursDraft | null>(null);
+  const Icon = session.live ? Timer : ClockPlus;
+  return (
+    <>
+      <DialogLauncher
+        button={(open) => (
+          <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
+            <Icon className="size-4" aria-hidden />
+            {session.live ? t("overtime") : t("button")}
+          </Button>
+        )}
+        render={(dialog) => (
+          <WorkspaceHoursDialog
+            {...dialog}
+            workspaceId={workspaceId}
+            session={session}
+            mode={mode}
+            onReschedule={(typed) => {
+              dialog.onOpenChange(false);
+              setMoving(typed);
+            }}
+          />
+        )}
+      />
+      {moving ? (
+        <RescheduleDialog
+          open
+          onOpenChange={(next) => (next ? undefined : setMoving(null))}
+          workspaceId={workspaceId}
+          sessionId={session.sessionId}
+          todayIso={todayIso}
+          defaults={moving}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function WorkspaceHoursDialog({
+  open,
+  onOpenChange,
+  workspaceId,
+  session,
+  mode,
+  onReschedule,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  workspaceId: string;
+  session: SessionHoursView;
+  mode: "hours" | "overtime";
+  onReschedule: (draft: SessionHoursDraft) => void;
+}) {
+  const t = useTranslations("Sessions.hours");
+  const message = useWorkspaceMessage();
+  const locale = useLocale();
+  const [draft, setDraft] = useState(() => initialHoursDraft(session, mode));
+  const [state, formAction, pending] = useGuardedActionState(changeWorkspaceSessionHoursAction, IDLE_WORKSPACE_STATE);
+  const conflicts = useRefusedSlotConflicts(state);
+  useActionFeedback(state, {
+    success: (status) => {
+      if (status !== "hoursChanged") return null;
+      onOpenChange(false);
+      return t("saved");
+    },
+  });
+  return (
+    <SessionHoursDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      mode={mode}
+      session={session}
+      draft={draft}
+      onDraftChange={setDraft}
+      formAction={formAction}
+      pending={pending}
+      hiddenFields={
+        <>
+          <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="workspaceId" value={workspaceId} />
+        </>
+      }
+      errorText={(key) => message(key)}
+      error={state.error}
+      fieldErrors={state.fieldErrors}
+      conflictsBlocked={conflicts.blocked}
+      conflictNotice={
+        <SlotConflictNotice
+          workspaceId={workspaceId}
+          idPrefix={`ws-hours-${session.sessionId}`}
+          conflicts={conflicts.conflicts}
+          confirmed={conflicts.confirmed}
+          onConfirmedChange={conflicts.setConfirmed}
+        />
+      }
+      onReschedule={onReschedule}
+    />
   );
 }
 

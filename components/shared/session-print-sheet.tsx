@@ -66,6 +66,7 @@ export async function SessionPrintSheet({
     (workbooks?.lines.length ?? 0) > 0 ||
     receipt.unpaid.length > 0 ||
     receipt.discounts.length > 0 ||
+    (showProfit && receipt.cutChanges.length > 0) ||
     receipt.voids.length > 0 ||
     receipt.refunds.length > 0 ||
     receipt.changes.length > 0;
@@ -77,6 +78,7 @@ export async function SessionPrintSheet({
     timeZone,
     closure: receipt.closure,
     changes: receipt.changes,
+    cutChanges: receipt.cutChanges,
     voids: receipt.voids,
     refunds: receipt.refunds,
     unpaid: receipt.unpaid,

@@ -192,6 +192,8 @@ function staticChecks() {
   const writers: [string, string][] = [
     ["lib/db/sessions.ts", "rescheduleSession"],
     ["lib/db/sessions.ts", "updateSessionRooms"],
+    // AA6 — the same session at new hours.
+    ["lib/db/session-hours.ts", "changeSessionHours"],
     ["lib/db/approvals.ts", "resolveSessionRequest"],
     ["lib/db/class-sessions.ts", "createClassWithSessions"],
     ["lib/db/class-sessions.ts", "updateClassWithSessions"],
@@ -336,6 +338,7 @@ function pureChecks() {
     description: null as string | null,
     rescheduledToId: null as string | null,
     rescheduledFrom: null as { id: string } | null,
+    originalStartTime: null as string | null,
     _count: { attendees: 0, payments: 0, settlements: 0, ratings: 0, assessments: 0 },
   };
   const baseline = { teacherId: "t1", roomIds: ["r1", "r2"] };
@@ -355,6 +358,7 @@ function pureChecks() {
   check("rescheduled from → rescheduled", only({ rescheduledFrom: { id: "x" } }) === "rescheduled");
   check("another teacher → teacherChanged", only({ teacherId: "t2" }) === "teacherChanged");
   check("another room set → roomsChanged", only({}, ["r1"]) === "roomsChanged");
+  check("AA6: hours changed in place → hoursChanged", only({ originalStartTime: "18:00" }) === "hoursChanged");
 }
 
 // ── Fixtures ────────────────────────────────────────────────────────────────

@@ -91,7 +91,8 @@ export const NOTIFICATION_KINDS = {
     href: () => ROUTES.studentSchedule,
   },
   SESSION_RESCHEDULED: {
-    // The original session (kept, linked) and the one it moved to.
+    // The original session (kept, linked) and the one it moved to. AA6
+    // (D-AA6-7): the same id twice = the same session, its hours changed.
     ids: ["sessionId", "newSessionId"],
     audience: "relation",
     href: () => ROUTES.studentSchedule,
@@ -360,6 +361,8 @@ export const dedupeKeys = {
     `booking-${outcome}:${bookingId}:${requestedAt.getTime()}`,
   sessionCancelled: (sessionId: string) => `session-cancelled:${sessionId}`,
   sessionRescheduled: (sessionId: string) => `session-rescheduled:${sessionId}`,
+  // AA6: a session's hours can change more than once — one notice per change.
+  sessionHoursChanged: (sessionId: string, at: Date) => `session-hours:${sessionId}:${at.getTime()}`,
   // W8b: one notice per invitation row ("Invite again" writes a new row).
   workspaceInvitation: (invitationId: string) => `workspace-invitation:${invitationId}`,
   // Y2: one notice per change — the branch, what access is now, and when.

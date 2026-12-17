@@ -159,6 +159,8 @@ export type SessionDisqualifier =
   | "rescheduled"
   | "teacherChanged"
   | "roomsChanged"
+  /** AA6 (D-AA6-5) — its hours were changed in place by hand; it keeps them. */
+  | "hoursChanged"
   /** R5 — created by hand; the engine never deletes or rewrites it. */
   | "manual";
 
@@ -224,6 +226,8 @@ const SESSION_STATE_SELECT = {
   date: true,
   startTime: true,
   endTime: true,
+  // AA6 (D-AA6-5) — the slot it was made for, when its hours were changed since.
+  originalStartTime: true,
   status: true,
   closedAt: true,
   teacherId: true,
@@ -269,8 +273,9 @@ function sessionRoomIds(session: SessionState): string[] {
  * values before the edit), and — R5 — not created by hand (`isManual`) and —
  * F6 — no open (PENDING/CONFIRMED) booking, so a booked session is cancelled
  * (its bookings with it) rather than silently deleted — and, D-W31, no
- * assessment on it, so the homework keeps its session. The one definition
- * every caller shares.
+ * assessment on it, so the homework keeps its session — and, AA6, its hours
+ * not changed by hand, so an edit of the class never puts the old ones back.
+ * The one definition every caller shares.
  */
 export function sessionDisqualifiers(
   session: {
@@ -281,6 +286,8 @@ export function sessionDisqualifiers(
     teacherId: string;
     centerShareType: ShareType | null;
     centerShareValue: number | null;
+    /** Optional so a pure fixture predating AA6 can omit it (= null). */
+    originalStartTime?: string | null;
     description: string | null;
     rescheduledToId: string | null;
     rescheduledFrom: { id: string } | null;
@@ -304,6 +311,7 @@ export function sessionDisqualifiers(
   if (session.rescheduledToId || session.rescheduledFrom) reasons.push("rescheduled");
   if (session.teacherId !== baseline.teacherId) reasons.push("teacherChanged");
   if (!sameRooms(roomIds, baseline.roomIds)) reasons.push("roomsChanged");
+  if (session.originalStartTime) reasons.push("hoursChanged");
   if (session.isManual) reasons.push("manual");
   return reasons;
 }
@@ -340,11 +348,13 @@ const NO_OVERRIDE = {
  * comparison, already decided), re-asserted inside every engine delete. A
  * check-in or payment that lands between the classification and the delete
  * makes the row no longer match, so it is kept instead of being deleted
- * under it. R5: a manual session never matches.
+ * under it. R5: a manual session never matches; AA6: nor one whose hours were
+ * changed by hand.
  */
 const STILL_PRISTINE = {
   ...NO_OVERRIDE,
   isManual: false,
+  originalStartTime: null,
 } satisfies Prisma.SessionWhereInput;
 
 /** A class's sessions that have not started yet, with their state. */
@@ -467,14 +477,20 @@ async function computeSync(
     // away or cancelled — the partial unique index would now accept a new row
     // at a moved slot, but the engine never recreates one: a moved or
     // cancelled occurrence stays moved or cancelled, however often the class
-    // is resynced (check:session-lifecycle asserts it).
+    // is resynced (check:session-lifecycle asserts it). AA6: nor one whose
+    // hours were changed in place — it still fills the slot it was made for.
     db.session.findMany({
       where: scopedWhere(centerId, { classGroupId: plan.classGroupId, date: { gte: clock.today } }),
-      select: { date: true, startTime: true },
+      select: { date: true, startTime: true, originalStartTime: true },
     }),
   ]);
   const desiredByKey = new Map(desired.map((occurrence) => [occurrenceKey(occurrence.date, occurrence.startTime), occurrence]));
-  const heldKeys = new Set(held.map((row) => occurrenceKey(row.date, row.startTime)));
+  const heldKeys = new Set(
+    held.flatMap((row) => [
+      occurrenceKey(row.date, row.startTime),
+      ...(row.originalStartTime ? [occurrenceKey(row.date, row.originalStartTime)] : []),
+    ]),
+  );
 
   const toDelete: string[] = [];
   const toUpdate: SessionState[] = [];

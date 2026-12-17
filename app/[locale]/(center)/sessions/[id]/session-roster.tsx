@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Ban, BookOpen, Check, LogIn, MoreVertical, Search, Undo2, Users, Wallet } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -56,6 +56,7 @@ import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/se
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
 
 const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" } as const;
@@ -137,6 +138,10 @@ export type RosterRowData = {
  * `AttendeeRow`); Record payment, Void and Refund are dialogs opened from the
  * card's menu, and a "Find on this roster" box filters the cards. Same actions,
  * same Server Actions, same permission props.
+ *
+ * AA6 (T17): a link to `#void-<student>` or `#refund-<student>` — a move
+ * refused because students have paid lists them — brings that card into view and
+ * opens its dialog (`useMoneyRowLink`).
  */
 export function SessionRoster({
   sessionId,
@@ -173,6 +178,12 @@ export function SessionRoster({
   const t = useTranslations("Sessions.roster");
   const locale = useLocale();
   const [query, setQuery] = useState("");
+  // A link to one student's card must find it on the page.
+  useEffect(() => {
+    const showEveryone = () => setQuery("");
+    window.addEventListener("hashchange", showEveryone);
+    return () => window.removeEventListener("hashchange", showEveryone);
+  }, []);
 
   if (rows.length === 0) {
     return <EmptyState compact icon={<Users />} title={t("empty")} description={t("emptyHint")} />;
@@ -338,6 +349,13 @@ function AttendeeRow({
     IDLE_SESSION_STATE,
   );
 
+  const cardRef = useRef<HTMLLIElement>(null);
+  const openMoneyDialog = useCallback(
+    (action: MoneyRowAction) => (action === "void" ? setVoidOpen(true) : setRefundOpen(true)),
+    [setVoidOpen, setRefundOpen],
+  );
+  useMoneyRowLink(row.studentProfileId, cardRef, openMoneyDialog);
+
   const alreadyMarked = row.status !== null;
   const payable = row.status === "PRESENT" || row.status === "LATE";
   // An active payment a switch to Absent would void (R2) — a refunded one
@@ -379,6 +397,7 @@ function AttendeeRow({
 
   return (
     <li
+      ref={cardRef}
       data-roster-row
       className={cn("flex min-w-0 flex-col gap-2 rounded-xl border border-border p-3", pulse.className)}
       onAnimationEnd={pulse.onAnimationEnd}

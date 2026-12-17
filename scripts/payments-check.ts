@@ -37,6 +37,7 @@ import { previewSessionDiscount, sessionDiscountStamp, sessionDiscountView, setS
 import { writeAuditRow } from "../lib/db/audit-row.ts";
 import { discountedSplit, discountPartPercents, splitShare } from "../lib/money.ts";
 import { discountInputFrom } from "../lib/validation/discounts.ts";
+import { cutResplitCases } from "./lib/aa6-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -576,6 +577,9 @@ async function main() {
     subjectId: subjectA.id,
     gradeId: gradeA.id,
   });
+
+  // AA6 — a new branch cut re-records what was paid (below). Everything above is unchanged.
+  await cutResplitCases(prisma, check);
 }
 
 // ── Y11 (D-Y11) — discounts ─────────────────────────────────────────────────

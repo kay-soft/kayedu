@@ -6,7 +6,7 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 import { requirePremium } from "../auth/premium.ts";
 import { LIMITS, limitValue } from "../limits.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
-import { CONFLICT_POLICY } from "../scheduling.ts";
+import { CONFLICT_POLICY, dateKey } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isOfferedEverywhere } from "./catalog.ts";
 import { PERSONAL_ONLY } from "./center-kind.ts";
@@ -25,6 +25,7 @@ import {
 } from "./class-sessions.ts";
 import { ACCESSIBLE_LIFECYCLE_STATES, createPersonalWorkspace } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
+import { changeSessionHours } from "./session-hours.ts";
 import { cancelSession, rescheduleSession } from "./sessions.ts";
 
 /**
@@ -781,6 +782,49 @@ export async function rescheduleWorkspaceSession(
   return { ...result, policy };
 }
 
+/**
+ * Change hours / Overtime (AA6, T17, T21) — the branches' own writer for the
+ * owner's session: the same row, a start within two hours, only the end once it
+ * is live, its payments kept or all voided. No cut is ever passed: a
+ * workspace's is 0 by rule (D-W24), and the writer refuses one.
+ */
+export async function changeWorkspaceSessionHours(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  sessionId: string,
+  change: {
+    /** The date the form showed; another one is a reschedule, never a change of hours. */
+    date?: string;
+    startTime: string;
+    endTime: string;
+    paymentsChoice: "keep" | "void";
+    reason: string | null;
+  },
+  options: EngineOptions,
+) {
+  const now = options.now ?? new Date();
+  const gate = await authorizeWrite(db, actorUserId, workspaceId, "workspace.sessions.manage", now);
+  if (!gate.ok) return gate;
+  const { date, ...hours } = change;
+  if (date !== undefined) {
+    const row = await db.session.findFirst({ where: { id: sessionId, centerId: gate.access.centerId }, select: { date: true } });
+    if (!row) return { ok: false as const, error: "notFound" as const };
+    if (dateKey(row.date) !== date) return { ok: false as const, error: "isReschedule" as const };
+  }
+  return changeSessionHours(
+    db,
+    {
+      centerId: gate.access.centerId,
+      actorUserId,
+      mayVoidPayments: workspaceCan({ workspace: gate.access }, "workspace.payments.manage"),
+    },
+    sessionId,
+    hours,
+    { confirmConflicts: options.confirmConflicts, locale: options.locale ?? "en", now },
+  );
+}
+
 /** Cancel (M10) — the engine's own rules (refused with payments, once closed, twice). Audited `session.cancel`. */
 export async function cancelWorkspaceSession(
   db: PrismaClient,
@@ -907,6 +951,8 @@ export function workspaceSessions(db: Db, centerId: string, options: { from: Dat
       educationSystem: CATALOG_NAME,
       classGroup: { select: { subject: CATALOG_NAME, grade: CATALOG_NAME, educationSystem: CATALOG_NAME } },
       rescheduledFrom: { select: { date: true, startTime: true } },
+      // AA6 — payments standing on it: what Change hours asks about.
+      _count: { select: { payments: { where: { voided: false, refunded: false } } } },
     },
   });
 }

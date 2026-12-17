@@ -425,7 +425,15 @@ async function checkSupportMode(centerId: string, otherCenterId: string) {
 
   // Every centre money action refuses before writing, with the message the screen shows.
   const moneyActions: Record<string, string[]> = {
-    "app/[locale]/(center)/sessions/actions.ts": ["setAttendanceAction", "recordPaymentAction", "setSessionDiscountAction", "voidPaymentAction", "refundPaymentAction"],
+    "app/[locale]/(center)/sessions/actions.ts": [
+      "setAttendanceAction",
+      "recordPaymentAction",
+      "setSessionDiscountAction",
+      "voidPaymentAction",
+      "refundPaymentAction",
+      // AA6 (T17, T21): a new cut, or every payment voided with new hours.
+      "changeSessionHoursAction",
+    ],
     "app/[locale]/(center)/reception/actions.ts": ["checkInAction"],
     "app/[locale]/(center)/settlements/actions.ts": [
       "createSessionSettlementAction",

@@ -1,5 +1,5 @@
 import { getTranslations } from "next-intl/server";
-import { BadgePercent, Ban, BookOpen, CircleAlert, Gift, Undo2 } from "lucide-react";
+import { BadgePercent, Ban, BookOpen, CircleAlert, Gift, Scissors, Undo2 } from "lucide-react";
 
 import type { AttendanceStatus } from "@prisma/client";
 
@@ -7,6 +7,7 @@ import type {
   ReceiptChange,
   ReceiptChangeEvent,
   ReceiptClosure,
+  ReceiptCutChange,
   ReceiptDiscount,
   ReceiptRefund,
   ReceiptUnpaid,
@@ -16,6 +17,7 @@ import type {
 import { formatDateTime, formatMoney, formatNumber, formatPercent } from "@/lib/format";
 import type { SessionReceiptTotals } from "@/lib/db/payments";
 import { discountPartPercents } from "@/lib/money";
+import type { SessionCut } from "@/lib/session-hours";
 import { cn } from "@/lib/utils";
 
 /**
@@ -50,6 +52,11 @@ import { cn } from "@/lib/utils";
  * which it never changes. Absent when nothing was sold here. The teacher's
  * sheet does not pass it (they have their own Workbooks page).
  *
+ * AA6 (D-AA6-4): a **Branch cut** section — one line per change of this
+ * session's own cut ("Branch cut changed EGP 40 → EGP 60 (12 payments)"),
+ * instead of the payments it voided and recorded again. Only with
+ * `showProfit`: a cut says what the shares are.
+ *
  * Z5 (D-Z05 item 3) — read at a glance, on screen and printed, centre and
  * teacher alike: a **summary block** first (Collected, the largest figure;
  * then — with `showProfit` — the teacher's and the branch's share; attended /
@@ -67,6 +74,7 @@ export async function SessionReceipt({
   timeZone,
   closure = null,
   changes = [],
+  cutChanges = [],
   voids = [],
   refunds = [],
   unpaid = [],
@@ -84,6 +92,8 @@ export async function SessionReceipt({
   timeZone: string;
   closure?: ReceiptClosure;
   changes?: ReceiptChange[];
+  /** AA6 — every change of this session's branch cut, in order. */
+  cutChanges?: ReceiptCutChange[];
   voids?: ReceiptVoid[];
   refunds?: ReceiptRefund[];
   unpaid?: ReceiptUnpaid[];
@@ -104,6 +114,7 @@ export async function SessionReceipt({
   const t = await getTranslations("Sessions.receipt");
   const tAttendance = await getTranslations("Sessions.attendance");
   const money = (piastres: number) => formatMoney(piastres, locale);
+  const cutText = (cut: SessionCut) => (cut.type === "FIXED" ? money(cut.value) : formatPercent(cut.value, locale));
   const discountTotal = totals.discountCenter + totals.discountTeacher;
   const showSummary = part !== "details";
   const showDetails = part !== "summary";
@@ -351,6 +362,30 @@ export async function SessionReceipt({
                       : t("discountBorneTeacher")}
                   {line.refunded ? ` · ${t("discountRefunded")}` : ""}
                 </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {showProfit && cutChanges.length > 0 ? (
+        <section data-receipt-cut-changes className="mt-4 border-t border-border-subtle pt-4">
+          <h3 className="flex items-center gap-1 text-sm font-semibold text-text-primary">
+            <Scissors className="size-4 text-text-secondary" aria-hidden />
+            {t("cutChangesTitle")}
+          </h3>
+          <ul className="mt-2 flex flex-col gap-2">
+            {cutChanges.map((line) => (
+              <li key={line.id} className="flex flex-col gap-1 rounded-lg bg-surface-subtle px-3 py-2 text-sm">
+                <span className="min-w-0 break-words tabular-nums text-text-primary">
+                  {t("cutChanged", { from: cutText(line.from), to: cutText(line.to), count: line.paymentsResplit })}
+                </span>
+                <span className="text-xs text-text-muted">
+                  {t("changeMeta", {
+                    time: formatDateTime(line.changedAt, locale, timeZone),
+                    name: line.changedByName ?? t("unknownActor"),
+                  })}
+                </span>
               </li>
             ))}
           </ul>

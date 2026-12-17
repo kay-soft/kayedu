@@ -695,6 +695,7 @@ model Center {
   sessions          Session[]
   attendees         SessionAttendee[]
   attendanceChanges SessionAttendanceChange[]
+  sessionCutChanges SessionCutChange[]
   payments          Payment[]
   paymentMethods    CenterPaymentMethod[]
   expenseCategories ExpenseCategory[]
@@ -1617,6 +1618,15 @@ model Session {
   // the displayed status read `sessionOpenDay` (lib/scheduling.ts), and a
   // check-in is Present unless staff say Late.
   backdatedAt      DateTime?
+  // AA6 (D-AA6-5) — the weekly slot this session was made for, kept when its
+  // hours are changed in place (changeSessionHours, lib/db/session-hours.ts).
+  // Null on every other session, on a manual or one-time one (they fill no
+  // slot), and again once the hours are back to exactly these. Both or neither
+  // (a hand-written CHECK). The class-sessions engine reads them: the session
+  // still fills its old slot, so no class edit makes a second session there,
+  // deletes this one or puts its old hours back.
+  originalStartTime String?
+  originalEndTime   String?
   // Y16 (D-Y16) — REVISION marks an optional session anyone may book (see the
   // enum). The three booking fields below apply to a revision only — a
   // hand-written CHECK keeps them null on a REGULAR session, and a revision
@@ -1708,6 +1718,8 @@ model Session {
   settlements       Settlement[]
   // R2 — every status change made while the session was live, in order.
   attendanceChanges SessionAttendanceChange[]
+  // AA6 (D-AA6-4) — every change of this session's own branch cut, in order.
+  cutChanges        SessionCutChange[]
   // R3 — rooms combined with the primary `roomId` for this session only.
   extraRooms        SessionRoom[]
   // M17 — ratings/skips students recorded against this exact session. Never
@@ -1812,6 +1824,32 @@ model SessionAttendanceChange {
   reason           String?
   changedBy        String
   changedAt        DateTime         @default(now())
+
+  @@index([centerId])
+  @@index([centerId, sessionId])
+}
+
+// AA6 (T21, D-AA6-4) — one change of one session's branch cut, made while the
+// session was open (changeSessionHours, lib/db/session-hours.ts). A payment
+// already recorded is never edited: it is voided with the fixed reason key
+// "cutChanged" and recorded again under the new cut, in the same transaction
+// (CLAUDE.md rule 2). This row is the one line the receipt shows for all of
+// them ("Branch cut changed 40 → 60 EGP (12 payments)"). A value is piastres
+// for FIXED, a whole percent for PERCENTAGE. Written once, never updated.
+model SessionCutChange {
+  id              String    @id @default(uuid())
+  centerId        String
+  center          Center    @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  sessionId       String
+  session         Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  fromType        ShareType
+  fromValue       Int
+  toType          ShareType
+  toValue         Int
+  // How many recorded payments were voided and recorded again (0: none yet).
+  paymentsResplit Int
+  changedBy       String
+  changedAt       DateTime  @default(now())
 
   @@index([centerId])
   @@index([centerId, sessionId])

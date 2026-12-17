@@ -8,6 +8,7 @@ import { classSlotsSchema, MAX_LATE_THRESHOLD_MINUTES } from "./classes.ts";
 import { confirmConflictsField, type SlotConflictState } from "./room-set.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { isValidTime } from "../scheduling.ts";
+import type { PaidStudent } from "./sessions.ts";
 
 /**
  * PERSONAL-workspace form schemas (W8a, D-W38). Messages are i18n keys under
@@ -152,6 +153,29 @@ export const workspaceRescheduleSchema = z
   .object({ ...base, ...sessionSlot, sessionId: recordId })
   .refine((value) => value.startTime < value.endTime, { path: ["endTime"], message: "invalidTimeRange" });
 
+/** AA6 — Change hours / Overtime: the branches' fields, with no cut (a workspace's is 0 by rule). */
+export const workspaceSessionHoursSchema = z
+  .object({
+    ...base,
+    startTime: sessionSlot.startTime,
+    endTime: sessionSlot.endTime,
+    confirmConflicts: sessionSlot.confirmConflicts,
+    sessionId: recordId,
+    date: z.string().trim().max(10, "invalidDate").optional(),
+    paymentsChoice: z.enum(["keep", "void"]).default("keep"),
+    reason: z
+      .string()
+      .trim()
+      .max(200, "tooLong")
+      .optional()
+      .transform((value) => (value && value.length > 0 ? value : null)),
+  })
+  .refine((value) => value.startTime < value.endTime, { path: ["endTime"], message: "invalidTimeRange" })
+  .refine((value) => value.paymentsChoice !== "void" || value.reason !== null, {
+    path: ["reason"],
+    message: "reasonRequired",
+  });
+
 export const workspaceSessionRecordSchema = z.object({ ...base, sessionId: recordId });
 
 /**
@@ -163,7 +187,9 @@ export type WorkspaceActionState = SlotConflictState & {
   /** ICU values for `error` (the cap's count). */
   errorValues?: Record<string, number>;
   fieldErrors?: Record<string, string>;
-  status?: "created" | "saved" | "deleted" | "archived" | "unarchived" | "cancelled" | "rescheduled";
+  status?: "created" | "saved" | "deleted" | "archived" | "unarchived" | "cancelled" | "rescheduled" | "hoursChanged";
+  /** AA6 — with `hasPayments`: who has paid, to void or refund first. */
+  paidStudents?: PaidStudent[];
   /** What the class engine did to future sessions. */
   sessions?: { created: number; deleted: number; updated: number; kept: number; cancelled?: number };
   blockers?: Record<string, number>;

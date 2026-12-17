@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
 import { E2E_USER_PREFIX, e2eEmail, nameTag, removeE2eUsers } from "../scripts/lib/e2e-users";
-import { formatDate, formatFullDate } from "../lib/format";
+import { formatDate, formatFullDate, formatTimeRange } from "../lib/format";
 import { classRequestPayload } from "../lib/teacher-requests";
 import { ACCOUNTS, uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
@@ -246,6 +246,52 @@ test("@write one-time session: create, reschedule, cancel (confirmed) — and a 
   // A pristine future one-time session can be deleted — behind a confirmation.
   const doomed = `${uniqueTag()} Delete me`;
   await createOneOffSession(page, appLocale, doomed, dayFromToday(4));
+  await page.getByRole("button", { name: msg("Sessions.deleteSession.button"), exact: true }).click();
+  await openDialog(page).getByRole("button", { name: msg("Sessions.deleteSession.confirm"), exact: true }).click();
+  await page.waitForURL(new RegExp(`/${appLocale}/sessions(\\?.*)?$`));
+});
+
+// AA6 (T17): 06:00–06:45 becomes 07:30–09:00 on the same session; three hours on is a reschedule, which the dialog opens.
+test("@write Change hours: the same session within two hours of its start; further, the dialog opens Reschedule on what was typed", async ({
+  as,
+  appLocale,
+  msg,
+}) => {
+  const page = await as("manager");
+  const title = `${uniqueTag()} Hours`;
+  await createOneOffSession(page, appLocale, title, dayFromToday(3));
+  const path = new URL(page.url()).pathname;
+  const open = () => page.getByRole("button", { name: msg("Sessions.hours.button"), exact: true }).click();
+  const times = async (start: string, end: string) => {
+    const dialog = openDialog(page);
+    for (const [label, value] of [["startTime", start], ["endTime", end]] as const) {
+      const input = dialog.getByLabel(msg(`Sessions.lifecycle.fields.${label}`), { exact: true });
+      await input.fill(value);
+      await input.press("Tab");
+    }
+    return dialog;
+  };
+
+  await open();
+  const dialog = await times("07:30", "09:00");
+  // Nobody has paid, so nothing is asked about payments.
+  await expect(dialog.locator("[data-payments-choice]")).toHaveCount(0);
+  await submitConfirmingConflicts(dialog, appLocale, msg("Sessions.hours.save"));
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(formatTimeRange("07:30", "09:00", appLocale)).first()).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe(path);
+  await expect(page.getByText(msg("Sessions.status.SCHEDULED"), { exact: true }).first()).toBeVisible();
+
+  await open();
+  const tooFar = await times("10:30", "11:30");
+  await expect(tooFar.getByText(msg("Sessions.hours.isReschedule")).first()).toBeVisible();
+  await expect(tooFar.getByRole("button", { name: msg("Sessions.hours.save"), exact: true })).toBeDisabled();
+  await tooFar.getByRole("button", { name: msg("Sessions.hours.openReschedule"), exact: true }).click();
+  const move = openDialog(page);
+  await expect(move.getByRole("heading", { name: msg("Sessions.lifecycle.rescheduleTitle"), exact: true })).toBeVisible();
+  await expect(move.locator('input[name="startTime"]')).toHaveValue("10:30");
+  await move.getByRole("button", { name: msg("Settings.common.cancel"), exact: true }).click();
+
   await page.getByRole("button", { name: msg("Sessions.deleteSession.button"), exact: true }).click();
   await openDialog(page).getByRole("button", { name: msg("Sessions.deleteSession.confirm"), exact: true }).click();
   await page.waitForURL(new RegExp(`/${appLocale}/sessions(\\?.*)?$`));

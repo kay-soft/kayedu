@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Ban, Lock, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -21,6 +21,7 @@ import type { WorkspaceSessionRosterRow } from "@/lib/db/workspace-attendance";
 import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { IDLE_WORKSPACE_SESSION_STATE, type WorkspaceSessionActionState } from "@/lib/validation/workspace-sessions";
 import { displayName } from "@/lib/person-name";
 
@@ -159,6 +160,13 @@ function RosterRow({
   const [absentOpen, setAbsentOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  // AA6 (T17): a refused move links to the row of each student who paid.
+  const rowRef = useRef<HTMLLIElement>(null);
+  const openMoneyForm = useCallback((action: MoneyRowAction) => {
+    setVoidOpen(action === "void");
+    setRefundOpen(action === "refund");
+  }, []);
+  useMoneyRowLink(row.studentProfileId, rowRef, openMoneyForm);
   const [checkInState, checkInAction] = useGuardedActionState(actions.checkIn, IDLE_WORKSPACE_SESSION_STATE);
   const [attendanceState, attendanceAction, attendancePending] = useGuardedActionState(
     async (previous: WorkspaceSessionActionState, formData: FormData) => {
@@ -201,7 +209,7 @@ function RosterRow({
       : t("notCheckedIn");
 
   return (
-    <li className="flex flex-col gap-3 rounded-xl border border-border p-3">
+    <li ref={rowRef} className="flex flex-col gap-3 rounded-xl border border-border p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="break-words text-sm font-medium text-text-primary">{name}</p>

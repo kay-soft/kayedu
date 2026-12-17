@@ -35,6 +35,8 @@ import { settlementBoardRows } from "@/lib/db/settlement-board";
 import { offeredWorkbooks, workbookOffers } from "@/lib/db/session-workbooks";
 import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecycle";
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
+import { sessionHoursView } from "@/lib/db/session-hours";
+import { moneyReadOnly } from "@/lib/auth/support";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
@@ -75,7 +77,7 @@ const STATUS_BADGE = {
  *
  * R10b layout (docs/04 §5 "Detail page"): the header carries the name, kind and
  * status badges, time and rooms, and **all of the session's verbs as one
- * action bar** (End session · Reschedule · Edit rooms · Cancel · Delete —
+ * action bar** (End session · Reschedule · Change hours · Edit rooms · Cancel · Delete —
  * each still shown only to who may use it, and none once the session is
  * closed, cancelled or rescheduled); the closed banner (R2) sits under it; the
  * roster is the main column; the details and the receipt are the side column,
@@ -395,6 +397,19 @@ export default async function SessionDetailPage({
   const hasActions =
     canEnd || canDelete || canSetSessionDiscount || (!rosterReadOnly && (canCancelSession || canReschedule));
 
+  // AA6 (T17, T21) — "Change hours": its new hours, its own cut (money, so never
+  // in support mode, and nothing to cut on a free session), its payments.
+  const canVoid = ctxCan(ctx, "payment.void") && !moneyReadOnly(ctx);
+  const hours = sessionHoursView(session, {
+    live: displayStatus === "LIVE",
+    activePayments: session.attendees.reduce(
+      (count, attendee) => count + attendee.payments.filter((payment) => !payment.voided && !payment.refunded).length,
+      0,
+    ),
+    canVoid,
+    canChangeCut: canReschedule && priced && !moneyReadOnly(ctx),
+  });
+
   const receiptCard = (
     <DetailCard title={t("receipt.title")} description={t("receipt.description")}>
       <SessionReceipt
@@ -405,6 +420,7 @@ export default async function SessionDetailPage({
         timeZone={timeZone}
         closure={receipt.closure}
         changes={receipt.changes}
+        cutChanges={receipt.cutChanges}
         voids={receipt.voids}
         refunds={receipt.refunds}
         unpaid={receipt.unpaid}
@@ -521,6 +537,9 @@ export default async function SessionDetailPage({
                 locked={rosterReadOnly}
                 canCancel={canCancelSession}
                 canReschedule={canReschedule}
+                hours={hours}
+                canVoid={canVoid}
+                canRefund={ctxCan(ctx, "payment.refund") && !moneyReadOnly(ctx)}
                 roomSet={{
                   rooms: rooms.map((room) => ({
                     id: room.id,

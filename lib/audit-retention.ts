@@ -46,6 +46,8 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "refund.",
   "settlement.",
   "session.discount.",
+  // AA6 (T21): a session's branch cut changed, its payments recorded again.
+  "session.cut.change",
   "expense.",
   // Workbooks and codes: sales, the teacher's payment, deletes, and the stock
   // ledger (restock at a price, returns, write-offs — D-Z10 (a)).
@@ -98,6 +100,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.cancel",
   "session.close",
   "session.reschedule",
+  // AA6 (T17): the same session, new hours (the payments it voided have their own rows).
+  "session.hours.change",
   "session.rooms.update",
   "session.shareOverride.update",
   "session.workbook.attach",

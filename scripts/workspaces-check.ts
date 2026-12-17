@@ -113,6 +113,7 @@ import {
   WORKSPACE_ACTIVE_CAP,
   WORKSPACE_OWNER_CAPABILITIES,
   archiveWorkspace,
+  changeWorkspaceSessionHours,
   cancelWorkspaceSession,
   countActiveWorkspaces,
   createWorkspace,
@@ -136,6 +137,7 @@ import {
 import { ROUTES } from "../lib/routes.ts";
 import { addDays, dateKey, todayInTimezone, zonedDateTimeToUtc } from "../lib/scheduling.ts";
 import { visibleWhere } from "../lib/db/notifications.ts";
+import { changeSessionHours } from "../lib/db/session-hours.ts";
 import { leaveClass } from "../lib/db/reservations.ts";
 import { studentCalendarMonth, studentPastAttendance, studentUpcomingSessions } from "../lib/db/student-portal.ts";
 import {
@@ -527,6 +529,29 @@ async function main() {
   const cancelled = await cancelWorkspaceSession(prisma, ownerA.id, wsA, second.id);
   check("Cancel marks the session CANCELLED", cancelled.ok && (await prisma.session.findUniqueOrThrow({ where: { id: second.id } })).status === "CANCELLED");
   const oneOff = await createWorkspaceSession(prisma, ownerA.id, wsA, { kind: "oneOff", title: "Revision", price: 5_000, date: addDays(today, 3), startTime: "12:00", endTime: "13:00" }, options);
+  // AA6 (T17, T21) — the branches' Change hours, on the owner's own session, never with a cut.
+  if (oneOff.ok) {
+    const hours = (actorId: string, startTime: string, endTime: string, date?: string) =>
+      changeWorkspaceSessionHours(prisma, actorId, wsA, oneOff.sessionId, { date, startTime, endTime, paymentsChoice: "keep", reason: null }, options);
+    const stranger = await hours(ownerB.id, "13:00", "14:30");
+    const otherDay = await hours(ownerA.id, "13:00", "14:30", dateKey(addDays(today, 4)));
+    const changed = await hours(ownerA.id, "13:00", "14:30", dateKey(addDays(today, 3)));
+    const cut = await changeSessionHours(
+      prisma,
+      { centerId: wsA, actorUserId: ownerA.id, mayVoidPayments: true },
+      oneOff.sessionId,
+      { startTime: "13:00", endTime: "14:30", cut: { type: "FIXED", value: 1_000 } },
+      { confirmConflicts: false, locale: "en" },
+    );
+    const row = await prisma.session.findUniqueOrThrow({ where: { id: oneOff.sessionId } });
+    check(
+      "AA6: the owner changes their session's hours in place; another teacher gets notFound, another date is a reschedule, and no cut can be set",
+      changed.ok && row.startTime === "13:00" && row.endTime === "14:30" && row.rescheduledToId === null &&
+        !stranger.ok && stranger.error === "notFound" && !otherDay.ok && otherDay.error === "isReschedule" &&
+        !cut.ok && cut.error === "workspaceCutFixed" && row.centerShareValue === 0,
+      JSON.stringify({ stranger, otherDay, cut }),
+    );
+  }
   const oneOffRow = oneOff.ok ? await prisma.session.findUniqueOrThrow({ where: { id: oneOff.sessionId } }) : null;
   check(
     "A one-time session carries the forced 0 cut (PERCENTAGE 0) and the owner",

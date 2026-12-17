@@ -16,9 +16,11 @@ import {
 import { isOffered } from "@/lib/db/catalog";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
+import { paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { CONFLICT_POLICY } from "@/lib/scheduling";
 import { ROUTES } from "@/lib/routes";
+import { readRescheduleRequest } from "@/lib/teacher-requests";
 import { approvalIdSchema, declineRequestSchema, type ApprovalsActionState } from "@/lib/validation/approvals";
 import { classGroupSchema, classSlotsSchema, type ClassActionState } from "@/lib/validation/classes";
 import { fieldErrorsFrom } from "@/lib/validation/form";
@@ -360,6 +362,18 @@ export async function approveRescheduleRequestAction(
       return { fieldErrors: { extraRoomIds: result.error } };
     }
     if (result.error === "pastDate") return { fieldErrors: { date: "pastDate" } };
+    // AA6 (T17): who has paid, so the dialog can lead to each one's row.
+    if (result.error === "hasPayments") {
+      const asked = await prisma.changeRequest.findFirst({
+        where: { id: request.data.id, centerId: ctx.center.id },
+        select: { payload: true },
+      });
+      const { sessionId } = readRescheduleRequest(asked?.payload);
+      return {
+        error: result.error,
+        paidStudents: sessionId ? await paidStudents(prisma, ctx.center.id, sessionId, await getLocale()) : [],
+      };
+    }
     return { error: result.error };
   }
 

@@ -1651,7 +1651,8 @@ async function checkSupportMode(adminId: string, centerId: string, otherCenterId
   }
   const ownerMoney = await writeAuditRow(prisma, { centerId, actorUserId: owner.id, action: "payment.void", entityType: "Payment", entityId: randomUUID() });
   check("The branch's own Owner still voids (the refusal is the support session's alone)", ownerMoney.actorKind === "USER");
-  const migration = readSource(join(process.cwd(), "prisma/migrations/20261202140000_y20_support_mode/migration.sql"));
+  // AA6 replaced the function to add session.cut.change: the list is read from its last definition.
+  const migration = readSource(join(process.cwd(), "prisma/migrations/20261217090000_aa6_session_cut_change/migration.sql"));
   const sqlList = migration.slice(migration.indexOf("IF NEW.\"action\" IN ("), migration.indexOf("RAISE EXCEPTION 'supportReadOnlyMoney"));
   const sqlActions = [...sqlList.matchAll(/'([a-z.]+)'/g)].map((match) => match[1]).filter((action) => action !== "settlement.%");
   check("The database's money list is exactly SUPPORT_READ_ONLY_MONEY_ACTIONS (+ settlement.*)",

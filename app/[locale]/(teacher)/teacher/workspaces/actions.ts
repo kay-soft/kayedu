@@ -9,6 +9,7 @@ import { describeConflicts } from "@/lib/db/slot-conflicts";
 import {
   archiveWorkspace,
   cancelWorkspaceSession,
+  changeWorkspaceSessionHours,
   createWorkspace,
   createWorkspaceClass,
   createWorkspaceSession,
@@ -34,11 +35,13 @@ import {
   workspaceRenameSchema,
   workspaceRescheduleSchema,
   workspaceSessionCreateSchema,
+  workspaceSessionHoursSchema,
   workspaceSessionRecordSchema,
   workspaceSlotCreateSchema,
   workspaceSlotRemoveSchema,
   type WorkspaceActionState,
 } from "@/lib/validation/workspaces";
+import { paidStudents } from "@/lib/db/session-hours";
 import type { DatedConflict } from "@/lib/db/sessions";
 
 /**
@@ -350,9 +353,59 @@ export async function rescheduleWorkspaceSessionAction(
     confirmConflicts,
     locale,
   });
-  if (!result.ok) return refusal(workspaceId, result);
+  if (!result.ok) {
+    // AA6 (T17): who has paid, so the dialog can send the teacher to their rows.
+    if (result.error === "hasPayments") {
+      return {
+        error: result.error,
+        paidStudents: await paidStudents(prisma, workspaceId, sessionId, await getLocale()),
+      };
+    }
+    return refusal(workspaceId, result);
+  }
   revalidateWorkspace(locale, workspaceId);
   return { status: "rescheduled" };
+}
+
+/** Which field of the Change hours dialog a refusal belongs to. */
+const HOURS_FIELDS: Record<string, string> = {
+  startHasPassed: "startTime",
+  invalidTime: "startTime",
+  duplicateSlot: "startTime",
+  duplicateSlotCancelled: "startTime",
+  invalidTimeRange: "endTime",
+  sessionTooLong: "endTime",
+  reasonRequired: "reason",
+};
+
+/**
+ * Change hours / Overtime on the teacher's own session (AA6, T17, T21): the
+ * branches' writer through `changeWorkspaceSessionHours`. No cut is read from
+ * the form — a workspace's is 0 by rule.
+ */
+export async function changeWorkspaceSessionHoursAction(
+  _state: WorkspaceActionState,
+  formData: FormData,
+): Promise<WorkspaceActionState> {
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const parsed = workspaceSessionHoursSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workspaceId, sessionId, date, startTime, endTime, paymentsChoice, reason, confirmConflicts } = parsed.data;
+  const result = await changeWorkspaceSessionHours(
+    prisma,
+    user.id,
+    workspaceId,
+    sessionId,
+    { date, startTime, endTime, paymentsChoice, reason },
+    { confirmConflicts, locale },
+  );
+  if (!result.ok) {
+    const field = HOURS_FIELDS[result.error];
+    return field ? { fieldErrors: { [field]: result.error } } : refusal(workspaceId, result);
+  }
+  revalidateWorkspace(locale, workspaceId);
+  return { status: "hoursChanged" };
 }
 
 export async function cancelWorkspaceSessionAction(

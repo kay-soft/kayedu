@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, DoorOpen, XCircle } from "lucide-react";
+import { CalendarClock, ClockPlus, DoorOpen, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -10,6 +10,7 @@ import {
   updateSessionRoomsAction,
 } from "@/app/[locale]/(center)/sessions/actions";
 import { RoomSetPicker, type RoomOption } from "@/components/center/room-set-picker";
+import { BranchSessionHoursDialog } from "@/components/center/session-hours-button";
 import {
   SlotConflictNotice,
   useSlotConflicts,
@@ -20,11 +21,14 @@ import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
+import { PaidStudentsNotice } from "@/components/shared/paid-students-notice";
+import type { SessionHoursDraft } from "@/components/shared/session-hours-dialog";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { effectiveRoomIds, type RoomLinkPair } from "@/lib/rooms";
 import { isValidTimeRange } from "@/lib/scheduling";
+import type { SessionHoursView } from "@/lib/session-hours";
 import { IDLE_SESSION_STATE, type SessionActionState } from "@/lib/validation/sessions";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 
@@ -41,8 +45,10 @@ type RoomSetProps = {
 
 /**
  * The session's verbs on its detail page (spec §7 acceptance criterion 11,
- * closing the gap flagged since M5 — docs/02 §11): **Reschedule**, **Edit
- * rooms** (R3 — this one session's room set) and **Cancel** — as the buttons
+ * closing the gap flagged since M5 — docs/02 §11): **Reschedule**, **Change
+ * hours** (AA6, T17, T21 — the same session within two hours of its start, its
+ * own branch cut, its payments kept or voided), **Edit rooms** (R3 — this one
+ * session's room set) and **Cancel** — as the buttons
  * of the page's `ActionBar` (R6, docs/04 §11.15), so they share the bar's
  * height, spacing and wrapping with Delete beside them. Reschedule and Edit
  * rooms open the shared `DialogShell`; Cancel — red like every destructive
@@ -76,6 +82,9 @@ export function SessionLifecycleActions({
   roomSet,
   teacherId,
   classGroupId,
+  hours,
+  canVoid,
+  canRefund,
 }: {
   sessionId: string;
   date: string;
@@ -85,20 +94,32 @@ export function SessionLifecycleActions({
   canCancel: boolean;
   canReschedule: boolean;
   roomSet: RoomSetProps;
+  /** AA6 — what Change hours opens on. */
+  hours: SessionHoursView;
+  /** AA6 — whether the paid students a move is refused over link to their Void / Refund. */
+  canVoid: boolean;
+  canRefund: boolean;
   /** Y5 — whose time the reschedule picker checks (with the room set). */
   teacherId: string;
   /** Y5 — the session's class, whose own sessions never clash with it (null: a one-time session). */
   classGroupId: string | null;
 }) {
   const t = useTranslations("Sessions.lifecycle");
+  const tHours = useTranslations("Sessions.hours");
   const tErrors = useTranslations("Sessions.errors");
   const locale = useLocale();
 
   const [cancelState, cancelFormAction, cancelPending] = useGuardedActionState(cancelSessionAction, IDLE_SESSION_STATE);
-  const [open, setOpen] = useState<"reschedule" | "rooms" | "cancel" | null>(null);
+  const [open, setOpen] = useState<"reschedule" | "hours" | "rooms" | "cancel" | null>(null);
+  // AA6 — what was typed in Change hours, when it turned out to be a reschedule.
+  const [typed, setTyped] = useState<SessionHoursDraft | null>(null);
+  // Change hours reads the day's busy times as it mounts, so only once asked for.
+  const [hoursAsked, setHoursAsked] = useState(false);
   // Each open mounts a fresh dialog, so a form never shows the last attempt.
   const [generation, setGeneration] = useState(0);
-  function openDialog(kind: "reschedule" | "rooms") {
+  function openDialog(kind: "reschedule" | "hours" | "rooms", from: SessionHoursDraft | null = null) {
+    setTyped(from);
+    setHoursAsked(kind === "hours");
     setGeneration((current) => current + 1);
     setOpen(kind);
   }
@@ -112,6 +133,10 @@ export function SessionLifecycleActions({
           <ActionBarButton onClick={() => openDialog("reschedule")}>
             <CalendarClock className="size-4" aria-hidden />
             {t("reschedule")}
+          </ActionBarButton>
+          <ActionBarButton onClick={() => openDialog("hours")}>
+            <ClockPlus className="size-4" aria-hidden />
+            {tHours("button")}
           </ActionBarButton>
           <ActionBarButton onClick={() => openDialog("rooms")}>
             <DoorOpen className="size-4" aria-hidden />
@@ -156,13 +181,26 @@ export function SessionLifecycleActions({
             open={open === "reschedule"}
             onOpenChange={(next) => setOpen(next ? "reschedule" : null)}
             sessionId={sessionId}
-            date={date}
-            startTime={startTime}
-            endTime={endTime}
+            date={typed?.date ?? date}
+            startTime={typed?.startTime ?? startTime}
+            endTime={typed?.endTime ?? endTime}
             roomSet={roomSet}
             teacherId={teacherId}
             classGroupId={classGroupId}
+            canVoid={canVoid}
+            canRefund={canRefund}
           />
+          {hoursAsked ? (
+            <BranchSessionHoursDialog
+              key={`hours-${generation}`}
+              open={open === "hours"}
+              onOpenChange={(next) => setOpen(next ? "hours" : null)}
+              mode="hours"
+              session={hours}
+              slot={{ teacherId, roomIds: effectiveRoomIds(roomSet.roomId || null, roomSet.extraRoomIds), classGroupId }}
+              onReschedule={(from) => openDialog("reschedule", from)}
+            />
+          ) : null}
           <SessionRoomsDialog
             key={`rooms-${generation}`}
             open={open === "rooms"}
@@ -202,6 +240,8 @@ export function RescheduleDialog({
   teacherId,
   classGroupId,
   request,
+  canVoid = true,
+  canRefund = true,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -212,6 +252,9 @@ export function RescheduleDialog({
   roomSet: RoomSetProps;
   teacherId: string;
   classGroupId: string | null;
+  /** AA6 (T17) — the Void / Refund links beside the students a paid session names (the row decides for itself). */
+  canVoid?: boolean;
+  canRefund?: boolean;
   /** Y10: approving a teacher's request — its id, the Approvals action and the dialog's own wording. */
   request?: {
     id: string;
@@ -283,7 +326,19 @@ export function RescheduleDialog({
       {request ? <input type="hidden" name="requestId" value={request.id} /> : null}
 
       <div className="flex flex-col gap-3">
-        <FormErrors state={state} />
+        {state.error === "hasPayments" && state.paidStudents ? (
+          // AA6 (T17): D-07 stands — void or refund first — and this is who.
+          <PaidStudentsNotice
+            message={tErrors("hasPayments")}
+            students={state.paidStudents}
+            sessionHref={request ? ROUTES.centerSession(sessionId) : undefined}
+            canVoid={canVoid}
+            canRefund={canRefund}
+            onFollow={() => onOpenChange(false)}
+          />
+        ) : (
+          <FormErrors state={state} />
+        )}
         {state.status === "rescheduled" ? (
           <div className="flex flex-col gap-2">
             {state.conflicts && state.conflicts.length > 0 ? (

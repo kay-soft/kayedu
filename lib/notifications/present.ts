@@ -95,6 +95,11 @@ export async function presentNotifications(
       case "SESSION_RESCHEDULED": {
         const from = sessionParts(subjects.sessions.get(payload.sessionId ?? ""));
         const to = sessionParts(subjects.sessions.get(payload.newSessionId ?? ""));
+        // AA6 (D-AA6-7): the same session with new hours — its time as it is now.
+        if (payload.sessionId && payload.sessionId === payload.newSessionId) {
+          text = t("sessionHoursChanged", { branch, className: to.name, date: to.date, time: to.time });
+          break;
+        }
         text = t("kinds.SESSION_RESCHEDULED", {
           branch,
           className: from.name,

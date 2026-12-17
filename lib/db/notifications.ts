@@ -224,6 +224,31 @@ export async function notifySessionRescheduled(
   );
 }
 
+/**
+ * AA6 (D-AA6-7) — the same session at new hours (`changeSessionHours`), told
+ * to the people a reschedule tells. The notice names the session twice, which
+ * is what says "same session" (`lib/notifications/present.ts`), and shows its
+ * time as it is when read. Never for a session that already started.
+ */
+export async function notifySessionHoursChanged(
+  tx: Prisma.TransactionClient,
+  centerId: string,
+  sessionId: string,
+  changedAt: Date,
+): Promise<number> {
+  const audience = await sessionAudience(tx, centerId, sessionId);
+  return notify(
+    tx,
+    audience.map((userId) => ({
+      userId,
+      kind: "SESSION_RESCHEDULED" as const,
+      centerId,
+      payload: { sessionId, newSessionId: sessionId },
+      dedupeKey: dedupeKeys.sessionHoursChanged(sessionId, changedAt),
+    })),
+  );
+}
+
 // ── Assessment notices (W3b, D-W32) ─────────────────────────────────────────
 
 /**

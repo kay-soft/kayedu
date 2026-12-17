@@ -1,11 +1,13 @@
+import type { Locator } from "@playwright/test";
+
 import { formatMoney } from "@/lib/format";
 
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
-import { t, tPattern } from "./support/i18n";
+import { t, tPattern, type AppLocale } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname } from "./support/ui";
+import { choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -21,6 +23,9 @@ import { choose, field, fillNamePair, openDialog, rosterMenuItem, shownSurname }
  * Z7: a codes product on /codes — Add codes by paste (a repeated line named
  * first), masked until Show, a sale whose done screen shows its code, a void
  * as "already used" (written off), and the rest returned to the teacher.
+ * AA6: Overtime on a live card moves the end and, with a new branch cut, splits
+ * the recorded payment again — one line on the receipt, no void listed — and a
+ * refused reschedule links to the paid student's own Void.
  */
 
 test("the desk renders, a search finds a seeded student, and profit pages refuse the receptionist", async ({ as, appLocale, msg }) => {
@@ -390,3 +395,83 @@ test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), s
   await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
   await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true }).first()).toBeVisible(); // CP-B: the disabled Sell says the same
 });
+
+test("@write AA6 overtime: the end and the branch cut change on the live session, the receipt says it in one line; a paid session's reschedule leads to the payment", async ({
+  as,
+  appLocale,
+  msg,
+}) => {
+  const nowCairo = cairoTime(0);
+  test.skip(nowCairo > "22:50", "the session must be able to run an hour over before Cairo midnight");
+  test.setTimeout(6 * 60_000);
+  const manager = await as("manager");
+  const title = `${uniqueTag()} Over`;
+  const sessionPath = new URL(await createLiveOneOff(manager, appLocale, title)).pathname;
+  const last = nameTag(uniqueTag("Ovt"));
+  await registerStudent(manager, appLocale, last);
+  await openDeskPanel(manager, appLocale, title, last);
+  await manager.getByRole("button", { name: msg("Reception.submit"), exact: true }).click();
+  await expect(manager.getByText(tPattern(appLocale, "Reception.sessionMode.checkedInAs")).first()).toBeVisible();
+
+  // The receptionist may not change a session's hours: no Overtime on the same card.
+  const desk = await as("receptionist");
+  await desk.goto(`/${appLocale}/reception`);
+  const deskCard = desk.getByRole("listitem").filter({ hasText: title }).first();
+  await expect(deskCard.getByRole("button", { name: msg("Sessions.endSession.button"), exact: true })).toBeVisible();
+  await expect(deskCard.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true })).toHaveCount(0);
+
+  // Overtime: an hour more is already filled in; the cut becomes 60 EGP.
+  await manager.goto(`/${appLocale}/reception`);
+  const card = manager.getByRole("listitem").filter({ hasText: title }).first();
+  await card.getByRole("button", { name: msg("Sessions.hours.overtime"), exact: true }).click();
+  const dialog = openDialog(manager);
+  await expect(dialog.getByText(msg("Sessions.hours.liveNote"))).toBeVisible();
+  await expect(dialog.getByLabel(msg("Sessions.lifecycle.fields.startTime"), { exact: true })).toHaveCount(0);
+  // Someone has paid: the red question, with Keep chosen; voiding asks why first.
+  const payments = dialog.locator("[data-payments-choice]");
+  await expect(payments.getByRole("radio", { name: msg("Sessions.hours.keep") })).toBeChecked();
+  await payments.getByText(msg("Sessions.hours.void"), { exact: true }).click();
+  await expect(dialog.getByRole("button", { name: msg("Sessions.hours.saveVoid"), exact: true })).toBeDisabled();
+  await payments.getByText(msg("Sessions.hours.keep"), { exact: true }).click();
+  await choose(dialog, msg("Classes.fields.shareType"), msg("Classes.fields.fixed"));
+  await dialog.getByLabel(msg("Classes.fields.shareValueEgp"), { exact: true }).fill("60");
+  await expect(dialog.getByText(tPattern(appLocale, "Sessions.hours.cutResplit"))).toBeVisible();
+  await submitConfirmingConflicts(dialog, appLocale, msg("Sessions.hours.save"));
+  await expect(dialog).toBeHidden();
+
+  // The same session, still live: the student is there and has paid, and the receipt has one line for the cut.
+  await manager.goto(sessionPath);
+  await expect(manager.getByText(msg("Sessions.status.LIVE"), { exact: true }).first()).toBeVisible();
+  const row = manager.getByRole("listitem").filter({ hasText: shownSurname(last) }).first();
+  await expect(row.getByText(tPattern(appLocale, "Sessions.roster.paid")).first()).toBeVisible();
+  const cutLines = manager.locator("[data-receipt-cut-changes]").getByRole("listitem");
+  await expect(cutLines).toHaveCount(1);
+  await expect(cutLines).toContainText(formatMoney(6_000, appLocale));
+  await expect(manager.getByRole("heading", { name: msg("Sessions.receipt.voidsTitle"), exact: true })).toHaveCount(0);
+  await expect(manager.locator("[data-receipt-summary]").first()).toContainText(formatMoney(4_000, appLocale));
+
+  // Moving it to another day is still refused (D-07); now it says who paid, and Void opens their own.
+  await manager.getByRole("button", { name: msg("Sessions.lifecycle.reschedule"), exact: true }).click();
+  const move = openDialog(manager);
+  await pickDate(move, appLocale, msg("Sessions.lifecycle.fields.date"), dayFromToday(1));
+  await submitOnce(move, appLocale, msg("Sessions.lifecycle.save"));
+  const paidList = move.getByRole("list", { name: msg("Sessions.paidStudents.listLabel") });
+  await expect(paidList.getByText(shownSurname(last))).toBeVisible();
+  await paidList.getByRole("link", { name: tPattern(appLocale, "Sessions.paidStudents.voidFor") }).click();
+  const voidDialog = openDialog(manager);
+  await expect(voidDialog.getByText(shownSurname(last)).or(voidDialog.getByText(msg("Sessions.roster.voidHelp"))).first()).toBeVisible();
+  await voidDialog.getByPlaceholder(msg("Sessions.roster.voidReasonPlaceholder")).fill("e2e: moved");
+  await voidDialog.getByRole("button", { name: msg("Sessions.roster.confirmVoid"), exact: true }).click();
+  await expect(row.getByText(msg("Sessions.attendance.NOT_ARRIVED"), { exact: true })).toBeVisible();
+});
+
+/** Presses a slot dialog's submit, ticking a clash if one is listed, and stays in the dialog to read its refusal. */
+async function submitOnce(dialog: Locator, locale: AppLocale, submitName: string) {
+  const submit = dialog.getByRole("button", { name: submitName, exact: true });
+  const confirm = dialog.locator("#reschedule-confirm-conflicts");
+  // The clash preview is debounced: give it its moment before deciding.
+  await dialog.page().waitForTimeout(2_000);
+  if (await confirm.isVisible().catch(() => false)) await confirm.click();
+  await submit.click();
+  await expect(dialog.getByText(t(locale, "Sessions.errors.hasPayments"))).toBeVisible();
+}

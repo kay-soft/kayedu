@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1373,6 +1373,14 @@ Items T4 T13 T42 T53.
 **Built:** migration `20261216180000_aa5_class_term_backdated` (`ClassGroup.termId` and its backfill, `Session.backdatedAt` and its CHECK), applied to staging and dev. **Add class** on a teacher's page, the New class dialog with that teacher fixed. **Copy to next term** on Classes (`lib/db/term-classes.ts`, `copy-to-term-dialog.tsx`): choose, check, copy, one transaction per class, students moved through `enrolStudent`. **End its classes** on Settings → Terms, through `deactivateClass`. **Request a class** on the teacher's My classes tab too. Requests refuse a past day and time; staff, and a teacher in their workspace, may add a session up to 7 days late, open until they end it or the day ends (`sessionOpenDay`), with "Arrived late" at check-in. `DatePicker` gained `minIso`.
 
 **Done when:** a term's classes can be copied with their students, seats respected and the old classes untouched; a term's classes end together, with the sessions that hold payments listed; a teacher asks for a class from My classes and never for the past; a forgotten session can be added, worked and closed the same day; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA6 — A session's hours and its branch cut (delivered 17 Dec 2026)
+
+Items T17 T21.
+
+**Built:** migration `20261217090000_aa6_session_cut_change` (`SessionCutChange`, `Session.originalStartTime`/`originalEndTime`, `session.cut.change` on the support-mode money list), applied to staging and dev. **Change hours** beside Reschedule on a session's page, and **Overtime** under End session on a live card at the desk: one dialog for the hours, the branch cut for that session and what happens to the payments on it (`lib/db/session-hours.ts`, `components/shared/session-hours-dialog.tsx`). The same, without a cut, for a teacher's own workspace sessions. A new cut voids and records the standing payments again, shown as one line on every receipt. A reschedule refused over payments names who paid, with links to each row.
+
+**Done when:** a session moves within two hours with its students and payments kept, or with every payment voided for a reason; overtime and a new cut work from the desk, and the receipt shows one line for the cut; a class edit leaves the new hours alone; reschedule is unchanged but for its message; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

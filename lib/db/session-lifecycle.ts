@@ -26,6 +26,7 @@ import {
 import { expectedEnrolmentWhere, sessionStartsAt } from "../expected-at.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { localPersonName, type PersonNameValues } from "../person-name.ts";
+import { CUT_CHANGED_REASON } from "../session-hours.ts";
 
 /**
  * Session lifecycle (R2, docs/00-master-product-spec.md §5.1 "Session
@@ -62,7 +63,8 @@ import { localPersonName, type PersonNameValues } from "../person-name.ts";
  * `changeAttendanceStatus`/`updateAttendanceStatus` (lib/db/attendance.ts),
  * `recordPayment`/`voidPayment` (lib/db/payments.ts),
  * `refundPayment` (lib/db/refunds.ts), `cancelSession`/`rescheduleSession`/
- * `updateSessionShareOverride` (lib/db/sessions.ts). `createAttendance`
+ * `updateSessionShareOverride` (lib/db/sessions.ts), `changeSessionHours`
+ * (lib/db/session-hours.ts). `createAttendance`
  * makes the same decision with the same helpers, then inserts in one
  * statement that is atomic with the closure check. Settlement creation
  * (lib/db/settlements.ts) uses `closeSessionIfDayOver`/`closeEndedSessionsInRange`
@@ -363,6 +365,16 @@ export async function lockAttendeeRow(
    * price as of the payment, never one read before a concurrent reprice.
    */
   sessionPrice: number;
+  /**
+   * AA6 — the session's own cut and its class's, read by the same fresh
+   * statement. A cut change holds the session's exclusive lock while it
+   * re-records what was already paid (`changeSessionHours`), so a payment that
+   * waited behind it must freeze the new cut, never the one it peeked at.
+   */
+  centerShareType: ShareType | null;
+  centerShareValue: number | null;
+  classCenterShareType: ShareType | null;
+  classCenterShareValue: number | null;
 } | null> {
   const locked = await tx.$queryRaw<
     { attendanceStatus: AttendanceStatus; studentProfileId: string | null }[]
@@ -373,18 +385,36 @@ export async function lockAttendeeRow(
   const row = locked[0];
   if (!row) return null;
   // A NEW statement, after the lock is held (see above).
-  const active = await tx.$queryRaw<{ hasActivePayment: boolean; sessionPrice: number }[]>`
+  const active = await tx.$queryRaw<
+    {
+      hasActivePayment: boolean;
+      sessionPrice: number;
+      centerShareType: ShareType | null;
+      centerShareValue: number | null;
+      classCenterShareType: ShareType | null;
+      classCenterShareValue: number | null;
+    }[]
+  >`
     SELECT EXISTS (
       SELECT 1 FROM "Payment" p
       WHERE p."sessionAttendeeId" = ${attendeeId} AND p."centerId" = ${centerId}
         AND p."voided" = false AND p."refunded" = false
     ) AS "hasActivePayment",
-    (SELECT s."priceSnapshot" FROM "SessionAttendee" a JOIN "Session" s ON s."id" = a."sessionId"
-      WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}) AS "sessionPrice"`;
+    s."priceSnapshot" AS "sessionPrice", s."centerShareType", s."centerShareValue",
+    cg."centerShareType" AS "classCenterShareType", cg."centerShareValue" AS "classCenterShareValue"
+    FROM "SessionAttendee" a
+    JOIN "Session" s ON s."id" = a."sessionId"
+    LEFT JOIN "ClassGroup" cg ON cg."id" = s."classGroupId"
+    WHERE a."id" = ${attendeeId} AND a."centerId" = ${centerId}`;
+  const fresh = active[0];
   return {
     ...row,
-    hasActivePayment: Boolean(active[0]?.hasActivePayment),
-    sessionPrice: Number(active[0]?.sessionPrice ?? 0),
+    hasActivePayment: Boolean(fresh?.hasActivePayment),
+    sessionPrice: Number(fresh?.sessionPrice ?? 0),
+    centerShareType: fresh?.centerShareType ?? null,
+    centerShareValue: fresh?.centerShareValue ?? null,
+    classCenterShareType: fresh?.classCenterShareType ?? null,
+    classCenterShareValue: fresh?.classCenterShareValue ?? null,
   };
 }
 
@@ -936,6 +966,30 @@ export function orderChangeLog(input: ChangeLogInput): ChangeLogEvent[] {
 }
 
 /**
+ * AA6 (D-AA6-3) — a payment voided only because the branch cut changed, and
+ * the one recorded in its place, are **one** payment on a student's timeline:
+ * the voided row is left out, and the one that stands keeps the time and the
+ * person of the first. Pure, oldest first; one student's payments at a time
+ * (a replacement is always the next payment after the one it replaces).
+ */
+export function collapseResplitPayments<T extends { recordedAt: Date; recordedBy: string; voidReason: string | null }>(
+  payments: readonly T[],
+): T[] {
+  const ordered = [...payments].sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime());
+  const shown: T[] = [];
+  let first: T | null = null;
+  for (const payment of ordered) {
+    if (payment.voidReason === CUT_CHANGED_REASON) {
+      first ??= payment;
+      continue;
+    }
+    shown.push(first ? { ...payment, recordedAt: first.recordedAt, recordedBy: first.recordedBy } : payment);
+    first = null;
+  }
+  return shown;
+}
+
+/**
  * The receipt's "Changes during session" (R2, T5): for every student with at
  * least one live status change, their timeline (`orderChangeLog`) — the first
  * check-in (the roster row's `createdAt`, never rewritten), every payment on
@@ -957,7 +1011,7 @@ export async function sessionChangeLog(
     }),
     db.payment.findMany({
       where: { centerId, sessionId, studentProfileId: { in: studentIds } },
-      select: { id: true, studentProfileId: true, amount: true, recordedAt: true, recordedBy: true },
+      select: { id: true, studentProfileId: true, amount: true, recordedAt: true, recordedBy: true, voidReason: true },
     }),
   ]);
   const names = await staffNames(db, centerId, [...new Set(payments.map((payment) => payment.recordedBy))]);
@@ -983,8 +1037,7 @@ export async function sessionChangeLog(
               ? { reversal: "void" as const, paymentId: change.voidedPaymentId }
               : null,
         })),
-        payments: payments
-          .filter((payment) => payment.studentProfileId === studentProfileId)
+        payments: collapseResplitPayments(payments.filter((payment) => payment.studentProfileId === studentProfileId))
           .map((payment) => ({
             id: payment.id,
             recordedAt: payment.recordedAt,

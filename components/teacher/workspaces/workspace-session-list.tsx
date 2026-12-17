@@ -5,6 +5,7 @@ import {
   CancelWorkspaceSessionButton,
   DeleteWorkspaceSessionButton,
   RescheduleWorkspaceSessionButton,
+  WorkspaceSessionHoursButton,
 } from "@/components/teacher/workspaces/workspace-session-controls";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -28,8 +29,8 @@ const STATUS_BADGE = {
 /**
  * A workspace's sessions as stacked cards (W8a, docs/04 §11.37) — the same
  * card the teacher's Sessions list draws, with the verbs the engine allows on
- * a session that has not started: Reschedule and Cancel, and Delete for an
- * extra or one-time one. Write controls only while the workspace takes writes.
+ * a session that has not started: Reschedule, Change hours and Cancel, and
+ * Delete for an extra or one-time one; on a live one, Overtime (AA6, T17, T21). Write controls only while the workspace takes writes.
  * W8c: every row opens its session page (roster, payments, receipt), read-only
  * included. W8d (D-W41 item 10): the assistant's pages pass their own
  * `sessionHref` and `writable={false}` — they never reschedule, cancel or delete.
@@ -66,6 +67,24 @@ export async function WorkspaceSessionList({
         const status = deriveSessionDisplayStatus(row, now, timeZone);
         const kind = sessionKind(row);
         const actionable = writable && status === "SCHEDULED";
+        const hours =
+          actionable || (writable && status === "LIVE") ? (
+            <WorkspaceSessionHoursButton
+              workspaceId={workspaceId}
+              todayIso={todayIso}
+              // No cut in a workspace: it is 0 by rule (D-W24).
+              session={{
+                sessionId: row.id,
+                date: dateKey(row.date),
+                startTime: row.startTime,
+                endTime: row.endTime,
+                live: status === "LIVE",
+                cut: null,
+                activePayments: row._count.payments,
+                canVoid: true,
+              }}
+            />
+          ) : null;
         return (
           <li key={row.id} className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -107,10 +126,13 @@ export async function WorkspaceSessionList({
                   todayIso={todayIso}
                   defaults={{ date: dateKey(row.date), startTime: row.startTime, endTime: row.endTime }}
                 />
+                {hours}
                 <CancelWorkspaceSessionButton workspaceId={workspaceId} sessionId={row.id} />
                 {kind !== "class" ? <DeleteWorkspaceSessionButton workspaceId={workspaceId} sessionId={row.id} /> : null}
               </>
-              ) : null}
+              ) : (
+                hours
+              )}
             </div>
           </li>
         );

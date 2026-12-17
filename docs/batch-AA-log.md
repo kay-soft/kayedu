@@ -14,7 +14,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA3 | T19 T33(spelling) T45 | Switching language keeps what was typed (drafts in every long form, the question for the rest), dark mode with a toggle in every shell, English texts say enroll and enrollment | `20261216090000_aa3_user_theme` (staging + dev) | None protected; two design-check lists extended | done |
 | AA4 | T11 T20 T35 T55 | One list of grades 1–12, the education system on class, session and student, subjects offered everywhere unless a branch limits them, the branch's price and cut per system, teacher price required, teacher's default subject | `20261216150000_aa4_shared_grades_systems_scopes` (staging + dev) | Catalog, default cut, request price and year-end system (listed OLD -> NEW); two audit-content ones need approval | done |
 | AA5 | T4 T13 T42 T53 | Add class from a teacher's page, copy classes to the next term with their students, end a term's classes, Request a class on My classes, no requests for the past, sessions added up to 7 days late | `20261216180000_aa5_class_term_backdated` (staging + dev) | Term link, backdating and the request refusal (listed OLD -> NEW, or their direct consequence); none protected | done |
-| AA6 | T17 T21 | — | — | — | pending |
+| AA6 | T17 T21 | Change a session's hours in place (two hours either way), Overtime at the desk, a branch cut for one session that splits its recorded payments again, and a refused reschedule that names who paid | `20261217090000_aa6_session_cut_change` (staging + dev) | None; one gate reads the support list from the new migration, text and result unchanged | done |
 | AA7 | T18 T22 T29 T47 | — | — | — | pending |
 | AA8 | T24 T25 T26 T28 T48 | — | — | — | pending |
 | AA9 | T1 T3 T5 T7 T8 T49 | — | — | — | pending |
@@ -45,11 +45,11 @@ The user's wording, copied word for word (nothing fixed).
 | T14 | when selecting allow more student than the room holds automatically make maximum students 0 when means unlimited while making new class | AA1 | done |
 | T15 | in sessions and any other filters choosing dates when i choose date for example 1/12 to 10/12 and then apply it works fine but then when i make the same filter which is from 1/12 to 10/12 change to 12/12 to 30/12 for example it doesn't change i have to reset the filter then make another filter its in sessions tab make sure its not in other tabs as well and fix it globally if it has same issue | AA1 | done |
 | T16 | remove show moved sessions button in sessions tab and make it default on | AA1 | done |
-| T17 | when rescheduling a session make it so that if i edit the session to be earlier or after 2 hours so + or - 2 hours it shows warning showing do you want to void all the students that paid if clicked then void all the payments and make the new session without having payments, and make another button in the pop up that will show up after clicking save new time which is to transfer students with their payments to that new time the ones who registered for the session, show this as pop up message with red warning as its important, but other than that if rescheduling to new day for example or more than 2 hours then we have to void them first or refund if there was payment made by students also make sure this change in the 2 hours mark doesn't close the session and point it as rescheduled just edit its hours in the same session in case it was in the 2 hours period not a day reschedule or more than 2 hours, and the 2 hours should check the start time of both only so for example if it was from 6 to 8 then it became 8 to 10 or 4 to 6 then fine more than that no. | AA6 | pending |
+| T17 | when rescheduling a session make it so that if i edit the session to be earlier or after 2 hours so + or - 2 hours it shows warning showing do you want to void all the students that paid if clicked then void all the payments and make the new session without having payments, and make another button in the pop up that will show up after clicking save new time which is to transfer students with their payments to that new time the ones who registered for the session, show this as pop up message with red warning as its important, but other than that if rescheduling to new day for example or more than 2 hours then we have to void them first or refund if there was payment made by students also make sure this change in the 2 hours mark doesn't close the session and point it as rescheduled just edit its hours in the same session in case it was in the 2 hours period not a day reschedule or more than 2 hours, and the 2 hours should check the start time of both only so for example if it was from 6 to 8 then it became 8 to 10 or 4 to 6 then fine more than that no. | AA6 | done |
 | T18 | receipt is soo long in sessions, only make the normal page of receipt including the total collected and branch share and summary of discounts and students who attended in small text and include to the student that he bought the workbook without so much pages and details of info of discounts and students and audit of what happened only should the ones i switched from present to absent or if i made refund or void only all in preferably 1 page or 2 maximum | AA7 | pending |
 | T19 | add dark mode for the whole system next to ar/en toggle white and dark | AA3 | done |
 | T20 | when making new class make it check for the academic catalog price to add the default price of it in the share when making new class, also the one in general settings Default branch cut remove it completely and make me able to edit the academic catalog price either percentage or fixed price for both which defaults in making new session or class when choosing the academic system depending on the chosen price fixed or percentage from settings, and make sure when teacher request class or session to show the price the center has default for his academic system chosen so he sets correct price and know how much the center will take from the price he sets for this class or session. | AA4 | done |
-| T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | pending |
+| T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | done |
 | T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | pending |
 | T23 | add arabic name for categories in expenses not english only | AA1 | done |
 | T24 | make in workbooks who can buy anyone or the class's student remove this class students only, like i want anyone to buy or the second option anyone enrolled or attended to this teacher before or in the current session | AA8 | pending |
@@ -153,6 +153,15 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA5-4 — On a session added late everyone is Present unless staff tick "Arrived late"; the tick is ignored on every other session.
 - D-AA5-5 — A teacher never asks for a day and time already past at the branch, from any form; a class starts today or later. Approving never backdates.
 - D-AA5-6 — A teacher's page offers Add class only while that teacher is active.
+- D-AA6-1 — Two hours either way, start to start, same date, measured from the start as it is now; a live session changes its end only; eight hours at most. (Given; "as it is now" is mine)
+- D-AA6-2 — "Transfer" = the payments stay on the same session, and that is the default; Void all needs a reason. (Given)
+- D-AA6-3 — A new cut voids and records the standing payments again, only while the session is open; refused, never clamped, when a discount no longer fits. The new payment stays its collector's. (Given; the last part is mine)
+- D-AA6-4 — One `SessionCutChange` row is the receipt's one line, shown only to whoever sees the shares. (Given; the last part is mine)
+- D-AA6-5 — The session keeps the slot its class made it for, so a class edit never undoes a change of hours. **Two columns the prompt did not ask for.**
+- D-AA6-6 — `session.manage` for hours and cut; `payment.void` too for Void all, and for a new cut once someone has paid. The old unused session-cut action is gone.
+- D-AA6-7 — Students are told of new hours as they are of a reschedule; never once the session is live. **Not in the prompt.**
+- D-AA6-8 — A payment freezes the cut it finds once it holds the session's lock; it used to read it just before.
+- D-AA6-9 — A reschedule refused over payments lists who paid with Void and Refund links, also when approving a teacher's request and in a workspace.
 
 ## Needs your approval
 
@@ -518,3 +527,59 @@ No grade maps to nothing, so none stays outside the twelve.
   2. **A session kept for its payment leaves the reception desk and the dashboard**, as every session of a deactivated class does. It is still on the Sessions tab, and the dialog links to it.
   3. **A session added for earlier today** is an ordinary one, so its check-ins are marked Late by the clock, as before. If staff often add this morning's sessions in the afternoon, the "Present unless ticked" rule could cover those too.
   4. **The reception desk does not list a session added late**; students are checked in from the session's own page.
+
+---
+
+## AA6 — A session's hours and its branch cut
+- Status: done
+- Testing items: T17 T21
+- Items: T17 done, T21 done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **Change hours**, beside Reschedule on a session's page. The same session gets a new start and end; nothing is closed and no second session appears. The start may move by up to two hours. Further than that, or another day, the dialog says "That's a reschedule" and opens Reschedule on what was typed.
+  - **Overtime**, under End session on a live card at the desk. It opens with an hour added to the end. Once a session has started, only its end can change.
+  - **Branch cut for this session**, in the same dialog: a fixed amount or a percent, filled with the current cut. Payments already taken are split again with the new cut. What the students paid does not change.
+  - **When someone has paid** and the hours change, a red panel asks what to do: keep the students and their payments (chosen already), or void every payment with a reason.
+  - **The receipt** shows one line, "Branch cut changed EGP 40 → EGP 60 (12 payments)", on screen, at the desk, printed and on the teacher's page. It does not list the voids behind it.
+  - **Reschedule** still refuses a session with payments, and now lists who paid, each with Void and Refund links that open that student's row.
+  - **A teacher's own workspace** has Change hours and Overtime too, with no cut.
+- Decisions taken (D-AA6): 1–9, in the register above; full text in `docs/00` §5.1 "AA-batch".
+- Migration: `20261217090000_aa6_session_cut_change` — applied to staging and dev; tried first on a throwaway local database with every migration. Additive, no backfill, no row changed:
+
+| After | staging | dev |
+|---|---|---|
+| Sessions · with changed hours | 722 · 0 | 707 · 0 |
+| Payments · already voided with the hidden key | 928 · 0 | 902 · 0 |
+| Cut changes | 0 | 0 |
+
+- Seed: no change. **Reseed needed: no.**
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid; `npm run build` -> pass.
+  - The schema on staging and on dev after the migration differs from `schema.prisma` in nothing (read-only).
+  - The new database cases (`scripts/lib/aa6-cases.ts`), run from a scratch script on the throwaway database: 38 of 38 pass. One holds a payment at the session's lock while the cut changes.
+  - In scratch, no browser: the real dialogs mounted in a simulated page and used, in English and Arabic (21 checks, all pass).
+  - Not run: every `check:*` gate, `seed:verify` and the e2e suite (AA-FINAL).
+- Tests written (not run):
+  - `check:session-lifecycle`: the two-hour rule; the same row moves, audited, with the student told; a class edit leaves it alone and it follows its class again once back; every refusal; clashes; Present and Late from the new start; live → the end only; keep or void the payments.
+  - `check:payments`: FIXED and PERCENTAGE, with a student's own discount and a session discount split by percent; the new rows keep price, discount, method, label and collector; refunded and hand-voided payments left alone; receipt and audit rows; the lock; refusals that write nothing (discount too large, closed session, support mode, no right to void).
+  - `check:class-periods`, `check:rooms`, `check:workspaces`, `check:reception`, `check:notifications`, `check:permissions`, `check:audit-retention`: the new writer in each list, the workspace (no cut, another teacher, another date), no Overtime without the right, the notice, the support refusal, how long the audit rows are kept.
+  - e2e: Overtime at the desk with a new cut, the receipt's one line, and a refused reschedule leading to the payment (@write, `reception.spec.ts`); Change hours on a session's page and the hand-over to Reschedule (@write, `manager.spec.ts`).
+- Assertions changed: none. `admin-check`'s "The database's money list is exactly …" now reads the list from this migration, which replaced the function; its text and result are unchanged.
+- Docs changed: 00 (§5.1 "Reschedule with linkage", support mode, "AA-batch"), 01 (§2, §3, §5), 02 (§2, §11), 03, 04 (§11.14, §11.15, the Session page and the workspace list), CLAUDE.md (rule 2), this log.
+- Manual checks (each in EN and AR, at 375px and 1280px, light and dark):
+  1. Sessions → tomorrow's session → **Change hours**: move 6–8 to 8–10. Same page, same students, new time; Scheduled, not Rescheduled. Move it to 8:30 from 6: "That's a reschedule", Save is off, **Open Reschedule** opens on 8:30.
+  2. Open that session's class, change its room and save: the session keeps its new hours and no second one appears that day.
+  3. Desk → a live session: check in three students who pay, one with a discount. **Overtime**: the end is an hour later. Change the cut to 60, read the line about 3 payments, Save.
+  4. The same session's page: everyone still Present and Paid. The receipt has one Branch cut line, no Voided payments section, the same total collected, and a larger branch share. Check it at the desk's receipt, in print and as the teacher.
+  5. Overtime again → **Void all payments**: Save stays off until a reason is typed. Save: everyone is Not arrived, and the receipt lists each void with the reason.
+  6. Give a student a discount of 20 that the branch bears, then set the cut to 10: refused, with the student's name.
+  7. Reschedule a session with payments to another day: the list of who paid. Press **Void** beside one: the dialog closes and that student's Void opens. The same when approving a teacher's reschedule request, where it opens the session's page.
+  8. Put another class in the same room at 8, then Overtime past 8: the clash is listed and needs the tick.
+  9. As a receptionist: no Overtime on the cards. Give Receptionist "Manage sessions" in Permissions: Overtime appears; with payments on the session, the cut is off and says why.
+  10. As KayEdu in support mode: Change hours has no cut, and Void all is off.
+  11. A teacher's workspace: Change hours on a coming session, Overtime on a live one, no cut. A student enrolled there, or at a branch, gets a notice with the new time.
+  12. Audit trail → Pricing: "Session branch cut changed", EGP 40 → EGP 60. All: "Session hours changed", with the old and new times.
+- For review:
+  1. **Receptionists do not see Overtime by default.** The prompt set its permission to Manage sessions, which only Owners and Managers have. If the receptionist should press it, grant that in Permissions, or tell me to give Overtime a right of its own.
+  2. **Two changes of two hours add up to four.** Each one is measured from the session's time now, as the prompt says. A session with payments could be walked further than two hours in steps. I can measure from the first time instead.
+  3. **Students are told when hours change** (D-AA6-7). Not asked for; without it, a move that Reschedule used to announce would have become silent.
+  4. **Exams and homework do not move with the session.** One already set on it keeps the times it was given.

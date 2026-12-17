@@ -335,6 +335,10 @@ const wrong5 = fiveYear.filter((action) => auditRetentionTier(action) !== "FIVE_
 const wrong30 = thirtyDay.filter((action) => auditRetentionTier(action) !== "THIRTY_DAYS");
 check("money, permission, security, billing and attendance-correction actions are kept 5 years", wrong5.length === 0, wrong5.join(", "));
 check("routine actions (class, session, room, settings, catalog, notices, requests) are kept 30 days", wrong30.length === 0, wrong30.join(", "));
+check(
+  "AA6: a session's cut change is money (5 years); its hours are routine (30 days)",
+  auditRetentionTier("session.cut.change") === "FIVE_YEARS" && auditRetentionTier("session.hours.change") === "THIRTY_DAYS",
+);
 check("an action in neither list is kept 5 years (the safe default)", auditRetentionTier("someday.new.action") === "FIVE_YEARS");
 check("a support-mode row is kept 5 years whatever its action", auditRetentionTier("room.update", "PLATFORM_SUPPORT") === "FIVE_YEARS");
 

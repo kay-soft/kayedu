@@ -1568,6 +1568,22 @@ async function main() {
     );
   }
 
+  // ── AA6: the same session at new hours ───────────────────────────────────
+  for (const locale of ["en", "ar"]) {
+    const text = (JSON.parse(readSource(`${ROOT}/messages/${locale}.json`)) as { Notifications: { sessionHoursChanged: string } }).Notifications.sessionHoursChanged;
+    const shown = String(new IntlMessageFormat(text, locale).format({ className: "CLASS", branch: "BRANCH", date: "DATE", time: "TIME" }));
+    check(
+      `AA6: a session's new hours are told with its class, branch, date and time as they are now (${locale})`,
+      ["CLASS", "BRANCH", "DATE", "TIME"].every((part) => shown.includes(part)),
+      shown,
+    );
+  }
+  check(
+    "AA6: the notice names the same session twice, and that is what the inbox reads it by",
+    isIdsOnlyPayload("SESSION_RESCHEDULED", { sessionId: moveMe.id, newSessionId: moveMe.id }) &&
+      /payload\.sessionId === payload\.newSessionId/.test(readSource(`${ROOT}/lib/notifications/present.ts`)),
+  );
+
   // ── Branch pause: its cancellations notify too (through cancelSession) ────
   const pausedSession = await makeSession(centerA.id, classA.id, teacher.id, 20, "09:00");
   const pause = await createBranchPause(prisma, {

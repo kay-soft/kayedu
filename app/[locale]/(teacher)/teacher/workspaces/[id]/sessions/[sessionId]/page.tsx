@@ -19,6 +19,7 @@ import {
   WorkspaceSessionRoster,
   type WorkspaceSessionActions,
 } from "@/components/teacher/workspaces/workspace-session-roster";
+import { WorkspaceSessionHoursButton } from "@/components/teacher/workspaces/workspace-session-controls";
 import { WorkspaceSessionWorkbooks } from "@/components/teacher/workspaces/workspace-session-workbooks";
 import { WorkspaceWorkbookScope } from "@/components/teacher/workspaces/workspace-workbook-scope";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
@@ -118,6 +119,8 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   ]);
   const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
+  const canChangeHours =
+    writable && (displayStatus === "SCHEDULED" || displayStatus === "LIVE") && workspaceCan(ctx, "workspace.sessions.manage");
   const priceLabel = formatMoney(session.priceSnapshot, locale);
 
   const receiptCard = (
@@ -164,9 +167,28 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                 </LinkButton>
               ) : null}
             </div>
-            {canEnd ? (
+            {canEnd || canChangeHours ? (
               <div className="flex flex-col gap-2 sm:items-end">
-                <WorkspaceEndSessionButton workspaceId={id} sessionId={session.id} closeAction={TEACHER_ACTIONS.close} />
+                {canEnd ? (
+                  <WorkspaceEndSessionButton workspaceId={id} sessionId={session.id} closeAction={TEACHER_ACTIONS.close} />
+                ) : null}
+                {/* AA6 (T17, T21) — the same session at new hours; no cut, a workspace's is 0 (D-W24). */}
+                {canChangeHours ? (
+                  <WorkspaceSessionHoursButton
+                    workspaceId={id}
+                    todayIso={dateKey(todayInTimezone(timeZone))}
+                    session={{
+                      sessionId: session.id,
+                      date: dateKey(session.date),
+                      startTime: session.startTime,
+                      endTime: session.endTime,
+                      live: displayStatus === "LIVE",
+                      cut: null,
+                      activePayments: rows.filter((row) => row.payment && !row.payment.refunded).length,
+                      canVoid: workspaceCan(ctx, "workspace.payments.manage"),
+                    }}
+                  />
+                ) : null}
               </div>
             ) : null}
           </div>

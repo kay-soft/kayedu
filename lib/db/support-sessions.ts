@@ -52,8 +52,8 @@ export const SUPPORT_AUDIT_ACTIONS = {
 
 /**
  * The money writes support mode refuses — each one's audit action. The
- * database trigger `AuditLog_support_mode` (migration
- * `20261202140000_y20_support_mode`) holds the same list; `check:admin`
+ * database trigger `AuditLog_support_mode` (its function last replaced by the
+ * migration `20261217090000_aa6_session_cut_change`) holds the same list; `check:admin`
  * asserts they match. Every `settlement.*` action is refused too.
  */
 export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
@@ -63,6 +63,8 @@ export const SUPPORT_READ_ONLY_MONEY_ACTIONS = [
   "payment.discount",
   "session.discount.set",
   "session.discount.clear",
+  // AA6 (T21): a session's cut change voids and records payments again.
+  "session.cut.change",
   "expense.create",
   "expense.void",
   "workbook.sale",

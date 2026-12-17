@@ -452,6 +452,7 @@ export default async function TeacherSessionDetailPage({
                 timeZone={timeZone}
                 closure={receipt.closure}
                 changes={receipt.changes}
+                cutChanges={receipt.cutChanges}
                 voids={receipt.voids}
                 refunds={receipt.refunds}
                 unpaid={receipt.unpaid}

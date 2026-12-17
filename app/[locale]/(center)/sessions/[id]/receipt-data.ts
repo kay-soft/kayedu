@@ -15,6 +15,7 @@ import {
   type SessionWorkbookTotals,
 } from "@/lib/db/session-workbooks";
 import { displayName, localDisplayName } from "@/lib/person-name";
+import type { SessionCut } from "@/lib/session-hours";
 
 /** One line of a student's "Changes during session" timeline (T5), names resolved for display. */
 export type ReceiptChangeEvent =
@@ -63,6 +64,16 @@ export type ReceiptClosure = {
   closeMode: SessionCloseMode;
   closedByName: string | null;
 } | null;
+
+/** AA6 (D-AA6-4) — the session's branch cut changed: one line, however many payments it re-recorded. */
+export type ReceiptCutChange = {
+  id: string;
+  from: SessionCut;
+  to: SessionCut;
+  paymentsResplit: number;
+  changedAt: Date;
+  changedByName: string | null;
+};
 
 /** A voided payment, as the receipt lists it (SEC-07, D-06 (a)). */
 export type ReceiptVoid = {
@@ -143,6 +154,8 @@ export type SessionReceiptView = {
   attendance: { attended: number; expected: number | null };
   closure: ReceiptClosure;
   changes: ReceiptChange[];
+  /** AA6 — shown only with the shares (`showProfit`): a cut says what they are. */
+  cutChanges: ReceiptCutChange[];
   voids: ReceiptVoid[];
   refunds: ReceiptRefund[];
   unpaid: ReceiptUnpaid[];
@@ -205,6 +218,10 @@ export async function loadSessionReceiptView(
       studentProfileId: entry.studentProfileId,
       studentName: displayName(entry.studentName, locale),
       events: entry.events.map((event) => receiptEvent(event, locale)),
+    })),
+    cutChanges: lines.cutChanges.map((line) => ({
+      ...line,
+      changedByName: line.changedByName ? displayName(line.changedByName, locale) : null,
     })),
     voids: lines.voids.map((line) => ({
       paymentId: line.paymentId,

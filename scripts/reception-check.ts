@@ -788,7 +788,9 @@ async function main() {
     "Without session.close the End control is hidden everywhere; without attendance.record no card offers Start attending",
     [...noEnd.values()].every((card) => card.end === "hidden") &&
       [...noCheckIn.values()].every((card) => card.canAttend === false) &&
-      noCheckIn.get(S_live.id)?.end === "enabled",
+      noCheckIn.get(S_live.id)?.end === "enabled" &&
+      // AA6 (T21): no Overtime for whoever may not change a session's hours.
+      [...noEnd.values(), ...noCheckIn.values()].every((card) => card.overtime === null),
   );
   check(
     "Defaults: a receptionist holds session.close, attendance.record and reception.use; an accountant does not hold session.close",

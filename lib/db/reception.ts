@@ -5,7 +5,7 @@ import type { AttendanceStatus, Prisma, PrismaClient } from "@prisma/client";
 // The Prisma client is injected for the same reason.
 import { centerIdsMatch, parseScannedStudentInput } from "../id-card.ts";
 import { dateKey, sessionOpenDay, todayInTimezone, zonedClock } from "../scheduling.ts";
-import { effectiveCapacity } from "../rooms.ts";
+import { effectiveCapacity, effectiveRoomIds } from "../rooms.ts";
 import { sessionDisplayName, sessionKind, type SessionKind } from "../session-label.ts";
 import { findAttendee, isStudentBlockedFromSession } from "./attendance.ts";
 import {
@@ -21,6 +21,8 @@ import {
   sessionDiscountView,
   type SessionDiscountView,
 } from "./discounts.ts";
+import { sessionHoursView } from "./session-hours.ts";
+import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
 import { localDisplayName } from "../person-name.ts";
@@ -42,7 +44,12 @@ const PRESENT_OR_LATE: AttendanceStatus[] = ["PRESENT", "LATE"];
 // ── Today's sessions ────────────────────────────────────────────────────────
 
 /** What the signed-in role may do on a card — resolved by the caller from the permission matrix. */
-export type ReceptionPermissions = { checkIn: boolean; end: boolean };
+export type ReceptionPermissions = {
+  checkIn: boolean;
+  end: boolean;
+  /** AA6 — `session.manage`: Overtime on a live card; `cut` and `voidPayments` are what its dialog may do. */
+  hours?: { cut: boolean; voidPayments: boolean } | null;
+};
 
 /** Whether a card offers "End session": hidden, shown-but-disabled (not started yet) or live. */
 export type EndControl = "hidden" | "disabled" | "enabled";
@@ -81,6 +88,8 @@ export type ReceptionSessionCard = {
   acceptsCheckIn: boolean;
   canAttend: boolean;
   end: EndControl;
+  /** AA6 (T21) — what Overtime opens on: a live session, for whoever may change its hours; else null. */
+  overtime: { session: SessionHoursView; slot: { teacherId: string; roomIds: string[]; classGroupId: string | null } } | null;
   canViewReceipt: boolean;
 };
 
@@ -105,6 +114,7 @@ export async function loadReceptionSessions(
 ): Promise<ReceptionSessionCard[]> {
   const { centerId, locale, timeZone, now, permissions } = params;
 
+  const listed = sessionListSelect(centerId);
   const rows = await db.session.findMany({
     where: {
       centerId,
@@ -116,7 +126,17 @@ export async function loadReceptionSessions(
       ...OPEN_CLASS_SESSION,
     },
     orderBy: [{ startTime: "asc" }],
-    select: { ...sessionListSelect(centerId), closeMode: true, ...SESSION_DISCOUNT_SELECT },
+    select: {
+      ...listed,
+      closeMode: true,
+      ...SESSION_DISCOUNT_SELECT,
+      // AA6 — Overtime's facts, on the same statement: the cut a payment would
+      // freeze now and how many payments stand on the session.
+      centerShareType: true,
+      centerShareValue: true,
+      classGroup: { select: { ...listed.classGroup.select, centerShareType: true, centerShareValue: true } },
+      _count: { select: { ...listed._count.select, payments: { where: { voided: false, refunded: false } } } },
+    },
   });
   if (rows.length === 0) return [];
 
@@ -169,6 +189,23 @@ export async function loadReceptionSessions(
       acceptsCheckIn,
       canAttend: acceptsCheckIn && permissions.checkIn,
       end: !permissions.end || closed ? "hidden" : displayStatus === "LIVE" ? "enabled" : "disabled",
+      overtime:
+        permissions.hours && displayStatus === "LIVE"
+          ? {
+              session: sessionHoursView(row, {
+                live: true,
+                activePayments: row._count.payments,
+                canVoid: permissions.hours.voidPayments,
+                // Nothing to cut on a free session.
+                canChangeCut: permissions.hours.cut && row.priceSnapshot > 0,
+              }),
+              slot: {
+                teacherId: row.teacherId,
+                roomIds: effectiveRoomIds(row.room?.id ?? null, row.extraRooms.map((extra) => extra.room.id)),
+                classGroupId: row.classGroupId,
+              },
+            }
+          : null,
       canViewReceipt: closed,
     };
   });

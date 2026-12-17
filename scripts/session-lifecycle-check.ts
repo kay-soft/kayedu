@@ -17,6 +17,10 @@
  * AA5 (T53), OLD -> NEW (listed): "auto-close at the end of the session's own
  * day" -> "…except a backdated session: the end of the day it was added"
  * (`scripts/lib/aa5-cases.ts`, and the pure `sessionOpenDay` below).
+ *
+ * AA6 (T17, T21), added: a session's times also change **in place**, within two
+ * hours of its start on the same date (`changeSessionHours`); anything further
+ * is still a reschedule, a new row (`scripts/lib/aa6-cases.ts`).
  */
 import { gatePrisma } from "./lib/gate-db.ts";
 import { deleteAuditRows } from "./lib/audit-maintenance.ts";
@@ -81,6 +85,7 @@ import {
 } from "../lib/scheduling.ts";
 import { readSource } from "./lib/source.ts";
 import { backdatedSessionCases } from "./lib/aa5-cases.ts";
+import { sessionHoursCases, sessionHoursPureCases } from "./lib/aa6-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -233,6 +238,15 @@ function checkStatic() {
       deleteCalls.every((args) => /\.\.\.(STILL_PRISTINE|NO_OVERRIDE)\b|\bpristineWhere\b/.test(args)) &&
       predicateComplete,
     deleteCalls.join(" | "),
+  );
+
+  check(
+    "AA6: a session's own hours are written in one place — changeSessionHours — which never creates a session, links or closes one",
+    [...appFiles, ...libFiles].filter((file) => /originalStartTime:\s*fillsSlot/.test(readSource(file))).map((file) => file.replace(/\\/g, "/")).join() ===
+      "lib/db/session-hours.ts" &&
+      !/session\.create\(|rescheduledToId:\s*[a-z]|closedAt:\s*(now|new)/.test(
+        readSource("lib/db/session-hours.ts").slice(readSource("lib/db/session-hours.ts").indexOf("async function changeHoursIn")),
+      ),
   );
 
   const closedAtWriters = [...appFiles, ...libFiles].filter((file) => {
@@ -1379,6 +1393,8 @@ async function main() {
   await checkRescheduleFreesSlot(centerA.id, s6);
   await checkLeftStudentNotAbsent(centerA.id, teacher.id, staff.id);
   await backdatedSessionCases(prisma, check);
+  sessionHoursPureCases(check);
+  await sessionHoursCases(prisma, check);
 }
 
 /**

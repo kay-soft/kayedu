@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/card";
 import { PickBranchScreen } from "@/components/shell/pick-branch-screen";
 import { requireBranchScope } from "@/lib/auth/branch-scope";
+import { moneyReadOnly } from "@/lib/auth/support";
 import { ctxCan, getTenantContext, requirePermission } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import {
@@ -69,7 +70,9 @@ import { localDisplayName } from "@/lib/person-name";
  * the full Sessions dashboard. (R4: a class's sessions exist for its whole
  * period; changing them is a Manager/Owner class edit, not something Reception
  * runs.) Ending a session reuses R2's `EndSessionButton` →
- * `endSessionAction`, and the receipt is R2's `SessionReceipt`.
+ * `endSessionAction`, and the receipt is R2's `SessionReceipt`. AA6 (T21): a
+ * live card also has **Overtime** (`session.manage`) — its end moved on the
+ * same session, and its branch cut for today.
  */
 export default async function ReceptionPage({
   searchParams,
@@ -97,7 +100,14 @@ export default async function ReceptionPage({
 
   const now = new Date();
   const timeZone = ctx.settings?.timezone ?? DEFAULT_TIMEZONE;
-  const permissions = { checkIn: ctxCan(ctx, "attendance.record"), end: ctxCan(ctx, "session.close") };
+  const permissions = {
+    checkIn: ctxCan(ctx, "attendance.record"),
+    end: ctxCan(ctx, "session.close"),
+    // AA6 (T21) — Overtime; its cut and "Void all" are money, so not in support mode.
+    hours: ctxCan(ctx, "session.manage")
+      ? { cut: !moneyReadOnly(ctx), voidPayments: ctxCan(ctx, "payment.void") && !moneyReadOnly(ctx) }
+      : null,
+  };
 
   const [cards, grades, systems, paymentMethods] = await Promise.all([
     loadReceptionSessions(prisma, { centerId, locale, timeZone, now, permissions }),
@@ -419,6 +429,7 @@ export default async function ReceptionPage({
               roomSeats: card.roomSeats,
               canAttend: card.canAttend,
               end: card.end,
+              overtime: card.overtime,
               canViewReceipt: card.canViewReceipt,
               price: card.price,
               acceptsCheckIn: card.acceptsCheckIn,
@@ -448,6 +459,7 @@ export default async function ReceptionPage({
             timeZone={timeZone}
             closure={receiptView.closure}
             changes={receiptView.changes}
+            cutChanges={receiptView.cutChanges}
             voids={receiptView.voids}
             refunds={receiptView.refunds}
             unpaid={receiptView.unpaid}
