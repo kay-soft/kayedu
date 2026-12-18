@@ -438,7 +438,6 @@ const NASR_CITY_CARD_LAYOUT = {
       family: "serif",
       text: "Center 60 · Nasr City",
     },
-    photo: { x: 6, y: 36, width: 24 },
     studentName: {
       x: 36,
       y: 40,

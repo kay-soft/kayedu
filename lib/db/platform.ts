@@ -11,7 +11,7 @@ import { writeAuditRow } from "./audit-row.ts";
 import { MAX_BRANCH_LIMIT, type BranchCopyKey } from "../branch-setup.ts";
 import { copyBranchSetup } from "./branches.ts";
 import { displayName, englishName } from "../person-name.ts";
-import { BRANCH_ONLY } from "./center-kind.ts";
+import { BRANCH_ONLY, PERSONAL_ONLY } from "./center-kind.ts";
 
 /**
  * Platform-admin data access (M9, docs/00-master-product-spec.md §4.4). This
@@ -74,6 +74,19 @@ export const ACCESSIBLE_CENTER = {
   ...BRANCH_ONLY,
   lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
   deletedAt: null,
+} satisfies Prisma.CenterWhereInput;
+
+/**
+ * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
+ * accessible lifecycle state. An archived workspace is still resolved — it is
+ * read-only, not gone (D-W28). Re-exported by `lib/db/workspaces.ts`; here
+ * since AA9 so the parent portal's `activeChildLinks` can read a child's
+ * workspace profiles without that module (T49).
+ */
+export const LIVE_WORKSPACE = {
+  ...PERSONAL_ONLY,
+  deletedAt: null,
+  lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
 } satisfies Prisma.CenterWhereInput;
 
 /** The same rule for a centre row already in hand (an invitation's, say). */

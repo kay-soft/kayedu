@@ -49,12 +49,9 @@ import {
 import { changeSessionHours, paidStudents } from "@/lib/db/session-hours";
 import { describeConflicts } from "@/lib/db/slot-conflicts";
 import { claimStudentCode, studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import { scopedData } from "@/lib/db/tenant-scope";
 import { redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { fieldErrorsFrom } from "@/lib/validation/form";
 import {
@@ -94,6 +91,7 @@ import {
 } from "@/lib/db/session-workbooks";
 import { sessionSaleErrorKey, workbookPurchasesFrom } from "@/lib/validation/workbooks";
 import { displayName, localDisplayName, type PersonNameValues } from "@/lib/person-name";
+import { studentFacts } from "@/lib/student-facts";
 
 /**
  * Session roster, attendance and payment actions (M5 — the daily loop).
@@ -137,8 +135,8 @@ async function sessionScope(): Promise<Scope | PickBranch> {
 /**
  * Candidates for "add student to this session's roster" — a student not
  * already enrolled or already on the roster. Selecting a result (T2) opens
- * reception's confirm panel on the session page — `photoUrl` is the signed
- * photo that panel shows (the anti-impersonation control, spec §5.1); `href`
+ * reception's confirm panel on the session page — `facts` is what that panel
+ * shows under the name (AA9, T1: grade, system, phone, account link); `href`
  * is only the no-JavaScript fallback (`?q=<exact student code>`).
  */
 export async function searchAddAttendeeCandidatesAction(
@@ -180,18 +178,13 @@ export async function searchAddAttendeeCandidatesAction(
     take: 8,
   });
 
-  return Promise.all(
-    rows.map(async (row) => ({
-      id: row.id,
-      primary: localDisplayName(row, row.user, locale),
-      secondary: row.studentCode,
-      href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
-      photoUrl:
-        row.photoUrl && storageConfigured()
-          ? await signedUrlFor(ctx.center.id, AVATARS_BUCKET, row.photoUrl)
-          : null,
-    })),
-  );
+  return rows.map((row) => ({
+    id: row.id,
+    primary: localDisplayName(row, row.user, locale),
+    secondary: row.studentCode,
+    href: `${ROUTES.centerSession(sessionId)}?q=${encodeURIComponent(row.studentCode)}`,
+    facts: studentFacts(locale, row),
+  }));
 }
 
 function revalidateSessionDetail(locale: string, sessionId: string): void {

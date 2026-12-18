@@ -4,6 +4,7 @@ import type { Prisma, PrismaClient, Role } from "@prisma/client";
 // module outside the Next.js runtime (same reasoning as lib/db/payments.ts).
 import { ACCESSIBLE_CENTER } from "./platform.ts";
 import { writeAuditRow } from "./audit-row.ts";
+import { linkChildrenOfAccount } from "./family-auto-link.ts";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -40,8 +41,10 @@ export type AccountProfileResult = { ok: true } | { ok: false; fieldErrors: { ph
  * sign-up typed. Unique: a number any other person holds there (an account,
  * or a person a branch created) is refused, and nothing is written. A change
  * is audited `account.phone.change` on the same transaction — whether a
- * phone is set, never the number (D-20). It never links anyone: a phone links
- * only a new sign-up (`lib/db/account-link.ts`).
+ * phone is set, never the number (D-20). It never links a person to a branch
+ * record: that is a new sign-up's (`lib/db/account-link.ts`). AA9 (T8): a new
+ * phone does link the account as the parent of a child whose parent phone it
+ * is (`lib/db/family-auto-link.ts`), on the same transaction.
  */
 export async function updateAccountProfile(
   db: PrismaClient,
@@ -76,6 +79,10 @@ export async function updateAccountProfile(
         before: { set: current.phone !== null },
         after: { set: input.phone !== null },
       });
+      // AA9 (T8, D-AA9): the new phone links this account as the parent of
+      // every child whose parent phone equals it. A phone removed or changed
+      // away ends no link (only explicit, audited revocation does).
+      if (input.phone) await linkChildrenOfAccount(tx, { userId, via: "phoneChange" });
     }
     return { ok: true } as const;
   });

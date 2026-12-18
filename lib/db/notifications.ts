@@ -792,8 +792,8 @@ export type NotificationSubjects = {
   educationSystems: Map<string, { nameAr: string; nameEn: string }>;
   /** Y21: an organization's current names, for a billing reminder (the admin's or its Owner's own). */
   organizations: Map<string, { name: string; nameEn: string | null }>;
-  /** Y21: a premium teacher's platform name, for the admin's billing reminder. */
-  accounts: Map<string, { firstName: string; lastName: string }>;
+  /** Y21: a premium teacher's platform name, for the admin's billing reminder. AA9: the other person of a family notice. */
+  accounts: Map<string, { firstName: string; lastName: string; firstNameAr: string | null; lastNameAr: string | null }>;
   /** Y22: an announcement's text, both languages — the reader's is picked at render. */
   announcements: Map<string, { titleAr: string | null; titleEn: string | null; bodyAr: string | null; bodyEn: string | null }>;
   /**
@@ -895,12 +895,16 @@ export async function loadNotificationSubjects(
     ),
   ];
   const organizationIds = payloadIds("organizationId");
-  // Y21's premium-teacher name only — a Z13 link notice's person is named by the branch's record.
+  // Y21's premium-teacher name — a Z13 link notice's person is named by the
+  // branch's record — and AA9's family notices: the other person's account name.
   const accountIds = [
     ...new Set(
       rows
         .filter((row) => row.kind !== ACCOUNT_LINKED_BRANCH && isIdsOnlyPayload(row.kind, row.payload))
-        .map((row) => (row.payload as Record<string, string>).userId)
+        .flatMap((row) => {
+          const payload = row.payload as Record<string, string>;
+          return [payload.userId, payload.studentUserId, payload.parentUserId];
+        })
         .filter((value): value is string => typeof value === "string"),
     ),
   ];

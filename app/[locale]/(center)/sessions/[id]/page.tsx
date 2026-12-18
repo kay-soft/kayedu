@@ -44,7 +44,6 @@ import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
 import { studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import {
   formatDate,
   formatDateTime,
@@ -58,10 +57,9 @@ import { effectiveCapacity } from "@/lib/rooms";
 import { ROUTES } from "@/lib/routes";
 import { LinkButton } from "@/components/shared/link-button";
 import { centreTimeZone, dateKey, zonedClock } from "@/lib/scheduling";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { displayName, localDisplayName } from "@/lib/person-name";
+import { studentFacts, type StudentFacts } from "@/lib/student-facts";
 
 const MAX_CANDIDATES = 8;
 
@@ -206,22 +204,21 @@ export default async function SessionDetailPage({
 
   const rosterMap = new Map<string, RosterRowData>();
 
-  // Storage paths of the photos the confirm panel may show (signed below, once
-  // we know which rows can still be checked in).
-  const photoPathByStudentId = new Map<string, string>();
+  // AA9 (T1): what the confirm panel shows under a name — set below on the
+  // rows that can still be checked in (no photo any more, T7).
+  const factsByStudentId = new Map<string, StudentFacts>();
 
   const toRow = (
     studentProfileId: string,
-    profile: {
+    profile: Parameters<typeof studentFacts>[1] & {
       firstName: string | null;
       lastName: string | null;
       studentCode: string;
-      photoUrl: string | null;
-      user: { firstName: string; lastName: string };
+      user: { firstName: string; lastName: string; authId: string | null };
     },
     enrolled: boolean,
   ): RosterRowData => {
-    if (profile.photoUrl) photoPathByStudentId.set(studentProfileId, profile.photoUrl);
+    factsByStudentId.set(studentProfileId, studentFacts(locale, profile));
     const attendee = attendeeByStudentId.get(studentProfileId);
     // The row's payment is its active one — neither voided nor refunded (T5:
     // a refund frees the slot, so a student checked in again pays anew). A
@@ -238,7 +235,7 @@ export default async function SessionDetailPage({
       isDropIn: attendee?.isDropIn ?? false,
       booked: attendee ? bookedAttendeeIds.has(attendee.id) : false,
       enrolled,
-      photoUrl: null,
+      facts: null,
       status: attendee?.attendanceStatus ?? null,
       // T5 — an ABSENT row on a live session, or a drop-in's: "Not arrived".
       notArrived: attendee ? attendanceDisplay(attendee, closed) === "NOT_ARRIVED" : false,
@@ -354,43 +351,33 @@ export default async function SessionDetailPage({
   // The confirm panel's photo (the anti-impersonation control, spec §5.1) must
   // be on the page before the panel opens — nothing is fetched on click. Only
   // rows that can still be checked in, and the search candidates, get one.
-  const signPhoto = (path: string | null | undefined) =>
-    path && storageConfigured() ? signedUrlFor(ctx.center.id, AVATARS_BUCKET, path) : Promise.resolve(null);
   const candidateRows = canAdd && !rosterReadOnly ? (candidateProfiles ?? []) : [];
   const canCheckInHere = canCheckIn && !rosterReadOnly;
   // T7 — cancelling a booked no-show is the same gate as confirming it.
   const canCancelBooking = ctxCan(ctx, "approvals.manage") && !rosterReadOnly;
-  const [, candidates, bookedNotArrived] = await Promise.all([
-    Promise.all(
-      roster
-        // T5 — a "Not arrived" row can be checked in again: it needs the photo too.
-        .filter((row) => canCheckIn && !rosterReadOnly && (row.status === null || row.notArrived))
-        .map(async (row) => {
-          row.photoUrl = await signPhoto(photoPathByStudentId.get(row.studentProfileId));
-        }),
-    ),
-    Promise.all(
-      candidateRows.map(
-        async (profile): Promise<AttendeeCandidate> => ({
-          studentProfileId: profile.id,
-          name: localDisplayName(profile, profile.user, locale),
-          studentCode: profile.studentCode,
-          photoUrl: await signPhoto(profile.photoUrl),
-        }),
-      ),
-    ),
-    Promise.all(
-      notArrivedProfiles.map(
-        async (profile): Promise<BookedStudent> => ({
-          bookingId: bookingIdByUserId.get(profile.userId)!,
-          studentProfileId: profile.id,
-          name: localDisplayName(profile, profile.user, locale),
-          studentCode: profile.studentCode,
-          photoUrl: canCheckInHere ? await signPhoto(profile.photoUrl) : null,
-        }),
-      ),
-    ),
-  ]);
+  // T5 — a "Not arrived" row can be checked in again: it gets the facts too.
+  for (const row of roster) {
+    if (canCheckIn && !rosterReadOnly && (row.status === null || row.notArrived)) {
+      row.facts = factsByStudentId.get(row.studentProfileId) ?? null;
+    }
+  }
+  const candidates = candidateRows.map(
+    (profile): AttendeeCandidate => ({
+      studentProfileId: profile.id,
+      name: localDisplayName(profile, profile.user, locale),
+      studentCode: profile.studentCode,
+      facts: studentFacts(locale, profile),
+    }),
+  );
+  const bookedNotArrived = notArrivedProfiles.map(
+    (profile): BookedStudent => ({
+      bookingId: bookingIdByUserId.get(profile.userId)!,
+      studentProfileId: profile.id,
+      name: localDisplayName(profile, profile.user, locale),
+      studentCode: profile.studentCode,
+      facts: canCheckInHere ? studentFacts(locale, profile) : null,
+    }),
+  );
   const tClosure = await getTranslations("Sessions.closure");
   const tEnd = await getTranslations("Sessions.endSession");
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { startTransition, useEffect, useState, type FormEvent } from "react";
-import { Camera, UserRound, Users } from "lucide-react";
+import { UserRound, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -114,8 +114,8 @@ export function StudentForm({
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {/* Y4 (docs/04 §15): a section card holds three or more fields — the grade
-            sits beside the email in Person (it had a card of its own, and so had
-            the photo note), and the parent's four fields are the second card. */}
+            sits beside the email in Person, and the parent's four fields are the
+            second card. AA9 (T7): no photo note — students have no photo. */}
         <DialogSections>
           <FormSection
             title={tSections("person")}
@@ -179,10 +179,6 @@ export function StudentForm({
           </FormSection>
         </DialogSections>
 
-        <p className="flex items-center gap-2 text-xs text-text-muted">
-          <Camera className="size-4 shrink-0" aria-hidden />
-          {tSections("photoNote")}
-        </p>
       </div>
     </DialogShell>
   );

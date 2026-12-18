@@ -72,6 +72,7 @@ import {
   DEFAULT_ROLE_GRANTS,
   MATRIX_ROLES,
   PERMISSIONS,
+  TEACHER_ONLY_ACTIONS,
   can,
   editableActionsFor,
   isBranchGrantableRole,
@@ -354,7 +355,50 @@ async function main() {
   checkBranchCreatePermission();
   checkDiscountPermissions();
   checkWorkbookPermissions();
+  await checkTeacherOnlyActions(centerA.id);
   await checkSupportMode(centerA.id, centerB.id);
+}
+
+// ── AA9 (T5, D-AA9): three more teacher-only actions ──────────────────────
+// OLD -> NEW (the AA9 prompt): the matrix baseline let other roles hold "View
+// own analytics", "Submit class/session requests" and "Manage own class
+// reservations" → TEACHER-only by the ceiling; the other roles' rows deleted.
+async function checkTeacherOnlyActions(centerId: string) {
+  console.log("\nAA9 (T5): teacher-only actions");
+  const three: Permission[] = ["analytics.own.view", "changeRequest.create", "reservation.manage.own"];
+  const staff = ["MANAGER", "RECEPTIONIST", "ACCOUNTANT"] as const;
+  check(
+    "AA9: the three are TEACHER-only, beside assessment.manage.own and workbook.own.view",
+    three.every((action) => TEACHER_ONLY_ACTIONS.includes(action)) &&
+      TEACHER_ONLY_ACTIONS.includes("assessment.manage.own") && TEACHER_ONLY_ACTIONS.includes("workbook.own.view"),
+  );
+  check(
+    "AA9: no other matrix role can hold them, even with a stored row allowing it (the ceiling)",
+    three.every((action) => staff.every((role) => !can(role, action, { [action]: true }))),
+  );
+  check(
+    "AA9: the matrix screen shows them only in the Teacher column (editableActionsFor)",
+    three.every((action) => editableActionsFor("TEACHER").includes(action) && staff.every((role) => !editableActionsFor(role).includes(action))),
+  );
+  check(
+    "AA9: TEACHER holds them through its row, deny-by-default without one, and has them in its baseline",
+    three.every((action) => can("TEACHER", action, { [action]: true }) && !can("TEACHER", action, {}) && DEFAULT_ROLE_GRANTS.TEACHER.includes(action)),
+  );
+  check(
+    "AA9: no other role's provisioning baseline holds them",
+    three.every((action) => staff.every((role) => !DEFAULT_ROLE_GRANTS[role].includes(action)) && !DEFAULT_ROLE_GRANTS.OWNER.includes(action)),
+  );
+  await savePermissionGrants(prisma, centerId, [{ role: "MANAGER", action: "analytics.own.view", allowed: true }]);
+  const managerGrants = await loadPermissionGrants(prisma, centerId, "MANAGER");
+  check(
+    "AA9: a stray MANAGER + analytics.own.view row does not take effect",
+    managerGrants["analytics.own.view"] === true && !can("MANAGER", "analytics.own.view", managerGrants),
+  );
+  const migration = readSource(join(ROOT, "prisma", "migrations", "20261218120000_aa9_people", "migration.sql"));
+  check(
+    "AA9: the migration deletes the stored rows of the three for every role but TEACHER (static)",
+    /DELETE FROM "PermissionGrant"\s+WHERE "action" IN \('analytics\.own\.view', 'changeRequest\.create', 'reservation\.manage\.own'\)\s+AND "role"::text <> 'TEACHER';/.test(migration),
+  );
 }
 
 // ── 10. Y20 (D-Y20): support mode — OWNER-equivalent at one branch, money refused ──

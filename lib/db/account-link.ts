@@ -9,6 +9,7 @@ import { countAdminNotesOnUser } from "./admin-notes.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { BRANCH_ONLY } from "./center-kind.ts";
 import { dedupeKeys } from "../notifications/kinds.ts";
+import { linkChildrenOfAccount } from "./family-auto-link.ts";
 import { notify, type NotificationInput } from "./notifications.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 
@@ -462,6 +463,9 @@ export async function linkAccountByHand(
       after: { linked: true, matchedOn: params.lookup.kind, via: "staff" },
     });
     await linkNotices(tx, person.id, [params.centerId], now);
+    // AA9 (T8): the person now has a login and the account's phone — a child
+    // whose parent phone it is gets them as a parent, as on a phone change.
+    await linkChildrenOfAccount(tx, { userId: person.id, via: "phoneChange" });
     return { ok: true, userId: person.id } as const;
   }, WRITE_TRANSACTION_OPTIONS);
 }

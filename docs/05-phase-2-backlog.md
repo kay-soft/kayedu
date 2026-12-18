@@ -112,6 +112,8 @@
 
 ## 10. Data import with a staging area and duplicate review
 
+*(Partly delivered at AA9, T3 — D-AA9-11: a branch imports students' and teachers' **records** from an Excel template, with a preview — valid rows, errors, duplicates under the hand-add rules — and nothing written until "Import N rows" (`03-build-order.md` AA9). What stays here is the rest, below: a staging table, a row-by-row review with the match panel (link or new, per row — the import links a global-email match itself and refuses the others), and importing classes, enrollments or history.)*
+
 **What it is.** Onboarding import — a center arrives with its students in a spreadsheet — landing in a staging table, run through the duplicate-match workflow, reviewed row by row, then committed.
 
 **Why deferred.** Listed as a pre-deployment item since M10 and not reached; a half-built import (or an import without duplicate review) is worse than none, because it is the fastest possible way to create exactly the duplicate-person mess `01-data-model.md` §6 exists to prevent. **Export is different** — it is a Phase 1 pre-deployment requirement and stays in M20.
@@ -546,13 +548,9 @@
 
 ---
 
-## 57. Parent visibility of workspace classes
+## 57. ~~Parent visibility of workspace classes~~ — delivered at AA9 (T49, D-AA9-9, D-AA9-10)
 
-**What it is.** A linked child's private classes and sessions on the parent portal's schedule and calendar.
-
-**Why deferred.** The parent portal reads only `activeChildLinks` at accessible **branches** (`BRANCH_ONLY`), and W8b's opt-in student resolver is the student's own. Showing a teacher's private classes to a parent is a separate consent question the W8b prompt left out.
-
-**Depends on.** A parent-side counterpart of `getStudentScheduleContexts`, and a decision on whether the workspace teacher or the student consents to it.
+**Delivered, not dropped.** The user decided the consent question (T49): `activeChildLinks` reads the child's active profiles at accessible branches **and live PERSONAL workspaces**, so the parent sees the child's workspace sessions, classes (as private classes) and attendance, never money; a workspace student has a parent block and the teacher can issue a parent code (`03-build-order.md` AA-batch AA9, `00-master-product-spec.md` §5.1 D-AA9). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 
@@ -763,6 +761,16 @@
 **Why deferred.** Z13 (D-Z13) removed account claims — a sign-up links itself to an unlinked branch person by phone, then email — and its migration resolved every PENDING row; nothing writes or reads the table since. The batch is additive by rule, so the table stays until no build that still knows it can be running. Two gate fixtures still touch it on purpose (`check:approvals` writes one legacy PENDING row to prove it is counted nowhere; `scripts/lib/gate-db.ts` filters on it) and go with it.
 
 **Depends on.** The pilot (M20 → first centre live) on the Z13 build; a backup taken before the drop (M20's tested restore). Remove, in the same change: the model, the enum and the relation in `prisma/schema.prisma`, the two gate references above, the `AccountClaim` line in `check:security`'s RLS table list, and the deprecated entry in `docs/01-data-model.md`.
+
+---
+
+## 79. Student photo at the desk
+
+**What it is.** A photo on each student's record, shown at the reception desk when a card is scanned so staff can compare the face with the person in front of them — the anti-impersonation control the static QR card rested on (§5.1 "Check-in & the QR payload", M18 criterion 16).
+
+**Why deferred.** Removed at AA9 (T7, D-AA9-4) by the user's decision: students have no photo on the desk, the student's page, the forms or the ID card. `StudentProfile.photoUrl` is DEPRECATED and never read; the stored objects stay (2 on staging, 2 on dev). Bring it back if impersonation appears — a borrowed card checked in by someone else.
+
+**Depends on.** An observed impersonation problem. Then: the upload and remove actions and their audit rows (D-27, D-28) and the photo on the desk's confirm header, or the dynamic token of entry 1 instead. Separately, a decision to delete the old objects and drop the column (after the pilot, with a backup).
 
 ---
 

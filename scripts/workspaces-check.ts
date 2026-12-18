@@ -150,6 +150,8 @@ import {
   declineWorkspaceInvitation,
   enrolWorkspaceStudent,
   hasWorkspaceStudentProfile,
+  issueWorkspaceParentCode,
+  updateWorkspaceStudentParent,
   inviteWorkspaceStudentAgain,
   listWorkspaceStudents,
   pendingInvitationCenterIds,
@@ -875,6 +877,8 @@ async function main() {
     }),
   );
 
+  await workspaceParents({ ownerA, ownerB, wsA });
+
   await workspaceStudents({
     now,
     today,
@@ -928,6 +932,75 @@ function freshPhone(): string {
 /** The typed-name stem the cleanup finds placeholders by. */
 // Z12 (D-Z12): a workspace student is typed with both names.
 const PLACEHOLDER = (tag: string) => ({ firstName: "Typed", lastName: `${STEM}-${tag}-${RUN}`, firstNameAr: "مكتوب", lastNameAr: "طالب" });
+
+/**
+ * AA9 (T49, T8): a workspace student's parent — the parent block on add and
+ * from the card, its audit row, the parent-phone link and the parent's read
+ * of the workspace profile, a parent code issued by the workspace, and the
+ * parent following the child when the profile moves to the child's account.
+ */
+async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; wsA: string }) {
+  const { ownerA, ownerB, wsA } = fx;
+  console.log("\n12b. AA9: a workspace student's parent");
+  const parentPhone = freshPhone();
+  const parent = await makeUser("ws-parent");
+  await prisma.user.update({ where: { id: parent.id }, data: { phone: parentPhone, authId: `${STEM}-auth-ws-parent-${RUN}` } });
+  const block = { parentFirstName: "Par", parentLastName: "Ent", parentFirstNameAr: "أب", parentLastNameAr: "والد", parentPhone: `0${parentPhone.slice(3)}`, parentAltPhone: null };
+  const added = await addWorkspaceStudent(prisma, ownerA.id, wsA, { ...PLACEHOLDER("par"), phone: freshPhone(), gradeId: null, parent: block });
+  const profile = added.ok ? await prisma.studentProfile.findUniqueOrThrow({ where: { id: added.studentProfileId } }) : null;
+  check(
+    "AA9 (T49): Add student stores the optional parent block on the workspace's record (the phone in its one stored form)",
+    profile?.parentFirstName === "Par" && profile.parentLastNameAr === "والد" && profile.parentPhone === parentPhone,
+  );
+  const link = profile ? await prisma.familyLink.findFirst({ where: { parentUserId: parent.id, studentUserId: profile.userId } }) : null;
+  check("AA9 (T8, T49): the parent phone links the parent's account to the (placeholder) student — source PARENT_PHONE", link?.status === "ACTIVE" && link.source === "PARENT_PHONE");
+  const reads = (await activeChildLinks(prisma, parent.id)).flatMap((row) => row.studentUser.studentProfiles);
+  check("AA9 (T49): the parent reads the child's workspace profile", reads.length === 1 && reads[0].centerId === wsA && reads[0].center.kind === "PERSONAL");
+
+  const otherParentPhone = freshPhone();
+  const otherParent = await makeUser("ws-parent-two");
+  await prisma.user.update({ where: { id: otherParent.id }, data: { phone: otherParentPhone, authId: `${STEM}-auth-ws-parent-two-${RUN}` } });
+  const byOther = profile ? await updateWorkspaceStudentParent(prisma, ownerB.id, wsA, profile.id, { ...block, parentAltPhone: otherParentPhone }) : null;
+  check("AA9 (T49): another teacher cannot edit this workspace's student's parent", byOther !== null && !byOther.ok);
+  const edited = profile ? await updateWorkspaceStudentParent(prisma, ownerA.id, wsA, profile.id, { ...block, parentAltPhone: otherParentPhone }) : null;
+  const parentAudit = profile ? await prisma.auditLog.findFirst({ where: { centerId: wsA, action: "workspace.student.parent", entityId: profile.id } }) : null;
+  check(
+    "AA9 (T49): the owner edits the parent block from the card — audited workspace.student.parent (which fields are set, never a value), the alt phone linking its account too",
+    edited?.ok === true && forbiddenAuditKey(parentAudit?.after) === null && !JSON.stringify(parentAudit).includes(otherParentPhone) &&
+      (await prisma.familyLink.count({ where: { parentUserId: otherParent.id, studentUserId: profile!.userId, status: "ACTIVE" } })) === 1,
+  );
+
+  const code = profile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, profile.id) : null;
+  const invitation = code?.ok ? await prisma.familyInvitation.findUnique({ where: { id: code.invitationId } }) : null;
+  check(
+    "AA9 (T49): the teacher issues a parent code for a workspace student — CENTER_CODE, the workspace as issuingCenterId, audited at the workspace",
+    code?.ok === true && invitation?.source === "CENTER_CODE" && invitation.issuingCenterId === wsA &&
+      (await prisma.auditLog.count({ where: { centerId: wsA, action: "family.code.issue", entityId: invitation.id } })) === 1,
+  );
+  const codeByOther = profile ? await issueWorkspaceParentCode(prisma, ownerB.id, wsA, profile.id) : null;
+  check("AA9 (T49): another teacher cannot issue one", codeByOther !== null && !codeByOther.ok);
+
+  // The parent follows the child: the profile moves to the student's own account.
+  const childPhone = freshPhone();
+  const child = await makeUser("ws-parent-child");
+  await prisma.user.update({ where: { id: child.id }, data: { phone: childPhone, authId: `${STEM}-auth-ws-child-${RUN}` } });
+  const moving = await addWorkspaceStudent(prisma, ownerA.id, wsA, { ...PLACEHOLDER("mv"), phone: childPhone, gradeId: null, parent: { ...block, parentPhone: freshPhone() } });
+  const movingProfile = moving.ok ? await prisma.studentProfile.findUniqueOrThrow({ where: { id: moving.studentProfileId } }) : null;
+  const placeholder = movingProfile?.userId ?? "";
+  const viaCode = movingProfile ? await issueWorkspaceParentCode(prisma, ownerA.id, wsA, movingProfile.id) : null;
+  const carried = await makeUser("ws-carried-parent");
+  await prisma.familyLink.create({ data: { parentUserId: carried.id, studentUserId: placeholder, source: "CENTER_CODE" } });
+  const invite = movingProfile ? await prisma.workspaceInvitation.findFirst({ where: { studentProfileId: movingProfile.id, status: "PENDING" } }) : null;
+  const accepted = invite ? await acceptWorkspaceInvitation(prisma, child.id, invite.id) : null;
+  const movedLink = await prisma.familyLink.findFirst({ where: { parentUserId: carried.id } });
+  check(
+    "AA9 (T49): accepting moves the placeholder's parent link and waiting parent code to the student's account (audited family.link.move), and the placeholder goes",
+    accepted?.ok === true && movedLink?.studentUserId === child.id && movedLink.status === "ACTIVE" &&
+      (await prisma.auditLog.count({ where: { action: "family.link.move", entityId: movedLink.id } })) === 1 &&
+      viaCode?.ok === true && (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: viaCode.invitationId } })).studentUserId === child.id &&
+      (await prisma.user.count({ where: { id: placeholder } })) === 0,
+  );
+}
 
 async function addAuditShape(centerId: string, profileId: string) {
   const row = await prisma.auditLog.findFirst({ where: { centerId, entityType: "StudentProfile", entityId: profileId, action: "workspace.student.add" } });
@@ -1855,9 +1928,16 @@ async function workspaceMoney(fx: {
   const parent = await makeUser("money-parent");
   await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: loginStudent.id, source: "LEGACY_VERIFIED" } });
   const links = await activeChildLinks(prisma, parent.id);
+  // AA9 (T49, OLD -> NEW): "a parent reads the child's profiles at accessible
+  // BRANCHES only" → "…and the child's PERSONAL-workspace profiles", still never money.
   check(
-    "A parent linked to the student sees no workspace profile (activeChildLinks reads accessible branches only)",
-    links.length === 1 && !links[0].studentUser.studentProfiles.some((profile) => profile.centerId === ws || profile.center.kind === "PERSONAL"),
+    "AA9 (T49): a parent linked to the student sees the child's workspace profile too (activeChildLinks reads the child's live workspaces)",
+    links.length === 1 && links[0].studentUser.studentProfiles.some((profile) => profile.centerId === ws && profile.center.kind === "PERSONAL"),
+  );
+  check(
+    "AA9 (T49): the parent portal never shows a workspace's money — no paid amount on a workspace profile's past rows (static)",
+    /paidAmount: showMoney \? \(row\.payments\[0\]\?\.amount \?\? null\) : null/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
+      /!selected\.workspace,/.test(read("app/[locale]/(parent)/parent/page.tsx")),
   );
 
   // ── 14r. Audit: the branches' actions, ids only ─────────────────────────

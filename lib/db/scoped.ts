@@ -468,11 +468,15 @@ function buildScoped(prisma: PrismaClient, ctx: ScopeContext, visibilityFloor: D
         return rows.map((row) => row.id);
       },
 
-      /** The exact-match lookup a scanned ID-card QR resolves through (M5). */
+      /** The exact-match lookup a scanned ID-card QR resolves through (M5). AA9: with the grade and system (the desk's facts). */
       findByCode: (studentCode: string) =>
         prisma.studentProfile.findFirst({
           where: scopedWhere(centerId, { studentCode }),
-          include: { user: true },
+          include: {
+            user: true,
+            grade: { include: { selections: { where: { centerId } } } },
+            educationSystem: { include: { selections: { where: { centerId } } } },
+          },
         }),
 
       requireById: (id: string) =>

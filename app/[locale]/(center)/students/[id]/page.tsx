@@ -4,7 +4,6 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { IdCardPanel } from "@/app/[locale]/(center)/students/[id]/id-card-panel";
 import { AccountGradeMismatch } from "@/app/[locale]/(center)/students/[id]/account-grade-mismatch";
-import { PhotoForm } from "@/app/[locale]/(center)/students/[id]/photo-form";
 import { StudentProfileForm } from "@/app/[locale]/(center)/students/[id]/student-profile-form";
 import {
   CancelParentCodeButton,
@@ -18,6 +17,7 @@ import { IdCardPreview } from "@/components/center/id-card-preview";
 import { ActionBar } from "@/components/shared/action-bar";
 import { DetailCard, DetailLayout } from "@/components/shared/detail-layout";
 import { LinkedAccountPanel } from "@/components/center/linked-account";
+import { StudentFactsLine } from "@/components/center/student-facts-line";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
 import type { SlipTexts } from "@/components/family/parent-code-slip";
@@ -37,13 +37,14 @@ import { prisma } from "@/lib/db/client";
 import { countOtherCenterRelations } from "@/lib/db/identity";
 import { studentCardSvg } from "@/lib/db/id-cards";
 import { FAMILY_LIMITS, familyAccessForStudent, type BranchFamilyAccess } from "@/lib/db/parents";
+import { autoLinkBlockedByCap } from "@/lib/db/family-auto-link";
+import { formatPhone } from "@/lib/phone";
 import { scoped } from "@/lib/db/scoped";
-import { idCardGeneratedAt, signedUrlFor } from "@/lib/db/storage";
+import { idCardGeneratedAt } from "@/lib/db/storage";
 import { formatDate, formatNumber } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, todayInTimezone } from "@/lib/scheduling";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
 import { storageConfigured } from "@/lib/storage";
 import { displayName, localDisplayName, localPersonName, parentNameFields } from "@/lib/person-name";
 import { classDisplayName } from "@/lib/session-label";
@@ -52,11 +53,13 @@ import { classDisplayName } from "@/lib/session-label";
  * One student at this center (spec §4.1 item 4): their record, their enrolment
  * view, their ID card, and who has blocked them.
  *
- * R10b layout (docs/04 §5 "Detail page"): a header with the student's photo
- * (or first letter), code, active state and grade, and the print actions as
- * one action bar; a main column of the record, enrolments (with the absence
- * streak alerts) and "blocked by"; a side column of the ID card, photo, parent
- * summary and parent links; and the danger zone set apart at the foot.
+ * R10b layout (docs/04 §5 "Detail page"): a header with the student's first
+ * letter, code, active state, and (AA9, T1) grade, education system, this
+ * branch's phone and "KayEdu account: Linked / Not linked", and the print
+ * actions as one action bar; a main column of the record, enrolments (with the
+ * absence streak alerts) and "blocked by"; a side column of the ID card, parent
+ * summary and parent links; and the danger zone set apart at the foot. AA9
+ * (T7): students have no photo.
  *
  * The id in the URL is resolved through the scoped helper, so a student id
  * from another center resolves to "not found", never to a row (docs/02 §5).
@@ -84,10 +87,9 @@ export default async function StudentDetailPage({
 
   const hasStorage = storageConfigured();
 
-  // Everything that needs only the student row goes out together — the card,
-  // the photo URL and the lists — rather than one stage after another
-  // (docs/08 §4.6.2).
-  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, photoUrl, slipAr, slipEn] =
+  // Everything that needs only the student row goes out together — the card
+  // and the lists — rather than one stage after another (docs/08 §4.6.2).
+  const [grades, systems, enrollments, blocks, otherRelations, cardStamp, familyAccess, cardSvg, capBlocked, slipAr, slipEn] =
     await Promise.all([
       db.grades.list(),
       db.educationSystems.list(),
@@ -100,11 +102,9 @@ export default async function StudentDetailPage({
         dir: locale === "ar" ? "rtl" : "ltr",
         codeLabel: t("card.codeLabel"),
       }),
-      // A short-lived signed URL (the same helper Reception uses), or null with
-      // no photo on file / Storage unset — the avatar then shows the first letter.
-      hasStorage && student.photoUrl
-        ? signedUrlFor(ctx.center.id, AVATARS_BUCKET, student.photoUrl)
-        : null,
+      // AA9 (T8, D-AA9-6): a parent phone here belongs to an account the
+      // student's full parent places keep from being linked — computed on read.
+      autoLinkBlockedByCap(prisma, ctx.center.id, student.id),
       // F3: the printable parent-code slip is bilingual whatever the page's language.
       getTranslations({ locale: "ar", namespace: "Family.slip" }),
       getTranslations({ locale: "en", namespace: "Family.slip" }),
@@ -214,7 +214,7 @@ export default async function StudentDetailPage({
         title={personName}
         description={t("detailSubtitle")}
         back={{ href: ROUTES.centerStudents, label: t("backToList") }}
-        leading={<PersonAvatar name={personName} photoUrl={photoUrl} />}
+        leading={<PersonAvatar name={personName} />}
         meta={
           <>
             <Badge variant="brand">
@@ -223,8 +223,15 @@ export default async function StudentDetailPage({
             <Badge variant={student.active ? "success" : "neutral"}>
               {student.active ? tCommon("active") : tCommon("inactive")}
             </Badge>
-            {gradeLabel ? <span>{gradeLabel}</span> : null}
-            {systemLabel ? <span>{systemLabel}</span> : null}
+            {/* AA9 (T1): grade, system, this branch's phone, KayEdu account. */}
+            <StudentFactsLine
+              facts={{
+                grade: gradeLabel,
+                system: systemLabel,
+                phone: student.phone ? formatPhone(student.phone) : null,
+                linked: student.user.authId !== null,
+              }}
+            />
             {accountDiffers && accountGradeLabel ? (
               <AccountGradeMismatch
                 studentProfileId={student.id}
@@ -416,17 +423,6 @@ export default async function StudentDetailPage({
               </IdCardPanel>
             </DetailCard>
 
-            <DetailCard title={t("photo.title")} description={t("photo.description")}>
-              {hasStorage ? (
-                <PhotoForm
-                  studentProfileId={student.id}
-                  hasPhoto={Boolean(student.photoUrl)}
-                />
-              ) : (
-                <FormMessage tone="warning">{t("card.noStorage")}</FormMessage>
-              )}
-            </DetailCard>
-
             <DetailCard
               title={t("parentTitle")}
               description={t("parentDescription")}
@@ -458,6 +454,7 @@ export default async function StudentDetailPage({
                 access={familyAccess}
                 canManage={ctxCan(ctx, "parent.link.manage")}
                 studentProfileId={student.id}
+                capBlocked={capBlocked}
                 locale={locale}
                 slip={{
                   branchName: branchName(ctx.center, locale),
@@ -511,12 +508,15 @@ async function ParentAccessCard({
   access,
   canManage,
   studentProfileId,
+  capBlocked,
   locale,
   slip,
 }: {
   access: BranchFamilyAccess | null;
   canManage: boolean;
   studentProfileId: string;
+  /** AA9 (D-AA9-6): an account holds a parent phone here, but the slots are full. */
+  capBlocked: boolean;
   locale: string;
   slip: { branchName: string; studentName: string; ar: SlipTexts; en: SlipTexts };
 }) {
@@ -560,6 +560,8 @@ async function ParentAccessCard({
       <p className="text-xs text-text-secondary">
         {t("slots", { used: access.slotsUsed, max: FAMILY_LIMITS.slotsPerStudent })}
       </p>
+
+      {capBlocked ? <FormMessage tone="warning">{t("autoLinkCapReached")}</FormMessage> : null}
 
       {access.pendingCode ? (
         <FormMessage tone="info">

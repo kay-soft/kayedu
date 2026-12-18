@@ -18,13 +18,15 @@ import { findInBranches, getTeacherScope, showsBranches } from "@/lib/auth/teach
 import { branchName } from "@/lib/branch-name";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
-import { sessionDisplayName, sessionLabelParts } from "@/lib/session-label";
+import { sessionDisplayName } from "@/lib/session-label";
 import { enrolledWithTeacher, studentSessionsWithTeacher, teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { formatDate, formatMoney } from "@/lib/format";
 import { Link } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { localDisplayName } from "@/lib/person-name";
+import { studentFacts } from "@/lib/student-facts";
+import { DetailRow } from "@/components/shared/field";
 
 const ATTENDANCE_BADGE = {
   PRESENT: "success",
@@ -67,7 +69,10 @@ export default async function TeacherStudentDetailPage({
   const t = await getTranslations("TeacherStudents");
   const tAttendance = await getTranslations("Sessions.attendance");
   const tCommon = await getTranslations("Settings.common");
+  const tFacts = await getTranslations("StudentFacts");
   const locale = await getLocale();
+  // AA9 (T1, D-AA9-2): no phone in the teacher's view.
+  const facts = studentFacts(locale, student, { withPhone: false });
 
   const blocks = await db.studentBlocks.list({
     scope: "TEACHER",
@@ -134,12 +139,20 @@ export default async function TeacherStudentDetailPage({
         </Card>
 
         <div className="flex flex-col gap-6">
+          {/* AA9 (T1): grade, education system and whether a KayEdu account is
+              behind the record — never the phone (a teacher never sees a
+              student's phone, D-AA9-2). */}
           <Card>
             <CardHeader>
-              <CardTitle>{t("fields.grade")}</CardTitle>
+              <CardTitle>{t("detailsTitle")}</CardTitle>
             </CardHeader>
-            <CardContent className="text-sm text-text-primary">
-              {sessionLabelParts(locale, student).gradeName ?? tCommon("none")}
+            <CardContent className="flex flex-col gap-1 text-sm">
+              <DetailRow label={t("fields.grade")} value={facts.grade ?? tCommon("none")} />
+              <DetailRow label={tFacts("system")} value={facts.system ?? tCommon("none")} />
+              <div className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                <span className="text-text-secondary">{tFacts("account")}</span>
+                <Badge variant={facts.linked ? "success" : "neutral"}>{facts.linked ? tFacts("linked") : tFacts("notLinked")}</Badge>
+              </div>
             </CardContent>
           </Card>
 

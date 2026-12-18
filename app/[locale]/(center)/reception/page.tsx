@@ -46,15 +46,13 @@ import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-work
 import { workbookFigures } from "@/lib/db/workbooks";
 import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
 import { centerIdsMatch, parseScannedStudentInput } from "@/lib/id-card";
 import { Link, redirect } from "@/lib/i18n/navigation";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import { localDisplayName } from "@/lib/person-name";
+import { studentFacts, type StudentFacts } from "@/lib/student-facts";
 
 /**
  * Reception Desk (spec §4.1 item 8, reworked in R7): **Find a student** is a
@@ -175,7 +173,7 @@ export default async function ReceptionPage({
 
   // ── Plain mode: resolve what was scanned or typed ──────────────────────────
   let selectedStudent:
-    | { id: string; name: string; code: string; photoUrl: string | null }
+    | { id: string; name: string; code: string; facts: StudentFacts }
     | null = null;
   let scanProblem: "otherBranch" | "unreadable" | "notFound" | "inactive" | null = null;
   let results: { studentProfileId: string; name: string; studentCode: string }[] = [];
@@ -224,7 +222,7 @@ export default async function ReceptionPage({
         id: found.id,
         name: localDisplayName(found, found.user, locale),
         code: found.studentCode,
-        photoUrl: found.photoUrl,
+        facts: studentFacts(locale, found),
       };
     } else if (studentId && !scanProblem) {
       const student = await db.students.findDetailById(studentId);
@@ -233,21 +231,11 @@ export default async function ReceptionPage({
           id: student.id,
           name: localDisplayName(student, student.user, locale),
           code: student.studentCode,
-          photoUrl: student.photoUrl,
+          facts: studentFacts(locale, student),
         };
       }
     }
   }
-
-  // The anti-impersonation control the static QR decision rests on (spec
-  // §5.1 "Check-in & the QR payload", closing §7.1's second verified gap): a
-  // human comparing the face on screen to the person in front of them. A
-  // short-lived signed URL, not a data URI — this is a live render, not a
-  // stored artifact that must outlive the request (unlike the ID card SVG).
-  const sign = (path: string | null) =>
-    path && storageConfigured() ? signedUrlFor(centerId, AVATARS_BUCKET, path) : Promise.resolve(null);
-
-  const selectedStudentPhotoUrl = selectedStudent ? await sign(selectedStudent.photoUrl) : null;
 
   const studentSessions = selectedStudent
     ? await openSessionsForStudent(prisma, {
@@ -274,7 +262,6 @@ export default async function ReceptionPage({
       id: row.id,
       studentName: row.studentName,
       studentCode: row.studentCode,
-      photoUrl: await sign(row.photoPath),
       status: row.status,
       recordedAt: row.recordedAt,
       discount: row.discount,
@@ -416,7 +403,7 @@ export default async function ReceptionPage({
                     studentProfileId={selectedStudent.id}
                     studentName={selectedStudent.name}
                     studentCode={selectedStudent.code}
-                    studentPhotoUrl={selectedStudentPhotoUrl}
+                    studentFacts={selectedStudent.facts}
                     sessions={studentSessions.options.map((card) => ({
                       sessionId: card.id,
                       label: card.label,

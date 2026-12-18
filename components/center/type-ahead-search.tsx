@@ -1,5 +1,6 @@
 "use client";
 
+import type { StudentFacts } from "@/lib/student-facts";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ScanLine, Search, X } from "lucide-react";
@@ -22,10 +23,10 @@ export type TypeAheadResult = {
   /** Where selecting this result navigates (a detail page, or `?studentId=…`). */
   href: string;
   /**
-   * A short-lived signed photo URL, for a screen that hands the pick to a
-   * confirm panel (the session page's add-attendee search). Optional.
+   * AA9 (T1): the student's facts, for a screen that hands the pick to the
+   * check-in confirm panel (the session page's add-attendee search). Optional.
    */
-  photoUrl?: string | null;
+  facts?: StudentFacts | null;
 };
 
 /** What a screen can do to the input from outside (R7: clear and refocus after a completed check-in). */

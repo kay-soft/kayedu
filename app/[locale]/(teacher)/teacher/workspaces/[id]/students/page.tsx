@@ -9,7 +9,11 @@ import {
   CancelInvitationButton,
   CopyWorkspaceStudentButton,
   InviteAgainButton,
+  WorkspaceParentButton,
 } from "@/components/teacher/workspaces/workspace-student-controls";
+import { GenerateParentCodeButton } from "@/app/[locale]/(center)/students/[id]/parent-access";
+import type { SlipTexts } from "@/components/family/parent-code-slip";
+import { Ltr } from "@/components/shared/ltr";
 import { RevokeShareCodeButton, ShareCodeButton } from "@/components/teacher/workspaces/workspace-share-code-controls";
 import { EmptyState } from "@/components/shared/empty-state";
 import { PageSection } from "@/components/shared/page-section";
@@ -22,7 +26,8 @@ import { copyableWorkspaceStudents, listWorkspaceStudents } from "@/lib/db/works
 import { formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { displayName } from "@/lib/person-name";
+import { displayName, parentNameFields } from "@/lib/person-name";
+import { branchName } from "@/lib/branch-name";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("WorkspaceStudents");
@@ -40,12 +45,33 @@ export async function generateMetadata(): Promise<Metadata> {
  * and "Revoke code" shows while one of the teacher's own codes is active —
  * the code's expiry is the teacher's own fact; who redeemed it is never read.
  * Stacked cards at every width (no table to scroll).
+ *
+ * AA9 (T49, D-AA9): each card shows the student's parent, with **Parent**
+ * (edit the parent block) and **Parent code** (F3's printed code, issued by
+ * the workspace) while the workspace takes writes. A parent phone that
+ * belongs to a KayEdu account links that parent (T8); the parent then reads
+ * this workspace's sessions, classes and attendance for the child, never money.
  */
 export default async function WorkspaceStudentsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await getWorkspaceContext(id);
   if (!ctx) notFound();
-  const [t, locale] = await Promise.all([getTranslations("WorkspaceStudents"), getLocale()]);
+  const [t, locale, slipAr, slipEn] = await Promise.all([
+    getTranslations("WorkspaceStudents"),
+    getLocale(),
+    // F3: the printed parent-code slip is bilingual whatever the page's language.
+    getTranslations({ locale: "ar", namespace: "Family.slip" }),
+    getTranslations({ locale: "en", namespace: "Family.slip" }),
+  ]);
+  const slipText = (tSlip: typeof slipAr): SlipTexts => ({
+    title: tSlip("title"),
+    branch: tSlip("branch"),
+    student: tSlip("student"),
+    code: tSlip("code"),
+    link: tSlip("link"),
+    handOver: tSlip("handOver"),
+    steps: tSlip("steps"),
+  });
   const writable = workspaceOffersWrites(ctx);
   const [students, grades, systems, copyable, activeCodes] = await Promise.all([
     listWorkspaceStudents(prisma, ctx.center.id),
@@ -102,6 +128,48 @@ export default async function WorkspaceStudentsPage({ params }: { params: Promis
                 </div>
                 <LinkedBadge linked={student.linked} />
               </div>
+              {/* AA9 (T49): the parent on file — the teacher's own record. */}
+              {student.parent.parentFirstName || student.parent.parentPhone ? (
+                <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-text-secondary">
+                  <span>{t("parent.label")}</span>
+                  {student.parent.parentFirstName ? (
+                    <span className="break-words text-text-primary">{displayName(parentNameFields(student.parent), locale)}</span>
+                  ) : null}
+                  {student.parent.parentPhone ? (
+                    <Ltr className="tabular-nums">{formatPhone(student.parent.parentPhone)}</Ltr>
+                  ) : null}
+                </p>
+              ) : null}
+              {writable ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start">
+                  <WorkspaceParentButton
+                    workspaceId={ctx.center.id}
+                    studentProfileId={student.id}
+                    studentName={displayName(student, locale)}
+                    values={{
+                      parentFirstName: student.parent.parentFirstName ?? "",
+                      parentLastName: student.parent.parentLastName ?? "",
+                      parentFirstNameAr: student.parent.parentFirstNameAr ?? "",
+                      parentLastNameAr: student.parent.parentLastNameAr ?? "",
+                      parentPhone: student.parent.parentPhone ?? "",
+                      parentAltPhone: student.parent.parentAltPhone ?? "",
+                    }}
+                  />
+                  <GenerateParentCodeButton
+                    workspaceId={ctx.center.id}
+                    studentProfileId={student.id}
+                    replacing={false}
+                    disabled={false}
+                    disabledReason=""
+                    slip={{
+                      branchName: branchName(ctx.center, locale),
+                      studentName: displayName(student, locale),
+                      ar: slipText(slipAr),
+                      en: slipText(slipEn),
+                    }}
+                  />
+                </div>
+              ) : null}
               {!student.linked ? (
                 <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                   {writable ? (

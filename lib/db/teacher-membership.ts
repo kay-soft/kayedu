@@ -72,8 +72,8 @@ export type TeacherMembershipOptions = {
   actorUserId: string | null;
   /** Set only after staff confirmed the match panel ("Use this person"). */
   linkUserId: string | null;
-  /** Where the add came from — recorded on the audit row. */
-  via: "teacher.add" | "class.create" | "changeRequest.approve";
+  /** Where the add came from — recorded on the audit row. AA9: "teacher.import", the Excel import. */
+  via: "teacher.add" | "class.create" | "changeRequest.approve" | "teacher.import";
   /**
    * Y9 (D-Y09): approving a non-member's own request adds **that account**
    * — the requester is known, so no phone or email is matched (a phone is
@@ -138,7 +138,8 @@ export async function addTeacherMembership(
   const altPhone = normalizePhone(input.altPhone);
   const contact = { email, phone };
   const resolution = await resolveContact(
-    { centerId, actorUserId: options.actorUserId, adding: "teacher" },
+    // AA9 (T3): the import's rows run on the budget it spent for the whole file.
+    { centerId, actorUserId: options.actorUserId, adding: "teacher", ...(options.via === "teacher.import" ? { budget: "import" as const } : {}) },
     contact,
     tx,
   );

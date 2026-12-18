@@ -8,6 +8,7 @@ import { normalizeEmail } from "../identity.ts";
 import { normalizePhone } from "../phone.ts";
 import { writeAuditRow } from "../db/audit-row.ts";
 import { findLinkTarget, linkLoginToPerson } from "../db/account-link.ts";
+import { linkChildrenOfAccount } from "../db/family-auto-link.ts";
 import { checkRateLimits } from "../rate-limit.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "../db/session-lifecycle.ts";
 import {
@@ -137,7 +138,11 @@ function isUniqueViolation(error: unknown): boolean {
  *    and the branch told). Ambiguous matches link nobody. Rate-limited with
  *    the identity-lookup limit (D-08): a limit hit makes a normal account.
  * 3. Otherwise a new `User` is created for the login — with the sign-up's
- *    phone when no one holds it. An email that only an unlinked person holds
+ *    phone when no one holds it.
+ * 4. AA9 (T8, D-AA9): either way, the account's phone then links it as the
+ *    parent of every child whose parent phone equals it
+ *    (`lib/db/family-auto-link.ts`, behind PARENT_PHONE_AUTOLINK), on the
+ *    same transaction. An email that only an unlinked person holds
  *    globally moves to the new account (it is its sign-in); one an account
  *    holds is `blocked`.
  */
@@ -185,9 +190,13 @@ export async function resolveAppIdentity(
           locale: profile.locale,
         }, target);
         if (linked) {
-          return subject && !linked.defaultSubjectId
-            ? tx.user.update({ where: { id: linked.id }, data: { defaultSubjectId: subject.id } })
-            : linked;
+          const person =
+            subject && !linked.defaultSubjectId
+              ? await tx.user.update({ where: { id: linked.id }, data: { defaultSubjectId: subject.id } })
+              : linked;
+          // AA9 (T8): a parent phone on a child's record equal to this account's phone links them.
+          await linkChildrenOfAccount(tx, { userId: person.id, via: "signup" });
+          return person;
         }
       }
 
@@ -200,7 +209,7 @@ export async function resolveAppIdentity(
       const phoneTaken = profile.phone
         ? await tx.user.findUnique({ where: { phone: profile.phone }, select: { id: true } })
         : null;
-      return tx.user.create({
+      const created = await tx.user.create({
         data: {
           authId: identity.id,
           email: emailHolder?.authId ? null : email,
@@ -215,6 +224,11 @@ export async function resolveAppIdentity(
           defaultSubjectId: subject?.id ?? null,
         },
       });
+      // AA9 (T8, D-AA9): every unlinked child whose parent phone is this
+      // account's phone is linked to it (lib/db/family-auto-link.ts) — the
+      // account's signupIntent is not changed.
+      await linkChildrenOfAccount(tx, { userId: created.id, via: "signup" });
+      return created;
     };
     // The link reads and writes a dozen rows (audit and notices per branch):
     // the shared write budget, not the 5-second default.

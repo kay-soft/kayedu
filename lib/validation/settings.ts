@@ -388,6 +388,8 @@ export const cardLayoutDocumentSchema = z.strictObject({
     .strictObject({
       logo: imageElement.optional(),
       centerName: branchNameElement.optional(),
+      // DEPRECATED (AA9, T7): accepted so a layout saved with it still
+      // validates; the resolver ignores it and the editor no longer sends it.
       photo: imageElement.optional(),
       studentName: textElement.optional(),
       grade: textElement.optional(),

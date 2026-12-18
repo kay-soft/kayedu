@@ -40,12 +40,9 @@ import { enrolAndCheckIn, moveThenAdd } from "@/lib/db/staff-add";
 import { movedNote, runGradeStep, type GradeStepMove } from "@/lib/staff-add-step";
 import type { GradeChanged } from "@/lib/grade-warning";
 import { studentSearchWhere } from "@/lib/db/students";
-import { signedUrlFor } from "@/lib/db/storage";
 import { formatClockTime, formatDate } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { DEFAULT_TIMEZONE } from "@/lib/scheduling";
-import { AVATARS_BUCKET } from "@/lib/storage-paths";
-import { storageConfigured } from "@/lib/storage";
 import {
   receptionCheckInSchema,
   type SessionActionState,
@@ -58,6 +55,7 @@ import {
   searchArgs,
 } from "@/lib/validation/action-args";
 import { localDisplayName } from "@/lib/person-name";
+import { studentFacts, studentFactsInclude, type StudentFacts } from "@/lib/student-facts";
 
 /**
  * Reception Desk (spec §4.1 item 8): search a student, pick today's session
@@ -151,7 +149,7 @@ export async function searchStudentsForReceptionAction(
 export type ReceptionResolution =
   | {
       kind: "ready";
-      student: { id: string; name: string; code: string; photoUrl: string | null };
+      student: { id: string; name: string; code: string; facts: StudentFacts };
       /** Actively enrolled in the session's class; otherwise a drop-in. */
       enrolled: boolean;
       /** F6 — booked this session online: "Booked" instead of Drop-in. */
@@ -209,15 +207,11 @@ async function describeStudent(
       status: state.status,
     };
   }
-  // The anti-impersonation control the static QR decision rests on (spec §5.1
-  // "Check-in & the QR payload"): the photo is shown for a human to compare.
-  const photoUrl =
-    student.photoPath && storageConfigured()
-      ? await signedUrlFor(ctx.center.id, AVATARS_BUCKET, student.photoPath)
-      : null;
+  // AA9 (T1): who this is at a glance — grade, system, phone, account link.
+  // (The photo the static QR decision once rested on is gone, T7.)
   return {
     kind: "ready",
-    student: { id: student.id, name: student.name, code: student.code, photoUrl },
+    student: { id: student.id, name: student.name, code: student.code, facts: student.facts },
     enrolled: state.enrolled,
     booked: state.booked,
     joinChoice: joinChoiceFor(ctx, state.enrolled, session),
@@ -296,7 +290,7 @@ export async function resolveReceptionStudentAction(
 
   const row = await prisma.studentProfile.findFirst({
     where: { id: validStudentId, centerId: ctx.center.id },
-    include: { user: true },
+    include: studentFactsInclude(ctx.center.id),
   });
   if (!row) return { kind: "notFound" };
   const student: ReceptionStudent = {
@@ -304,7 +298,7 @@ export async function resolveReceptionStudentAction(
     userId: row.userId,
     name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
-    photoPath: row.photoUrl,
+    facts: studentFacts(validLocale, row),
     active: row.active,
   };
   if (!student.active) return { kind: "inactive", name: student.name };

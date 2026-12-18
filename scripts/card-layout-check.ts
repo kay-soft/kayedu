@@ -166,19 +166,25 @@ const CARD_BASE = {
   labels: { code: "Student code" },
 };
 
-/** Layouts a centre could already have saved before R9, and the SVG each one produced. */
+/**
+ * Layouts a centre could already have saved before R9, and the SVG each one
+ * produces. AA9 (T7): the card has no student photo, so the three that drew
+ * the default photo placeholder were re-taken without it (the built-in card
+ * now renders exactly as the M18 shape with the photo removed, the fourth,
+ * whose goldens did not change).
+ */
 const OLD_LAYOUTS: { name: string; raw: unknown; ltr: string; rtl: string }[] = [
   {
     name: "no layout at all (the built-in card)",
     raw: null,
-    ltr: "f5424847a1fbf1a02e2a33e597d57c0562d31baa41d84ba4992b604784c95208",
-    rtl: "d5289c6471b3526c07c5b751251344ba2ed919a7a4720223f8d490336f72a24f",
+    ltr: "23c89e874699c3583ef00b0159621f638745b7c467d51e6a5f67031b96c98d29",
+    rtl: "05a45ce1b38f6786510a7510872aef5c360fdfcc9c93ddfd4fe76204e562346a",
   },
   {
     name: "a one-element override",
     raw: { version: 1, elements: { qr: { x: 70, width: 22 } } },
-    ltr: "34d0fbff65436d29d75cdd802b78a5719387ab5069af4bd746152d04bbb97ae0",
-    rtl: "166ad45c6f229147a113ba656ed4a4b69ea07f06703b665f772613c203bf4c1b",
+    ltr: "c02fa253d91172066456d39e7aaaecc7323ac8acb336e1977fd353b4f74f93bf",
+    rtl: "cd83f91ec965818fcb964d3a194e57d6cdf5ca0de7661677a23bec8131bbe2f1",
   },
   {
     name: "a solid background with a removed logo",
@@ -187,8 +193,8 @@ const OLD_LAYOUTS: { name: string; raw: unknown; ltr: string; rtl: string }[] = 
       background: "#112233",
       elements: { logo: null, grade: { x: 40, y: 50, fontSize: 14, weight: 700 } },
     },
-    ltr: "a21ce9a044053199a0c64ce7f63704e8997623c7d5ccfce1f03ee5c2267954a7",
-    rtl: "02f1866a3e8a84e0fcc3de4a1a912770bd4b79f309c493b186b3361db0af5c12",
+    ltr: "e85255d57298a41ffe1414ba17437a107b92be27ed9045e14318662219de9502",
+    rtl: "106f1ee6aeb981811b1385086ccb26ebcb1e24885a5ee286f09ec5499a3566c9",
   },
   {
     name: "the full shape the M18 editor saved",

@@ -858,8 +858,5 @@ export const DEV_Z_MEDIA = {
     { branch: "downtown", classKey: "dt-math-s2", file: "cover-math.png" },
     { branch: "downtown", classKey: "dt-physics-s3", file: "cover-physics.png" },
   ],
-  studentPhotos: [
-    { branch: "downtown", studentKey: "dt-youssef", file: "student-youssef.png" },
-    { branch: "downtown", studentKey: "dt-yara", file: "student-yara.png" },
-  ],
+  // AA9 (T7): no student photos — students have none any more.
 } as const;

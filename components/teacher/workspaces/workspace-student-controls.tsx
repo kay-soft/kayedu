@@ -1,11 +1,12 @@
 "use client";
 
-import { MailPlus, Plus, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { MailPlus, Plus, UserMinus, UserPlus, UserRoundPen, Users, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
   addWorkspaceStudentAction,
   cancelWorkspaceInvitationAction,
+  updateWorkspaceStudentParentAction,
   copyWorkspaceStudentAction,
   enrolWorkspaceStudentAction,
   inviteWorkspaceStudentAgainAction,
@@ -13,6 +14,7 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { NamePairFields } from "@/components/shared/name-pair-fields";
+import { ParentFields } from "@/components/center/student-fields";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { Field, FieldGrid } from "@/components/shared/field";
 import { FormMessage } from "@/components/shared/form-message";
@@ -144,6 +146,107 @@ function AddStudentDialog({
           </Select>
         </Field>
         </FieldGrid>
+        {/* AA9 (T49): the optional parent block — a parent phone that belongs to
+            a KayEdu account links that parent (T8). */}
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <p className="text-sm font-medium text-text-primary">{t("parentTitle")}</p>
+          <p className="text-xs text-text-secondary">{t("parentHint")}</p>
+          <ParentFields idPrefix="ws-student" fieldErrors={errors} />
+        </div>
+      </div>
+    </DialogShell>
+  );
+}
+
+export type WorkspaceParentValues = {
+  parentFirstName: string;
+  parentLastName: string;
+  parentFirstNameAr: string;
+  parentLastNameAr: string;
+  parentPhone: string;
+  parentAltPhone: string;
+};
+
+/**
+ * AA9 (T49, D-AA9): "Parent" on a workspace student's card — the same block
+ * as Add student, prefilled, saved by `updateWorkspaceStudentParentAction`.
+ */
+export function WorkspaceParentButton({
+  workspaceId,
+  studentProfileId,
+  studentName,
+  values,
+}: {
+  workspaceId: string;
+  studentProfileId: string;
+  studentName: string;
+  values: WorkspaceParentValues;
+}) {
+  const t = useTranslations("WorkspaceStudents.parent");
+  return (
+    <DialogLauncher
+      button={(open) => (
+        <Button type="button" variant="outline" onClick={open} className="h-11 w-full px-4 sm:w-fit">
+          <UserRoundPen className="size-4" aria-hidden />
+          {t("button")}
+        </Button>
+      )}
+      render={(dialog) => (
+        <WorkspaceParentDialog
+          {...dialog}
+          workspaceId={workspaceId}
+          studentProfileId={studentProfileId}
+          studentName={studentName}
+          values={values}
+        />
+      )}
+    />
+  );
+}
+
+function WorkspaceParentDialog({
+  open,
+  onOpenChange,
+  workspaceId,
+  studentProfileId,
+  studentName,
+  values,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  workspaceId: string;
+  studentProfileId: string;
+  studentName: string;
+  values: WorkspaceParentValues;
+}) {
+  const t = useTranslations("WorkspaceStudents.parent");
+  const message = useWorkspaceStudentMessage();
+  const locale = useLocale();
+  const [state, formAction, pending] = useGuardedActionState(updateWorkspaceStudentParentAction, IDLE_WORKSPACE_STUDENT_STATE);
+  useActionFeedback(state, {
+    success: () => {
+      onOpenChange(false);
+      return t("saved");
+    },
+  });
+  return (
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      size="narrow"
+      title={t("title", { student: studentName })}
+      description={t("description")}
+      cancelLabel={t("cancel")}
+      submitLabel={t("submit")}
+      submitPending={pending}
+      formProps={{ action: formAction, noValidate: true }}
+    >
+      <input type="hidden" name="locale" value={locale} />
+      <input type="hidden" name="workspaceId" value={workspaceId} />
+      <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      <div className="flex flex-col gap-3">
+        {state.error ? <FormMessage>{message(state.error)}</FormMessage> : null}
+        <ParentFields idPrefix={`ws-parent-${studentProfileId}`} values={values} fieldErrors={state.fieldErrors ?? {}} />
       </div>
     </DialogShell>
   );

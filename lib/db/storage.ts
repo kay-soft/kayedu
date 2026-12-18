@@ -18,7 +18,6 @@ import {
   pngSize,
   sniffImageType,
   studentIdCardPath,
-  studentPhotoPath,
   teacherPhotoPath,
   type StorageBucket,
 } from "../storage-paths.ts";
@@ -59,28 +58,6 @@ export async function readRasterImage(
   const extension = type ? photoExtensionFor(type) : null;
   if (!type || !extension) return { ok: false, error: "photoType" };
   return { ok: true, bytes, type, extension };
-}
-
-export async function uploadStudentPhoto(
-  centerId: string,
-  studentProfileId: string,
-  file: File,
-): Promise<{ ok: true; path: string } | { ok: false; error: UploadRefusal }> {
-  const image = await readRasterImage(file, MAX_PHOTO_BYTES);
-  if (!image.ok) return image;
-  const { bytes, type, extension } = image;
-
-  // The version suffix busts any cached copy of a replaced photo; the filename
-  // stem stays the profile id, which is what the read policy matches on.
-  const path = studentPhotoPath(
-    centerId,
-    studentProfileId,
-    extension,
-    Date.now().toString(36),
-  );
-
-  const stored = await storage().upload(AVATARS_BUCKET, path, bytes, type);
-  return stored ? { ok: true, path } : { ok: false, error: "storage" };
 }
 
 /**

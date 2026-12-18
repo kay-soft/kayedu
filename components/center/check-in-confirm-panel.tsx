@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
 import type { GradeChanged, GradeDecision, GradeWarning } from "@/lib/grade-warning";
+import type { StudentFacts } from "@/lib/student-facts";
 import { useRouter } from "@/lib/i18n/navigation";
 import { cn } from "@/lib/utils";
 import type { JoinAs } from "@/lib/validation/staff-add";
@@ -36,8 +37,8 @@ export type CheckInConfirmStudent = {
   id: string;
   name: string;
   code: string;
-  /** A short-lived signed URL, or null with no photo on file / Storage unset. */
-  photoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, Linked / Not linked — null where the screen has none. */
+  facts: StudentFacts | null;
 };
 
 /** What the screen that owns the panel can do to it from outside. */
@@ -260,7 +261,7 @@ export function CheckInConfirmPanel({
           name={student.name}
           code={student.code}
           codeLabel={t("sessionMode.code")}
-          photoUrl={student.photoUrl}
+          facts={student.facts}
           badge={
             <Badge variant={enrolled ? "success" : booked ? "info" : "warning"}>
               {enrolled ? t("sessionMode.enrolled") : booked ? t("sessionMode.booked") : t("sessionMode.dropIn")}

@@ -68,6 +68,8 @@ async function loadChildSchedule(
   studentProfileId: string,
   today: Date,
   locale: string,
+  /** AA9 (T49): a workspace's money is never shown to a parent. */
+  showMoney: boolean,
 ): Promise<{ upcoming: UpcomingRow[]; past: PastRow[] }> {
   const [futureSessions, history, booked] = await Promise.all([
     studentUpcomingSessions(prisma, centerId, studentProfileId, today),
@@ -111,7 +113,7 @@ async function loadChildSchedule(
     ...sessionLabelParts(locale, row.session),
     attendanceStatus: row.attendanceStatus,
     isDropIn: row.isDropIn,
-    paidAmount: row.payments[0]?.amount ?? null,
+    paidAmount: showMoney ? (row.payments[0]?.amount ?? null) : null,
     teacherName: names.get(row.session.teacherId) ?? "—",
   }));
 
@@ -202,6 +204,7 @@ export default async function ParentPage({
     selected.studentProfileId,
     today,
     locale,
+    !selected.workspace,
   );
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;

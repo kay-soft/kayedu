@@ -2,7 +2,7 @@ import type { AssessmentType, NotificationKind } from "@prisma/client";
 
 // Relative import on purpose: `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (the lib/money.ts reasoning).
-import { ROUTES } from "../routes.ts";
+import { ROUTES, accountPath } from "../routes.ts";
 import { YEAR_KEY_PATTERN } from "../school-year.ts";
 
 /** Y21 (D-Y21): a billing reminder's `day` — "YYYY-MM-DD", never a name or text (the migration's CHECK holds the same). */
@@ -227,6 +227,21 @@ export const NOTIFICATION_KINDS = {
     audience: "relation",
     href: () => ROUTES.centerDashboard,
   },
+  // AA9 (D-AA9, T8): a parent phone on a child's record linked this account as
+  // the child's parent — "You are now <child>'s parent on KayEdu". The child's
+  // account name is read at render. Always the reader's own (self).
+  FAMILY_AUTO_LINKED: {
+    ids: ["studentUserId"],
+    audience: "self",
+    href: () => ROUTES.parentHome,
+  },
+  // …and the child, when they have a login: "<parent> is linked to your
+  // account as your parent" — the parent's account name, read at render.
+  FAMILY_AUTO_LINKED_STUDENT: {
+    ids: ["parentUserId"],
+    audience: "self",
+    href: () => accountPath("student"),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -384,6 +399,9 @@ export const dedupeKeys = {
   // relink after an unlink is a new notice.
   accountLinked: (centerId: string, at: Date) => `account-linked:${centerId}:${at.getTime()}`,
   accountLinkedBranch: (userId: string, at: Date) => `account-linked-branch:${userId}:${at.getTime()}`,
+  // AA9: one notice per link — the other person and the moment it was made.
+  familyAutoLinked: (studentUserId: string, at: Date) => `family-auto-linked:${studentUserId}:${at.getTime()}`,
+  familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

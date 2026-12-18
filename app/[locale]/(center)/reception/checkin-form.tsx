@@ -17,6 +17,7 @@ import {
 } from "@/components/center/payment-discount-control";
 import { GradeChangedNote, GradeWarningStep } from "@/components/center/grade-warning-step";
 import { JoinChoiceSelector } from "@/components/center/join-choice-selector";
+import type { StudentFacts } from "@/lib/student-facts";
 import { StudentConfirmHeader } from "@/components/center/student-confirm-header";
 import {
   useWorkbookOutcomeText,
@@ -71,7 +72,7 @@ export function CheckInForm({
   studentProfileId,
   studentName,
   studentCode,
-  studentPhotoUrl,
+  studentFacts,
   sessions,
   preselectSessionId,
   paymentMethods,
@@ -80,8 +81,8 @@ export function CheckInForm({
   studentProfileId: string;
   studentName: string;
   studentCode: string;
-  /** A short-lived signed URL, or null with no photo on file / Storage unset. */
-  studentPhotoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, Linked / Not linked. */
+  studentFacts: StudentFacts;
   sessions: OpenSessionOption[];
   /** The one open session on the student's enrolments, if exactly one. */
   preselectSessionId: string | null;
@@ -165,7 +166,7 @@ export function CheckInForm({
         name={studentName}
         code={studentCode}
         codeLabel={t("sessionMode.code")}
-        photoUrl={studentPhotoUrl}
+        facts={studentFacts}
       />
 
       {warning ? (

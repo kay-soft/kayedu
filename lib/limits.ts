@@ -88,6 +88,11 @@ export const LIMITS = {
   // D-08: every path that can reveal who owns a contact — per staff member and per branch.
   identityLookupPerUser: guard("identity", "account", MINUTE, 20),
   identityLookupPerCenter: guard("identity", "branch", MINUTE, 60),
+  // AA9 (T3, D-AA9-12): the Excel import — one count per preview and per import
+  // of a whole file (up to 1,000 rows), whose row lookups then spend no
+  // per-minute lookup limit. Protective, like the lookups it stands in for.
+  peopleImportPerUser: guard("identity", "account", HOUR, 10),
+  peopleImportPerCenter: guard("identity", "branch", HOUR, 20),
   // F2: Account settings changes that check the current password.
   accountVerifyPerUser: guard("account", "account", 15 * MINUTE, 5),
   accountVerifyPerIp: guard("account", "ip", 15 * MINUTE, 30),

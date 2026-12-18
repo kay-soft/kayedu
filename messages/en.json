@@ -799,18 +799,6 @@
       "system": "Education system",
       "allSystems": "All systems"
     },
-    "photo": {
-      "title": "Photo",
-      "description": "Used on the ID card. Stored for this branch only.",
-      "label": "Student photo",
-      "hint": "PNG, JPEG or WebP. Large photos are shrunk to about 1 MB before upload.",
-      "upload": "Upload photo",
-      "remove": "Remove photo",
-      "removeConfirm": {
-        "title": "Remove the student's photo?",
-        "body": "The photo is deleted from this branch and no longer appears on the ID card. You can upload a new one at any time."
-      }
-    },
     "card": {
       "title": "ID card",
       "description": "Laid out from this branch's card customization, with a QR code the reception desk can scan.",
@@ -856,10 +844,7 @@
       "grade": "Grade",
       "gradeHint": "Optional — you can set it later.",
       "parent": "Parent contact",
-      "parentHint": "Who this branch calls. All optional.",
-      "photo": "Photo",
-      "photoHint": "For the ID card.",
-      "photoNote": "Add a photo after registering — open the student and use Photo."
+      "parentHint": "Who this branch calls. All optional."
     },
     "danger": {
       "title": "Delete this student",
@@ -2833,7 +2818,6 @@
       "elements": {
         "logo": "Logo",
         "centerName": "Branch name",
-        "photo": "Student photo",
         "studentName": "Student name",
         "grade": "Grade",
         "studentCode": "Student code",
@@ -3562,7 +3546,8 @@
     },
     "noFilterMatches": "No students match these filters.",
     "noFilterMatchesHint": "Choose another grade or class, or reset the filters.",
-    "sessionsEmpty": "No sessions with you yet."
+    "sessionsEmpty": "No sessions with you yet.",
+    "detailsTitle": "Details"
   },
   "TeacherClasses": {
     "title": "Classes",
@@ -5117,7 +5102,8 @@
         "childInvite": "Student's invitation",
         "thisBranch": "This branch's code",
         "otherBranch": "Another branch's code",
-        "legacy": "Linked before codes"
+        "legacy": "Linked before codes",
+        "parentPhone": "Parent phone on file"
       },
       "noPermission": "Ask a manager to generate a parent code or remove access.",
       "revoke": "Remove access",
@@ -5130,7 +5116,8 @@
       "dialogDescription": "Print the slip and hand it to the parent in person. This is the only time the code is shown.",
       "print": "Print slip",
       "done": "Done",
-      "slotsFullHint": "All 3 parent slots are in use. The student can cancel an unused invitation, or remove a parent's access first."
+      "slotsFullHint": "All 3 parent slots are in use. The student can cancel an unused invitation, or remove a parent's access first.",
+      "autoLinkCapReached": "A KayEdu account has a parent phone on this record, but the student's three parent places are full. Remove a parent or cancel a waiting code, then save the record again to link it."
     },
     "slip": {
       "title": "Parent access code",
@@ -5534,7 +5521,9 @@
       "PREMIUM_ENDED": "Premium ended on {date}. Contact KayEdu to renew.",
       "PLATFORM_ANNOUNCEMENT": "KayEdu: {title}",
       "ACCOUNT_LINKED": "Your account is linked to {branch}'s record.",
-      "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}."
+      "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}.",
+      "FAMILY_AUTO_LINKED": "You are now linked to {name} as their parent — their parent phone on file is yours.",
+      "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -6024,7 +6013,9 @@
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
       "workspaceShareCodePerUser": "Workspace share codes made per teacher",
       "workspaceActive": "Active workspaces per teacher",
-      "assessmentWritePerUser": "Exam and homework saves per student"
+      "assessmentWritePerUser": "Exam and homework saves per student",
+      "peopleImportPerUser": "Excel imports per staff member",
+      "peopleImportPerCenter": "Excel imports per branch"
     },
     "edit": {
       "open": "Edit",
@@ -6546,7 +6537,9 @@
       "cancel": "Cancel",
       "submit": "Add student",
       "added": "Student added.",
-      "system": "Education system (optional)"
+      "system": "Education system (optional)",
+      "parentTitle": "Parent (optional)",
+      "parentHint": "If the parent's phone belongs to a KayEdu account, that parent is linked to this student and can follow their sessions here."
     },
     "copy": {
       "button": "Add from my other workspaces",
@@ -6642,6 +6635,15 @@
       "alreadyInWorkspace": "You already have a record in this workspace, so this invitation can't be used.",
       "codeGone": "No code is active for this record any more. Refresh the page.",
       "educationSystemNotFound": "Choose an available education system."
+    },
+    "parent": {
+      "label": "Parent:",
+      "button": "Parent",
+      "title": "Parent of {student}",
+      "description": "The parent on this workspace's record. A phone that belongs to a KayEdu account links that parent to the student. Clearing a phone removes no one who is already linked.",
+      "cancel": "Cancel",
+      "submit": "Save parent",
+      "saved": "Parent saved."
     }
   },
   "WorkspaceJoin": {
@@ -8278,6 +8280,128 @@
       "supportNoSignature": "KayEdu can't change a signature in support mode.",
       "pickBranch": "Pick a branch first. Whole Management can't change a single branch's data.",
       "failed": "Something went wrong. Try again."
+    }
+  },
+  "StudentFacts": {
+    "grade": "Grade",
+    "system": "Education system",
+    "phone": "Phone",
+    "account": "KayEdu account:",
+    "linked": "Linked",
+    "notLinked": "Not linked"
+  },
+  "PeopleImport": {
+    "button": "Import from Excel",
+    "title": {
+      "students": "Import students from Excel",
+      "teachers": "Import teachers from Excel"
+    },
+    "description": {
+      "students": "Add many students at once from a filled template: their records only — no classes and no enrollments.",
+      "teachers": "Add many teachers at once from a filled template: their records only — no classes."
+    },
+    "templateHint": "Start from the template: one row per person, the notes on each column say what goes there, and the Lists sheet has the allowed values.",
+    "download": "Download template",
+    "fileLabel": "Filled template",
+    "fileHint": "An .xlsx file, at most 2 MB and 1,000 rows.",
+    "check": "Check file",
+    "import": "{count, plural, =0 {Nothing to import} one {Import # row} other {Import # rows}}",
+    "cancel": "Cancel",
+    "close": "Done",
+    "chooseAnother": "Choose another file",
+    "startAgain": "Import another file",
+    "previewSummary": "{total, plural, one {# row} other {# rows}} read: {valid} ready to import, {errors} with errors, {duplicates} duplicates. Nothing is saved until you import.",
+    "validTitle": "{count, plural, one {Ready to import (#)} other {Ready to import (#)}}",
+    "errorsTitle": "Rows with errors ({count})",
+    "duplicatesTitle": "Duplicates ({count})",
+    "willLink": "Existing KayEdu person — will be linked",
+    "rowLabel": "Row {row}",
+    "resultDescription": "What was saved. A row that failed can be fixed in the file and imported again.",
+    "resultSummary": "{created} created, {failed} failed, {skipped} skipped for errors or duplicates.",
+    "createdTitle": "Created ({count})",
+    "failedTitle": "Failed ({count})",
+    "codeIs": "Code {code}",
+    "linkedBadge": "Linked to an existing person",
+    "sheet": {
+      "students": "Students",
+      "teachers": "Teachers",
+      "lists": "Lists"
+    },
+    "lists": {
+      "grades": "Grades",
+      "systems": "Education systems",
+      "subjects": "Subjects",
+      "yesNo": "Trusted (yes or no)",
+      "yes": "Yes",
+      "no": "No"
+    },
+    "columns": {
+      "firstName": "First name (English)",
+      "lastName": "Last name (English)",
+      "firstNameAr": "First name (Arabic)",
+      "lastNameAr": "Last name (Arabic)",
+      "phone": "Phone",
+      "altPhone": "Alternative phone",
+      "email": "Email",
+      "grade": "Grade",
+      "educationSystem": "Education system",
+      "parentFirstName": "Parent first name (English)",
+      "parentLastName": "Parent last name (English)",
+      "parentFirstNameAr": "Parent first name (Arabic)",
+      "parentLastNameAr": "Parent last name (Arabic)",
+      "parentPhone": "Parent phone",
+      "parentAltPhone": "Parent alternative phone",
+      "defaultSubject": "Default subject",
+      "trusted": "Trusted teacher"
+    },
+    "notes": {
+      "firstName": "Required. English letters only.",
+      "lastName": "Required. English letters only.",
+      "firstNameAr": "Required. Arabic letters only.",
+      "lastNameAr": "Required. Arabic letters only.",
+      "phone": "An Egyptian mobile, e.g. 01012345678. For a teacher, a phone or an email is required.",
+      "altPhone": "Optional. An Egyptian mobile.",
+      "email": "Optional. An email that belongs to a KayEdu account links this row to that person.",
+      "grade": "Optional. A grade from the Lists sheet.",
+      "educationSystem": "Optional. An education system from the Lists sheet.",
+      "parentFirstName": "Optional. Once any parent name is typed, all four are needed. English letters.",
+      "parentLastName": "Optional. English letters.",
+      "parentFirstNameAr": "Optional. Arabic letters.",
+      "parentLastNameAr": "Optional. Arabic letters.",
+      "parentPhone": "Optional. An Egyptian mobile. If it belongs to a KayEdu account, that parent is linked to the student.",
+      "parentAltPhone": "Optional. An Egyptian mobile.",
+      "defaultSubject": "Optional. A subject from the Lists sheet — chosen first on their classes and sessions.",
+      "trusted": "Yes or No. Empty means Yes."
+    },
+    "errors": {
+      "generic": "Something went wrong. Check the file and try again.",
+      "fileMissing": "Choose the filled template first.",
+      "unreadable": "This file can't be read. Save it as an Excel workbook (.xlsx) and try again.",
+      "wrongTemplate": "This isn't the template. Download it again and copy your rows into it.",
+      "wrongTemplateColumn": "The column \"{column}\" isn't where the template has it. Download the template again and copy your rows into it.",
+      "tooManyRows": "The file has more than 1,000 rows. Split it into smaller files.",
+      "tooLarge": "The file is larger than 2 MB.",
+      "empty": "The file has no rows under the header.",
+      "fileChanged": "The file changed since it was checked. Check it again before importing.",
+      "rateLimited": "Too many imports for now. Try again in an hour.",
+      "forbidden": "You don't have permission to do this here.",
+      "pickBranch": "Choose a branch first.",
+      "signInRequired": "Sign in again to continue.",
+      "notFound": "Not found.",
+      "gradeNotFound": "Not a grade on the Lists sheet.",
+      "educationSystemNotFound": "Not an education system on the Lists sheet.",
+      "subjectNotFound": "Not a subject on the Lists sheet.",
+      "yesOrNo": "Type Yes or No.",
+      "duplicateInFile": "Repeats row {row} of this file.",
+      "contactConflict": "The email and the phone belong to two different people.",
+      "alreadyStudent": "Already registered here.",
+      "alreadyTeacher": "Already a teacher here.",
+      "contactInUse": "Someone else saved this contact at the same moment.",
+      "writeFailed": "Couldn't be saved. Try this row again.",
+      "matchFound": "Matches an existing person — import again to link them.",
+      "matchGone": "The matched person changed. Import again.",
+      "staffMember": "Already a staff member here.",
+      "privilegedPerson": "This contact can't be added as a teacher."
     }
   }
 }

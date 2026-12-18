@@ -14,6 +14,7 @@ import {
   ReceiptText,
   Sparkles,
   UserPlus,
+  Users,
   type LucideIcon,
 } from "lucide-react";
 
@@ -60,6 +61,9 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   // Z13: an account linked to a branch's record — done, green.
   ACCOUNT_LINKED: { icon: Link2, tone: "bg-success-bg text-success-fg" },
   ACCOUNT_LINKED_BRANCH: { icon: Link2, tone: "bg-success-bg text-success-fg" },
+  // AA9: a parent linked to a child by the parent phone — done, green.
+  FAMILY_AUTO_LINKED: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  FAMILY_AUTO_LINKED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
 };
 
 /**

@@ -17,13 +17,15 @@ import { IDLE_SESSION_STATE } from "@/lib/validation/sessions";
 import { Button } from "@/components/ui/button";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import type { JoinAs } from "@/lib/validation/staff-add";
+import type { StudentFacts } from "@/lib/student-facts";
 
 export type AttendeeCandidate = {
   studentProfileId: string;
   name: string;
   studentCode: string;
   /** A short-lived signed URL for the confirm panel, or null. */
-  photoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, account link. */
+  facts: StudentFacts | null;
 };
 
 /**
@@ -127,7 +129,7 @@ function ExistingCandidateRow({ candidate }: { candidate: AttendeeCandidate }) {
             id: candidate.studentProfileId,
             name: candidate.name,
             code: candidate.studentCode,
-            photoUrl: candidate.photoUrl,
+            facts: candidate.facts,
             enrolled: false,
           })
         }

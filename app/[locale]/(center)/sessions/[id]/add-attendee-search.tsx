@@ -29,7 +29,7 @@ export function AddAttendeeSearch({ sessionId, value }: { sessionId: string; val
       id: result.id,
       name: result.primary,
       code: result.secondary ?? "",
-      photoUrl: result.photoUrl ?? null,
+      facts: result.facts ?? null,
       // The search leaves out everyone on the roster and every active
       // enrolment, so whoever is picked here is a drop-in.
       enrolled: false,

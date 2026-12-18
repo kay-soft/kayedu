@@ -202,6 +202,15 @@ export async function presentNotifications(
         text = t("kinds.ACCOUNT_LINKED_BRANCH", { name: name ? isolate(name) : fallback, branch });
         break;
       }
+      // AA9 (D-AA9, T8): a parent phone linked a parent and a child — each is
+      // told the other's account name, read now (ids only in the row).
+      case "FAMILY_AUTO_LINKED":
+      case "FAMILY_AUTO_LINKED_STUDENT": {
+        const otherId = row.kind === "FAMILY_AUTO_LINKED" ? payload.studentUserId : payload.parentUserId;
+        const other = otherId ? subjects.accounts.get(otherId) : undefined;
+        text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {

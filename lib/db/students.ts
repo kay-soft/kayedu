@@ -72,9 +72,8 @@ export function studentListSelect(centerId: string) {
     phone: true,
     parentPhone: true,
     gradeId: true,
-    // A Storage path (not a URL): the session page signs it for the check-in confirm panel (T2).
-    photoUrl: true,
-    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true } },
+    // AA9 (T1): whether a login is behind the record ("KayEdu account: Linked") — never the account itself.
+    user: { select: { firstName: true, lastName: true, firstNameAr: true, lastNameAr: true, authId: true } },
     grade: {
       select: {
         nameAr: true,

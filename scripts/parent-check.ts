@@ -41,6 +41,16 @@
  *     suspended centre hidden.
  *  9. Rate limit — 10 attempts an hour per account and per IP.
  * 10. No write path — the PARENT ceiling and no "use server" under (parent).
+ * 11. AA9 (T8, T49) — parents linked by the parent phone (`scripts/lib/aa9-cases.ts`).
+ *
+ * Old → new (the AA9 prompt's allowed changes):
+ *  - "a FamilyLink is created only by accepting a code; a phone never links a
+ *    parent" → "also by a parent-phone match to an account's User.phone
+ *    (source PARENT_PHONE, flag on), never relinking a REVOKED pair, within
+ *    the 3-slot cap" (section 11; section 2 now says what a phone alone does)
+ *  - "a parent reads the child's profiles at accessible BRANCHES only" →
+ *    "…and the child's PERSONAL-workspace profiles", still never money (Y17's
+ *    privateClass line, section 11).
  *
  * Needs a reachable database (writes throwaway rows and cleans up). Not for
  * the shared dev project as routine verification (CLAUDE.md rule 8).
@@ -73,6 +83,7 @@ import { scopedData } from "../lib/db/tenant-scope.ts";
 import { studentPastAttendance } from "../lib/db/student-portal.ts";
 import { PERMISSIONS, permissionsFor, type PermissionGrants } from "../lib/auth/permissions.ts";
 import { readSource } from "./lib/source.ts";
+import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -198,12 +209,14 @@ function staticChecks() {
 
   const signUp = stripComments(exportedBody("app/[locale]/(auth)/actions.ts", "signUpAction"));
   check(
-    "A phone match writes nothing: sign-up calls nothing in lib/db/parents and touches no family or parent-link table",
-    !/originateParentLinks|issue\w*Invitation|acceptFamilyCode|familyLink|familyInvitation|parentLink/i.test(signUp),
+    "AA9: sign-up's action writes no family link itself — the parent-phone link runs in resolveAppIdentity, through lib/db/family-auto-link.ts only",
+    !/originateParentLinks|issue\w*Invitation|acceptFamilyCode|familyLink|familyInvitation|parentLink/i.test(signUp) &&
+      /linkChildrenOfAccount\(tx, \{ userId: created\.id, via: "signup" \}\)/.test(read("lib/auth/identity-link.ts")),
   );
   check(
-    "lib/db/parents.ts never reads a phone or contactPhone as a key (the declared phone is only normalized and stored)",
-    !/where:\s*\{[^}]*\b(phone|parentPhone|parentAltPhone|contactPhone)\b/.test(stripComments(read("lib/db/parents.ts"))),
+    "lib/db/parents.ts never reads a phone or contactPhone as a key (AA9: the parent-phone rule lives in lib/db/family-auto-link.ts alone)",
+    !/where:\s*\{[^}]*\b(phone|parentPhone|parentAltPhone|contactPhone)\b/.test(stripComments(read("lib/db/parents.ts"))) &&
+      !/parentPhone|parentAltPhone/.test(stripComments(read("lib/db/account-link.ts"))),
   );
 
   // ParentLink is deprecated: nothing in the app reads or writes it.
@@ -245,9 +258,9 @@ function staticChecks() {
       /options\.find\(\(child\) => child\.studentProfileId === requested/.test(read("app/[locale]/(parent)/parent/child-heading.tsx")),
   );
   check(
-    "Y17: the parent's My classes reads the student's own reads (myClassesAt / myClassDetailAt) for the selected child's branch profile, never a private class",
+    "Y17: the parent's My classes reads the student's own reads (myClassesAt / myClassDetailAt) for the selected child's profile — AA9 (T49): a workspace one shown as a private class",
     /myClassesAt\(/.test(classesSource) && /myClassDetailAt\(/.test(classesSource) &&
-      /studentProfileId: selected\.studentProfileId/.test(classesSource) && (classesSource.match(/privateClass: false/g) ?? []).length === 2 &&
+      /studentProfileId: selected\.studentProfileId/.test(classesSource) && (classesSource.match(/privateClass: selected\.workspace/g) ?? []).length === 2 &&
       !/getStudentScheduleContexts|studentBranches|studentWorkspaceProfiles/.test(classesSource),
   );
   check(
@@ -312,7 +325,7 @@ async function main() {
   check("The database refuses a plaintext code (codeHash must be a sha256 — CHECK constraint)", plaintextRefused);
   check("The declared parent phone is normalized by lib/phone.ts", invitation.declaredParentPhone === "+201055555555");
 
-  console.log("\n2. A phone match writes nothing");
+  console.log("\n2. A phone alone writes nothing (AA9: the parent-phone link is section 11)");
   // A number no seeded person holds (User.phone is unique).
   let PHONE = "";
   do PHONE = `+2010${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
@@ -320,7 +333,7 @@ async function main() {
   const { user: phoneKid } = await makeStudent(centerA.id, "phonekid", PHONE);
   const phoneParent = await makeUser("phoneparent", { phone: PHONE, contactPhone: PHONE });
   check(
-    "A person whose phone (global and self-declared) equals a student's parent phone has no link, no code and reads no child",
+    "A person with no login whose phone (global and self-declared) equals a student's parent phone has no link, no code and reads no child",
     (await prisma.familyLink.count({ where: { OR: [{ parentUserId: phoneParent.id }, { studentUserId: phoneKid.id }] } })) === 0 &&
       (await activeChildLinks(prisma, phoneParent.id)).length === 0,
   );
@@ -629,6 +642,9 @@ async function main() {
     permissionsFor("PARENT", allGrantsOpen).length === 0,
     JSON.stringify(permissionsFor("PARENT", allGrantsOpen)),
   );
+
+  console.log("\n11. Parents linked by the parent phone (AA9)");
+  await familyAutoLinkCases(prisma, check);
 }
 
 main()

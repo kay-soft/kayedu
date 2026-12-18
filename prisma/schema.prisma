@@ -233,11 +233,15 @@ enum FamilyLinkStatus {
 }
 
 // How a FamilyLink came to exist (F3). LEGACY_VERIFIED: migrated from a
-// VERIFIED ParentLink by `20261026110000_f3_family_links`.
+// VERIFIED ParentLink by `20261026110000_f3_family_links`. PARENT_PHONE
+// (AA9, D-AA9): a student's parent phone at a live branch or workspace equals
+// the account's `User.phone` — made only by lib/db/family-auto-link.ts, with
+// no invitation, behind PARENT_PHONE_AUTOLINK.
 enum FamilyLinkSource {
   STUDENT_INVITE
   CENTER_CODE
   LEGACY_VERIFIED
+  PARENT_PHONE
 }
 
 // Who issued a FamilyInvitation's code (F3): the student from Account →
@@ -339,6 +343,12 @@ enum NotificationKind {
   // linked to their record", the name read at render from the branch's record.
   ACCOUNT_LINKED
   ACCOUNT_LINKED_BRANCH
+  // AA9 (D-AA9): a parent was linked to a child by the parent phone on the
+  // child's record (lib/db/family-auto-link.ts). To the parent: payload
+  // {studentUserId}; to the student, when they have a login: payload
+  // {parentUserId}. Audience self; the branch is never told (T9).
+  FAMILY_AUTO_LINKED
+  FAMILY_AUTO_LINKED_STUDENT
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -1418,9 +1428,10 @@ model StudentProfile {
   parentLastNameAr   String?
   parentPhone        String?
   parentAltPhone     String?
-  // Center-uploaded student photo (Storage `avatars/{centerId}/…`). It lives
-  // here, not on User.avatarUrl, because the photo a center takes for its own
-  // ID card is that center's data — see docs/01-data-model.md §2.
+  // DEPRECATED (AA9, D-AA9): students have no photo any more — never read or
+  // written. It held a centre-uploaded photo (Storage `avatars/{centerId}/…`);
+  // the column and the stored objects stay until the photo backlog line
+  // (docs/05) decides, so AA9 stays additive.
   photoUrl           String?
   // M18: null on a self-registered student's auto-seeded profile (only name/
   // email/phone/altPhone are copied from User — no grade, no parent contact);
@@ -2622,10 +2633,13 @@ model TeacherPublicProfile {
  * the parent portal reads each child's data through that child's own active
  * `StudentProfile`s at accessible centres, with the student portal's own
  * centre-scoped reads (`lib/db/parents.ts`'s `activeChildProfiles`).
- * A link is only ever created by accepting a code (`FamilyInvitation`) —
- * never by a phone match. Revocation is explicit and audited, by the branch,
- * the parent or a platform admin (never by the student) and final for that
- * code: relinking needs a new one, which re-activates this same row (the
+ * A link is created by accepting a code (`FamilyInvitation`), or — AA9
+ * (D-AA9), source PARENT_PHONE, behind PARENT_PHONE_AUTOLINK — by
+ * lib/db/family-auto-link.ts when a student's parent phone equals an
+ * account's `User.phone` (never relinking a REVOKED pair, within the slots).
+ * Revocation is explicit and audited, by the branch, the parent or a platform
+ * admin (never by the student) and final for that code: relinking needs a new
+ * one, which re-activates this same row (the
  * unique pair) and leaves the earlier revocation in the audit trail.
  */
 model FamilyLink {

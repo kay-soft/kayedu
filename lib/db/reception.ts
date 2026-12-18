@@ -26,6 +26,7 @@ import type { SessionHoursView } from "../session-hours.ts";
 import { OPEN_CLASS_SESSION } from "./slot-conflicts.ts";
 import { studentSearchWhere } from "./students.ts";
 import { localDisplayName } from "../person-name.ts";
+import { studentFacts, studentFactsInclude, type StudentFacts } from "../student-facts.ts";
 
 /**
  * The reception desk's reads (R7) — **the one query behind both the page's
@@ -327,8 +328,8 @@ export type ReceptionStudent = {
   userId: string;
   name: string;
   code: string;
-  /** A Storage path; the caller signs it. */
-  photoPath: string | null;
+  /** AA9 (T1): grade, system, this branch's phone, Linked / Not linked — in the desk's language. */
+  facts: StudentFacts;
   active: boolean;
 };
 
@@ -347,9 +348,7 @@ export type ResolveStudentResult =
 
 const MAX_CANDIDATES = 8;
 
-const studentInclude = { user: true } as const;
-
-type StudentRow = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>;
+type StudentRow = Prisma.StudentProfileGetPayload<{ include: ReturnType<typeof studentFactsInclude> }>;
 
 function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
   return {
@@ -357,7 +356,7 @@ function toReceptionStudent(row: StudentRow, locale: string): ReceptionStudent {
     userId: row.userId,
     name: localDisplayName(row, row.user, locale),
     code: row.studentCode,
-    photoPath: row.photoUrl,
+    facts: studentFacts(locale, row),
     active: row.active,
   };
 }
@@ -379,7 +378,7 @@ export async function resolveStudentInput(
   const parsed = parseScannedStudentInput(raw);
 
   const byCode = (studentCode: string) =>
-    db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentInclude });
+    db.studentProfile.findFirst({ where: { centerId, studentCode }, include: studentFactsInclude(centerId) });
 
   const one = (row: StudentRow): ResolveStudentResult => {
     const student = toReceptionStudent(row, params.locale);
@@ -389,7 +388,7 @@ export async function resolveStudentInput(
   const search = async (text: string): Promise<ResolveStudentResult> => {
     const rows = await db.studentProfile.findMany({
       where: { AND: [{ centerId, active: true }, studentSearchWhere(text) ?? {}] },
-      include: studentInclude,
+      include: studentFactsInclude(centerId),
       orderBy: [{ studentCode: "asc" }],
       take: MAX_CANDIDATES,
     });
@@ -514,7 +513,6 @@ export type RecentCheckIn = {
   id: string;
   studentName: string;
   studentCode: string;
-  photoPath: string | null;
   status: AttendanceStatus;
   recordedAt: Date;
   /** Y11 — piastres off the active payment's price (0 = no discount, or unpaid). */
@@ -549,7 +547,6 @@ export async function recentCheckIns(
             id: row.id,
             studentName: localDisplayName(row.studentProfile, row.studentProfile.user, params.locale),
             studentCode: row.studentProfile.studentCode,
-            photoPath: row.studentProfile.photoUrl,
             status: row.attendanceStatus,
             recordedAt: row.recordedAt,
             discount: row.payments[0]?.discountSnapshot ?? 0,

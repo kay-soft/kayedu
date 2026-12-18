@@ -41,8 +41,8 @@
  *      seed nothing and print INFO.
  *  11. (Z2) the placeholder images — only when storage is configured and
  *      MEDIA_UPLOADS_ENABLED=true (else INFO): both Center 60 logos, four
- *      teacher photos (teacher.shared at both branches), two Downtown covers,
- *      two Downtown student photos — each key in its centre's folder, the
+ *      teacher photos (teacher.shared at both branches), two Downtown covers
+ *      (AA9: no student photo) — each key in its centre's folder, the
  *      object present in the configured store (a read-only HEAD), audited.
  *      Skipped on a local database, as the seed skips its uploads there.
  *  12. (Z18) the Z-batch, one section per prompt (Z1 … Z17), hand-written:
@@ -1992,17 +1992,10 @@ async function main() {
       coverNames.join(", ") || "none",
     );
 
-    const youssef = await yUser("student.downtown");
-    const photos = await prisma.studentProfile.findMany({
-      where: { center: { slug: Y_DOWNTOWN }, photoUrl: { not: null }, OR: [{ userId: youssef?.id ?? "" }, { firstName: "Yara", lastName: "Kamel" }] },
-      select: { id: true, centerId: true, photoUrl: true },
-    });
-    check(
-      "Downtown: student.downtown and Yara Kamel have photos, private, short-lived links only (student.photo.update)",
-      photos.length === 2 &&
-        (await Promise.all(photos.map(async (row) => (await stored(AVATARS_BUCKET, row.centerId, row.photoUrl)) && (await audited("student.photo.update", row.id))))).every(Boolean),
-      `${photos.length} found`,
-    );
+    // AA9 (T7): students have no photo — the seed uploads none (an old
+    // reseed's photoUrl is DEPRECATED and never read).
+    const photos = await prisma.studentProfile.count({ where: { center: { slug: Y_DOWNTOWN }, photoUrl: { not: null } } });
+    check("AA9: no seeded student has a photo (students have none any more)", photos === 0, `${photos} found`);
   }
 
   // ── 12. The Z-batch, one section per feature (Z18) ──────────────────────

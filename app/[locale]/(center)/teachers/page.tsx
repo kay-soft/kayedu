@@ -13,6 +13,7 @@ import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
+import { PeopleImportButton } from "@/components/center/people-import-dialog";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
 import {
@@ -160,7 +161,13 @@ export default async function TeachersPage({
         title={t("title")}
         description={t("subtitle")}
         // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
-        action={<BottomActionBar>{addTeacher}</BottomActionBar>}
+        action={
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* AA9 (T3): Import from Excel — teacher.manage at this branch. */}
+            {ctxCan(ctx, "teacher.manage") ? <PeopleImportButton kind="teachers" /> : null}
+            <BottomActionBar>{addTeacher}</BottomActionBar>
+          </div>
+        }
       />
 
       <Card>

@@ -120,8 +120,10 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "expenseCategory.",
   "workbook.create",
   "workbook.update",
-  // Students and teachers: records, grades, photos.
+  // Students and teachers: records, grades, photos (old rows), imports (AA9 — counts only).
   "student.create",
+  "student.import",
+  "teacher.import",
   "student.delete",
   "student.promote",
   "student.grade.account",
@@ -144,6 +146,7 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "workspace.archive",
   "workspace.unarchive",
   "workspace.student.add",
+  "workspace.student.parent",
   // KayEdu's routine: the catalog, notices, notes, a branch's details.
   "platform.catalog.",
   "platform.announcement.",

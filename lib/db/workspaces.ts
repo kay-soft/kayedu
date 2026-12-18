@@ -9,7 +9,6 @@ import { MAX_PRICE_PIASTRES } from "../money.ts";
 import { CONFLICT_POLICY, dateKey } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
 import { isOfferedEverywhere } from "./catalog.ts";
-import { PERSONAL_ONLY } from "./center-kind.ts";
 import {
   createClassWithSessions,
   createManualSession,
@@ -23,7 +22,7 @@ import {
   writeClassSlot,
   type ClassSlot,
 } from "./class-sessions.ts";
-import { ACCESSIBLE_LIFECYCLE_STATES, createPersonalWorkspace } from "./platform.ts";
+import { LIVE_WORKSPACE, createPersonalWorkspace } from "./platform.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { changeSessionHours } from "./session-hours.ts";
 import { cancelSession, rescheduleSession } from "./sessions.ts";
@@ -113,16 +112,10 @@ export type WorkspaceAccess = {
   membershipId: string | null;
 };
 
-/**
- * Which workspace rows may be resolved at all: PERSONAL, not deleted, in an
- * accessible lifecycle state. An archived workspace is still resolved — it is
- * read-only, not gone (D-W28).
- */
-export const LIVE_WORKSPACE = {
-  ...PERSONAL_ONLY,
-  deletedAt: null,
-  lifecycleState: { in: [...ACCESSIBLE_LIFECYCLE_STATES] },
-} satisfies Prisma.CenterWhereInput;
+// Which workspace rows may be resolved at all (D-W28) — defined beside
+// ACCESSIBLE_CENTER in platform.ts (AA9: the parent portal reads it without
+// this module), re-exported here for every workspace reader.
+export { LIVE_WORKSPACE };
 
 /** The workspaces `userId` owns — through their personal organization only. */
 export function ownedWorkspaceWhere(userId: string): Prisma.CenterWhereInput {

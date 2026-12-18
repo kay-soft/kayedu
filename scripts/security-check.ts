@@ -382,6 +382,11 @@ async function main() {
     await prisma.membership.create({ data: scopedData(orgCenter.id, { userId: staffOnly.id, role: "RECEPTIONIST" as const, phone: phoneS }) });
     const byStaffPhone = await signUp({ id: randomUUID(), email: EMAIL("staff-s"), user_metadata: { phone: phoneS } });
     const unlinkedAfter = await prisma.user.findMany({ where: { id: { in: [child.id, staffOnly.id] } }, select: { authId: true } });
+    // AA9 (T8, OLD -> NEW): the sign-up link of a person never uses parentPhone
+    // (unchanged) — the separate family auto-link does.
+    const parentPhoneLink = byParentPhone.kind === "user"
+      ? await prisma.familyLink.findFirst({ where: { parentUserId: byParentPhone.user.id, studentUserId: child.id } })
+      : null;
 
     // 7. Staff fix it by hand: Unlink (the login keeps working as a blank
     //    account, the record stays), refused from a centre that doesn't hold
@@ -432,6 +437,7 @@ async function main() {
       ["ambiguous phone → nobody linked and no fall-through to email; a normal account", ambiguous.kind === "user" && ![r1.id, r2.id, r3.id].includes(ambiguous.user.id) && rAfter.every((row) => row.authId === null)],
       ["several matches: the one whose User.phone it is", tieBreak.kind === "user" && tieBreak.user.id === t1.id],
       ["never by parentPhone, never a staff membership's phone", byParentPhone.kind === "user" && byStaffPhone.kind === "user" && unlinkedAfter.every((row) => row.authId === null) && ![child.id, staffOnly.id].includes(byParentPhone.user.id) && byStaffPhone.user.id !== staffOnly.id],
+      ["AA9: the separate family auto-link makes that sign-up the child's parent (source PARENT_PHONE) — never the child", parentPhoneLink?.status === "ACTIVE" && parentPhoneLink.source === "PARENT_PHONE"],
       ["branches only, never parentPhone, in the one link module", /BRANCH_ONLY/.test(linkSource) && !/parentPhone|parentAltPhone/.test(linkSource.replace(/\/\/.*$|\/\*[\s\S]*?\*\/|^\s*\*.*$/gm, ""))],
       ["a spent lookup budget makes a normal account, never an error", /mayLook \? await findLinkTarget/.test(identitySource) && /identityLookupPerUser/.test(identitySource)],
       ["no AccountClaim is ever written", !/accountClaim\.(create|upsert|update)/.test(identitySource + linkSource)],
@@ -1247,9 +1253,12 @@ async function main() {
     ];
   });
 
+  // AA9 (T7): students have no photo — the student photo form is gone; the
+  // teacher photo (and every other picture) goes through the shared upload form.
   await assertSec("SEC-64", "photos are capped at about 1 MB and shrunk in the browser first (D-27)", () => [
     ["MAX_PHOTO_BYTES fits under the 1 MiB Server Action body", MAX_PHOTO_BYTES <= 1000 * 1024],
-    ["the photo form shrinks before sending", /shrinkImageForUpload\(photo, MAX_PHOTO_BYTES\)/.test(read("app/[locale]/(center)/students/[id]/photo-form.tsx"))],
+    ["the shared picture form shrinks before sending", /shrinkImageForUpload\(file, maxBytes, maxEdge\)/.test(read("components/shared/image-upload-form.tsx"))],
+    ["AA9: the student photo form is gone", !existsSync(join(ROOT, "app/[locale]/(center)/students/[id]/photo-form.tsx"))],
   ]);
 
   await assertSec("SEC-65", "photo changes are audited (D-28)", () => {

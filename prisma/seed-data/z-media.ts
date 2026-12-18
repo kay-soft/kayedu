@@ -5,7 +5,7 @@ import type { PrismaClient } from "@prisma/client";
 import { writeAuditRow } from "../../lib/db/audit-row.ts";
 import { setClassCoverKey, setTeacherPhotoKey } from "../../lib/db/media.ts";
 import { setCenterLogoPath } from "../../lib/db/platform.ts";
-import { readRasterImage, storeTeacherPhoto, uploadCenterLogo, uploadClassCover, uploadStudentPhoto } from "../../lib/db/storage.ts";
+import { readRasterImage, storeTeacherPhoto, uploadCenterLogo, uploadClassCover } from "../../lib/db/storage.ts";
 import { mediaUploadsEnabled } from "../../lib/media.ts";
 import { storageConfigured, storageDescription } from "../../lib/storage/index.ts";
 import { MAX_PHOTO_BYTES } from "../../lib/storage-paths.ts";
@@ -13,16 +13,17 @@ import { DEV_Z_MEDIA } from "./plan.ts";
 
 /**
  * Z2 (D-Z02) — the seed's placeholder images (`DEV_Z_MEDIA`): two branch
- * logos, four teacher photos, two class covers, two student photos.
+ * logos, four teacher photos and two class covers. AA9 (T7): students have no
+ * photo any more, so the seed uploads none.
  *
  * The bytes go through the app's own upload path — `lib/db/storage.ts` (typed
  * by their bytes, size-capped, keyed under the branch, then `storage()`:
  * Cloudinary or Supabase). The key and its audit row then commit together,
  * with the same action names and id-and-flag payloads the screens write
- * (`center.logo.update`, `teacher.photo.update`, `classGroup.cover.update`,
- * `student.photo.update`), as the branch's acting staff member. The logo's
- * and the student photo's own writers are Server Actions the seed cannot call,
- * so their two writes are repeated here (as Y24 did for Y9's requests).
+ * (`center.logo.update`, `teacher.photo.update`, `classGroup.cover.update`),
+ * as the branch's acting staff member. The logo's own writer is a Server
+ * Action the seed cannot call, so its two writes are repeated here (as Y24
+ * did for Y9's requests).
  *
  * Skipped with one line when storage is not configured, uploads are off
  * (`MEDIA_UPLOADS_ENABLED`) or the database is local (a local seed must not
@@ -148,32 +149,6 @@ export async function seedMedia(options: {
         entityId: classGroupId,
         before: { hadCover: false },
         after: { hasCover: true, by: "branch" },
-      });
-    });
-    uploaded++;
-  }
-
-  for (const item of DEV_Z_MEDIA.studentPhotos) {
-    const { centerId, actorId, students } = branch(item.branch);
-    const profileId = students.find((row) => row.key === item.studentKey)?.profileId;
-    if (!profileId) throw new Error(`Student photo: student ${item.studentKey} is not seeded`);
-    const profile = await prisma.studentProfile.findFirstOrThrow({ where: { id: profileId, centerId }, select: { photoUrl: true } });
-    if (profile.photoUrl) {
-      kept++;
-      continue;
-    }
-    const stored = await uploadStudentPhoto(centerId, profileId, placeholder(item.file));
-    if (!stored.ok) throw new Error(`Student photo ${item.studentKey}: ${stored.error}`);
-    await prisma.$transaction(async (tx) => {
-      await tx.studentProfile.updateMany({ where: { id: profileId, centerId }, data: { photoUrl: stored.path } });
-      await writeAuditRow(tx, {
-        centerId,
-        actorUserId: actorId,
-        action: "student.photo.update",
-        entityType: "StudentProfile",
-        entityId: profileId,
-        before: { hadPhoto: false },
-        after: { hasPhoto: true },
       });
     });
     uploaded++;

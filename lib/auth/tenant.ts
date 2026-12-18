@@ -536,6 +536,8 @@ export type ParentChildOption = {
   centerThemeColor: string;
   studentProfileId: string;
   childName: string;
+  /** AA9 (T49): a premium teacher's workspace, not a branch — its classes are private, and no money is shown. */
+  workspace: boolean;
 };
 
 /** One linked child, whether or not they are at a branch yet. */
@@ -574,6 +576,7 @@ export const getParentChildren = cache(async (parentUserId: string): Promise<Par
         centerThemeColor: profile.center.themeColor,
         studentProfileId: profile.id,
         childName: localDisplayName(profile, link.studentUser, locale),
+        workspace: profile.center.kind === "PERSONAL",
       })),
     ),
     linked: links.map((link) => ({

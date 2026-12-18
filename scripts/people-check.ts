@@ -70,7 +70,6 @@ import {
   teacherPhotoSrc,
   photoExtensionFor,
   studentIdCardPath,
-  studentPhotoPath,
 } from "../lib/storage-paths.ts";
 import {
   CARD_HEIGHT,
@@ -87,6 +86,7 @@ import {
   teacherCreateSchema,
 } from "../lib/validation/people.ts";
 import { readSource } from "./lib/source.ts";
+import { noStudentPhotoCases, peopleImportCases } from "./lib/aa9-cases.ts";
 
 const prisma = await gatePrisma();
 
@@ -1390,18 +1390,18 @@ async function main() {
   await checkListFilters(centerA, centerB);
 
   // ── 6. Storage paths are the tenant boundary for files ─────────────────
-  const photoPath = studentPhotoPath(centerA.id, inA.profileId, "png", "abc");
+  // AA9 (T7, OLD -> NEW): students have no photo, so the student photo path
+  // is gone; the ID card is the student object every check below uses.
   const cardPath = studentIdCardPath(centerA.id, inA.profileId);
 
   check(
     "Every object path is namespaced by centerId",
-    photoPath.startsWith(`${centerA.id}/`) &&
-      cardPath === `${centerA.id}/${inA.profileId}.svg`,
-    photoPath,
+    cardPath === `${centerA.id}/${inA.profileId}.svg`,
+    cardPath,
   );
   check(
     "The filename stem stays the profile id, so the read policy still matches",
-    photoPath.split("/")[1].split(".")[0] === inA.profileId,
+    cardPath.split("/")[1].split(".")[0] === inA.profileId,
   );
   check(
     "A path built for one center is refused by another",
@@ -2016,6 +2016,10 @@ async function main() {
   );
 
   await checkExperiences();
+
+  // AA9 (T3, T7): Import from Excel, and no student photo anywhere.
+  noStudentPhotoCases(check);
+  await peopleImportCases(prisma, check);
 }
 
 main()

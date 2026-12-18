@@ -239,14 +239,6 @@ export const blockCreateSchema = z.object({
 
 export const blockRemoveSchema = z.object({ ...base, blockId: recordId });
 
-// ── Photo upload (Supabase Storage `avatars/{centerId}/…`) ─────────────────
-
-/** The file itself is checked in the action — zod owns the rest of the form. */
-export const studentPhotoSchema = z.object({
-  ...base,
-  studentProfileId: recordId,
-});
-
 // ── List pagination (students & teachers dashboards) ───────────────────────
 
 export const DEFAULT_PAGE_SIZE = 25;

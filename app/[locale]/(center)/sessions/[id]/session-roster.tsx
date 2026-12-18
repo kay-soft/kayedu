@@ -57,6 +57,7 @@ import { Ltr } from "@/components/shared/ltr";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useMoneyRowLink, type MoneyRowAction } from "@/lib/ui/use-money-row-link";
 import { usePulseOnChange } from "@/lib/ui/use-pulse-on-change";
+import type { StudentFacts } from "@/lib/student-facts";
 
 const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" } as const;
 
@@ -71,7 +72,8 @@ export type RosterRowData = {
   /** On the class's active enrolments — what the confirm panel's Enrolled / Drop-in badge shows. */
   enrolled: boolean;
   /** A short-lived signed URL for the confirm panel; only an unmarked row carries one. */
-  photoUrl: string | null;
+  /** AA9 (T1): grade, system, phone, account link — set on rows that can still be checked in. */
+  facts: StudentFacts | null;
   status: AttendanceStatusValue | null;
   /**
    * T5 — an ABSENT row that reads "Not arrived" (lib/attendance-rules.ts):
@@ -442,7 +444,7 @@ function AttendeeRow({
                 id: row.studentProfileId,
                 name: row.name,
                 code: row.studentCode,
-                photoUrl: row.photoUrl,
+                facts: row.facts,
                 enrolled: row.enrolled,
               })
             }

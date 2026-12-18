@@ -14,6 +14,7 @@ import { Pagination } from "@/components/center/pagination";
 import { TypeAheadSearch } from "@/components/center/type-ahead-search";
 import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
+import { PeopleImportButton } from "@/components/center/people-import-dialog";
 import { SoftLink } from "@/components/shared/soft-link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { LinkButton } from "@/components/shared/link-button";
@@ -193,6 +194,8 @@ export default async function StudentsPage({
                 {t("promote.open")}
               </LinkButton>
             ) : null}
+            {/* AA9 (T3): Import from Excel — the page's own student.manage. */}
+            <PeopleImportButton kind="students" />
             {/* Z17 (D-Z17): the page's one main action — at the thumb on a phone. */}
             <BottomActionBar>
               <AddStudentDialog grades={gradeOptions} systems={systemOptions} noneLabel={tCommon("none")} />

@@ -143,23 +143,6 @@ export const MAX_PHOTO_BYTES = 1000 * 1024;
 /** A centre logo (D-25): small, raster, uploaded by a platform admin. */
 export const MAX_LOGO_BYTES = 512 * 1024;
 
-/**
- * A student's photo. The filename stem is the StudentProfile id, which is what
- * the storage read policy matches on so a student can read their own file.
- * The suffix busts the CDN/browser cache when a photo is replaced.
- */
-export function studentPhotoPath(
-  centerId: string,
-  studentProfileId: string,
-  extension: string,
-  version: string,
-): string {
-  return centerObjectPath(
-    centerId,
-    `${studentProfileId}.${version}.${extension}`,
-  );
-}
-
 /** A centre's logo; the version suffix busts any cached copy when replaced. */
 export function centerLogoPath(centerId: string, extension: string, version: string): string {
   return centerObjectPath(centerId, `logo.${version}.${extension}`);

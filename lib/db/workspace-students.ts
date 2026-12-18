@@ -13,6 +13,8 @@ import { workspaceTeacherNames } from "./notifications.ts";
 import { claimClassSeat } from "./reservations.ts";
 import { WRITE_TRANSACTION_OPTIONS } from "./session-lifecycle.ts";
 import { claimStudentCode } from "./students.ts";
+import { linkParentsOfProfile } from "./family-auto-link.ts";
+import { FAMILY_LIMITS, familySlotsInUse, issueBranchCode, lockParent, lockStudent, type FamilyRefusal, type IssuedCode } from "./parents.ts";
 import { scopedWhere } from "./tenant-scope.ts";
 import {
   LIVE_WORKSPACE,
@@ -67,6 +69,8 @@ export const INVITE_AGAIN_WINDOW_MS = 24 * 60 * 60_000;
 /** The audit actions this module writes — ids only (D-20). */
 export const WORKSPACE_STUDENT_AUDIT = {
   add: "workspace.student.add",
+  // AA9 (T49): the parent block edited from the student's card (ids only).
+  parent: "workspace.student.parent",
   invite: "workspace.student.invite",
   cancel: "workspace.invitation.cancel",
   accept: "workspace.invitation.accept",
@@ -134,7 +138,31 @@ export type WorkspaceStudentInput = {
   gradeId: string | null;
   /** AA4 — optional, like the grade. */
   educationSystemId?: string | null;
+  /** AA9 (T49): the optional parent block — names as typed, phones normalised through lib/phone.ts. */
+  parent?: WorkspaceParentInput;
 };
+
+/** AA9 (T49, D-AA9): a workspace student's parent — the branch record's six fields. */
+export type WorkspaceParentInput = {
+  parentFirstName: string | null;
+  parentLastName: string | null;
+  parentFirstNameAr: string | null;
+  parentLastNameAr: string | null;
+  parentPhone: string | null;
+  parentAltPhone: string | null;
+};
+
+function parentData(parent: WorkspaceParentInput | undefined) {
+  const trim = (value: string | null | undefined) => value?.trim().slice(0, WORKSPACE_STUDENT_NAME_MAX) || null;
+  return {
+    parentFirstName: trim(parent?.parentFirstName),
+    parentLastName: trim(parent?.parentLastName),
+    parentFirstNameAr: trim(parent?.parentFirstNameAr),
+    parentLastNameAr: trim(parent?.parentLastNameAr),
+    parentPhone: normalizePhone(parent?.parentPhone),
+    parentAltPhone: normalizePhone(parent?.parentAltPhone),
+  };
+}
 
 export type AddWorkspaceStudentResult =
   | { ok: true; studentProfileId: string }
@@ -202,6 +230,8 @@ export async function addWorkspaceStudent(
         firstNameAr,
         lastNameAr,
         phone,
+        // AA9 (T49): the parent block, stored like a branch's record.
+        ...parentData(input.parent),
         // A teacher-typed record is complete at creation, like a desk-registered one (M18).
         profileCompletedAt: now,
       },
@@ -216,8 +246,69 @@ export async function addWorkspaceStudent(
       after: { gradeId: input.gradeId, source: options.source ?? "typed" },
     });
     await inviteIfMatched(tx, access, profile.id, phone);
+    // AA9 (T8, T49): a parent phone here links the account that holds it.
+    await linkParentsOfProfile(tx, { centerId: access.centerId, studentProfileId: profile.id, actorUserId });
     return { ok: true, studentProfileId: profile.id };
   }, WRITE_TRANSACTION_OPTIONS);
+}
+
+export type WorkspaceParentResult = { ok: true } | { ok: false; error: WorkspaceAuthError | "notFound" };
+
+/**
+ * AA9 (T49, D-AA9): the teacher edits a workspace student's parent block from
+ * the student's card — the workspace's own record (rule 4), under the same
+ * write gate as an add (owner, `workspace.students.manage`, premium, not
+ * archived). Audited `workspace.student.parent` (which fields are set, never
+ * a value); a parent phone saved here links the account that holds it (T8),
+ * on the same transaction. Clearing a phone ends no link.
+ */
+export async function updateWorkspaceStudentParent(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  studentProfileId: string,
+  parent: WorkspaceParentInput,
+  now: Date = new Date(),
+): Promise<WorkspaceParentResult> {
+  const gate = await authorizeWrite(db, actorUserId, workspaceId, STUDENTS, now);
+  if (!gate.ok) return gate;
+  return db.$transaction(async (tx): Promise<WorkspaceParentResult> => {
+    const again = await regate(tx, actorUserId, workspaceId, now);
+    if (!again.ok) return again;
+    const centerId = again.access.centerId;
+    const data = parentData(parent);
+    const updated = await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data });
+    if (updated.count !== 1) return { ok: false, error: "notFound" };
+    await writeAuditRow(tx, {
+      centerId,
+      actorUserId,
+      action: WORKSPACE_STUDENT_AUDIT.parent,
+      entityType: "StudentProfile",
+      entityId: studentProfileId,
+      after: { parentName: Boolean(data.parentFirstName), parentPhone: Boolean(data.parentPhone), parentAltPhone: Boolean(data.parentAltPhone) },
+    });
+    await linkParentsOfProfile(tx, { centerId, studentProfileId, actorUserId });
+    return { ok: true };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+/**
+ * AA9 (T49): a parent code for a workspace student — F3's CENTER_CODE, with
+ * the workspace as `issuingCenterId` (`issueBranchCode`: one live code per
+ * student and centre, audited `family.code.issue` at the workspace). The
+ * teacher must be able to write to the workspace; the profile is looked up by
+ * the workspace's `centerId`, so another tenant's id is not found.
+ */
+export async function issueWorkspaceParentCode(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  studentProfileId: string,
+  now: Date = new Date(),
+): Promise<IssuedCode | FamilyRefusal | { ok: false; error: WorkspaceAuthError }> {
+  const gate = await authorizeWrite(db, actorUserId, workspaceId, STUDENTS, now);
+  if (!gate.ok) return gate;
+  return issueBranchCode(db, { centerId: gate.access.centerId, studentProfileId, actorUserId });
 }
 
 /**
@@ -399,6 +490,56 @@ async function placeholderHoldsNothingElse(tx: Tx, userId: string): Promise<bool
   return Object.values(row._count).every((count) => count === 0);
 }
 
+/**
+ * AA9 (T49, D-AA9-9): a workspace profile's placeholder may already carry a
+ * parent (a parent phone auto-link, or a workspace parent code accepted).
+ * When the profile moves to the student's own account, each ACTIVE link and
+ * each PENDING code moves with it — never onto a pair the account already
+ * has, and never past F3's slots (3 per student). Whatever cannot move stays
+ * on the placeholder, which is then kept (`placeholderHoldsNothingElse`):
+ * nothing is deleted or revoked here. Each moved link is audited
+ * `family.link.move` (ids only), at the workspace.
+ */
+async function moveFamilyToAccount(
+  tx: Tx,
+  input: { centerId: string; placeholderUserId: string; accountUserId: string },
+): Promise<void> {
+  const [links, codes] = await Promise.all([
+    tx.familyLink.findMany({ where: { studentUserId: input.placeholderUserId, status: "ACTIVE" }, select: { id: true, parentUserId: true } }),
+    tx.familyInvitation.findMany({ where: { studentUserId: input.placeholderUserId, status: "PENDING" }, select: { id: true } }),
+  ]);
+  if (links.length === 0 && codes.length === 0) return;
+  for (const id of [input.placeholderUserId, input.accountUserId].sort()) await lockStudent(tx, id);
+  for (const id of [...new Set(links.map((link) => link.parentUserId))].sort()) await lockParent(tx, id);
+
+  let slots = await familySlotsInUse(tx, input.accountUserId);
+  for (const link of links) {
+    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
+    if (link.parentUserId === input.accountUserId) continue;
+    const pairExists = await tx.familyLink.findUnique({
+      where: { parentUserId_studentUserId: { parentUserId: link.parentUserId, studentUserId: input.accountUserId } },
+      select: { id: true },
+    });
+    if (pairExists) continue;
+    await tx.familyLink.update({ where: { id: link.id }, data: { studentUserId: input.accountUserId } });
+    await writeAuditRow(tx, {
+      centerId: input.centerId,
+      actorUserId: input.accountUserId,
+      action: "family.link.move",
+      entityType: "FamilyLink",
+      entityId: link.id,
+      before: { studentUserId: input.placeholderUserId },
+      after: { studentUserId: input.accountUserId },
+    });
+    slots += 1;
+  }
+  for (const code of codes) {
+    if (slots >= FAMILY_LIMITS.slotsPerStudent) break;
+    await tx.familyInvitation.update({ where: { id: code.id }, data: { studentUserId: input.accountUserId } });
+    slots += 1;
+  }
+}
+
 export type WorkspaceProfileMove = { moved: false } | { moved: true; placeholderRemoved: boolean };
 
 /**
@@ -424,6 +565,16 @@ export async function moveWorkspaceProfileToAccount(
   await tx.workspaceInvitation.updateMany({
     where: scopedWhere(input.centerId, { targetUserId: input.accountUserId, status: PENDING }),
     data: { status: "CANCELLED", respondedAt: input.now },
+  });
+  // AA9 (T49, D-AA9-9): the parent follows the child — the placeholder's
+  // family links and waiting parent codes move to the account, then the
+  // profile's parent phone links its parent there too (T8).
+  await moveFamilyToAccount(tx, input);
+  await linkParentsOfProfile(tx, {
+    centerId: input.centerId,
+    studentProfileId: input.studentProfileId,
+    actorUserId: input.accountUserId,
+    via: "workspaceMove",
   });
   const placeholderRemoved =
     (await placeholderHoldsNothingElse(tx, input.placeholderUserId)) &&
@@ -654,6 +805,8 @@ export type WorkspaceStudentRow = {
   active: boolean;
   linked: boolean;
   activeClasses: number;
+  /** AA9 (T49): the parent block, as the teacher typed it (this workspace's own record). */
+  parent: WorkspaceParentInput;
 };
 
 function toStudentRow(row: {
@@ -670,6 +823,12 @@ function toStudentRow(row: {
   active: boolean;
   user: { authId: string | null };
   _count: { enrollments: number };
+  parentFirstName: string | null;
+  parentLastName: string | null;
+  parentFirstNameAr: string | null;
+  parentLastNameAr: string | null;
+  parentPhone: string | null;
+  parentAltPhone: string | null;
 }): WorkspaceStudentRow {
   return {
     id: row.id,
@@ -685,6 +844,14 @@ function toStudentRow(row: {
     active: row.active,
     linked: row.user.authId !== null,
     activeClasses: row._count.enrollments,
+    parent: {
+      parentFirstName: row.parentFirstName,
+      parentLastName: row.parentLastName,
+      parentFirstNameAr: row.parentFirstNameAr,
+      parentLastNameAr: row.parentLastNameAr,
+      parentPhone: row.parentPhone,
+      parentAltPhone: row.parentAltPhone,
+    },
   };
 }
 
@@ -702,6 +869,13 @@ const STUDENT_ROW_SELECT = {
   active: true,
   // Only whether a login exists — never the account's name, email or id.
   user: { select: { authId: true } },
+  // AA9 (T49): the parent block.
+  parentFirstName: true,
+  parentLastName: true,
+  parentFirstNameAr: true,
+  parentLastNameAr: true,
+  parentPhone: true,
+  parentAltPhone: true,
   _count: { select: { enrollments: { where: { status: ACTIVE_ENROLLMENT, classGroup: { active: true } } } } },
 } satisfies Prisma.StudentProfileSelect;
 

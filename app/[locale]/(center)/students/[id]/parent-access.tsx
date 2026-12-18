@@ -9,6 +9,7 @@ import {
   generateParentCodeAction,
   revokeParentLinkAction,
 } from "@/app/[locale]/(center)/students/actions";
+import { generateWorkspaceParentCodeAction } from "@/app/[locale]/(teacher)/teacher/workspaces/student-actions";
 import { FamilyCodeReveal } from "@/components/family/family-code-reveal";
 import { ParentCodeSlip, printParentCodeSlip, type SlipTexts } from "@/components/family/parent-code-slip";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -30,15 +31,22 @@ import { IDLE_FAMILY_STATE } from "@/lib/validation/parents";
 
 type SlipCopy = { branchName: string; studentName: string; ar: SlipTexts; en: SlipTexts };
 
-/** "Generate parent code" (or "Replace the code"): confirm, then the code once, with Print. */
+/**
+ * "Generate parent code" (or "Replace the code"): confirm, then the code once,
+ * with Print. AA9 (T49): with `workspaceId`, a premium teacher's workspace
+ * issues it for one of its students (`generateWorkspaceParentCodeAction`).
+ */
 export function GenerateParentCodeButton({
   studentProfileId,
   replacing,
   disabled,
   disabledReason,
   slip,
+  workspaceId,
 }: {
   studentProfileId: string;
+  /** AA9 (T49): the workspace issuing the code; omitted at a branch. */
+  workspaceId?: string;
   /** A code from this branch is waiting — generating replaces it. */
   replacing: boolean;
   disabled: boolean;
@@ -63,7 +71,7 @@ export function GenerateParentCodeButton({
           </Button>
         )}
         render={(dialog) => (
-          <GenerateDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} />
+          <GenerateDialog {...dialog} studentProfileId={studentProfileId} replacing={replacing} slip={slip} workspaceId={workspaceId} />
         )}
       />
       {disabled ? (
@@ -83,18 +91,23 @@ function GenerateDialog({
   studentProfileId,
   replacing,
   slip,
+  workspaceId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   studentProfileId: string;
   replacing: boolean;
   slip: SlipCopy;
+  workspaceId?: string;
 }) {
   const t = useTranslations("Family.branch");
   const tErrors = useTranslations("Family.errors");
   const tShared = useTranslations("Shared");
   const locale = useLocale();
-  const [state, formAction, pending] = useGuardedActionState(generateParentCodeAction, IDLE_FAMILY_STATE);
+  const [state, formAction, pending] = useGuardedActionState(
+    workspaceId ? generateWorkspaceParentCodeAction : generateParentCodeAction,
+    IDLE_FAMILY_STATE,
+  );
   const issued = state.status === "issued" && state.code ? state.code : null;
   const title = t("dialogTitle", { student: slip.studentName });
 
@@ -140,6 +153,7 @@ function GenerateDialog({
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="studentProfileId" value={studentProfileId} />
+      {workspaceId ? <input type="hidden" name="workspaceId" value={workspaceId} /> : null}
       {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
     </DialogShell>
   );
