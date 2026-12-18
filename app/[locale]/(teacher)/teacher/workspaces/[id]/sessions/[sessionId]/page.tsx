@@ -117,9 +117,10 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
     loadSessionReceiptView(centerId, session, timeZone),
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
-    canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true }) : Promise.resolve([]),
+    // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
+    canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
   ]);
-  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
+  const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
   const canChangeHours =
     writable && (displayStatus === "SCHEDULED" || displayStatus === "LIVE") && workspaceCan(ctx, "workspace.sessions.manage");
@@ -272,7 +273,7 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                   offered={offered}
                   attachable={ownProducts
                     .filter((book) => !offered.some((row) => row.id === book.id))
-                    .map((book) => ({ id: book.id, title: book.title, kind: book.kind }))}
+                    .map((book) => ({ id: book.id, title: book.title }))}
                   sales={workbookSales}
                   canManage={canManageWorkbooks}
                   canSell={canSellWorkbooks}

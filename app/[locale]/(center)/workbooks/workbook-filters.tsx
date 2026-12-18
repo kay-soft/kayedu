@@ -27,7 +27,8 @@ export function WorkbookFilters({
   status: string;
   /** Omitted in a workspace (the owner's own products). */
   teachers?: Option[];
-  classes: Option[];
+  /** Omitted on the Codes list (AA8): no class filter. */
+  classes?: Option[];
   resetHref: string;
   labels: {
     teacher: string;
@@ -59,15 +60,18 @@ export function WorkbookFilters({
               />
             </FilterField>
           ) : null}
-          <FilterField label={labels.class} htmlFor={`${prefix}-class`} className="md:w-56">
-            <Select
-              id={`${prefix}-class`}
-              name="class"
-              defaultValue={classId}
-              submitOnChange
-              options={[{ value: "", label: labels.allClasses }, ...classes]}
-            />
-          </FilterField>
+          {/* AA8 (D-AA8-4): the Codes list passes no classes — a codes product has none. */}
+          {classes ? (
+            <FilterField label={labels.class} htmlFor={`${prefix}-class`} className="md:w-56">
+              <Select
+                id={`${prefix}-class`}
+                name="class"
+                defaultValue={classId}
+                submitOnChange
+                options={[{ value: "", label: labels.allClasses }, ...classes]}
+              />
+            </FilterField>
+          ) : null}
           <FilterField label={labels.status} htmlFor={`${prefix}-status`} className="md:w-44">
             <Select
               id={`${prefix}-status`}

@@ -1330,7 +1330,7 @@ One entry per prompt; the running log is `docs/batch-Z-log.md`, the decisions ar
 **Gates:** `npx tsc --noEmit`, `npx eslint .`, `npm run build`. A local dry run on a throwaway Postgres 18 (all migrations, `db:seed`, `seed:verify`, `db:seed` again, `seed:verify -- --strict-clean`) — all pass. No database gate, no e2e (the final run is the user's, `docs/batch-Z-log.md` Z18).
 **Done when:** the seed covers every Z feature, `seed:verify` checks each, the checklist and the release sequence are written, and the log is closed.
 
-### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7 delivered)
+### AA-batch — testing round, 15 Dec 2026 (AA1, AA2, AA3, AA4, AA5, AA6, AA7, AA8 delivered)
 
 The 57 items of the 15 Dec round, prompts AA1–AA12 and AA-FINAL. Rules: `docs/batch-AA-rules.md`; log: `docs/batch-AA-log.md`; decisions: `00-master-product-spec.md` §5.1 "AA-batch". Gates and e2e run once, at AA-FINAL.
 
@@ -1389,6 +1389,14 @@ Items T18 T22 T29 T47.
 **Built:** migration `20261217150000_aa7_membership_signature` (`Membership.signatureKey`, the private `signatures` bucket), applied to staging and dev. Every discount figure leaves refunded payments out (`lib/db/payments.ts`, `analytics.ts`, `settlement-board.ts`). The session receipt is one page (`session-receipt-short.tsx`), on the session page, the desk, the teacher's session and a workspace, and on both prints; the long one is the **Details** tab (`components/shared/receipt-tabs.tsx`). **Signature** in Users & Roles and Account: draw or upload (`components/shared/signature-button.tsx`, `signature-pad.tsx`, `lib/db/signatures.ts`), printed beside "Paid by". The slip is a shared sheet (`settlement-slip-sheet.tsx`), and the teacher's Settlements has **View slip** and **Print**.
 
 **Done when:** refunding a discounted payment takes its discount out of every total, the same everywhere; ten students print on one page with both shares under Collected; the payer's signature prints, and the teacher's line stays blank; a teacher opens the slip of their own paid session and no other; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
+
+#### AA8 — Who can buy, workbooks at chosen sessions, codes as counted cards, the teacher's global Workbooks (delivered 18 Dec 2026)
+
+Items T24 T25 T26 T28 T48.
+
+**Built:** migrations `20261218090000_aa8_workbooks_buyers_sessions_codes` and `20261218090100_aa8_workbooks_buyers_mapping` (`TEACHER_STUDENTS`, `Workbook.sessionsOnly`, the mapping, `Workbook_buyer_rule_current`, `Workbook_code_no_class`), applied to staging and dev. **Who can buy** is Anyone or Students of this teacher (`isTeacherStudent`, lib/db/workbooks.ts). **Sell at** on a workbook's page (`setWorkbookSellAt`, the one offering rule `offeredWhere`, lib/db/session-workbooks.ts). **Code cards**: a quantity like copies — **Quantity received** on New code product (and on New workbook), Receive / Return / Write off, no code text anywhere (`lib/workbook-codes.ts` and `components/center/sold-codes.tsx` deleted; `WorkbookCode` DEPRECATED), never at a session; the desk's **Sell** button. **The teacher's Workbooks** (and Codes) is global: every granting branch and the teacher's own workspaces, a period, totals by place and overall, a **Sales** tab (`lib/db/teacher-workbooks.ts`, `app/[locale]/(teacher)/teacher/workbooks/load-products.ts`).
+
+**Done when:** a walk-in and a student who was never the teacher's can't buy a Students-of-this-teacher product and one enrolled or seen at their sessions can; a workbook sold at chosen sessions shows only on those; a code product created with 5 cards sells 2 at the desk and reads 3 on hand with no code shown; the teacher's Workbooks lists their workspace products, always settled, and their sales; `tsc`, `eslint`, `prisma validate` and `npm run build` pass. The gates and e2e specs written for it run at AA-FINAL.
 
 ## M20 — Pre-deployment
 **Goal:** close `00-master-product-spec.md` §2.1 and actually be deployable.

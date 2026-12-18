@@ -23,7 +23,7 @@ import { EMPTY_WORKBOOK_FIGURES, sumWorkbookFigures, workbookFigures } from "@/l
 import { formatMoney, formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
-import { workbookFilterSchema, type WorkbookKindValue } from "@/lib/validation/workbooks";
+import { buyerRuleValue, workbookFilterSchema, type WorkbookKindValue } from "@/lib/validation/workbooks";
 import { displayName, localDisplayName } from "@/lib/person-name";
 
 /**
@@ -47,8 +47,10 @@ import { displayName, localDisplayName } from "@/lib/person-name";
  * workbooks, so the list is read whole and filtered in memory.
  *
  * Z6 (D-Z06): a workbook that ran out reads **Out of stock** (inactive at 0;
- * the Inactive filter lists it); one limited to its class shows the rule; a
- * deleted workbook is never listed (`scoped(ctx).workbooks`).
+ * the Inactive filter lists it); one limited to its teacher's students shows
+ * the rule (AA8); a deleted workbook is never listed (`scoped(ctx).workbooks`).
+ * AA8 (D-AA8-4): a codes product has no class, so the Codes list has no
+ * class filter and no class line.
  *
  * Z8 (D-Z08 item 2): the same list inside a premium teacher’s PERSONAL
  * workspace (`workspace`, under the workspace’s own context and the
@@ -160,7 +162,7 @@ export async function WorkbookListView({
             classId={filters.class ?? ""}
             status={filters.status}
             teachers={showTeacher ? teacherFilterOptions : undefined}
-            classes={classFilterOptions}
+            classes={kind === "CODE" ? undefined : classFilterOptions}
             resetHref={listHref}
             labels={{
               teacher: t("filters.teacher"),
@@ -227,7 +229,8 @@ export async function WorkbookListView({
                           {book.title}
                         </SoftLink>
                         <span className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
-                          {klass ?? t("noClass")}
+                          {/* AA8 (D-AA8-4): a codes product has no class. */}
+                          {kind === "CODE" ? null : (klass ?? t("noClass"))}
                           {!book.active ? (
                             figure.onHand < 1 ? (
                               <Badge variant="danger">{t("outOfStock")}</Badge>
@@ -236,7 +239,7 @@ export async function WorkbookListView({
                             )
                           ) : null}
                           {book.buyerRule !== "ANYONE" ? (
-                            <Badge variant="neutral">{t(`buyerRuleShort.${book.buyerRule}`)}</Badge>
+                            <Badge variant="neutral">{t(`buyerRuleShort.${buyerRuleValue(book.buyerRule)}`)}</Badge>
                           ) : null}
                         </span>
                       </div>

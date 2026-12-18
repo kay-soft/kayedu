@@ -40,7 +40,6 @@ import {
 import { workbookSalesTotalsRollup } from "../lib/db/organizations.ts";
 import { setSessionDiscount } from "../lib/db/discounts.ts";
 import {
-  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
   payWorkbookTeacher,
@@ -771,8 +770,9 @@ async function checkWorkbookBlock() {
     createWorkbook(tx, { centerId: center.id, teacherId: other.id, classGroupId: null, title: "Analytics-Check codes", price: 15_000, centerShareType: "PERCENTAGE", centerShareValue: 20, kind: "CODE", actorUserId: other.id }),
   );
   if (!codesProduct.ok) throw new Error(`createWorkbook CODE: ${codesProduct.error}`);
+  // AA8 (D-AA8-5): code cards are a quantity — four received, no code text.
   await prisma.$transaction((tx) =>
-    addWorkbookCodes(tx, { centerId: center.id, workbookId: codesProduct.workbookId, codes: ["AC-CODE-1", "AC-CODE-2", "AC-CODE-3", "AC-CODE-4"], note: null, actorUserId: other.id }),
+    recordStockMovement(tx, { centerId: center.id, workbookId: codesProduct.workbookId, kind: "RECEIVED", quantity: 4, note: null, actorUserId: other.id }),
   );
   await sell(codesProduct.workbookId, 2, midday(IN_RANGE_2)); // 300: branch 60, teacher 240
   await sell(codesProduct.workbookId, 1, midday(AFTER_RANGE));

@@ -115,7 +115,7 @@ export default async function AssistantWorkspaceSessionPage({
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
   ]);
-  const offers = canSellWorkbooks ? workbookOffers(offered, locale) : [];
+  const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && canCheckIn && !readOnly && displayStatus === "LIVE";
   const priceLabel = formatMoney(session.priceSnapshot, locale);
   const extraFields = { teacherId };

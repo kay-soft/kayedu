@@ -5,7 +5,7 @@ import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
 import { Badge } from "@/components/ui/badge";
 import type { OfferedWorkbook, SessionWorkbookSaleLine } from "@/lib/db/session-workbooks";
 import { formatMoney, formatNumber } from "@/lib/format";
-import { sessionDisplayName } from "@/lib/session-label";
+import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { localDisplayName } from "@/lib/person-name";
 
 /**
@@ -29,7 +29,7 @@ export async function WorkspaceSessionWorkbooks({
   sessionId: string;
   offered: OfferedWorkbook[];
   /** The workspace's active products this session doesn't offer yet (the owner's Attach). */
-  attachable: { id: string; title: string; kind: "WORKBOOK" | "CODE" }[];
+  attachable: { id: string; title: string }[];
   sales: SessionWorkbookSaleLine[];
   canManage: boolean;
   canSell: boolean;
@@ -41,18 +41,16 @@ export async function WorkspaceSessionWorkbooks({
     <div className="flex flex-col gap-4">
       <SessionWorkbooksCard
         sessionId={sessionId}
-        offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup, kind }) => ({
+        offered={offered.map(({ id, title, price, onHand, active, source, buyerRule }) => ({
           id,
           title,
           price,
           onHand,
           active,
           source,
-          buyerRule,
-          className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
-          kind,
+          buyerRule: buyerRuleValue(buyerRule),
         }))}
-        attachable={attachable.map((row) => ({ value: row.id, label: row.title, kind: row.kind }))}
+        attachable={attachable.map((row) => ({ value: row.id, label: row.title }))}
         methods={[]}
         canManage={canManage}
         canSell={canSell}

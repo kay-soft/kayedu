@@ -16,13 +16,11 @@ import { ROUTES } from "@/lib/routes";
 import { parseActionArgs, searchArgs, workbookBuyerArgs } from "@/lib/validation/action-args";
 import { runInTransaction } from "@/lib/db/session-lifecycle";
 import {
-  addWorkbookCodes,
   createWorkbook,
   deleteWorkbook,
-  isClassBuyer,
+  isTeacherStudent,
   payWorkbookTeacher,
   recordStockMovement,
-  removeWorkbookCodes,
   sellWorkbook,
   updateWorkbook,
   voidWorkbookSale,
@@ -32,19 +30,18 @@ import {
   detachSessionWorkbook,
   sellSessionWorkbooksOrThrow,
   SessionWorkbookRefusal,
+  setWorkbookSellAt,
 } from "@/lib/db/session-workbooks";
 import { fieldErrorsFrom } from "@/lib/validation/form";
-import { lineList, parseCodeBatch } from "@/lib/workbook-codes";
 import {
-  CODE_ID_FIELD,
+  SELL_AT_SESSION_FIELD,
   sessionWorkbookLinkSchema,
-  workbookCodesAddSchema,
-  workbookCodesRemoveSchema,
   workbookCreateSchema,
   workbookDeleteSchema,
   workbookSaleSchema,
   workbookSaleVoidSchema,
   workbookStockSchema,
+  workbookSellAtSchema,
   workbookTeacherPaySchema,
   workbookUpdateSchema,
   type WorkbookActionState,
@@ -67,11 +64,11 @@ import { localDisplayName } from "@/lib/person-name";
  * A roll-up ("Whole Management") context is refused (`pickBranch`): a
  * workbook belongs to one branch.
  *
- * Z7 (D-Z07): codes products use the same actions and the same four
- * permissions (no new matrix action — D-Z07 item 6): "Add codes" and taking
- * codes out (return / write off) are `workbook.manage`; a sale answers with
- * the codes it handed out, to the seller only (`workbook.sell`); a void can
- * write the codes off as used. A code never goes into a log or an audit row.
+ * Z7 (D-Z07) / AA8 (D-AA8-5): codes products use the same actions and the
+ * same permissions (no new matrix action). Since AA8 their stock is a
+ * quantity, received, returned and adjusted like copies; no code text is
+ * typed, stored or shown. AA8 (D-AA8-3): "Sell at" — every session of the
+ * class, or chosen sessions — is `workbook.manage`.
  */
 
 const FORBIDDEN: WorkbookActionState = { error: "forbidden" };
@@ -114,7 +111,9 @@ const CONFIG_FIELD: Record<string, string> = {
   fixedAbovePrice: "shareValue",
   // Z6 (D-Z06)
   invalidQuantity: "initialCopies",
-  buyerRuleNeedsClass: "buyerRule",
+  // AA8 (D-AA8-1, D-AA8-4)
+  invalidBuyerRule: "buyerRule",
+  codeNoClass: "classGroupId",
 };
 
 function configRefusal(error: string): WorkbookActionState {
@@ -195,97 +194,6 @@ export async function recordWorkbookStockAction(
   return { status: "recorded" };
 }
 
-/**
- * Z7 (D-Z07 item 2) — "Add codes" on a codes product (`workbook.manage`):
- * the pasted or uploaded text, one code per line, parsed here
- * (`parseCodeBatch`: trimmed; blank, repeated or over-long lines refused
- * with their line numbers; at most 1,000), then received under the
- * workbook's lock with a new price and cut if changed (codes the product
- * already holds refused with their line numbers). Refusals carry line
- * numbers, never a code.
- */
-export async function addWorkbookCodesAction(
-  _state: WorkbookActionState,
-  formData: FormData,
-): Promise<WorkbookActionState> {
-  const scope = await actionScope("workbook.manage");
-  if (!isContext(scope)) return scope;
-  const parsed = workbookCodesAddSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, codes: text, note, restock } = parsed.data;
-  const batch = parseCodeBatch(text);
-  if (!batch.ok) {
-    if (batch.error === "codesRequired") return { fieldErrors: { codes: "codesRequired" } };
-    if (batch.error === "tooManyCodes") return { fieldErrors: { codes: "tooManyCodes" }, errorValues: { count: batch.count } };
-    return { fieldErrors: { codes: "badCodeLines" }, errorValues: codeLineValues(batch) };
-  }
-
-  const result = await runInTransaction(prisma, (tx) =>
-    addWorkbookCodes(tx, { centerId: scope.center.id, workbookId, codes: batch.codes, note, restock, actorUserId: scope.user.id }),
-  );
-  if (!result.ok) {
-    if (result.error === "existingCodes") {
-      const { list, more } = lineList(result.lines ?? []);
-      return { fieldErrors: { codes: "existingCodes" }, errorValues: { lines: list, more } };
-    }
-    if (result.error === "invalidPrice") return { fieldErrors: { price: "invalidPrice" } };
-    if (result.error === "invalidPercent" || result.error === "invalidAmount" || result.error === "fixedAbovePrice") {
-      return { fieldErrors: { shareValue: result.error } };
-    }
-    if (result.error === "invalidCode" || result.error === "tooManyCodes" || result.error === "codesRequired") {
-      return { fieldErrors: { codes: result.error } };
-    }
-    return { error: result.error };
-  }
-  revalidateWorkbooks(locale, workbookId);
-  return { status: "recorded", codeCount: batch.codes.length };
-}
-
-/** The line numbers of a refused batch, for the message (the first ten of each, and how many more). */
-function codeLineValues(batch: { blank: number[]; duplicate: number[]; tooLong: number[] }): Record<string, string | number> {
-  const blank = lineList(batch.blank);
-  const duplicate = lineList(batch.duplicate);
-  const tooLong = lineList(batch.tooLong);
-  return {
-    blank: blank.list,
-    blankMore: blank.more,
-    duplicate: duplicate.list,
-    duplicateMore: duplicate.more,
-    tooLong: tooLong.list,
-    tooLongMore: tooLong.more,
-  };
-}
-
-/**
- * Z7 — codes in stock taken out (`workbook.manage`): returned to the teacher
- * (RETURNED) or written off with a reason (ADJUSTMENT). The ticked code ids
- * come as repeated `codeId` fields; the writer re-checks each is in stock
- * on this product under the lock.
- */
-export async function removeWorkbookCodesAction(
-  _state: WorkbookActionState,
-  formData: FormData,
-): Promise<WorkbookActionState> {
-  const scope = await actionScope("workbook.manage");
-  if (!isContext(scope)) return scope;
-  const parsed = workbookCodesRemoveSchema.safeParse({
-    ...Object.fromEntries(formData),
-    codeIds: [...new Set(formData.getAll(CODE_ID_FIELD).map((value) => String(value)))],
-  });
-  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, workbookId, kind, codeIds, note } = parsed.data;
-
-  const result = await runInTransaction(prisma, (tx) =>
-    removeWorkbookCodes(tx, { centerId: scope.center.id, workbookId, kind, codeIds, note, actorUserId: scope.user.id }),
-  );
-  if (!result.ok) {
-    if (result.error === "reasonRequired") return { fieldErrors: { note: "reasonRequired" } };
-    return { error: result.error };
-  }
-  revalidateWorkbooks(locale, workbookId);
-  return { status: "recorded", codeCount: codeIds.length };
-}
-
 export async function sellWorkbookAction(
   _state: WorkbookActionState,
   formData: FormData,
@@ -305,7 +213,6 @@ export async function sellWorkbookAction(
     buyerName,
     expectedUnitPrice,
     sessionId,
-    outsideBuyerConfirmed,
   } = parsed.data;
 
   if (sessionId) return sellAtSession(scope, { ...parsed.data, sessionId });
@@ -321,7 +228,6 @@ export async function sellWorkbookAction(
           ? { kind: "student", studentProfileId }
           : { kind: "walkIn", name: buyerName },
       expectedUnitPrice,
-      outsideBuyerConfirmed,
       actorUserId: scope.user.id,
     }),
   );
@@ -335,8 +241,7 @@ export async function sellWorkbookAction(
     return { error: result.error };
   }
   revalidateWorkbooks(locale, workbookId);
-  // Z7: the codes go back to the seller (workbook.sell) once, for the done screen.
-  return { status: "sold", saleId: result.sale.id, workbookId, ...(result.codes.length > 0 ? { codes: result.codes } : {}) };
+  return { status: "sold", saleId: result.sale.id, workbookId };
 }
 
 /**
@@ -358,7 +263,6 @@ async function sellAtSession(
     buyerName: string | null;
     expectedUnitPrice: number;
     sessionId: string;
-    outsideBuyerConfirmed: boolean;
   },
 ): Promise<WorkbookActionState> {
   const centerId = scope.center.id;
@@ -381,7 +285,6 @@ async function sellAtSession(
             workbookId: input.workbookId,
             quantity: input.quantity,
             expectedUnitPrice: input.expectedUnitPrice,
-            outsideConfirmed: input.outsideBuyerConfirmed,
           },
         ],
         paymentMethodId: input.paymentMethodId,
@@ -396,8 +299,7 @@ async function sellAtSession(
     if (!sale) return { error: "failed" };
     revalidateWorkbooks(input.locale, input.workbookId);
     revalidateSession(input.locale, input.sessionId);
-    const codes = outcome.codes[sale.id];
-    return { status: "sold", saleId: sale.id, workbookId: input.workbookId, ...(codes ? { codes } : {}) };
+    return { status: "sold", saleId: sale.id, workbookId: input.workbookId };
   } catch (error) {
     if (!(error instanceof SessionWorkbookRefusal)) throw error;
     if (error.error === "invalidQuantity") return { fieldErrors: { quantity: "invalidQuantity" } };
@@ -441,7 +343,7 @@ export async function voidWorkbookSaleAction(
   if (moneyReadOnly(scope)) return SUPPORT_READ_ONLY_MONEY;
   const parsed = workbookSaleVoidSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const { locale, saleId, reason, codesUsed } = parsed.data;
+  const { locale, saleId, reason } = parsed.data;
 
   // Rule 9: a sale older than the data window is not visible here, so it is
   // not voidable from here either.
@@ -449,7 +351,7 @@ export async function voidWorkbookSaleAction(
   if (!visible) return { error: "notFound" };
 
   const result = await runInTransaction(prisma, (tx) =>
-    voidWorkbookSale(tx, { centerId: scope.center.id, saleId, reason, codesUsed, actorUserId: scope.user.id }),
+    voidWorkbookSale(tx, { centerId: scope.center.id, saleId, reason, actorUserId: scope.user.id }),
   );
   if (!result.ok) {
     if (result.error === "reasonRequired") return { fieldErrors: { reason: "required" } };
@@ -514,21 +416,64 @@ export async function deleteWorkbookAction(
 }
 
 /**
- * Z6 (D-Z06 item 4) — the Sell dialog asks, once a student is picked,
- * whether they are one of the workbook's class's students, to warn (or
- * block) before the sale. `workbook.sell`; the answer is a boolean only.
- * The sale itself re-checks under the lock (`sellWorkbook`).
+ * AA8 (D-AA8-1) — the Sell dialog asks, once a student is picked, whether
+ * they may buy a "Students of this teacher" product (at the session the
+ * dialog sells at, if any — its roster counts), to block before the sale.
+ * `workbook.sell`; the answer is a boolean only. The sale itself re-checks
+ * under the lock (`sellWorkbook`).
  */
-export async function checkWorkbookBuyerAction(workbookId: string, studentProfileId: string): Promise<boolean | null> {
-  const args = parseActionArgs(workbookBuyerArgs, [workbookId, studentProfileId]);
+export async function checkWorkbookBuyerAction(
+  workbookId: string,
+  studentProfileId: string,
+  sessionId: string | null = null,
+): Promise<boolean | null> {
+  const args = parseActionArgs(workbookBuyerArgs, [workbookId, studentProfileId, sessionId]);
   if (!args) return null;
   const scope = await actionScope("workbook.sell");
   if (!isContext(scope)) return null;
-  const [bookId, profileId] = args;
+  const [bookId, profileId, atSession] = args;
   const book = await scoped(scope).workbooks.findById(bookId);
   if (!book) return null;
   if (book.buyerRule === "ANYONE") return true;
-  return isClassBuyer(prisma, scope.center.id, book, profileId);
+  return isTeacherStudent(prisma, scope.center.id, book.teacherId, profileId, atSession);
+}
+
+/**
+ * AA8 (D-AA8-3) — "Sell at" on a workbook's page (`workbook.manage`): every
+ * session of its class, or the ticked sessions (`sessionId`, repeated).
+ * The writer re-checks each is an open session of the workbook's class
+ * under the workbook's lock and brings the links in line, audited.
+ */
+export async function setWorkbookSellAtAction(
+  _state: WorkbookActionState,
+  formData: FormData,
+): Promise<WorkbookActionState> {
+  const scope = await actionScope("workbook.manage");
+  if (!isContext(scope)) return scope;
+  const parsed = workbookSellAtSchema.safeParse({
+    ...Object.fromEntries(formData),
+    sessionIds: [...new Set(formData.getAll(SELL_AT_SESSION_FIELD).map((value) => String(value)))],
+  });
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workbookId, sellAt, sessionIds } = parsed.data;
+
+  const result = await runInTransaction(prisma, (tx) =>
+    setWorkbookSellAt(tx, {
+      centerId: scope.center.id,
+      workbookId,
+      sessionsOnly: sellAt === "sessions",
+      sessionIds,
+      actorUserId: scope.user.id,
+    }),
+  );
+  if (!result.ok) {
+    if (result.error === "sessionsRequired") return { fieldErrors: { sessionIds: "sessionsRequired" } };
+    return { error: result.error };
+  }
+  revalidateWorkbooks(locale, workbookId);
+  revalidatePath(`/${locale}${ROUTES.centerSessions}`, "layout");
+  revalidatePath(`/${locale}${ROUTES.centerReception}`);
+  return { status: "saved" };
 }
 
 /**

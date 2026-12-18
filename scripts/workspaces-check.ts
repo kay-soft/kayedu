@@ -248,12 +248,10 @@ import {
   workbookFiguresFor,
 } from "../lib/db/workbooks.ts";
 import {
-  workspaceAddCodes,
   workspaceCreateWorkbook,
   workspaceDeleteWorkbook,
   workspaceLinkSessionWorkbook,
   workspaceRecordStock,
-  workspaceRemoveCodes,
   workspaceSellWorkbook,
   workspaceVoidWorkbookSale,
 } from "../lib/db/workspace-workbooks.ts";
@@ -3717,7 +3715,7 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 2, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 2, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(2),
   );
   check(
@@ -3747,22 +3745,29 @@ async function workspaceWorkbooks(fx: {
       (await prisma.payment.count({ where: { centerId: ws, sessionAttendeeId: att2.id } })) === 0,
   );
 
-  // ── 19f. Codes: add, sell at the session, the code returned once ────────
-  const codes = await workspaceCreateWorkbook(prisma, owner, ws, { title: "Z8 codes", price: 10_000, classGroupId: null, kind: "CODE" }, at(9));
+  // ── 19f. Code cards (AA8, D-AA8-4/5): a quantity at creation, never at a session ──
+  const codes = await workspaceCreateWorkbook(
+    prisma,
+    owner,
+    ws,
+    { title: "Z8 codes", price: 10_000, classGroupId: null, kind: "CODE", initialCopies: 3 },
+    at(9),
+  );
   const codesId = codes.ok ? codes.workbookId : "";
-  const added = await workspaceAddCodes(prisma, owner, ws, { workbookId: codesId, codes: [`Z8-${RUN}-1`, `Z8-${RUN}-2`, `Z8-${RUN}-3`], note: null, restock: null }, at(10));
   const attach = await workspaceLinkSessionWorkbook(prisma, owner, ws, { sessionId, workbookId: codesId, intent: "attach" }, at(11));
   const codeSale = await workspaceSellWorkbook(
     prisma,
     owner,
     ws,
-    { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: b2 }, expectedUnitPrice: 10_000, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: b2 }, expectedUnitPrice: 10_000, sessionId: null },
     at(12),
   );
   check(
-    "19f. A codes product: 3 codes added, attached to the session, one sold there (the oldest), 0 cut, linked to the buyer's roster row",
-    codes.ok && added.ok && attach.ok && codeSale.ok && codeSale.codes.length === 1 && codeSale.codes[0] === `Z8-${RUN}-1` &&
-      codeSale.sale.centerShareSnapshot === 0 && codeSale.sale.sessionAttendeeId === att2.id,
+    "19f. AA8: a code-card product — 3 received at creation, never attached to a session (codesNotAtSessions), one sold from its page, 0 cut, no code text",
+    codes.ok && !attach.ok && attach.error === "codesNotAtSessions" && codeSale.ok &&
+      codeSale.sale.centerShareSnapshot === 0 && codeSale.sale.sessionId === null &&
+      (await workbookFiguresFor(prisma, ws, codesId)).onHand === 2 &&
+      (await prisma.workbookCode.count({ where: { centerId: ws, workbookId: codesId } })) === 0,
   );
 
   // ── 19g. No teacher payment, settled by definition, delete when empty ───
@@ -3776,10 +3781,9 @@ async function workspaceWorkbooks(fx: {
       figures.position > 0 && deleteBlocker({ onHand: 0, position: figures.position }, { inWorkspace: true }) === null &&
       deleteBlocker({ onHand: 0, position: figures.position }) === "notSettled",
   );
-  const leftCodes = await prisma.workbookCode.findMany({ where: { centerId: ws, workbookId: codesId, saleId: null, outMovementId: null }, select: { id: true } });
-  const keep = await workspaceRemoveCodes(prisma, owner, ws, { workbookId: codesId, kind: "RETURNED", codeIds: leftCodes.map((code) => code.id), note: null }, at(13));
+  const keep = await workspaceRecordStock(prisma, owner, ws, { workbookId: codesId, kind: "RETURNED", quantity: 2, note: null, restock: null }, at(13));
   const deleted = await workspaceDeleteWorkbook(prisma, owner, ws, { workbookId: codesId }, at(14));
-  check("19g. With its codes taken back, a sold codes product is deleted (soft) though it earned money", keep.ok && deleted.ok);
+  check("19g. With its cards taken back (AA8: a RETURNED quantity), a sold codes product is deleted (soft) though it earned money", keep.ok && deleted.ok);
 
   // ── 19h. Assistants: sell and void at a session only, never manage ───────
   const linkWith = async (tag: string, permissions: string[]) => {
@@ -3797,14 +3801,14 @@ async function workspaceWorkbooks(fx: {
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(15),
   );
   const asChecker = await workspaceSellWorkbook(
     prisma,
     checker,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId },
     at(15),
   );
   check(
@@ -3817,11 +3821,11 @@ async function workspaceWorkbooks(fx: {
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: b1 }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: b1 }, expectedUnitPrice: 4_500, sessionId },
     at(16),
   );
-  const asVoidPage = pageSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: pageSale.sale.id, reason: "Not here", codesUsed: false }, at(17)) : null;
-  const asVoid = asSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: asSale.sale.id, reason: "Wrong book", codesUsed: false }, at(18)) : null;
+  const asVoidPage = pageSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: pageSale.sale.id, reason: "Not here" }, at(17)) : null;
+  const asVoid = asSale.ok ? await workspaceVoidWorkbookSale(prisma, payer, ws, { saleId: asSale.sale.id, reason: "Wrong book" }, at(18)) : null;
   const saleAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale" } }) : null;
   const voidAudit = asSale.ok ? await prisma.auditLog.findFirst({ where: { centerId: ws, entityId: asSale.sale.id, action: "workbook.sale.void" } }) : null;
   check(
@@ -3847,14 +3851,14 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(21),
   );
   const lapsedAssistant = await workspaceSellWorkbook(
     prisma,
     payer,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId },
     at(21),
   );
   await setPremium(teacher.id, inDays(30));
@@ -3869,7 +3873,7 @@ async function workspaceWorkbooks(fx: {
     prisma,
     owner,
     ws,
-    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null, outsideBuyerConfirmed: false },
+    { workbookId: bookId, quantity: 1, buyer: { kind: "walkIn", name: null }, expectedUnitPrice: 4_500, sessionId: null },
     at(22),
   );
   check("19i. Archived: a sale is refused (workspaceArchived)", archived.ok && refusedWith(archivedSell, "workspaceArchived"), errorOf(archivedSell));

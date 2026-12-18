@@ -3,12 +3,9 @@
 import { startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Ban,
+  CalendarCheck,
   CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
   Trash2,
-  Upload,
   HandCoins,
   PackageMinus,
   PackagePlus,
@@ -25,7 +22,6 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { useProductText } from "@/components/workbooks/product-text";
 import { useWorkbookScope, WorkbookScopeFields } from "@/components/workbooks/workbook-scope";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import type { TypeAheadResult } from "@/components/center/type-ahead-search";
 import { DialogLauncher, DialogShell } from "@/components/shared/dialog-shell";
 import { ErrorSummary } from "@/components/shared/error-summary";
@@ -38,29 +34,24 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { piastresToInputValue } from "@/lib/money";
 import { useRouter } from "@/lib/i18n/navigation";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
 import { useClientValidation } from "@/lib/ui/client-validation";
 import { cn } from "@/lib/utils";
-import { CODE_FILE_ACCEPT, MAX_CODES_PER_BATCH, lineList, parseCodeBatch } from "@/lib/workbook-codes";
 import {
-  CODE_ID_FIELD,
   IDLE_WORKBOOK_STATE,
+  SELL_AT_SESSION_FIELD,
   WORKBOOK_BUYER_RULES,
   WORKBOOK_BUYER_NAME_MAX,
   WORKBOOK_NOTE_MAX,
   WORKBOOK_TITLE_MAX,
-  workbookCodesAddSchema,
   workbookCreateSchema,
   workbookSaleSchema,
   workbookStockSchema,
   workbookTeacherPaySchema,
   workbookUpdateSchema,
-  workspaceWorkbookCodesAddSchema,
   workspaceWorkbookCreateSchema,
   workspaceWorkbookSaleSchema,
   workspaceWorkbookStockSchema,
@@ -69,7 +60,7 @@ import {
   type WorkbookBuyerRuleValue,
   type WorkbookKindValue,
 } from "@/lib/validation/workbooks";
-import { useDraftState, useUnstoredField } from "@/lib/client/form-draft";
+import { useDraftState } from "@/lib/client/form-draft";
 
 /**
  * The workbook dialogs (Y13, D-Y13; docs/04 §11.44). Every one is the shared
@@ -82,17 +73,19 @@ import { useDraftState, useUnstoredField } from "@/lib/client/form-draft";
  *
  * Z6 (D-Z06): New workbook takes "Copies received now"; both forms take "Who
  * can buy"; Receive copies takes a new price and cut (pre-filled with the
- * current ones); Sell follows the buyer rule (the walk-in hidden for "This
- * class's students only", a warning and "Sell anyway" for "This class's
- * students"); Delete is offered once the workbook is empty and settled.
+ * current ones); Delete is offered once the workbook is empty and settled.
  *
- * Z7 (D-Z07): the same dialogs serve a codes product (`kind`), worded for
- * codes (`useProductText`). New adds no copies; **Add codes** takes pasted
- * or uploaded codes, one per line (checked here by the server's own parser,
- * so a bad line is named before posting); the codes in stock are a list —
- * masked, **Show** for `workbook.manage` — whose ticked codes are returned
- * to the teacher or written off; Sell's done screen shows the codes it
- * handed out; Void offers "This code was already used".
+ * Z7 (D-Z07) / AA8 (D-AA8-4, D-AA8-5): the same dialogs serve a codes
+ * product (`kind`), worded for code cards (`useProductText`). Since AA8 a
+ * codes product is counted like copies — New takes "Quantity received",
+ * Receive / Return / Adjust move a quantity — and no code text is typed or
+ * shown anywhere. A codes product has no class.
+ *
+ * AA8 (D-AA8-1): "Who can buy" is Anyone or Students of this teacher; Sell
+ * hides the walk-in for the second and refuses a student who isn't the
+ * teacher's (asked of the server once picked). AA8 (D-AA8-3): **Sell at**
+ * picks every session of the class or chosen ones (`SellAtButton`). The
+ * desk's **Sell** menu is the Sell dialog with every product (`DeskSellButton`).
  *
  * Z8 (D-Z08 item 2): the same dialogs serve a premium teacher's PERSONAL
  * workspace. Where they post, the hidden fields they carry and where their
@@ -107,9 +100,7 @@ export type ClassOption = Option & { teacherId: string };
 
 /**
  * Translates a workbook refusal, filling its numbers (`onHand`, `owed`,
- * `count`) and, for codes (Z7), its line numbers (`lines` and `more`;
- * `badCodeLines` lists blank, repeated and over-long lines in turn). A codes
- * product's own wording wins where it has one.
+ * `count`). A codes product's own wording wins where it has one.
  */
 function useErrorText(kind: WorkbookKindValue = "WORKBOOK") {
   const t = useTranslations("Workbooks.errors");
@@ -118,23 +109,6 @@ function useErrorText(kind: WorkbookKindValue = "WORKBOOK") {
   return useCallback(
     (key: string | undefined, values?: Record<string, number | string>) => {
       if (!key) return undefined;
-      const lines = (value: number | string | undefined) =>
-        String(value ?? "")
-          .split(",")
-          .map((part) => part.trim())
-          .filter(Boolean)
-          .map((part) => formatNumber(Number(part), locale))
-          .join(tCodes("lineSeparator"));
-      const more = (value: number | string | undefined) => {
-        const count = Number(value ?? 0);
-        return count > 0 ? tCodes("linesMore", { count, countLabel: formatNumber(count, locale) }) : "";
-      };
-      if (key === "badCodeLines") {
-        const parts = (["blank", "duplicate", "tooLong"] as const)
-          .filter((part) => String(values?.[part] ?? "") !== "")
-          .map((part) => tCodes(`badLines.${part}`, { lines: lines(values?.[part]), more: more(values?.[`${part}More`]) }));
-        return [tCodes("badLines.lead"), ...parts].join(" ");
-      }
       const own = kind === "CODE" && tCodes.has(key);
       const translate = own ? tCodes : t;
       const safe = own || t.has(key) ? key : "failed";
@@ -142,8 +116,6 @@ function useErrorText(kind: WorkbookKindValue = "WORKBOOK") {
         onHand: formatNumber(Number(values?.onHand ?? 0), locale),
         owed: formatMoney(Number(values?.owed ?? 0), locale),
         count: formatNumber(Number(values?.count ?? 0), locale),
-        lines: lines(values?.lines),
-        more: more(values?.more),
       });
     },
     [t, tCodes, kind, locale],
@@ -222,22 +194,18 @@ export type WorkbookFormInitial = {
   centerShareType: "FIXED" | "PERCENTAGE";
   centerShareValue: number;
   active: boolean;
-  /** Z6 — who may buy, and how many sessions it is attached to (a rule needs a class or a session). */
+  /** Who may buy (AA8: Anyone or Students of this teacher). */
   buyerRule: WorkbookBuyerRuleValue;
-  attachedSessions: number;
 };
 
-/** Z6 (D-Z06 item 4) — the "Who can buy" choice, Anyone first. */
+/** AA8 (D-AA8-1) — the "Who can buy" choice, Anyone first. Needs no class. */
 function BuyerRuleChoice({
   value,
   onChange,
-  hasClass,
   error,
 }: {
   value: WorkbookBuyerRuleValue;
   onChange: (value: WorkbookBuyerRuleValue) => void;
-  /** The workbook has a class (picked on the form) or an attached session. */
-  hasClass: boolean;
   error?: string;
 }) {
   const t = useTranslations("Workbooks.form");
@@ -246,14 +214,10 @@ function BuyerRuleChoice({
       <Choice
         label={t("buyerRule")}
         name="buyerRule"
-        value={hasClass ? value : "ANYONE"}
+        value={value}
         onChange={onChange}
-        options={WORKBOOK_BUYER_RULES.map((rule) => ({
-          value: rule,
-          label: t(`buyerRules.${rule}`),
-          disabled: rule !== "ANYONE" && !hasClass,
-        }))}
-        hint={hasClass ? t(`buyerRuleHints.${value}`) : t("buyerRuleNeedsClass")}
+        options={WORKBOOK_BUYER_RULES.map((rule) => ({ value: rule, label: t(`buyerRules.${rule}`) }))}
+        hint={t(`buyerRuleHints.${value}`)}
       />
       {error ? <FormMessage className="text-xs">{error}</FormMessage> : null}
     </div>
@@ -320,7 +284,8 @@ function WorkbookFormDialog({
   const [active, setActive] = useDraftState("active", initial?.active ?? true);
   const [classId, setClassId] = useDraftState("classId", initial?.classGroupId ?? "");
   const [buyerRule, setBuyerRule] = useDraftState<WorkbookBuyerRuleValue>("buyerRule", initial?.buyerRule ?? "ANYONE");
-  const hasClass = classId !== "" || (initial?.attachedSessions ?? 0) > 0;
+  // AA8 (D-AA8-4): a codes product has no class — it is never sold at a session.
+  const isCodes = kind === "CODE";
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
   const [state, dispatch, pending] = useGuardedActionState(
@@ -389,17 +354,19 @@ function WorkbookFormDialog({
               />
             </Field>
           )}
-          <Field id="workbook-classGroupId" label={t("class")} optional error={err("classGroupId")}>
-            <Select
-              // A new teacher has a new list; the class resets with it.
-              key={teacherId}
-              id="workbook-classGroupId"
-              name="classGroupId"
-              value={classId}
-              onValueChange={setClassId}
-              options={[{ value: "", label: t("noClass") }, ...classOptions]}
-            />
-          </Field>
+          {isCodes ? null : (
+            <Field id="workbook-classGroupId" label={t("class")} optional hint={t("classHint")} error={err("classGroupId")}>
+              <Select
+                // A new teacher has a new list; the class resets with it.
+                key={teacherId}
+                id="workbook-classGroupId"
+                name="classGroupId"
+                value={classId}
+                onValueChange={setClassId}
+                options={[{ value: "", label: t("noClass") }, ...classOptions]}
+              />
+            </Field>
+          )}
         </FieldGrid>
 
         <FieldGrid>
@@ -457,8 +424,8 @@ function WorkbookFormDialog({
           />
         )}
 
-        {/* Z7: a codes product's stock comes from Add codes on its page. */}
-        {editing || kind === "CODE" ? null : (
+        {/* AA8 (T28): New workbook and New code product both take the quantity received now. */}
+        {editing ? null : (
           <Field
             id="workbook-initialCopies"
             label={t("initialCopies")}
@@ -478,7 +445,7 @@ function WorkbookFormDialog({
           </Field>
         )}
 
-        <BuyerRuleChoice value={buyerRule} onChange={setBuyerRule} hasClass={hasClass} error={err("buyerRule")} />
+        <BuyerRuleChoice value={buyerRule} onChange={setBuyerRule} error={err("buyerRule")} />
 
         {initial ? (
           <label className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border px-3 md:min-h-10">
@@ -520,6 +487,7 @@ export function StockButton({
   onHand,
   disabled,
   restock,
+  product = "WORKBOOK",
 }: {
   workbookId: string;
   kind: StockKind;
@@ -527,8 +495,10 @@ export function StockButton({
   disabled?: boolean;
   /** RECEIVED only (Z6): the current price and cut. */
   restock?: RestockDefaults;
+  /** AA8 — a workbook (default) or a codes product (its cards, the same quantity). */
+  product?: WorkbookKindValue;
 }) {
-  const t = useTranslations("Workbooks.stockDialog");
+  const t = useProductText(product, "stockDialog");
   return (
     <DialogLauncher
       draft={`stock-${workbookId}-${kind}`}
@@ -543,7 +513,9 @@ export function StockButton({
           {t(`button.${kind}`)}
         </Button>
       )}
-      render={(dialog) => <StockDialog {...dialog} workbookId={workbookId} kind={kind} onHand={onHand} restock={restock} />}
+      render={(dialog) => (
+        <StockDialog {...dialog} workbookId={workbookId} kind={kind} onHand={onHand} restock={restock} product={product} />
+      )}
     />
   );
 }
@@ -555,6 +527,7 @@ function StockDialog({
   kind,
   onHand,
   restock,
+  product,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -562,12 +535,13 @@ function StockDialog({
   kind: StockKind;
   onHand: number;
   restock?: RestockDefaults;
+  product: WorkbookKindValue;
 }) {
-  const t = useTranslations("Workbooks.stockDialog");
-  const tForm = useTranslations("Workbooks.form");
+  const t = useProductText(product, "stockDialog");
+  const tForm = useProductText(product, "form");
   const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", restock?.centerShareType ?? "PERCENTAGE");
-  const tToast = useTranslations("Workbooks.toasts");
-  const errorText = useErrorText();
+  const tToast = useProductText(product, "toasts");
+  const errorText = useErrorText(product);
   const locale = useLocale();
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
@@ -695,7 +669,6 @@ export function SellButton({
   unitPrice,
   onHand,
   buyerRule,
-  className,
   methods,
   disabledReason,
   kind = "WORKBOOK",
@@ -705,9 +678,8 @@ export function SellButton({
   /** Piastres per copy, as the page read it (posted back: a stale price is refused). */
   unitPrice: number;
   onHand: number;
-  /** Z6 — who may buy, and the class the warning names. */
+  /** Who may buy (AA8: Anyone or Students of this teacher). */
   buyerRule: WorkbookBuyerRuleValue;
-  className: string | null;
   methods: Option[];
   /** Why selling is off right now (inactive, nothing on hand), or null. */
   disabledReason: string | null;
@@ -727,7 +699,7 @@ export function SellButton({
         render={(dialog) => (
           <SellDialog
             {...dialog}
-            choices={[{ id: workbookId, title, unitPrice, onHand, buyerRule, className, kind }]}
+            choices={[{ id: workbookId, title, unitPrice, onHand, buyerRule, kind }]}
             methods={methods}
           />
         )}
@@ -744,9 +716,7 @@ export type SellChoice = {
   unitPrice: number;
   onHand: number;
   buyerRule: WorkbookBuyerRuleValue;
-  /** The class the warning names (null: the workbook's sessions only). */
-  className: string | null;
-  /** Z7 — a codes product sells codes (the done screen shows them). */
+  /** A workbook or a codes product (the wording; AA8: both are a quantity). */
   kind?: WorkbookKindValue;
 };
 
@@ -778,20 +748,44 @@ export function SessionSellButton({
   );
 }
 
+/**
+ * AA8 (D-AA8-4, T25) — the desk's **Sell**: the Sell dialog with every
+ * product of the branch that can be sold now (workbooks and code cards,
+ * active with something on hand), sold to a student or a walk-in with no
+ * session. The page lists them; `sellWorkbook` decides under the lock.
+ */
+export function DeskSellButton({ choices, methods }: { choices: SellChoice[]; methods: Option[] }) {
+  const t = useTranslations("Workbooks.deskSell");
+  return (
+    <DialogLauncher
+      button={(open) => (
+        <Button variant="outline" className="h-11 px-4 md:h-10" onClick={open} disabled={choices.length === 0}>
+          <ShoppingCart className="size-4" aria-hidden />
+          {t("button")}
+        </Button>
+      )}
+      render={(dialog) => <SellDialog {...dialog} choices={choices} methods={methods} desk />}
+    />
+  );
+}
+
 function SellDialog({
   open,
   onOpenChange,
   choices,
   methods,
   sessionId,
+  desk = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** One workbook (its own page) or the session's (Y14) — at least one. */
+  /** One workbook (its own page), the session's (Y14) or the desk's (AA8) — at least one. */
   choices: SellChoice[];
   methods: Option[];
   /** Y14 — the session the sale is made at, if any. */
   sessionId?: string;
+  /** AA8 — the desk's Sell menu (its own title; the choice names each kind). */
+  desk?: boolean;
 }) {
   const locale = useLocale();
   const [selectedId, setSelectedId] = useState(choices[0]?.id ?? "");
@@ -807,43 +801,37 @@ function SellDialog({
   const buyerRule = chosen?.buyerRule ?? "ANYONE";
   const [quantity, setQuantity] = useState("1");
   const [buyerKindChoice, setBuyerKind] = useState<"student" | "walkIn">("student");
-  // Z6: "This class's students only" has no walk-in.
-  const buyerKind = buyerRule === "CLASS_ONLY" ? "student" : buyerKindChoice;
+  // AA8 (D-AA8-1): "Students of this teacher" has no walk-in.
+  const teacherOnly = buyerRule === "TEACHER_STUDENTS";
+  const buyerKind = teacherOnly ? "student" : buyerKindChoice;
   const [student, setStudent] = useState<TypeAheadResult | null>(null);
-  const [anyway, setAnyway] = useState(false);
-  // Z6: whether the picked student is one of the class's (asked once per pick and workbook).
-  const [membership, setMembership] = useState<{ key: string; inClass: boolean | null } | null>(null);
+  // Whether the picked student may buy it (asked once per pick and product).
+  const [membership, setMembership] = useState<{ key: string; allowed: boolean | null } | null>(null);
   const memberKey = student ? `${workbookId}:${student.id}` : null;
   const scope = useWorkbookScope();
   const inWorkspace = scope.workspace;
   const { checkBuyer } = scope;
   useEffect(() => {
-    if (!memberKey || !student || buyerRule === "ANYONE") return;
+    if (!memberKey || !student || !teacherOnly) return;
     let live = true;
-    void checkBuyer(workbookId, student.id).then((answer) => {
-      if (live) setMembership({ key: memberKey, inClass: answer });
+    void checkBuyer(workbookId, student.id, sessionId ?? null).then((answer) => {
+      if (live) setMembership({ key: memberKey, allowed: answer });
     });
     return () => {
       live = false;
     };
-  }, [memberKey, student, workbookId, buyerRule, checkBuyer]);
-  const studentInClass = buyerRule === "ANYONE" ? true : membership?.key === memberKey ? membership.inClass : null;
+  }, [memberKey, student, workbookId, teacherOnly, checkBuyer, sessionId]);
+  const studentAllowed = !teacherOnly ? true : membership?.key === memberKey ? membership.allowed : null;
   const [state, dispatch, pending] = useGuardedActionState(scope.sell, IDLE_WORKBOOK_STATE);
-  const klass = chosen?.className ?? t("thisWorkbooksClass");
-  // Outside the class: a walk-in, or a picked student who isn't the class's.
-  const outside =
-    buyerRule !== "ANYONE" &&
-    (buyerKind === "walkIn" || (student !== null && studentInClass === false) || state.error === "notClassStudent");
-  const blocked = outside && buyerRule === "CLASS_ONLY";
-  const needsTick = outside && buyerRule === "CLASS_WARN";
+  // A picked student who isn't the teacher's (or the server said so): no sale.
+  const blocked = teacherOnly && ((student !== null && studentAllowed === false) || state.error === "notForThisBuyer");
   useActionFeedback(state, { success: tToast("sold") });
   const { clientErrors, check } = useClientValidation(inWorkspace ? workspaceWorkbookSaleSchema : workbookSaleSchema);
   const fieldErrors = clientErrors ?? state.fieldErrors;
   const copies = Number(quantity);
   const total = Number.isInteger(copies) && copies > 0 ? unitPrice * copies : null;
 
-  // After the sale: the receipt, then Done (D-Y13 item 4). Z7: a codes
-  // product's codes, shown here once to the seller.
+  // After the sale: the receipt, then Done (D-Y13 item 4).
   if (state.status === "sold" && state.saleId) {
     return (
       <DialogShell open={open} onOpenChange={onOpenChange} size="narrow" title={t("doneTitle")} cancelLabel={t("done")}>
@@ -852,9 +840,6 @@ function SellDialog({
             <CheckCircle2 className="size-5 text-success-fg" aria-hidden />
             {t("doneBody", { title })}
           </p>
-          {state.codes && state.codes.length > 0 ? (
-            <SoldCodesList groups={[{ codes: state.codes }]} className="w-full" />
-          ) : null}
           {/* Z8: an assistant has no receipt page (the scope gives none). */}
           {scope.receiptHref ? (
             <LinkButton href={scope.receiptHref(workbookId, state.saleId)} className="w-full sm:w-auto">
@@ -871,13 +856,13 @@ function SellDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
-      title={choices.length > 1 ? t("titleSession") : t("title", { title })}
+      title={desk ? t("titleDesk") : choices.length > 1 ? t("titleSession") : t("title", { title })}
       description={t("description", { price: formatMoney(unitPrice, locale), onHand: formatNumber(onHand, locale) })}
       formProps={{ onSubmit: submitWith(check, dispatch), noValidate: true }}
       cancelLabel={t("cancel")}
       submitLabel={total !== null ? t("confirm", { total: formatMoney(total, locale) }) : t("confirmPlain")}
       submitPending={pending}
-      submitDisabled={blocked || (needsTick && !anyway)}
+      submitDisabled={blocked}
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
@@ -885,24 +870,23 @@ function SellDialog({
       <input type="hidden" name="expectedUnitPrice" value={String(unitPrice)} />
       {sessionId ? <input type="hidden" name="sessionId" value={sessionId} /> : null}
       <input type="hidden" name="studentProfileId" value={buyerKind === "student" ? (student?.id ?? "") : ""} />
-      {needsTick && anyway ? <input type="hidden" name="outsideBuyerConfirmed" value="on" /> : null}
       <div className="flex flex-col gap-4">
         {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
         <ErrorSummary fieldErrors={fieldErrors} />
 
         {/* Y14 — on a session page: which of the session's workbooks. */}
         {choices.length > 1 ? (
-          <Field id="sell-workbook" label={t("workbook")}>
+          <Field id="sell-workbook" label={desk ? t("product") : t("workbook")}>
             <Select
               id="sell-workbook"
               value={workbookId}
-              onValueChange={(value) => {
-                setSelectedId(value);
-                setAnyway(false);
-              }}
+              onValueChange={setSelectedId}
               options={choices.map((choice) => ({
                 value: choice.id,
-                label: t("workbookOption", { title: choice.title, price: formatMoney(choice.unitPrice, locale) }),
+                label:
+                  desk && choice.kind === "CODE"
+                    ? t("codeOption", { title: choice.title, price: formatMoney(choice.unitPrice, locale) })
+                    : t("workbookOption", { title: choice.title, price: formatMoney(choice.unitPrice, locale) }),
               }))}
             />
           </Field>
@@ -939,16 +923,13 @@ function SellDialog({
           label={t("buyer")}
           name="buyerKind"
           value={buyerKind}
-          onChange={(value) => {
-            setBuyerKind(value);
-            setAnyway(false);
-          }}
+          onChange={setBuyerKind}
           options={[
             { value: "student", label: t("buyerStudent"), icon: <UserRound className="size-4" aria-hidden /> },
-            // Z6 (D-Z06 item 4): no walk-in for "This class's students only".
-            ...(buyerRule === "CLASS_ONLY" ? [] : [{ value: "walkIn" as const, label: t("buyerWalkIn") }]),
+            // AA8 (D-AA8-1): no walk-in for "Students of this teacher".
+            ...(teacherOnly ? [] : [{ value: "walkIn" as const, label: t("buyerWalkIn") }]),
           ]}
-          hint={buyerRule === "CLASS_ONLY" ? t("classOnlyHint", { class: klass }) : undefined}
+          hint={teacherOnly ? t("teacherOnlyHint") : undefined}
         />
 
         {buyerKind === "student" ? (
@@ -966,10 +947,7 @@ function SellDialog({
                 type="button"
                 variant="ghost"
                 className="h-11 px-3 md:h-10"
-                onClick={() => {
-                  setStudent(null);
-                  setAnyway(false);
-                }}
+                onClick={() => setStudent(null)}
               >
                 <X className="size-4" aria-hidden />
                 {t("changeStudent")}
@@ -989,17 +967,8 @@ function SellDialog({
           </Field>
         )}
 
-        {/* Z6 (D-Z06 item 4) — a buyer outside the class. */}
-        {blocked ? <FormMessage>{t("notForThisBuyer", { class: klass })}</FormMessage> : null}
-        {needsTick ? (
-          <div className="flex flex-col gap-1 rounded-lg border border-warning/50 bg-warning-bg px-3 py-2">
-            <p className="text-sm font-medium text-warning-fg">{t("notClassStudent", { class: klass })}</p>
-            <label htmlFor="sell-anyway" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-primary md:min-h-10">
-              <Checkbox id="sell-anyway" checked={anyway} onCheckedChange={(next) => setAnyway(Boolean(next))} />
-              {t("sellAnyway")}
-            </label>
-          </div>
-        ) : null}
+        {/* AA8 (D-AA8-1) — a student who isn't the teacher's. */}
+        {blocked ? <FormMessage>{t("notTeacherStudent")}</FormMessage> : null}
       </div>
     </DialogShell>
   );
@@ -1118,8 +1087,6 @@ function VoidSaleDialog({
   const tToast = useProductText(kind, "toasts");
   const errorText = useErrorText(kind);
   const locale = useLocale();
-  // Z7 (D-Z07 item 3): a used code is written off, not put back in stock.
-  const [used, setUsed] = useState(false);
   const scope = useWorkbookScope();
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
@@ -1128,7 +1095,7 @@ function VoidSaleDialog({
       // the dialog (and the voided row dropping its Void button) unmounts this
       // component in the same render that brings the result.
       if (next.status) {
-        notify("success", used ? tToast("voidedUsed") : tToast("voided"));
+        notify("success", tToast("voided"));
         onOpenChange(false);
       }
       return next;
@@ -1164,16 +1131,6 @@ function VoidSaleDialog({
         <Field id="void-reason" label={t("reason")} error={errorText(state.fieldErrors?.reason)}>
           <Input id="void-reason" name="reason" maxLength={WORKBOOK_NOTE_MAX} required autoComplete="off" autoFocus />
         </Field>
-        {kind === "CODE" ? (
-          <label htmlFor="void-codes-used" className="flex min-h-11 cursor-pointer items-start gap-2 rounded-lg border border-border px-3 py-2 md:min-h-10">
-            <Checkbox id="void-codes-used" checked={used} onCheckedChange={(next) => setUsed(Boolean(next))} className="mt-0.5" />
-            <span className="flex flex-col">
-              <span className="text-sm font-medium text-text-primary">{t("used")}</span>
-              <span className="text-xs text-text-muted">{used ? t("usedOn") : t("usedOff")}</span>
-            </span>
-            {used ? <input type="hidden" name="codesUsed" value="on" /> : null}
-          </label>
-        ) : null}
       </div>
     </DialogShell>
   );
@@ -1401,417 +1358,81 @@ function DeleteWorkbookDialog({
   );
 }
 
-// ── Codes (Z7, D-Z07) ───────────────────────────────────────────────────────
+// ── Sell at (AA8, D-AA8-3) ─────────────────────────────────────────────────
 
-/** The largest file Add codes reads (1,000 lines of 100 characters, with room). */
-const CODE_FILE_MAX_BYTES = 256 * 1024;
+/** One open session of the workbook's class, labelled on the server (date and time in the branch's words). */
+export type SellAtOption = { id: string; label: string; chosen: boolean };
 
 /**
- * **Add codes** (D-Z07 item 2) — paste codes one per line, or upload a .txt
- * or .csv with one per line (read into the same box, so what is posted is
- * what staff see). The server's own parser runs here as they type: the count
- * to add, or the blank, repeated and over-long lines by number. Up to 1,000
- * a batch. The price per code and the cut work like Receive copies'.
+ * **Sell at** — "Every session of the class" (the default) or "Chosen
+ * sessions", a list of the class's open sessions (upcoming, and past ones
+ * not yet closed) to tick. The server re-checks each id and brings the
+ * session links in line under the workbook's lock (`setWorkbookSellAt`).
  */
-export function AddCodesButton({ workbookId, onHand, restock }: { workbookId: string; onHand: number; restock: RestockDefaults }) {
-  const t = useTranslations("Codes.addDialog");
+export function SellAtButton({
+  workbookId,
+  sessionsOnly,
+  options,
+}: {
+  workbookId: string;
+  sessionsOnly: boolean;
+  options: SellAtOption[];
+}) {
+  const t = useTranslations("Workbooks.sellAt");
   return (
     <DialogLauncher
-      draft={`codes-${workbookId}`}
+      draft={`sell-at-${workbookId}`}
       button={(open) => (
-        <Button className="h-11 w-full px-4 sm:w-auto md:h-10" onClick={open}>
-          <KeyRound className="size-4" aria-hidden />
+        <Button variant="outline" className="h-11 w-full px-4 sm:w-auto md:h-10" onClick={open}>
+          <CalendarCheck className="size-4" aria-hidden />
           {t("button")}
         </Button>
       )}
-      render={(dialog) => <AddCodesDialog {...dialog} workbookId={workbookId} onHand={onHand} restock={restock} />}
+      render={(dialog) => <SellAtDialog {...dialog} workbookId={workbookId} sessionsOnly={sessionsOnly} options={options} />}
     />
   );
 }
 
-function AddCodesDialog({
+function SellAtDialog({
   open,
   onOpenChange,
   workbookId,
-  onHand,
-  restock,
+  sessionsOnly,
+  options,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   workbookId: string;
-  onHand: number;
-  restock: RestockDefaults;
+  sessionsOnly: boolean;
+  options: SellAtOption[];
 }) {
-  const t = useTranslations("Codes.addDialog");
-  const tStock = useTranslations("Workbooks.stockDialog");
-  const tForm = useProductText("CODE", "form");
-  const tToast = useTranslations("Codes.toasts");
-  const errorText = useErrorText("CODE");
+  const t = useTranslations("Workbooks.sellAt");
+  const errorText = useErrorText();
   const locale = useLocale();
-  const [text, setText] = useState("");
-  // AA3: codes are never stored, so switching language asks before losing them.
-  useUnstoredField("codes", text.trim() !== "");
-  const [fileNote, setFileNote] = useState<string | null>(null);
-  const [cutType, setCutType] = useDraftState<"FIXED" | "PERCENTAGE">("cutType", restock.centerShareType);
   const scope = useWorkbookScope();
-  const inWorkspace = scope.workspace;
+  const [mode, setMode] = useDraftState<"class" | "sessions">("sellAt", sessionsOnly ? "sessions" : "class");
+  const [picked, setPicked] = useDraftState<Record<string, boolean>>(
+    "picked",
+    Object.fromEntries(options.filter((row) => row.chosen).map((row) => [row.id, true])),
+  );
   const [state, dispatch, pending] = useGuardedActionState(
     async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await scope.addCodes(previous, formData);
+      const next = await scope.sellAt(previous, formData);
       if (next.status) onOpenChange(false);
       return next;
     },
     IDLE_WORKBOOK_STATE,
   );
-  useActionFeedback(state, {
-    success: tToast("added", { count: state.codeCount ?? 0, countLabel: formatNumber(state.codeCount ?? 0, locale) }),
-  });
-  const { clientErrors, check } = useClientValidation(inWorkspace ? workspaceWorkbookCodesAddSchema : workbookCodesAddSchema);
-  const parsed = text.trim() === "" ? null : parseCodeBatch(text);
-  const preview =
-    parsed === null
-      ? null
-      : parsed.ok
-        ? null
-        : parsed.error === "tooManyCodes"
-          ? errorText("tooManyCodes", { count: parsed.count })
-          : parsed.error === "badCodeLines"
-            ? errorText("badCodeLines", {
-                // The first ten of each, and how many more — as the server answers.
-                blank: lineList(parsed.blank).list,
-                blankMore: lineList(parsed.blank).more,
-                duplicate: lineList(parsed.duplicate).list,
-                duplicateMore: lineList(parsed.duplicate).more,
-                tooLong: lineList(parsed.tooLong).list,
-                tooLongMore: lineList(parsed.tooLong).more,
-              })
-            : errorText(parsed.error);
-  const codesError = preview ?? errorText(clientErrors?.codes ?? state.fieldErrors?.codes, state.errorValues);
-  const fieldErrors = clientErrors ?? state.fieldErrors;
-  const count = parsed?.ok ? parsed.codes.length : 0;
+  useActionFeedback(state, { success: t("saved") });
+  const pickedCount = options.filter((row) => picked[row.id]).length;
+  const sessionsError = state.fieldErrors?.sessionIds;
 
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
       title={t("title")}
-      description={t("description", { onHand: formatNumber(onHand, locale) })}
-      formProps={{
-        onSubmit: submitWith((form, data) => (parsed?.ok ?? false) && check(form, data), dispatch),
-        noValidate: true,
-      }}
-      cancelLabel={tStock("cancel")}
-      submitLabel={count > 0 ? t("confirmCount", { count, countLabel: formatNumber(count, locale) }) : t("confirm")}
-      submitPending={pending}
-      submitDisabled={!parsed?.ok}
-    >
-      <input type="hidden" name="locale" value={locale} />
-      <WorkbookScopeFields />
-      <input type="hidden" name="workbookId" value={workbookId} />
-      <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
-        {restock.inactive ? <FormMessage tone="info">{t("reactivates")}</FormMessage> : null}
-        <Field
-          id="codes-text"
-          label={t("codes")}
-          hint={t("hint", { max: formatNumber(MAX_CODES_PER_BATCH, locale) })}
-          error={codesError}
-        >
-          <Textarea
-            id="codes-text"
-            name="codes"
-            dir="ltr"
-            rows={8}
-            value={text}
-            onChange={(event) => {
-              setText(event.target.value);
-              setFileNote(null);
-            }}
-            spellCheck={false}
-            autoComplete="off"
-            autoFocus
-            className="font-mono text-sm"
-          />
-        </Field>
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <label
-            htmlFor="codes-file"
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border-control bg-surface px-4 text-sm font-medium text-text-primary transition-ui focus-within:ring-2 focus-within:ring-brand/40 hover:bg-surface-hover md:min-h-10"
-          >
-            <Upload className="size-4" aria-hidden />
-            {t("upload")}
-            <input
-              id="codes-file"
-              type="file"
-              accept={CODE_FILE_ACCEPT}
-              className="sr-only"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (!file) return;
-                if (file.size > CODE_FILE_MAX_BYTES) {
-                  setFileNote(t("fileTooLarge"));
-                  return;
-                }
-                void file.text().then((content) => {
-                  setText(content);
-                  setFileNote(t("fileRead", { file: file.name }));
-                });
-              }}
-            />
-          </label>
-          <p className="text-xs text-text-secondary" aria-live="polite">
-            {fileNote ?? (count > 0 ? t("count", { count, countLabel: formatNumber(count, locale) }) : null)}
-          </p>
-        </div>
-        <Field id="codes-note" label={tStock("note")} optional error={errorText(fieldErrors?.note)}>
-          <Input id="codes-note" name="note" maxLength={WORKBOOK_NOTE_MAX} autoComplete="off" />
-        </Field>
-        {/* The price per code and the cut, as Receive copies takes them (D-Z06 item 2). */}
-        <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
-          <legend className="px-1 text-sm font-medium text-text-primary">{tStock("priceLegend")}</legend>
-          <input type="hidden" name="shownPrice" value={String(restock.price)} />
-          {inWorkspace ? null : (
-            <>
-              <input type="hidden" name="shownShareType" value={restock.centerShareType} />
-              <input type="hidden" name="shownShareValue" value={String(restock.centerShareValue)} />
-            </>
-          )}
-          <p className="text-xs text-text-muted">{inWorkspace ? tStock("priceHintWorkspace") : t("priceHint")}</p>
-          <FieldGrid>
-            <Field id="codes-price" label={tForm("price")} error={errorText(fieldErrors?.price)}>
-              <Input
-                id="codes-price"
-                name="price"
-                type="text"
-                inputMode="decimal"
-                dir="ltr"
-                defaultValue={piastresToInputValue(restock.price)}
-                required
-                autoComplete="off"
-              />
-            </Field>
-            {inWorkspace ? null : (
-            <Field
-              id="codes-shareValue"
-              label={cutType === "PERCENTAGE" ? tForm("cutPercent") : tForm("cutFixed")}
-              error={errorText(fieldErrors?.shareValue)}
-            >
-              <Input
-                key={cutType}
-                id="codes-shareValue"
-                name="shareValue"
-                type="text"
-                inputMode="decimal"
-                dir="ltr"
-                defaultValue={
-                  cutType !== restock.centerShareType
-                    ? ""
-                    : cutType === "PERCENTAGE"
-                      ? String(restock.centerShareValue)
-                      : piastresToInputValue(restock.centerShareValue)
-                }
-                required
-                autoComplete="off"
-              />
-            </Field>
-            )}
-          </FieldGrid>
-          {inWorkspace ? null : (
-            <Choice
-              label={tForm("cutType")}
-              name="centerShareType"
-              value={cutType}
-              onChange={setCutType}
-              options={[
-                { value: "PERCENTAGE", label: tForm("cutTypePercent") },
-                { value: "FIXED", label: tForm("cutTypeFixed") },
-              ]}
-            />
-          )}
-        </fieldset>
-      </div>
-    </DialogShell>
-  );
-}
-
-/**
- * One code in stock as the product page passes it: `masked` always, and
- * `code` in full only to `workbook.manage` (null for everyone else).
- */
-export type StockCode = { id: string; masked: string; code: string | null; voidedBack: boolean };
-
-/**
- * **Codes in stock** (D-Z07 item 4) — oldest first, the order sales take
- * them. Masked (last 4) for everyone; `workbook.manage` gets each code in
- * full from the page and a **Show** per row, and ticks codes to **Return to
- * teacher** or **Write off** (with a reason). Everyone else gets masked text
- * only — the page never sends them a code.
- */
-export function CodesInStockList({
-  workbookId,
-  codes,
-  total,
-  canManage,
-}: {
-  workbookId: string;
-  codes: StockCode[];
-  /** Codes in stock in all (the list may show only the oldest ones). */
-  total: number;
-  canManage: boolean;
-}) {
-  const t = useTranslations("Codes.inStock");
-  const locale = useLocale();
-  const [shown, setShown] = useState<Record<string, boolean>>({});
-  const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const pickedIds = codes.filter((row) => picked[row.id]).map((row) => row.id);
-  const allPicked = codes.length > 0 && pickedIds.length === codes.length;
-
-  if (codes.length === 0) return <p className="text-sm text-text-secondary">{t("empty")}</p>;
-
-  return (
-    <div className="flex flex-col gap-3">
-      {canManage ? (
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <label htmlFor="codes-pick-all" className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-primary md:min-h-10">
-            <Checkbox
-              id="codes-pick-all"
-              checked={allPicked}
-              onCheckedChange={(next) =>
-                setPicked(next ? Object.fromEntries(codes.map((row) => [row.id, true])) : {})
-              }
-            />
-            {t("selectAll")}
-          </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <RemoveCodesButton workbookId={workbookId} kind="RETURNED" codeIds={pickedIds} onDone={() => setPicked({})} />
-            <RemoveCodesButton workbookId={workbookId} kind="ADJUSTMENT" codeIds={pickedIds} onDone={() => setPicked({})} />
-          </div>
-        </div>
-      ) : null}
-      <ul className="flex flex-col divide-y divide-border-subtle">
-        {codes.map((row) => {
-          const visible = row.code !== null && shown[row.id];
-          const boxId = `code-pick-${row.id}`;
-          return (
-            <li key={row.id} className="flex min-h-11 items-center gap-3 py-1.5 md:min-h-10">
-              {canManage ? (
-                // A 44px target below md around the box (docs/04 §6).
-                <label htmlFor={boxId} className="flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center md:min-h-10 md:min-w-10">
-                  <Checkbox
-                    id={boxId}
-                    checked={Boolean(picked[row.id])}
-                    onCheckedChange={(next) => setPicked((current) => ({ ...current, [row.id]: Boolean(next) }))}
-                    aria-label={t("pick", { code: row.masked })}
-                  />
-                </label>
-              ) : null}
-              <code dir="ltr" className="min-w-0 flex-1 break-all font-mono text-sm text-text-primary">
-                {visible ? row.code : row.masked}
-              </code>
-              {row.voidedBack ? <Badge variant="warning">{t("voidedBack")}</Badge> : null}
-              {row.code !== null ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="h-11 shrink-0 px-3 md:h-10"
-                  aria-pressed={Boolean(visible)}
-                  onClick={() => setShown((current) => ({ ...current, [row.id]: !current[row.id] }))}
-                >
-                  {visible ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-                  {visible ? t("hide") : t("show")}
-                </Button>
-              ) : null}
-            </li>
-          );
-        })}
-      </ul>
-      {total > codes.length ? (
-        <p className="text-xs text-text-secondary">
-          {t("shownOf", { shown: formatNumber(codes.length, locale), total: formatNumber(total, locale) })}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function RemoveCodesButton({
-  workbookId,
-  kind,
-  codeIds,
-  onDone,
-}: {
-  workbookId: string;
-  kind: "RETURNED" | "ADJUSTMENT";
-  codeIds: string[];
-  onDone: () => void;
-}) {
-  const t = useTranslations("Codes.remove");
-  const locale = useLocale();
-  return (
-    <DialogLauncher
-      button={(open) => (
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11 w-full px-4 sm:w-auto md:h-10"
-          onClick={open}
-          disabled={codeIds.length === 0}
-        >
-          {STOCK_ICON[kind]}
-          {t(`button.${kind}`, { count: codeIds.length, countLabel: formatNumber(codeIds.length, locale) })}
-        </Button>
-      )}
-      render={(dialog) => <RemoveCodesDialog {...dialog} workbookId={workbookId} kind={kind} codeIds={codeIds} onDone={onDone} />}
-    />
-  );
-}
-
-function RemoveCodesDialog({
-  open,
-  onOpenChange,
-  workbookId,
-  kind,
-  codeIds,
-  onDone,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  workbookId: string;
-  kind: "RETURNED" | "ADJUSTMENT";
-  codeIds: string[];
-  onDone: () => void;
-}) {
-  const t = useTranslations("Codes.remove");
-  const tToast = useTranslations("Codes.toasts");
-  const errorText = useErrorText("CODE");
-  const locale = useLocale();
-  const isWriteOff = kind === "ADJUSTMENT";
-  const scope = useWorkbookScope();
-  const [state, dispatch, pending] = useGuardedActionState(
-    async (previous: WorkbookActionState, formData: FormData) => {
-      const next = await scope.removeCodes(previous, formData);
-      if (next.status) {
-        onOpenChange(false);
-        onDone();
-      }
-      return next;
-    },
-    IDLE_WORKBOOK_STATE,
-  );
-  const done = state.codeCount ?? 0;
-  useActionFeedback(state, {
-    success: tToast(isWriteOff ? "writtenOff" : "returned", { count: done, countLabel: formatNumber(done, locale) }),
-  });
-  const countValues = { count: codeIds.length, countLabel: formatNumber(codeIds.length, locale) };
-
-  return (
-    <DialogShell
-      open={open}
-      onOpenChange={onOpenChange}
-      size="narrow"
-      title={t(`title.${kind}`, countValues)}
-      description={t(`description.${kind}`)}
+      description={t("description")}
       formProps={{
         onSubmit: (event) => {
           event.preventDefault();
@@ -1821,35 +1442,56 @@ function RemoveCodesDialog({
         noValidate: true,
       }}
       cancelLabel={t("cancel")}
-      submitLabel={t(`confirm.${kind}`)}
-      submitVariant={isWriteOff ? "destructive" : "default"}
+      submitLabel={t("save")}
       submitPending={pending}
+      submitDisabled={mode === "sessions" && pickedCount === 0}
     >
       <input type="hidden" name="locale" value={locale} />
       <WorkbookScopeFields />
       <input type="hidden" name="workbookId" value={workbookId} />
-      <input type="hidden" name="kind" value={kind} />
-      {codeIds.map((id) => (
-        <input key={id} type="hidden" name={CODE_ID_FIELD} value={id} />
-      ))}
       <div className="flex flex-col gap-4">
-        {state.error ? <FormMessage>{errorText(state.error, state.errorValues)}</FormMessage> : null}
-        <Field
-          id="codes-remove-note"
-          label={isWriteOff ? t("reason") : t("note")}
-          optional={!isWriteOff}
-          hint={isWriteOff ? t("reasonHint") : undefined}
-          error={errorText(state.fieldErrors?.note)}
-        >
-          <Input
-            id="codes-remove-note"
-            name="note"
-            maxLength={WORKBOOK_NOTE_MAX}
-            required={isWriteOff}
-            autoComplete="off"
-            autoFocus
-          />
-        </Field>
+        {state.error ? <FormMessage>{errorText(state.error)}</FormMessage> : null}
+        <Choice
+          label={t("label")}
+          name="sellAt"
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "class", label: t("everySession") },
+            { value: "sessions", label: t("chosenSessions") },
+          ]}
+          hint={mode === "class" ? t("everySessionHint") : t("chosenSessionsHint")}
+        />
+        {mode === "sessions" ? (
+          options.length === 0 ? (
+            <p className="text-sm text-text-secondary">{t("noSessions")}</p>
+          ) : (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-sm font-medium text-text-primary">
+                {t("picked", { count: pickedCount, countLabel: formatNumber(pickedCount, locale) })}
+              </legend>
+              <ul className="flex max-h-80 flex-col divide-y divide-border-subtle overflow-y-auto rounded-lg border border-border">
+                {options.map((row) => {
+                  const id = `sell-at-${row.id}`;
+                  return (
+                    <li key={row.id}>
+                      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 md:min-h-10">
+                        <Checkbox
+                          id={id}
+                          checked={Boolean(picked[row.id])}
+                          onCheckedChange={(next) => setPicked({ ...picked, [row.id]: Boolean(next) })}
+                        />
+                        <span className="text-sm text-text-primary">{row.label}</span>
+                        {picked[row.id] ? <input type="hidden" name={SELL_AT_SESSION_FIELD} value={row.id} /> : null}
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              {sessionsError ? <FormMessage className="text-xs">{errorText(sessionsError)}</FormMessage> : null}
+            </fieldset>
+          )
+        ) : null}
       </div>
     </DialogShell>
   );

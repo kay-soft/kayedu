@@ -52,7 +52,8 @@ import { premiumMonthlyPrice, recordPremiumPayment } from "../../lib/db/billing.
 import { refundPayment } from "../../lib/db/refunds.ts";
 import { closeSession, WRITE_TRANSACTION_OPTIONS } from "../../lib/db/session-lifecycle.ts";
 import { sellSessionWorkbooksOrThrow } from "../../lib/db/session-workbooks.ts";
-import { workspaceAddCodes, workspaceCreateWorkbook, workspaceSellWorkbook } from "../../lib/db/workspace-workbooks.ts";
+import { workspaceCreateWorkbook, workspaceSellWorkbook } from "../../lib/db/workspace-workbooks.ts";
+import { workbookFiguresFor } from "../../lib/db/workbooks.ts";
 import { claimStudentCode } from "../../lib/db/students.ts";
 import { workspaceCheckIn, workspacePaymentMethod, workspaceRecordPayment } from "../../lib/db/workspace-attendance.ts";
 import { WORKSPACE_CODE_AUDIT } from "../../lib/db/workspace-share-codes.ts";
@@ -845,7 +846,7 @@ async function seedWorkspaceSession(
  *    (Y14's `sellSessionWorkbooksOrThrow`, backdated like the history), then
  *    the close — the workspace's own engine, as at a branch;
  *  - a sale from the product's page (`workspaceSellWorkbook`);
- *  - the codes product, five codes (`workspaceAddCodes`) and one code sold.
+ *  - the code-card product, five cards received at creation and one sold.
  */
 async function seedZ8WorkspaceProducts(
   ctx: Ctx,
@@ -957,7 +958,7 @@ async function seedZ8WorkspaceProducts(
       prisma,
       actor,
       workspaceId,
-      { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.page) }, expectedUnitPrice: plan.workbook.price, sessionId: null, outsideBuyerConfirmed: false },
+      { workbookId: bookId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.page) }, expectedUnitPrice: plan.workbook.price, sessionId: null },
       ctx.now,
     );
     if (!sold.ok) failed("Z8 page sale", sold);
@@ -965,30 +966,32 @@ async function seedZ8WorkspaceProducts(
   const bookSales = await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: bookId, voided: false } });
   out.push(`workbook "${plan.workbook.title}": ${plan.workbook.copies} received, ${bookSales} sold (one at a check-in), cut 0`);
 
-  // The codes product.
+  // The code-card product (AA8, T28): its cards received at creation, a quantity.
   let codes = await prisma.workbook.findFirst({ where: { centerId: workspaceId, title: plan.codes.title, deletedAt: null }, select: { id: true } });
   if (!codes) {
-    const made = await workspaceCreateWorkbook(prisma, actor, workspaceId, { title: plan.codes.title, price: plan.codes.price, classGroupId: null, kind: "CODE" }, ctx.now);
+    const made = await workspaceCreateWorkbook(
+      prisma,
+      actor,
+      workspaceId,
+      { title: plan.codes.title, price: plan.codes.price, classGroupId: null, kind: "CODE", initialCopies: plan.codes.quantity },
+      ctx.now,
+    );
     if (!made.ok) failed("Z8 workspace codes product", made);
     codes = { id: made.workbookId };
   }
   const codesId = codes.id;
-  if ((await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
-    const added = await workspaceAddCodes(prisma, actor, workspaceId, { workbookId: codesId, codes: plan.codes.codes, note: null, restock: null }, ctx.now);
-    if (!added.ok) failed("Z8 add codes", added);
-  }
   if ((await prisma.workbookSale.count({ where: { centerId: workspaceId, workbookId: codesId } })) === 0) {
     const sold = await workspaceSellWorkbook(
       prisma,
       actor,
       workspaceId,
-      { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.code) }, expectedUnitPrice: plan.codes.price, sessionId: null, outsideBuyerConfirmed: false },
+      { workbookId: codesId, quantity: 1, buyer: { kind: "student", studentProfileId: profile(plan.buyers.code) }, expectedUnitPrice: plan.codes.price, sessionId: null },
       ctx.now,
     );
     if (!sold.ok) failed("Z8 code sale", sold);
   }
-  const inStock = await prisma.workbookCode.count({ where: { centerId: workspaceId, workbookId: codesId, saleId: null, outMovementId: null } });
-  out.push(`codes "${plan.codes.title}": ${plan.codes.codes.length} added, ${inStock} in stock`);
+  const { onHand } = await workbookFiguresFor(prisma, workspaceId, codesId);
+  out.push(`codes "${plan.codes.title}": ${plan.codes.quantity} cards received, ${onHand} on hand`);
   return out;
 }
 

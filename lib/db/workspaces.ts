@@ -245,6 +245,20 @@ export async function ownsAnyWorkspace(db: Db, userId: string): Promise<boolean>
   return (await db.center.count({ where: ownedWorkspaceWhere(userId), take: 1 })) > 0;
 }
 
+/**
+ * AA8 (T48) — whether the owner has a product (workbook or code cards) in any
+ * of their workspaces: the teacher's global Workbooks page lists them, so its
+ * nav item shows. Pinned to the owner's own workspaces and `teacherId = me`.
+ */
+export async function ownsWorkspaceProducts(db: Db, userId: string): Promise<boolean> {
+  return (
+    (await db.workbook.count({
+      where: { teacherId: userId, deletedAt: null, center: ownedWorkspaceWhere(userId) },
+      take: 1,
+    })) > 0
+  );
+}
+
 /** A workspace name, trimmed; `null` when blank or too long. */
 export function normalizeWorkspaceName(raw: string): string | null {
   const name = raw.trim().replace(/\s+/g, " ");

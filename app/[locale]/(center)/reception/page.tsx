@@ -15,6 +15,8 @@ import { SessionCheckIn } from "@/app/[locale]/(center)/reception/session-check-
 import { loadSessionReceiptView } from "@/app/[locale]/(center)/sessions/[id]/receipt-data";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
+import { BranchWorkbookScope } from "@/app/[locale]/(center)/workbooks/branch-workbook-scope";
+import { DeskSellButton } from "@/components/workbooks/workbook-dialogs";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Ltr } from "@/components/shared/ltr";
 import { FormMessage } from "@/components/shared/form-message";
@@ -41,6 +43,8 @@ import {
 } from "@/lib/db/reception";
 import { scoped } from "@/lib/db/scoped";
 import { offeredWorkbooksBySession, workbookOffers } from "@/lib/db/session-workbooks";
+import { workbookFigures } from "@/lib/db/workbooks";
+import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { studentSearchWhere } from "@/lib/db/students";
 import { signedUrlFor } from "@/lib/db/storage";
 import { formatMoney, formatNumber, formatTimeRange } from "@/lib/format";
@@ -74,7 +78,9 @@ import { localDisplayName } from "@/lib/person-name";
  * runs.) Ending a session reuses R2's `EndSessionButton` →
  * `endSessionAction`, and the receipt is R2's `SessionReceipt`. AA6 (T21): a
  * live card also has **Overtime** (`session.manage`) — its end moved on the
- * same session, and its branch cut for today.
+ * same session, and its branch cut for today. AA8 (T25): **Sell**
+ * (`workbook.sell`) sells a code card or a workbook to a student or a
+ * walk-in, with no session — the Sell dialog with every product on hand.
  */
 export default async function ReceptionPage({
   searchParams,
@@ -111,14 +117,30 @@ export default async function ReceptionPage({
       : null,
   };
 
-  const [cards, grades, systems, paymentMethods] = await Promise.all([
+  // AA8 (T25, D-AA8-7) — the desk's Sell: every product that can be sold now.
+  const canSellProducts = ctxCan(ctx, "workbook.sell") && !moneyReadOnly(ctx);
+  const [cards, grades, systems, paymentMethods, products] = await Promise.all([
     loadReceptionSessions(prisma, { centerId, locale, timeZone, now, permissions }),
     db.grades.list(),
     db.educationSystems.list(),
     // R1: the centre's own active methods — a deactivated one never reaches
     // the picker (the action re-checks "this centre, active" regardless).
     db.paymentMethods.listActive(),
+    canSellProducts ? db.workbooks.list({ active: true }) : Promise.resolve([]),
   ]);
+  const productFigures = await workbookFigures(prisma, centerId, products.map((book) => book.id));
+  const sellChoices = products
+    .map((book) => ({
+      id: book.id,
+      title: book.title,
+      unitPrice: book.price,
+      onHand: productFigures.get(book.id)?.onHand ?? 0,
+      buyerRule: buyerRuleValue(book.buyerRule),
+      kind: book.kind,
+    }))
+    .filter((choice) => choice.onHand > 0)
+    // Code cards first: the desk is where they are sold (T25).
+    .sort((a, b) => Number(b.kind === "CODE") - Number(a.kind === "CODE"));
 
   // Session mode: the id in the URL is untrusted input, re-validated on every
   // request — same centre, today in the centre's timezone, not cancelled,
@@ -287,6 +309,14 @@ export default async function ReceptionPage({
           // The desk's primary is the search, so Register student is outline here.
           <div className="flex flex-wrap items-center gap-2">
             <AddStudentDialog grades={onOffer(grades)} systems={onOffer(systems)} noneLabel={tCommon("none")} variant="outline" />
+            {canSellProducts ? (
+              <BranchWorkbookScope>
+                <DeskSellButton
+                  choices={sellChoices}
+                  methods={paymentMethods.map((method) => ({ value: method.id, label: method.name }))}
+                />
+              </BranchWorkbookScope>
+            ) : null}
             <LinkButton href={ROUTES.centerSessions}>
               <CalendarPlus className="size-4" aria-hidden />
               {t("addSessionShortcut")}
@@ -331,7 +361,7 @@ export default async function ReceptionPage({
                 priceLabel={attending.price > 0 ? formatMoney(attending.price, locale) : null}
                 paymentMethods={paymentMethods.map(({ id, name }) => ({ id, name }))}
                 discount={discountSetup(attending)}
-                workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id), locale) : undefined}
+                workbooks={canSellWorkbooks ? workbookOffers(offeredBySession.get(attending.id)) : undefined}
               />
               <RecentCheckIns
                 sessionId={attending.id}
@@ -396,7 +426,7 @@ export default async function ReceptionPage({
                       // Y16: a revision offers no "Enrol in the class".
                       hasClass: card.kind !== "oneOff" && !card.revision,
                       discount: discountSetup(card),
-                      workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id), locale) : undefined,
+                      workbooks: canSellWorkbooks ? workbookOffers(offeredBySession.get(card.id)) : undefined,
                     }))}
                     canEnrol={ctxCan(ctx, "class.manage")}
                     preselectSessionId={studentSessions.preselectId}

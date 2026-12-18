@@ -2178,13 +2178,15 @@ enum WorkbookKind {
   CODE // access codes for the teacher's online sessions, one code per copy
 }
 
-/// Who may buy a workbook (Z6, D-Z06 item 4). "The class" is the workbook's
-/// class plus the sessions it is attached to; a workbook with neither can
-/// only be ANYONE (`lib/db/workbooks.ts`).
+/// Who may buy a workbook or a codes product (Z6, D-Z06 item 4; AA8,
+/// D-AA8-1). Since AA8 only ANYONE and TEACHER_STUDENTS are written (CHECK
+/// `Workbook_buyer_rule_current`); the migration mapped the two class rules
+/// (CLASS_WARN → ANYONE, CLASS_ONLY → TEACHER_STUDENTS).
 enum WorkbookBuyerRule {
   ANYONE // any student of the branch, or a walk-in (Y13's rule)
-  CLASS_WARN // the class's students; anyone else needs a tick ("Sell anyway")
-  CLASS_ONLY // the class's students only (`notForThisBuyer`); no walk-in
+  CLASS_WARN // DEPRECATED (AA8) — never written; was "the class's students, others with a tick"
+  CLASS_ONLY // DEPRECATED (AA8) — never written; was "the class's students only"
+  TEACHER_STUDENTS // AA8 — a student of this branch who is or was the teacher's here, or on this session's roster; no walk-in
 }
 
 /// A payment from the branch to the teacher for one workbook (D-Y13 item 1).
@@ -2229,6 +2231,11 @@ model Workbook {
   deletedBy        String?
   // Z7 (D-Z07 item 1) — a workbook or a codes product; never changes.
   kind             WorkbookKind @default(WORKBOOK)
+  // AA8 (D-AA8-3) — "Sell at: Chosen sessions": its class's sessions offer it
+  // only where a SessionWorkbook row links them. False = every session of
+  // its class (as before) plus linked ones. Only with a class, and never on
+  // a CODE product (CHECK `Workbook_code_no_class`; the writer).
+  sessionsOnly     Boolean     @default(false)
   createdBy        String
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
@@ -2325,6 +2332,10 @@ model WorkbookSale {
 }
 
 /**
+ * DEPRECATED (AA8, D-AA8-5) — codes are counted cards now: no writer, and no
+ * reader but the old used-code write-off labels (`usedCodeWriteOffs`). Old
+ * sales keep their rows; nothing shows them. The guard trigger stays.
+ *
  * Z7 (D-Z07) — one access code of a CODE product (`Workbook.kind = CODE`):
  * the product's "copies" are its codes, one per copy. Stock stays Y13's
  * ledger: adding codes writes one RECEIVED movement (`addedMovementId`); a

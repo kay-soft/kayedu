@@ -32,14 +32,15 @@ export type WorkbookScope = {
   create: WorkbookFormAction;
   update: WorkbookFormAction;
   stock: WorkbookFormAction;
-  addCodes: WorkbookFormAction;
-  removeCodes: WorkbookFormAction;
+  /** AA8 (D-AA8-3) — "Sell at": every session of the class, or chosen sessions. */
+  sellAt: WorkbookFormAction;
   sell: WorkbookFormAction;
   voidSale: WorkbookFormAction;
   deleteProduct: WorkbookFormAction;
   payTeacher: WorkbookFormAction;
   link: WorkbookFormAction;
-  checkBuyer: (workbookId: string, studentProfileId: string) => Promise<boolean | null>;
+  /** AA8 (D-AA8-1) — may this student buy it ("Students of this teacher"), at this session if any. */
+  checkBuyer: (workbookId: string, studentProfileId: string, sessionId: string | null) => Promise<boolean | null>;
   searchBuyers: (query: string) => Promise<TypeAheadResult[]>;
   /** Hidden fields every form posts besides its own. */
   hidden: Record<string, string>;

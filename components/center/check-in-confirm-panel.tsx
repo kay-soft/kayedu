@@ -325,8 +325,6 @@ export function CheckInConfirmPanel({
                       <WorkbookPurchaseRows
                         offers={workbooks}
                         idPrefix={`checkin-${student.id}`}
-                        buyerId={student.id}
-                        joiningClass={enrolling}
                       />
                     </div>
                   ) : null}

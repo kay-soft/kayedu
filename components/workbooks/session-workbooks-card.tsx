@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/select";
 import { Link } from "@/lib/i18n/navigation";
 import { formatMoney, formatNumber } from "@/lib/format";
 import { useActionFeedback, useGuardedActionState } from "@/lib/ui/action-feedback";
-import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue, type WorkbookKindValue } from "@/lib/validation/workbooks";
+import { IDLE_WORKBOOK_STATE, type WorkbookBuyerRuleValue } from "@/lib/validation/workbooks";
 
 export type SessionWorkbookRow = {
   id: string;
@@ -21,17 +21,11 @@ export type SessionWorkbookRow = {
   price: number;
   onHand: number;
   active: boolean;
-  /** `class`: the class's own; `session`: attached to this session only. */
+  /** `class`: every session of the class; `session`: linked to this session. */
   source: "class" | "session";
-  /** Z6 — who may buy, and the class the Sell dialog's warning names. */
+  /** Who may buy (AA8: Anyone or Students of this teacher). */
   buyerRule: WorkbookBuyerRuleValue;
-  className: string | null;
-  /** Z7 — a workbook, or a codes product (its page is under Codes). */
-  kind: WorkbookKindValue;
 };
-
-/** A product the session could attach, with its kind (Z7: a codes product reads "· Codes"). */
-type AttachOption = Option & { kind: WorkbookKindValue };
 
 /**
  * The session page's **Workbooks** card (Y14, D-Y14 items 1 and 3; docs/04
@@ -47,9 +41,9 @@ type AttachOption = Option & { kind: WorkbookKindValue };
  * Z6 (D-Z06): a workbook that ran out shows **Out of stock** (it went
  * inactive at 0), and one limited to its class shows the rule.
  *
- * Z7 (D-Z07 item 5): a codes product is listed, attached and sold here like a
- * workbook, badged **Codes**; its title opens its page under Codes, and the
- * Sell dialog's done screen shows the codes the sale handed out.
+ * AA8 (D-AA8-3, D-AA8-4): a workbook sold at chosen sessions shows here only
+ * on a session it chose (badged **This session**); a codes product is never
+ * listed, attached or sold here — it is sold from Codes or the desk.
  */
 export function SessionWorkbooksCard({
   sessionId,
@@ -62,8 +56,8 @@ export function SessionWorkbooksCard({
 }: {
   sessionId: string;
   offered: SessionWorkbookRow[];
-  /** The branch's active workbooks (and codes products) this session doesn't offer yet. */
-  attachable: AttachOption[];
+  /** The branch's active workbooks this session doesn't offer yet. */
+  attachable: Option[];
   methods: Option[];
   canManage: boolean;
   canSell: boolean;
@@ -71,6 +65,7 @@ export function SessionWorkbooksCard({
   canView: boolean;
 }) {
   const t = useTranslations("Workbooks.sessionCard");
+  const tRules = useTranslations("Workbooks");
   const locale = useLocale();
   // Z8 (D-Z08 item 3): a branch’s routes and actions, or a workspace’s (the scope).
   const { productHref } = useWorkbookScope();
@@ -82,8 +77,6 @@ export function SessionWorkbooksCard({
       unitPrice: workbook.price,
       onHand: workbook.onHand,
       buyerRule: workbook.buyerRule,
-      className: workbook.className,
-      kind: workbook.kind,
     }));
 
   return (
@@ -103,7 +96,7 @@ export function SessionWorkbooksCard({
                   <p className="text-sm font-medium break-words text-text-primary">
                     {canView && productHref ? (
                       <Link
-                        href={productHref(workbook.kind, workbook.id)}
+                        href={productHref("WORKBOOK", workbook.id)}
                         className="rounded-sm text-brand focus-ring hover:underline"
                       >
                         {workbook.title}
@@ -113,7 +106,7 @@ export function SessionWorkbooksCard({
                     )}
                   </p>
                   <p className="text-xs text-text-secondary">
-                    {t(workbook.kind === "CODE" ? "metaCodes" : "meta", {
+                    {t("meta", {
                       price: formatMoney(workbook.price, locale),
                       onHand: formatNumber(workbook.onHand, locale),
                     })}
@@ -121,10 +114,9 @@ export function SessionWorkbooksCard({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {workbook.kind === "CODE" ? <Badge variant="neutral">{t("codes")}</Badge> : null}
                 <Badge variant="neutral">{workbook.source === "class" ? t("fromClass") : t("thisSession")}</Badge>
                 {workbook.buyerRule !== "ANYONE" ? (
-                  <Badge variant="neutral">{t(`rule.${workbook.buyerRule}`)}</Badge>
+                  <Badge variant="neutral">{tRules(`buyerRuleShort.${workbook.buyerRule}`)}</Badge>
                 ) : null}
                 {!workbook.active ? (
                   workbook.onHand < 1 ? (
@@ -154,7 +146,7 @@ export function SessionWorkbooksCard({
   );
 }
 
-function AttachForm({ sessionId, options }: { sessionId: string; options: AttachOption[] }) {
+function AttachForm({ sessionId, options }: { sessionId: string; options: Option[] }) {
   const t = useTranslations("Workbooks.sessionCard");
   const tErrors = useTranslations("Workbooks.errors");
   const locale = useLocale();
@@ -177,10 +169,7 @@ function AttachForm({ sessionId, options }: { sessionId: string; options: Attach
           name="workbookId"
           value={workbookId}
           onValueChange={setWorkbookId}
-          options={options.map((option) => ({
-            value: option.value,
-            label: option.kind === "CODE" ? t("attachCodesOption", { title: option.label }) : option.label,
-          }))}
+          options={options}
         />
         <SubmitButton variant="outline" className="w-full sm:w-auto">
           <Plus className="size-4" aria-hidden />

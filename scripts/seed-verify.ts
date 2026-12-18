@@ -1245,7 +1245,7 @@ async function main() {
   }
 
   // ── Y13/Y14 ───────────────────────────────────────────────────────────────
-  console.log("  Y13/Y14/Z6/Z7 — workbooks, workbooks at check-in, stock, buyers and delete, access codes");
+  console.log("  Y13/Y14/Z6/Z7/AA8 — workbooks, workbooks at check-in, stock, buyers and delete, code cards");
   {
     // ── Y13 (D-Y13): Downtown's workbooks ─────────────────────────────────
     // Hand-written from prisma/seed.ts `seedWorkbooks`: Mona's FIXED-cut book
@@ -1255,7 +1255,7 @@ async function main() {
       where: { center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
       select: {
         id: true, centerId: true, title: true, teacherId: true, price: true, centerShareType: true, centerShareValue: true,
-        classGroupId: true, active: true, buyerRule: true, deletedAt: true, kind: true,
+        classGroupId: true, active: true, buyerRule: true, deletedAt: true, kind: true, sessionsOnly: true,
       },
     });
     const bookTeacherMona = byEmail.get(mail("teacher.downtown"));
@@ -1402,8 +1402,8 @@ async function main() {
 
     // ── Z6 (D-Z06): stock at creation, class only, sold out and settled ────
     // Hand-written from prisma/seed.ts `seedZ6Workbooks`: Mona's "Physics past
-    // papers (class only)" (EGP 60, 20%, on her class, This class's students
-    // only): created with 15 copies, 2 sold to a student of that class, 13 on
+    // papers (class only)" (EGP 60, 20%, on her class, Students of this teacher
+    // since AA8): created with 15 copies, 2 sold to a student of that class, 13 on
     // hand. Mona's "Chemistry summary sheets (sold out)" (EGP 30, FIXED EGP 5,
     // no class): created with 4, 3 sold, 1 returned — 0 on hand, inactive —
     // and a payout of EGP 75: settled, not deleted (Delete is offered).
@@ -1414,9 +1414,9 @@ async function main() {
       const figure = (await workbookFigures(prisma, classOnly.centerId, [classOnly.id])).get(classOnly.id);
       const received = await prisma.workbookStockMovement.findMany({ where: { workbookId: classOnly.id, kind: "RECEIVED" }, select: { quantity: true, unitPrice: true } });
       check(
-        'Downtown: "Physics past papers (class only)" — teacher.downtown\'s, on her class, EGP 60, a 20% cut, This class\'s students only, active',
+        'Downtown: "Physics past papers (class only)" — teacher.downtown\'s, on her class, EGP 60, a 20% cut, Students of this teacher (AA8), active',
         classOnly.teacherId === bookTeacherMona?.id && classOnly.classGroupId !== null && classOnly.price === 6_000 &&
-          classOnly.centerShareType === "PERCENTAGE" && classOnly.centerShareValue === 20 && classOnly.buyerRule === "CLASS_ONLY" &&
+          classOnly.centerShareType === "PERCENTAGE" && classOnly.centerShareValue === 20 && classOnly.buyerRule === "TEACHER_STUDENTS" &&
           classOnly.active && classOnly.deletedAt === null,
       );
       check(
@@ -1465,55 +1465,40 @@ async function main() {
           - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0) > 0`)) === 0,
     );
 
-    // ── Z7 (D-Z07): access codes ──────────────────────────────────────────
+    // ── Z7 (D-Z07) / AA8 (D-AA8-5): code cards ────────────────────────────
     // Hand-written from prisma/seed.ts `seedZ7Codes`: Hesham's (teacher.shared)
-    // "Algebra online sessions (access codes)" — CODE, EGP 150 a code, 20%, no
-    // class; 20 codes added in one batch, an EGP 500 advance, 3 codes sold (a
-    // walk-in and a student at the page, one at a check-in on the closed
-    // "Online access day (codes at check-in)"): 17 in stock, EGP 450 (branch
-    // 90, teacher 360), paid ahead EGP 140.
+    // "Algebra online sessions (access codes)" — CODE, EGP 150 a card, 20%, no
+    // class; 20 cards received at creation, an EGP 500 advance, 3 sold with no
+    // session (a walk-in, two students): 17 on hand, EGP 450 (branch 90,
+    // teacher 360), paid ahead EGP 140. No code text (AA8).
     const codesProduct = seededBooks.find((row) => row.title === "Algebra online sessions (access codes)");
     if (!codesProduct) {
       check('Downtown: the codes product "Algebra online sessions (access codes)" exists', false);
     } else {
       const figure = (await workbookFigures(prisma, codesProduct.centerId, [codesProduct.id])).get(codesProduct.id);
-      const [codeRows, received, codeSales] = await Promise.all([
-        prisma.workbookCode.findMany({ where: { workbookId: codesProduct.id }, select: { saleId: true, outMovementId: true } }),
+      const [received, codeSales] = await Promise.all([
         prisma.workbookStockMovement.findMany({ where: { workbookId: codesProduct.id, kind: "RECEIVED" }, select: { quantity: true, unitPrice: true } }),
         prisma.workbookSale.findMany({
           where: { workbookId: codesProduct.id, voided: false },
-          select: { id: true, quantity: true, amount: true, sessionId: true, sessionAttendeeId: true, studentProfileId: true },
+          select: { id: true, quantity: true, amount: true, sessionId: true, studentProfileId: true },
         }),
       ]);
       check(
         'Downtown: "Algebra online sessions (access codes)" — a CODE product, teacher.shared\'s, no class, EGP 150, a 20% cut, Anyone, active',
         codesProduct.kind === "CODE" && codesProduct.teacherId === bookTeacherHesham?.id && codesProduct.classGroupId === null &&
-          codesProduct.price === 15_000 && codesProduct.centerShareType === "PERCENTAGE" && codesProduct.centerShareValue === 20 &&
-          codesProduct.buyerRule === "ANYONE" && codesProduct.active && codesProduct.deletedAt === null,
+          !codesProduct.sessionsOnly && codesProduct.price === 15_000 && codesProduct.centerShareType === "PERCENTAGE" &&
+          codesProduct.centerShareValue === 20 && codesProduct.buyerRule === "ANYONE" && codesProduct.active && codesProduct.deletedAt === null,
       );
       check(
-        'Downtown: the codes product — 20 codes added in one batch (one RECEIVED of 20 at EGP 150), 3 sold, 17 in stock',
-        received.length === 1 && received[0].quantity === 20 && received[0].unitPrice === 15_000 && codeRows.length === 20 &&
-          codeRows.filter((row) => row.saleId === null && row.outMovementId === null).length === 17 &&
-          figure?.sold === 3 && figure?.onHand === 17,
+        'Downtown: the codes product — 20 cards received at creation (one RECEIVED of 20 at EGP 150), 3 sold, 17 on hand',
+        received.length === 1 && received[0].quantity === 20 && received[0].unitPrice === 15_000 && figure?.sold === 3 && figure?.onHand === 17,
         JSON.stringify(figure),
       );
       check(
-        "Downtown: the codes product — three one-code sales (EGP 450: branch 90, teacher 360), each holding exactly its one code",
-        codeSales.length === 3 && codeSales.every((sale) => sale.quantity === 1 && codeRows.filter((row) => row.saleId === sale.id).length === 1) &&
+        "Downtown: the codes product — three one-card sales with no session (EGP 450: branch 90, teacher 360)",
+        codeSales.length === 3 && codeSales.every((sale) => sale.quantity === 1 && sale.sessionId === null) &&
           figure?.salesTotal === 45_000 && figure?.branchShare === 9_000 && figure?.teacherShare === 36_000,
         JSON.stringify(figure),
-      );
-      const codesDay = await prisma.session.findFirst({
-        where: { title: "Online access day (codes at check-in)", center: { slug: { contains: "downtown" } }, ...seedCenterWhere },
-        select: { id: true, closedAt: true },
-      });
-      const atCheckIn = codeSales.filter((sale) => sale.sessionId !== null);
-      check(
-        'Downtown: one code sold at a check-in on the closed "Online access day (codes at check-in)", on the buyer\'s roster row with a payment',
-        codesDay !== null && codesDay.closedAt !== null && atCheckIn.length === 1 && atCheckIn[0].sessionId === codesDay.id &&
-          atCheckIn[0].sessionAttendeeId !== null &&
-          (await prisma.payment.count({ where: { sessionAttendeeId: atCheckIn[0].sessionAttendeeId ?? "", voided: false } })) === 1,
       );
       check(
         "Downtown: the codes product — one EGP 500 advance, no payout: Paid ahead EGP 140",
@@ -1522,24 +1507,16 @@ async function main() {
       );
     }
     check(
-      "Z7: every seeded codes product's codes in stock equal its ledger's on hand, and a workbook holds no code",
-      (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND b."kind" = 'CODE' AND
-        (SELECT COUNT(*) FROM "WorkbookCode" c WHERE c."workbookId" = b."id" AND c."saleId" IS NULL AND c."outMovementId" IS NULL) <>
-        COALESCE((SELECT SUM(CASE WHEN m."kind" = 'RECEIVED' THEN m."quantity" ELSE -m."quantity" END) FROM "WorkbookStockMovement" m WHERE m."workbookId" = b."id"), 0)
-        - COALESCE((SELECT SUM(s."quantity") FROM "WorkbookSale" s WHERE s."workbookId" = b."id" AND NOT s."voided"), 0)`)) === 0 &&
-        (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookCode" c JOIN "Workbook" b ON b."id" = c."workbookId"
-          WHERE ${seedCenter("c")} AND b."kind" <> 'CODE'`)) === 0,
+      "AA8: the seed writes no code text (WorkbookCode is DEPRECATED), and no codes product has a class or a session link",
+      (await count(`SELECT COUNT(*)::int AS n FROM "WorkbookCode" c WHERE ${seedCenter("c")}`)) === 0 &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND b."kind" = 'CODE' AND b."classGroupId" IS NOT NULL`)) === 0 &&
+        (await count(`SELECT COUNT(*)::int AS n FROM "SessionWorkbook" l JOIN "Workbook" b ON b."id" = l."workbookId"
+          WHERE ${seedCenter("l")} AND b."kind" = 'CODE'`)) === 0,
     );
-    {
-      const seededCodes = (await prisma.workbookCode.findMany({ where: seedCenterWhere, select: { code: true } })).map((row) => row.code);
-      const workbookAudits = JSON.stringify(
-        (await prisma.auditLog.findMany({ where: { action: { startsWith: "workbook." }, ...seedCenterWhere }, select: { before: true, after: true } })),
-      );
-      check(
-        "Z7: no audit row carries a seeded code",
-        seededCodes.length > 0 && !seededCodes.some((code) => workbookAudits.includes(code)),
-      );
-    }
+    check(
+      "AA8: every seeded product's buyer rule is a current one (Anyone or Students of this teacher)",
+      (await count(`SELECT COUNT(*)::int AS n FROM "Workbook" b WHERE ${seedCenter("b")} AND b."buyerRule"::text NOT IN ('ANYONE', 'TEACHER_STUDENTS')`)) === 0,
+    );
 
     check(
       "Every session link and every session-linked sale stays on its own branch (SessionWorkbook, WorkbookSale.sessionId)",
@@ -2462,7 +2439,7 @@ async function verifyWWorld(input: {
     {
       const plan = {
         workbook: { title: "Physics S3 revision booklet", copies: 20 },
-        codes: { title: "Physics online sessions (access codes)", codes: { length: 5 } },
+        codes: { title: "Physics online sessions (access codes)", quantity: 5 },
       };
       const products = await prisma.workbook.findMany({ where: { centerId: ws.id, deletedAt: null } });
       const book = products.find((row) => row.title === plan.workbook.title);
@@ -2483,11 +2460,11 @@ async function verifyWWorld(input: {
             atCheckIn.length === 1 &&
             (await prisma.payment.count({ where: { sessionAttendeeId: atCheckIn[0]?.sessionAttendeeId ?? "", voided: false } })) === 1,
         );
-        const codesInStock = await prisma.workbookCode.count({ where: { workbookId: codesProduct.id, saleId: null, outMovementId: null } });
         check(
-          `Z8: the codes product — ${plan.codes.codes.length} codes, 1 sold, ${plan.codes.codes.length - 1} in stock (= the ledger's on hand)`,
-          (await prisma.workbookCode.count({ where: { workbookId: codesProduct.id } })) === plan.codes.codes.length &&
-            codesInStock === plan.codes.codes.length - 1 && figures.get(codesProduct.id)?.onHand === codesInStock,
+          `Z8 / AA8: the code-card product — ${plan.codes.quantity} cards received at creation, 1 sold, ${plan.codes.quantity - 1} on hand, no code text`,
+          figures.get(codesProduct.id)?.received === plan.codes.quantity && figures.get(codesProduct.id)?.sold === 1 &&
+            figures.get(codesProduct.id)?.onHand === plan.codes.quantity - 1 &&
+            (await prisma.workbookCode.count({ where: { workbookId: codesProduct.id } })) === 0,
         );
         const allSales = await prisma.workbookSale.findMany({ where: { centerId: ws.id } });
         check(

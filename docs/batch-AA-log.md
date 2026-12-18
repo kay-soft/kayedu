@@ -16,7 +16,7 @@ The AA-batch implements the 57 items (T1–T57) from the testing round of 15 Dec
 | AA5 | T4 T13 T42 T53 | Add class from a teacher's page, copy classes to the next term with their students, end a term's classes, Request a class on My classes, no requests for the past, sessions added up to 7 days late | `20261216180000_aa5_class_term_backdated` (staging + dev) | Term link, backdating and the request refusal (listed OLD -> NEW, or their direct consequence); none protected | done |
 | AA6 | T17 T21 | Change a session's hours in place (two hours either way), Overtime at the desk, a branch cut for one session that splits its recorded payments again, and a refused reschedule that names who paid | `20261217090000_aa6_session_cut_change` (staging + dev) | None; one gate reads the support list from the new migration, text and result unchanged | done |
 | AA7 | T18 T22 T29 T47 | A one-page session receipt with the branch's and teacher's shares under Collected, refunded discounts in no total, digital signatures beside "Paid by", and the teacher's own payment slip to view and print | `20261217150000_aa7_membership_signature` (staging + dev) | Discount totals in `check:payments` and `check:analytics` (listed); two gross sums wait for approval | done |
-| AA8 | T24 T25 T26 T28 T48 | — | — | — | pending |
+| AA8 | T24 T25 T26 T28 T48 | Who can buy is Anyone or Students of this teacher, a workbook can be sold at chosen sessions only, codes are counted cards (a quantity at creation, sold at the desk, no code text, never at a session), and the teacher's Workbooks shows every branch and workspace with a period and a Sales tab | `20261218090000_aa8_workbooks_buyers_sessions_codes` + `20261218090100_aa8_workbooks_buyers_mapping` (staging + dev) | `check:workbooks` buyer rules, section 12 and the Y14 offering line (listed); `workspaces-check` 19f/19g rewritten for code cards, two static permission checks fail until approved, one passes with a changed meaning — all four wait for approval | done |
 | AA9 | T1 T3 T5 T7 T8 T49 | — | — | — | pending |
 | AA10 | T32 T33(links) T37 | — | — | — | pending |
 | AA11 | T46 | — | — | — | pending |
@@ -52,11 +52,11 @@ The user's wording, copied word for word (nothing fixed).
 | T21 | i want to add something new in reception desk add a new button under end session if the teacher went on for like extra hour to click on that overtime button to add that it extended for extra hour and that branch cut which was for example 40 to edit it to be 60 for example which updates the cut from the receipt for this session only, also add in sessions tab when inside a single session a new button next to reschedule to change hours for example if a teacher called that next session will be 3 hours not 2 so i change it to be from 7 to 10 not 7 to 9 and change the branch cut as well for this session, but it shouldn't change the session all of it just a change of hours like the overtime we do in the reception desk for the same session unlike reschedule where it makes a new session and make this rescheduled | AA6 | done |
 | T22 | in the receipt inside session details i want after total collected at the end of it to have teacher share as well under it and branch share after discounts, also i did refund and void the void removed the discound that was gived, but refund didn't and kept the discount why is that like i gave 10 egp discount for 5 students 3 of them stayed attended and 1 voided and 1 refunded the discount was 40egp and the voided one did get removed but the refunded one didn't can you tell me why and why would we need void and refund why not only 1 of them explain void and refund | AA7 | done |
 | T23 | add arabic name for categories in expenses not english only | AA1 | done |
-| T24 | make in workbooks who can buy anyone or the class's student remove this class students only, like i want anyone to buy or the second option anyone enrolled or attended to this teacher before or in the current session | AA8 | pending |
-| T25 | make codes like workbooks its physical qr code for example i have in my own hands to sell not a code entered or a file given to someone it should work like workbooks not by adding code or uploading files and i have quantity given to me physical bought or still to be settled its just different than workbooks as its like code cards i sell to students not a workbook and isn't linked to sessions or so on like workbooks | AA8 | pending |
-| T26 | make workbook able to assign to certian session only not just class overall like can be sold in a certian session/multiple sessions not overall in class in like after 4 weeks i still see it is wrong make me able to assign it to session specific and also have the ability to leave it as class only without assigning it is fine. | AA8 | pending |
+| T24 | make in workbooks who can buy anyone or the class's student remove this class students only, like i want anyone to buy or the second option anyone enrolled or attended to this teacher before or in the current session | AA8 | done |
+| T25 | make codes like workbooks its physical qr code for example i have in my own hands to sell not a code entered or a file given to someone it should work like workbooks not by adding code or uploading files and i have quantity given to me physical bought or still to be settled its just different than workbooks as its like code cards i sell to students not a workbook and isn't linked to sessions or so on like workbooks | AA8 | done |
+| T26 | make workbook able to assign to certian session only not just class overall like can be sold in a certian session/multiple sessions not overall in class in like after 4 weeks i still see it is wrong make me able to assign it to session specific and also have the ability to leave it as class only without assigning it is fine. | AA8 | done |
 | T27 | in audit trail make me filter by users of the center as like recepioniests and so on not teachers remove teachers from the filter by who in center | AA1 | done |
-| T28 | when adding new codes to sell, add the quantity as well so i can add quantity overall while adding it without having to go inside of it | AA8 | pending |
+| T28 | when adding new codes to sell, add the quantity as well so i can add quantity overall while adding it without having to go inside of it | AA8 | done |
 | T29 | add digital signature in users tab to each user when finishing settlement from his device his digital signature adds to the paid by (signature) by default or empty if he doesn't have one, and leave teacher empty to do by hand if needed, i want the receipt of session to be simple like that not so many pages and details make it way smaller like this | AA7 | done |
 | T30 | okay now im teacher portal and here is the edits i want beginning from now, first i want in sessions to have filter by upcoming this month not upcoming only because we said we will have the upcoming till month ahead only not the end of the month be careful | AA2 | done |
 | T31 | also add to the teacher dashboard his students how many enrolled right now not attended only or previous enroll and class is over enrolled currently only | AA2 | done |
@@ -76,7 +76,7 @@ The user's wording, copied word for word (nothing fixed).
 | T45 | make sure when changing to arabic or english while in any mode to not reset the page and refresh and remove all the data i entered because i was making a long exam and when i switched to arabic it deleted all the data i had entered because it refreshed make sure that doesn't happen in any page again every and make the toggle update in frontend not requiring refresh | AA3 | done (see AA3 "For review" 1) |
 | T46 | make sure homework and exams can have essay questions not only choose from multiple choices and these can not make the exam auto score or see correct answers and the teacher while making exam doesn't have to add correct answer for the essay questions, but when the teachers wants to review exam submits or homeworks he goes in and gives mark for the questions and the teacher while making exams should choose if he want it 100% based exam or homeworks which sees perecentage of the exam solved or homework or points based on how many correct answers he gives to the homework or exam so if it has essay questions the teacher or assistant will review it and gives marks for the qeustions and can give for essay questions multiple points like 1 essay can be equivelent to 5 points for example and can give 3/5 for that questions and so on at the end he has the option while making the exam or homework as we said to make it point based or percentage based, and the limit for the essay answer is default in the exam header that the teacher can it it can hold how many words the essay quesitons make it default for now 200 and he can change it but for the whole exam answers not for every question to edit it just header number for all essay. | AA11 | pending |
 | T47 | make me able to see the settlements recipect preview and print if i want from my settlements as teacher | AA7 | done |
-| T48 | make the workbook also hold the workspace workbooks sold and anayltics and so on should see and have workspace money and analytics and so on it should be global | AA8 | pending |
+| T48 | make the workbook also hold the workspace workbooks sold and anayltics and so on should see and have workspace money and analytics and so on it should be global | AA8 | done |
 | T49 | make me connect student parent to workspace studnets as well like parents can see their child workspace sessions and so on as well and teacher is able to connect parent if he wants because currently adding a student to a workspace doesn't have parent info | AA9 | pending |
 | T50 | as a parent i want to be able to see my child homeworks and exams and track his results and attendances make sure i have access to his homeworks and exams and results but i can't do it for them just check results | AA12 | pending |
 | T51 | in my schedule as student or parent watching his student i want to show the current session is he present in it or not and if a session ends earlier than when it should end it should show in past sessions because i can't see live sessions anywhere other than calendar its not showing in upcoming or past at least make it show in past even if its live and his status, and also make like a tab to show summary or his last 10 sessions overall and last 5 exams and last 5 homeworks and his results and avg results and comparsion to the last 5 before them for the student and parent to access this tab to see the son performance | AA12 | pending |
@@ -170,6 +170,16 @@ One line per decision (D-AA<n>-<k>), appended by each prompt; the full text is i
 - D-AA7-6 — The short receipt and its Details tab are on the session page, the desk, the teacher's session and a workspace session. The teacher's print hides the shares when their screen does.
 - D-AA7-7 — A signature is never taken from another branch; a removed person's no longer prints.
 - D-AA7-8 — The teacher's slip is the branch's slip, read-only, for their own paid sessions.
+- D-AA8-1 — Who can buy: Anyone, or Students of this teacher (enrolled in any of their classes here, on any roster of theirs here ever, or on this session's roster); no walk-in, no class needed. (Mapping given; the rest mine)
+- D-AA8-2 — CLASS_WARN and CLASS_ONLY stay in the enum, DEPRECATED, refused by the writer and a CHECK; two migrations because Postgres can't use a new enum value in the transaction that added it.
+- D-AA8-3 — Sell at: every session of the class, or chosen open sessions; saving syncs the links on the class's open sessions only; a class change sets it back to every session.
+- D-AA8-4 — A codes product has no class and is never attached to, offered at or sold at a session; old links stay unread. (Given)
+- D-AA8-5 — Codes are counted cards; `WorkbookCode` has no writer, old sales keep their rows unshown and a void leaves them alone. (Given; the last part mine)
+- D-AA8-6 — Quantity received at creation on New workbook and New code product; empty or 0 = none yet.
+- D-AA8-7 — The desk's Sell: a header button with every product on hand, code cards first, workbooks too, no session.
+- D-AA8-8 — The teacher's Workbooks is global: granting branches + own workspaces, this month by default / last 30 days / custom, clamped like Earnings; a workspace product always settled; a deleted product that sold in the period is listed.
+- D-AA8-9 — The Sales tab names a branch buyer only if they are the teacher's student there; a branch walk-in's typed name never shows; in a workspace every name shows; never a contact.
+- D-AA8-10 — The page opens on workbook.own.view at a branch in view or on owning a workspace (a workspace-only account by link); the workspace-only nav is unchanged.
 
 ## Needs your approval
 
@@ -210,6 +220,21 @@ Protected assertions (money, permissions, tenant isolation, reveal rules, audit 
 9. `scripts/analytics-check.ts`, section Y11, "Discounts line".
    - Old: "gross − discounts − refunds = collected, read off the frozen columns" — `discounts.gross === 48_000 && discounts.gross - discounts.total - refunds.amount === revenue.collected`.
    - New: "gross − discounts = collected, read off the frozen columns" — `discounts.gross === 36_000 && discounts.gross - discounts.total === revenue.collected`.
+
+**From AA8 (T25, T48, D-AA8-5, D-AA8-10).** Three static assertions about permissions read code that AA8 removed or moved, and one workspaces assertion about a codes sale at a session can no longer hold. The first three are untouched: 10 and 11 fail until approved, 12 passes but its meaning changed. The fourth had to change for the script to load at all (it imported `workspaceAddCodes` / `workspaceRemoveCodes`, which no longer exist), so it was rewritten with its money check kept word for word, and is listed here for your approval. New assertions for the new code are already in place (`check:workbooks` section 7 "AA8 (T48): the teacher's Workbooks reads only branches that grant workbook.own.view…", `check:permissions` "AA8: Sell at checks workbook.manage…"). On the throwaway database these are the only failures in `check:workbooks` and `check:permissions`.
+
+10. `scripts/workbooks-check.ts`, section 7.
+   - Old: "The teacher page asserts workbook.own.view and reads only teacherId = the signed-in teacher (static)" — the page source has `requirePermission(ctx, "workbook.own.view")` **and** `workbooks.list({ teacherId: branch.user.id })`.
+   - New: delete the second half (`/workbooks\.list\(\{ teacherId: branch\.user\.id \}\)/.test(teacherPage)`). The page no longer lists anything itself; the reads are `load-products.ts` → `lib/db/teacher-workbooks.ts`, pinned to `teacherId`, which the new AA8 assertion beside it checks. Why: T48 made the page global (branches and workspaces), so its reads moved.
+11. `scripts/permissions-check.ts`, "Z7: Add codes and return / write off codes check workbook.manage, a code sale and its void workbook.sell, and the catalogue gains no action (static)".
+   - Old: `gateOf("addWorkbookCodesAction") === "workbook.manage" && gateOf("removeWorkbookCodesAction") === "workbook.manage" && …`.
+   - New: delete it. Those two actions are gone (codes have no text, D-AA8-5); the new "AA8: Sell at checks workbook.manage, a code card's sale and void workbook.sell, the code-text actions are gone, and the catalogue gains no action" checks the rest.
+12. `scripts/permissions-check.ts`, "Z7: the /codes pages check workbook.view and the teacher's Codes page workbook.own.view (static)".
+   - Old: the teacher's Codes page matches `requirePermission\(ctx, "workbook\.own\.view"\)`.
+   - Status: **it passes on the throwaway database** — the page still calls `requirePermission(ctx, "workbook.own.view")`, now only when the teacher owns no workspace (D-AA8-10). Listed so you know the gate's meaning changed: an account that owns a workspace opens the page without the permission at any branch, and sees only its workspaces' products there. If that is wrong, tell me and the page goes back to asking the permission of everyone.
+13. `scripts/workspaces-check.ts`, 19f and 19g (edited, see above).
+   - Old 19f: "A codes product: 3 codes added, attached to the session, one sold there (the oldest), 0 cut, linked to the buyer's roster row". Old 19g's last check: "With its codes taken back, a sold codes product is deleted (soft) though it earned money" (`workspaceRemoveCodes` of the codes left).
+   - New 19f: "AA8: a code-card product — 3 received at creation, never attached to a session (codesNotAtSessions), one sold from its page, 0 cut, no code text" — the 0-cut check `codeSale.sale.centerShareSnapshot === 0` is unchanged. New 19g: "With its cards taken back (AA8: a RETURNED quantity), a sold codes product is deleted (soft) though it earned money" — `workspaceRecordStock` RETURNED 2, then the delete; the result asserted is the same.
 
 ## For the reviewer
 
@@ -665,3 +690,83 @@ No grade maps to nothing, so none stays outside the twelve.
   1. **The receipt's "Paid by" is empty until the teacher is paid** (D-AA7-4). Pay the teacher first, then print, if you want it signed.
   2. **An Owner can only sign at a branch where they are on the staff list** (D-AA7-7). At a sibling branch they reach as the center's Owner, they have no row in Users & Roles, so they cannot add a signature and "Paid by" prints their name with a blank line. This follows from "one signature per branch membership". If an Owner pays teachers at several branches, the rule needs one more step: tell me.
   3. **The teacher's printed receipt used to show both shares even where the branch had hidden them from teachers.** It now follows the same switch as their screen (D-AA7-6).
+
+---
+
+## AA8 — Who can buy, workbooks at chosen sessions, codes as counted cards, the teacher's global Workbooks
+- Status: done
+- Testing items: T24 T25 T26 T28 T48
+- Items: all five done. Nothing was opened in a browser (rules file); see "Manual checks".
+- What changed:
+  - **Who can buy (T24).** Two choices: **Anyone**, or **Students of this teacher**. The second means a student of this branch who is enrolled in any of the teacher's classes here, or who has ever been on the roster of one of their sessions here (Absent counts), or who is on the roster of the session it is sold at. Walk-ins can't buy it. The product doesn't need a class for it. "Sell anyway" is gone. The old "This class's students" products became Anyone, and "This class's students only" became Students of this teacher.
+  - **Sell at (T26).** A workbook with a class has **Sell at** on its page. **Every session of the class** is the default. **Chosen sessions** lists the class's open sessions (upcoming, and past ones not yet closed) to tick. Only the ticked sessions offer it, at check-in and on their page.
+  - **Codes are cards you count (T25).** A code product works like a workbook. You receive a number of cards, return them, write them off, and sell or void a number of them. Nobody types, uploads, sees or copies a code any more; Add codes, the masked list, Show and the codes on receipts are gone. A codes product has no class and is never offered at a session or at check-in.
+  - **Quantity at creation (T28).** **New code product** asks for title, teacher, price, branch cut, who can buy and **Quantity received**. New workbook has the same field. Both may be left empty or 0.
+  - **The desk's Sell (T25).** The reception desk's header has a **Sell** button. It opens the Sell dialog with every product that has something on hand, code cards first, for a student or a walk-in.
+  - **The teacher's Workbooks is global (T48).** It covers every branch that lets them see their own products and every workspace they own. Per product: on hand, and for the period sold, revenue and their share. At a branch it also shows what is owed to them or paid ahead; a workspace product is always "Settled · all yours".
+    - Totals per place and overall, a period filter (this month, last 30 days or custom) and a place filter.
+    - A **Sales** tab. A branch buyer is named only if they are the teacher's student; a branch walk-in shows as "Walk-in".
+    - Teacher → Codes is the same page for code cards.
+- Decisions taken (D-AA8): 1–10, in the register above; full text in `docs/00` §5.1 "AA-batch".
+- Migration: `20261218090000_aa8_workbooks_buyers_sessions_codes` (the enum value `TEACHER_STUDENTS`, `Workbook.sessionsOnly`) and `20261218090100_aa8_workbooks_buyers_mapping` (the mapping, a codes product's class cleared, CHECKs `Workbook_buyer_rule_current` and `Workbook_code_no_class`). They are two because Postgres can't use an enum value in the transaction that added it. Both were tried first on a throwaway local database with every migration, then applied to staging and dev. The read-only diff afterwards is empty on both. Read-only counts:
+
+| | staging before | staging after | dev before | dev after |
+|---|---|---|---|---|
+| Workbooks on CLASS_WARN | 0 | 0 | 0 | 0 |
+| Workbooks on CLASS_ONLY → TEACHER_STUDENTS | 1 | 0 → 1 | 1 | 0 → 1 |
+| Codes products with a class (cleared) | 0 | 0 | 1 | 0 |
+| Session links to a codes product (kept, unread) | 1 | 1 | 1 | 1 |
+| Codes products: on hand = codes in stock | 5 of 5 (17, 4, 3, 0, 0) | — | 3 of 3 (17, 4, 0) | — |
+| `WorkbookCode` rows (kept, unread) | 34 | 34 | 25 | 25 |
+
+- Seed: **reseed needed: yes, for the code cards.**
+  - `seedZ7Codes` now creates the code product with 20 cards received and makes three sales with no session: a walk-in and two students. The check-in session "Online access day (codes at check-in)" and the codes are gone. The figures are the same: 17 on hand, EGP 450, paid ahead 140.
+  - The workspace's code product gets 5 cards at creation (`Z8_WORKSPACE_PRODUCTS.codes.quantity`).
+  - "Physics past papers (class only)" is seeded as Students of this teacher, with its title kept.
+  - `seed:verify` checks all three, and that the seed writes no code text.
+  - Until the reseed, dev and staging keep the old codes and that session. Nothing shows the codes, and the session no longer offers the product, so `seed:verify`'s new Z7 checks fail there until then.
+- Checks run:
+  - `npx tsc --noEmit` -> pass; `npx eslint .` -> pass, no warnings; `npx prisma validate` -> valid; `npm run build` -> pass.
+  - On the throwaway local database (never staging or dev), the scripts were run directly as a dry run:
+    - `workbooks-check`: 142 pass, 1 fail — "Needs your approval" 10.
+    - `permissions-check`: 130 pass, 1 fail — item 11.
+    - `workspaces-check`: 497 pass.
+    - `analytics-check`: 1 fail, AA7's item 9 (unchanged).
+    - `design-check` (static): 2 fail, both in files AA8 didn't touch (`copy-to-term-dialog.tsx` from AA5, `notification-delete.tsx` from AA1).
+  - Not run: `check:all`, the other gates, `seed:verify` and e2e (AA-FINAL).
+- Tests written (not run):
+  - `check:workbooks`:
+    - Section 11: Students of this teacher — a walk-in and a student never the teacher's refused; enrolled, seen long ago (Absent) and on this session's roster accepted. `isTeacherStudent` at this branch only. A DEPRECATED rule refused by the writer and the database. The rule's audit row. A sale at a session: off-roster refused, on-roster sold.
+    - Also in section 11: Sell at — default, chosen, unchosen refused (`notOffered`), attach when sessions-only, its four refusals, its audit row, back to every session, the class cleared. The two CHECKs and the AA8 migrations (static).
+    - Section 12, code cards: created with 5, quantity moves, no code row written, parallel sales of 3, a void back on hand, an old sale's code row left alone, never at a session (even with an old link), the triggers, no code in audit rows, analytics by kind, delete, no code UI anywhere (static).
+    - New section 14, the teacher's global view: per place, the period (30 days and custom), workspace always settled at 0 cut, totals, who is named on the Sales tab, no settlement read (static), no claim for a workspace sale.
+    - A new section 7 assertion for the teacher page's new loader.
+  - `check:permissions`: Sell at is `workbook.manage`, the code-text actions are gone.
+  - `check:analytics`: its CODE line now receives 4 cards by quantity (same figures).
+  - `check:workspaces`: 19f/19g for code cards (item 13); the calls lost `outsideBuyerConfirmed` and `codesUsed`.
+  - `seed:verify`: see Seed.
+  - e2e:
+    - `reception.spec.ts`: "AA8 code cards" (@write) replaces Z7's code-text test — 5 cards at creation, 2 sold at the desk's Sell, no code shown. "AA8 Sell at" (@write, fixture `insertSellAtFixture`) — the chosen session shows the workbook, the other doesn't.
+    - `workspaces.spec.ts`: the workspace workbooks test now opens the teacher's Workbooks and its Sales tab.
+- Assertions changed:
+  - Listed in OLD -> NEW: `check:workbooks`' buyer rules (section 11), section 12 (Z7 codes) and the Y14 line "a session offers its class's workbooks" (now "unless sold at chosen sessions only").
+  - Not protected: section 11's "a starting quantity of 0 is refused" became "0 creates it with no movement; a negative one is refused" (T28); its at-session check now refuses off-roster instead of asking for the tick.
+  - Waiting for approval: items 10–13 in "Needs your approval".
+- Docs changed: 00 (§4.1 items 14–15, D-Z06 item 4 and D-Z07 marked re-decided, §5.1 "AA-batch" D-AA8), 01 (Workbooks layer, the AA8 CHECKs), 02 (folder map, lib/db, gates, the Codes permissions note), 03 (AA-batch AA8), 04 (§11.44 AA8, §11.45 AA8, §11.54 code cards, the workspace notes), dev-accounts, this log. CLAUDE.md and the backlog: no change.
+- Manual checks (each in EN and AR, at 375px and 1280px, light and dark):
+  1. Workbooks → New workbook: **Who can buy** has two choices, both enabled with no class. Pick Students of this teacher and leave Copies received empty: it saves. Again with 0: it saves with no stock row.
+  2. Open that workbook → **Sell**: no Walk-in. Pick a student who was never the teacher's: a red line, Sell off. Pick one enrolled in any of the teacher's classes: it sells.
+  3. A workbook with a class → **Sell at** (in Details) → Chosen sessions → tick one session → Save. Details read "Chosen sessions (1 open)". Open that session: the workbook is on its Workbooks card, badged "This session". Open another session of the class: it isn't there, and the desk's "Bought" rows don't list it either. Back to Every session: both offer it again.
+  4. Codes → **New code product**: no class field, **Quantity received** 5. Its page: one Received row of 5 "at EGP … a card", **Receive cards**, **Return to teacher**, **Write off**; no Add codes, no code list, no Show.
+  5. Reception (as a receptionist) → **Sell**: the code product first ("… · code cards · …"). Sell 2 to a walk-in: the done screen, then **Print receipt** shows 2 cards and no code. The product page reads 3 on hand.
+  6. Any session page: no code product on the Workbooks card or in its attach list; at check-in no "Bought code" row.
+  7. As a support-mode admin at the desk: no Sell button.
+  8. Teacher (`teacher.shared@…`) → **Workbooks**: a card per branch (and per workspace for a premium teacher, badged Workspace, "Settled · all yours"). Change the period to Last 30 days, then a custom range. Pick one place in Place. **Sales** tab: one row per sale, a branch walk-in as "Walk-in", a student who isn't theirs as "A student". On a phone the rows stack and nothing scrolls sideways.
+  9. Teacher → **Codes**: the same page with code cards only.
+  10. A premium teacher with only a workspace: open `/teacher/workbooks` by its address. It lists the workspace.
+- For review:
+  1. **Reseed dev and staging** for the code cards (see Seed). Until then `seed:verify`'s Z7 lines fail on the old data.
+  2. **Sessions added to a class later are not chosen automatically** under Chosen sessions (D-AA8-3). If a workbook should follow the class's new sessions, set it back to Every session.
+  3. **The desk's Sell lists workbooks too**, not only code cards (D-AA8-7). Tell me if it should be code cards only.
+  4. **An account that owns a workspace opens the teacher's Workbooks even where its branches deny `workbook.own.view`** (D-AA8-10, approval item 12). It then sees only its workspaces there.
+  5. **A workspace-only teacher's menu has no global Workbooks item.** They reach it by link; each workspace has its own Workbooks tab. Say if it should be in their menu.

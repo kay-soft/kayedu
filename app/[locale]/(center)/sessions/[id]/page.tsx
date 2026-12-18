@@ -40,6 +40,7 @@ import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { sessionHoursView } from "@/lib/db/session-hours";
 import { moneyReadOnly } from "@/lib/auth/support";
 import { sessionDisplayName, sessionKind } from "@/lib/session-label";
+import { buyerRuleValue } from "@/lib/validation/workbooks";
 import { attendanceDisplay } from "@/lib/attendance-rules";
 import { expectedAt } from "@/lib/expected-at";
 import { studentSearchWhere } from "@/lib/db/students";
@@ -150,7 +151,8 @@ export default async function SessionDetailPage({
     // F6 — students who booked this one session online.
     db.sessionBookings.listConfirmedForSession(session.id),
     workbookCardShown ? offeredWorkbooks(prisma, ctx.center.id, session) : Promise.resolve([]),
-    canManageWorkbooks ? db.workbooks.list({ active: true }) : Promise.resolve([]),
+    // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
+    canManageWorkbooks ? db.workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
   ]);
   // A booking names the global User; its branch profile exists from
   // confirmation on (`ensureStudentProfile`).
@@ -333,7 +335,7 @@ export default async function SessionDetailPage({
   // Y14 — "Bought <title>" rows: workbook.sell as well as payment.record, and
   // only where money is taken today (never a closed, moved or later session).
   const purchaseOffers =
-    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered, locale) : [];
+    canSellWorkbooks && canRecordPayment && !rosterReadOnly && !future ? workbookOffers(offered) : [];
   // Y11 (D-Y11) — the session-wide discount: its badge, "Discount for this
   // session" (`session.discount`, while the session can still take payments),
   // and the discount line of every payment form here. A free session has none.
@@ -708,20 +710,18 @@ export default async function SessionDetailPage({
               <DetailCard title={t("workbooks.title")} description={t("workbooks.description")}>
                 <SessionWorkbooksCard
                   sessionId={session.id}
-                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule, classGroup, kind }) => ({
+                  offered={offered.map(({ id, title, price, onHand, active, source, buyerRule }) => ({
                     id,
                     title,
                     price,
                     onHand,
                     active,
                     source,
-                    buyerRule,
-                    className: classGroup ? sessionDisplayName(locale, { classGroup }) : null,
-                    kind,
+                    buyerRule: buyerRuleValue(buyerRule),
                   }))}
                   attachable={branchWorkbooks
                     .filter((workbook) => !offered.some((row) => row.id === workbook.id))
-                    .map((workbook) => ({ value: workbook.id, label: workbook.title, kind: workbook.kind }))}
+                    .map((workbook) => ({ value: workbook.id, label: workbook.title }))}
                   methods={paymentMethods.map(({ id, name }) => ({ value: id, label: name }))}
                   canManage={canManageWorkbooks && !rosterReadOnly}
                   canSell={canSellWorkbooks && !rosterReadOnly && !future}

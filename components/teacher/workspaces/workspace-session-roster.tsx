@@ -5,7 +5,6 @@ import { Ban, Lock, LogIn, Undo2, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { AttendanceControl } from "@/components/center/attendance-control";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { useWorkbookOutcomeText, WorkbookPurchaseRows, type WorkbookOffer } from "@/components/center/workbook-purchase-rows";
 import { ActionBarButton } from "@/components/shared/action-bar";
 import { DialogShell } from "@/components/shared/dialog-shell";
@@ -66,7 +65,7 @@ const STATUS_VARIANT = { PRESENT: "success", LATE: "warning", ABSENT: "danger" }
  * (`students.phones`).
  *
  * Z8 (D-Z08 item 3): **Record payment** carries the Y14 "Bought …" rows of
- * the workbooks and codes the session offers (`offers`); the ticked ones are
+ * the workbooks the session offers (`offers`); the ticked ones are
  * sold on the payment's own transaction, and the answer names what was sold
  * (each code shown once, to the seller) and what had run out. A refused
  * workbook part records nothing and says why.
@@ -96,7 +95,7 @@ export function WorkspaceSessionRoster({
   extraFields?: Record<string, string>;
   canCheckIn?: boolean;
   canPay?: boolean;
-  /** Z8 — the workbooks and codes this session offers ("Bought …" on Record payment). */
+  /** Z8 — the workbooks this session offers ("Bought …" on Record payment). */
   offers?: WorkbookOffer[];
 }) {
   const t = useTranslations("WorkspaceSession");
@@ -377,7 +376,7 @@ function RosterRow({
           <p className="text-sm text-text-primary">{t("amount", { amount: priceLabel })}</p>
           <p className="text-xs text-text-muted">{t("amountNote")}</p>
           {/* Z8 (D-Z08 item 3) — sold on the payment's own transaction. */}
-          <WorkbookPurchaseRows offers={offers} idPrefix={`ws-${row.studentProfileId}`} buyerId={row.studentProfileId} />
+          <WorkbookPurchaseRows offers={offers} idPrefix={`ws-${row.studentProfileId}`} />
           <SubmitButton className="w-full sm:w-auto sm:self-start">{tRoster("recordPayment")}</SubmitButton>
         </form>
       ) : null}
@@ -396,7 +395,7 @@ function RosterRow({
   );
 }
 
-/** Z8 — what a payment sold with it (each code once, to the seller) and what had run out. */
+/** Z8 — what a payment sold with it and what had run out. */
 function PaidOutcome({
   state,
   text,
@@ -414,7 +413,6 @@ function PaidOutcome({
           {line}
         </FormMessage>
       ))}
-      {outcome.codes.length > 0 ? <SoldCodesList groups={outcome.codes} /> : null}
     </div>
   );
 }

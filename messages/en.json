@@ -1698,8 +1698,7 @@
         "outOfStock": "That workbook is out of stock.",
         "unavailable": "A ticked workbook is no longer offered here. The list was refreshed: check it and confirm again. Nothing was recorded.",
         "methodRequired": "Choose a payment method to sell a workbook.",
-        "notForThisBuyer": "A ticked workbook is for its class's students only. Untick it to continue. Nothing was recorded.",
-        "notClassStudent": "A ticked workbook is for its class's students. Tick “Sell anyway” under it, or untick it. Nothing was recorded."
+        "notForThisBuyer": "A ticked workbook is only for its teacher's students. Untick it to continue. Nothing was recorded."
       },
       "revisionNoEnrol": "Nobody enrolls through a revision — add them for this session only.",
       "invalidSeatLimit": "Enter a whole number of seats from 1 to 10,000, or leave it blank to use the rooms.",
@@ -4564,7 +4563,8 @@
       "AMOUNT": "Amount",
       "ANYONE": "Anyone",
       "CLASS_WARN": "Class students (warn)",
-      "CLASS_ONLY": "Class students only"
+      "CLASS_ONLY": "Class students only",
+      "TEACHER_STUDENTS": "Students of this teacher"
     },
     "actions": {
       "payment": {
@@ -7058,11 +7058,11 @@
       "titleSession": "Sell a workbook",
       "workbook": "Workbook",
       "workbookOption": "{title} · {price}",
-      "thisWorkbooksClass": "this workbook's class",
-      "classOnlyHint": "Only students of {class} can buy it.",
-      "notClassStudent": "Not a student of {class}.",
-      "notForThisBuyer": "Not a student of {class}: this workbook is for its students only.",
-      "sellAnyway": "Sell anyway"
+      "teacherOnlyHint": "Only this teacher's students can buy it. No walk-ins.",
+      "notTeacherStudent": "Not one of this teacher's students: they can't buy it.",
+      "titleDesk": "Sell",
+      "product": "Product",
+      "codeOption": "{title} · code cards · {price}"
     },
     "sales": {
       "title": "Sales",
@@ -7149,20 +7149,18 @@
       "active": "Active",
       "activeHint": "An inactive workbook takes no sales. It goes inactive on its own when its last copy leaves, and receiving copies makes it active again.",
       "initialCopies": "Copies received now",
-      "initialCopiesHint": "Leave it empty to receive copies later.",
+      "initialCopiesHint": "Leave it empty or 0 to receive copies later.",
       "buyerRule": "Who can buy",
       "buyerRules": {
         "ANYONE": "Anyone",
-        "CLASS_WARN": "This class's students",
-        "CLASS_ONLY": "This class's students only"
+        "TEACHER_STUDENTS": "Students of this teacher"
       },
       "buyerRuleHints": {
         "ANYONE": "Any student of the branch, or a walk-in.",
-        "CLASS_WARN": "Students of the class (or of a session it's attached to). Selling to anyone else shows a warning and needs a tick.",
-        "CLASS_ONLY": "Students of the class (or of a session it's attached to) only. No walk-ins."
+        "TEACHER_STUDENTS": "A student enrolled in any of this teacher's classes here, or who has attended one of their sessions, or is on the roster of the session it's sold at. No walk-ins."
       },
-      "buyerRuleNeedsClass": "Pick a class to limit who can buy.",
-      "priceHintWorkspace": "What a buyer pays for one copy. You keep all of it."
+      "priceHintWorkspace": "What a buyer pays for one copy. You keep all of it.",
+      "classHint": "Every session of the class offers it at check-in, unless you choose sessions under Sell at."
     },
     "toasts": {
       "created": "Workbook added",
@@ -7195,17 +7193,53 @@
     },
     "teacher": {
       "title": "Workbooks",
-      "subtitle": "Your workbooks at each branch: copies on hand and sold, what you earned, what the branch paid you, and what is owed.",
+      "subtitle": "Your workbooks and code cards at every branch and in your workspaces: on hand, sold, revenue and your share, and where each branch stands with you.",
       "empty": "No workbooks",
-      "emptyHint": "When a branch adds a workbook of yours, it shows here.",
-      "branchTotals": "Earned {earned} · Paid {paid}",
-      "noClass": "No class",
+      "emptyHint": "When a branch adds a workbook of yours, or you add one in a workspace, it shows here.",
       "price": "{price} a copy",
       "inactive": "Inactive",
+      "deleted": "Deleted",
       "onHand": "On hand",
-      "sold": "Sold",
-      "earned": "Earned",
-      "paid": "Paid to you"
+      "soldInPeriod": "Sold",
+      "revenue": "Revenue",
+      "yourShare": "Your share",
+      "place": "Place",
+      "everywhere": "Everywhere",
+      "workspaceOption": "{name} (workspace)",
+      "workspaceBadge": "Workspace",
+      "workspaceSettled": "Settled · all yours",
+      "placeTotals": "Sold {sold} · Revenue {revenue} · Your share {share} · On hand {onHand}",
+      "presets": {
+        "month": "This month",
+        "30d": "Last 30 days"
+      },
+      "invalidPeriod": "That period couldn't be used, so this month is shown. A custom range can be up to a year.",
+      "clamped": "Your history setting hides older sales, so this period counts from {date}.",
+      "tabs": {
+        "label": "Show",
+        "products": "Products",
+        "sales": "Sales"
+      },
+      "stats": {
+        "sold": "Sold in the period",
+        "revenue": "Revenue",
+        "share": "Your share",
+        "shareHint": "Your part of the sales in the period.",
+        "owed": "Owed to you",
+        "owedHint": "Branches only: workspace sales are already yours.",
+        "paidAhead": "Paid ahead {amount}"
+      },
+      "sales": {
+        "empty": "No sales in this period",
+        "emptyHint": "Pick another period or place.",
+        "aStudent": "A student",
+        "walkIn": "Walk-in",
+        "walkInNamed": "Walk-in: {name}",
+        "quantity": "{count, plural, one {# copy} other {# copies}}",
+        "yourShare": "your share {amount}",
+        "voided": "Voided",
+        "capped": "Only the latest sales are listed. The totals count every sale."
+      }
     },
     "errors": {
       "forbidden": "You are not allowed to do this.",
@@ -7244,24 +7278,20 @@
       "notAttached": "That workbook isn't attached to this session.",
       "tooManyWorkbooks": "Tick at most 10 workbooks at once.",
       "supportReadOnlyMoney": "Money is read-only in support mode.",
-      "notForThisBuyer": "This workbook is for its class's students only.",
-      "notClassStudent": "This buyer isn't one of the class's students. Tick “Sell anyway” to sell to them.",
-      "buyerRuleNeedsClass": "Limiting who can buy needs a class (or a session it's attached to). Set Who can buy to Anyone first.",
+      "notForThisBuyer": "Only this teacher's students can buy it.",
       "invalidBuyerRule": "Choose who can buy.",
       "copiesOnHand": "Only a workbook with no copies on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
       "notSettled": "Settle with the teacher first: their position must be exactly zero.",
       "workbookDeleted": "This workbook was deleted: its sales stay as they are.",
-      "codesRequired": "This product sells codes: add, return or write off codes from its page.",
-      "tooManyCodes": "At most 1,000 codes at a time ({count} given).",
-      "invalidCode": "A code must be 1 to 100 characters on one line, and each only once.",
-      "existingCodes": "Already on this product: line {lines}{more}. Remove those lines and add again.",
-      "codesUnavailable": "Some ticked codes are no longer in stock. Refresh the page and tick again.",
-      "notCodes": "That's a workbook, not a codes product.",
-      "badCodeLines": "Some lines can't be added.",
       "workspaceCutFixed": "A workspace product takes no cut: you keep the whole price.",
       "workspaceNotSettled": "Nothing to pay in a workspace: every sale is already yours.",
       "premiumRequired": "Renew premium to make changes in this workspace.",
-      "workspaceArchived": "This workspace is archived. Restore it to make changes."
+      "workspaceArchived": "This workspace is archived. Restore it to make changes.",
+      "codeNoClass": "Code cards have no class: they're sold from Codes or the desk, not at a session.",
+      "codesNotAtSessions": "Code cards aren't sold at sessions. Sell them from Codes or the desk.",
+      "noClass": "Give the workbook a class first.",
+      "sessionsRequired": "Tick at least one session, or choose Every session of the class.",
+      "tooManySessions": "Too many sessions at once."
     },
     "checkIn": {
       "legend": "Workbooks",
@@ -7277,14 +7307,7 @@
       "notSold": "{title} wasn't sold: only {onHand} on hand. The check-in and the rest were recorded.",
       "badge": "Workbook",
       "badgeLabel": "Bought here: {titles}",
-      "rosterLine": "{title} × {quantity} · {amount}",
-      "onlyClass": "Only for students of {class}",
-      "notClassStudent": "Not a student of {class}.",
-      "sellAnyway": "Sell anyway",
-      "thisWorkbooksClass": "this workbook's class",
-      "boughtCode": "Bought code: {title} ({price})",
-      "codesOnHand": "{onHand} codes left",
-      "codes": "Codes"
+      "rosterLine": "{title} × {quantity} · {amount}"
     },
     "sessionCard": {
       "sell": "Sell workbook",
@@ -7294,32 +7317,23 @@
       "emptyManage": "No workbook yet. Attach one for this session, or link a workbook to the class.",
       "meta": "{price} a copy · {onHand} on hand",
       "fromClass": "From the class",
-      "thisSession": "This session only",
+      "thisSession": "This session",
       "inactive": "Inactive",
       "attachLabel": "Attach a workbook to this session",
       "attach": "Attach",
-      "attachHint": "For a one-time or revision session. The class's own workbooks are offered already.",
+      "attachHint": "For a one-time or revision session, or a session chosen for a workbook sold at chosen sessions. The class's own workbooks are offered already.",
       "attached": "Workbook attached to this session.",
       "detached": "Workbook removed from this session.",
       "remove": "Remove",
-      "outOfStock": "Out of stock",
-      "rule": {
-        "CLASS_WARN": "Class students",
-        "CLASS_ONLY": "Class only"
-      },
-      "metaCodes": "{price} a code · {onHand} in stock",
-      "codes": "Codes",
-      "attachCodesOption": "{title} · Codes"
+      "outOfStock": "Out of stock"
     },
     "outOfStock": "Out of stock",
     "buyerRule": {
       "ANYONE": "Anyone",
-      "CLASS_WARN": "Students of {class} (others with a warning)",
-      "CLASS_ONLY": "Students of {class} only"
+      "TEACHER_STUDENTS": "Students of this teacher"
     },
     "buyerRuleShort": {
-      "CLASS_WARN": "Class students",
-      "CLASS_ONLY": "Class only"
+      "TEACHER_STUDENTS": "Teacher's students"
     },
     "settlement": {
       "title": "Settlement",
@@ -7337,191 +7351,166 @@
       "confirm": "Delete",
       "cancel": "Cancel"
     },
-    "subtitleWorkspace": "Your own workbooks: stock, sales at your price, and every piastre is yours."
+    "subtitleWorkspace": "Your own workbooks: stock, sales at your price, and every piastre is yours.",
+    "deskSell": {
+      "button": "Sell"
+    },
+    "sellAt": {
+      "button": "Sell at",
+      "title": "Sell at",
+      "label": "Sell at",
+      "description": "Where this workbook is offered at check-in and on a session's page.",
+      "everySession": "Every session of the class",
+      "chosenSessions": "Chosen sessions",
+      "everySessionHint": "Every session of its class offers it, now and later.",
+      "chosenSessionsHint": "Only the sessions you tick offer it. Sessions added to the class later don't.",
+      "noSessions": "The class has no open session to choose. Add sessions to the class first.",
+      "picked": "{count, plural, =0 {No session ticked} one {# session ticked} other {# sessions ticked}}",
+      "chosenCount": "{count, plural, =0 {Chosen sessions: none open} one {Chosen sessions (# open)} other {Chosen sessions (# open)}}",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Saved where it's sold"
+    }
   },
   "Codes": {
     "title": "Codes",
-    "subtitle": "Access codes for teachers' online sessions: one code per copy, sold at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
+    "subtitle": "Code cards teachers hand over for their online sessions: counted like copies, sold at a set price with the branch's cut, and what the branch owes or has advanced each teacher.",
     "add": "New codes product",
     "back": "Codes",
     "empty": "No codes products yet",
-    "emptyHint": "When a manager adds a teacher's codes, they show here.",
-    "emptyHintManage": "Add a teacher's codes product, then add the codes they hand over.",
+    "emptyHint": "When a manager adds a teacher's code cards, they show here.",
+    "emptyHintManage": "Add a teacher's code-card product with the number of cards they hand over.",
     "emptyFiltered": "No codes products match these filters",
     "stats": {
-      "onHand": "Codes in stock",
-      "copiesSold": "{count, plural, one {# code sold} other {# codes sold}}",
-      "received": "{received} added · {out} returned or written off"
+      "onHand": "Cards on hand",
+      "copiesSold": "{count, plural, one {# card sold} other {# cards sold}}",
+      "received": "{received} received · {out} returned or written off"
     },
     "columns": {
       "title": "Codes product",
-      "onHand": "In stock"
+      "onHand": "On hand"
     },
     "details": {
-      "price": "Price per code"
+      "price": "Price per card"
     },
     "stock": {
-      "title": "Codes in and out",
-      "description": "Codes the teacher handed over, returned to them, or written off. Sold codes come off on their own.",
-      "empty": "No codes added yet",
-      "emptyHint": "Add the codes the teacher hands over.",
+      "title": "Cards in and out",
+      "description": "Cards the teacher handed over, returned to them, or written off. Sold cards come off on their own.",
+      "empty": "No cards received yet",
+      "emptyHint": "Receive the cards the teacher hands over.",
       "kind": {
-        "RECEIVED": "Added",
+        "RECEIVED": "Received",
         "RETURNED": "Returned",
         "ADJUSTMENT": "Written off"
       },
-      "atPrice": "at {price} a code",
+      "atPrice": "at {price} a card",
       "usedOnVoid": "Written off: already used"
     },
     "sell": {
-      "noStock": "No codes in stock.",
-      "description": "{price} a code · {onHand} in stock. Paid in full now.",
-      "quantity": "Codes",
-      "doneBody": "“{title}” is sold. Give the buyer their code, or print the receipt."
+      "noStock": "No cards on hand.",
+      "description": "{price} a card · {onHand} on hand. Paid in full now.",
+      "quantity": "Cards",
+      "doneBody": "“{title}” is sold. Hand the buyer their cards and print the receipt."
     },
     "sales": {
-      "description": "Every sale freezes its price and both shares. A void puts its codes back in stock, or writes them off if they were already used.",
-      "emptyHint": "Sell a code from the button at the top.",
-      "line": "{count, plural, one {# code} other {# codes}} × {price}"
+      "description": "Every sale freezes its price and both shares. A void puts its cards back on hand; write off a card that was already used.",
+      "emptyHint": "Sell cards from the button at the top, or from the desk.",
+      "line": "{count, plural, one {# card} other {# cards}} × {price}"
     },
     "void": {
-      "description": "The sale stays on the list, struck through, and leaves every total. Its codes go back in stock unless they were already used.",
-      "used": "This code was already used",
-      "usedOn": "It's written off, never sold again. Stock stays as it is.",
-      "usedOff": "Leave it unticked to put the code back in stock for the next buyer."
+      "description": "The sale stays on the list, struck through, and leaves every total. Its cards go back on hand."
     },
     "pay": {
-      "descriptionOwed": "{owed} is owed for codes sold.",
-      "kindPayoutHint": "For codes sold, up to what is owed.",
-      "kindAdvanceHint": "Paid before codes sell. Nothing recovers it automatically."
+      "descriptionOwed": "{owed} is owed for cards sold.",
+      "kindPayoutHint": "For cards sold, up to what is owed.",
+      "kindAdvanceHint": "Paid before cards sell. Nothing recovers it automatically."
     },
     "form": {
       "addTitle": "New codes product",
       "editTitle": "Edit codes product",
-      "addDescription": "Access codes for a teacher's online sessions, one code per copy. Add the codes on its page once it's saved.",
+      "addDescription": "Code cards a teacher hands over for their online sessions, counted like copies. They have no class and are sold from Codes or the desk.",
       "create": "Add codes product",
-      "price": "Price per code (EGP)",
-      "priceHint": "What a buyer pays for one code.",
-      "cutFixed": "Branch cut per code (EGP)",
-      "cutPercentHint": "Of each code's price, rounded to the piastre.",
-      "cutFixedHint": "Taken from each code, never more than the price.",
-      "cutTypeFixed": "Fixed per code",
-      "cutTypeHint": "The same rule as a class's cut, applied to each code.",
-      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last code leaves, and adding codes makes it active again.",
-      "priceHintWorkspace": "What a buyer pays for one code. You keep all of it."
+      "price": "Price per card (EGP)",
+      "priceHint": "What a buyer pays for one card.",
+      "cutFixed": "Branch cut per card (EGP)",
+      "cutPercentHint": "Of each card's price, rounded to the piastre.",
+      "cutFixedHint": "Taken from each card, never more than the price.",
+      "cutTypeFixed": "Fixed per card",
+      "cutTypeHint": "The same rule as a class's cut, applied to each card.",
+      "activeHint": "An inactive product takes no sales. It goes inactive on its own when its last card leaves, and receiving cards makes it active again.",
+      "priceHintWorkspace": "What a buyer pays for one card. You keep all of it.",
+      "initialCopies": "Quantity received",
+      "initialCopiesHint": "The cards the teacher hands over now. Leave it empty or 0 to receive them later."
     },
     "toasts": {
       "created": "Codes product added",
       "saved": "Codes product saved",
-      "added": "{count, plural, one {# code added} other {# codes added}}",
-      "returned": "{count, plural, one {# code returned} other {# codes returned}}",
-      "writtenOff": "{count, plural, one {# code written off} other {# codes written off}}",
-      "voided": "Sale voided. Its codes are back in stock.",
-      "voidedUsed": "Sale voided. Its codes were written off as used.",
-      "deleted": "Codes product deleted"
+      "voided": "Sale voided. Its cards are back on hand.",
+      "deleted": "Codes product deleted",
+      "stock": {
+        "RECEIVED": "Cards received",
+        "RETURNED": "Cards returned",
+        "ADJUSTMENT": "Cards written off"
+      }
     },
     "receipt": {
-      "title": "Code receipt",
+      "title": "Code card receipt",
       "back": "Codes product",
       "workbook": "Codes product",
-      "quantity": "Codes",
-      "unitPrice": "Price per code",
-      "codes": "Codes",
-      "codesHidden": "Shown in full to staff who sell codes."
+      "quantity": "Cards",
+      "unitPrice": "Price per card"
     },
     "teacher": {
       "title": "Codes",
-      "subtitle": "Your codes products at each branch: codes in stock and sold, what you earned, what the branch paid you, and what is owed. The codes themselves stay with the branch.",
-      "empty": "No codes products",
-      "emptyHint": "When a branch adds codes for your online sessions, they show here.",
-      "price": "{price} a code",
-      "onHand": "In stock",
-      "sold": "Sold",
-      "badge": "Codes"
+      "subtitle": "Your code cards at every branch and in your workspaces: on hand, sold, revenue and your share, and where each branch stands with you.",
+      "empty": "No code cards",
+      "emptyHint": "When a branch adds code cards for your online sessions, or you add some in a workspace, they show here.",
+      "price": "{price} a card",
+      "onHand": "On hand",
+      "soldInPeriod": "Sold",
+      "badge": "Code cards",
+      "stats": {
+        "sold": "Cards sold in the period"
+      }
     },
     "errors": {
       "notFound": "That codes product or sale could not be found at this branch.",
-      "notEnoughStock": "Only {onHand} codes in stock.",
-      "inactive": "This codes product is inactive. Add codes, or make it active, to sell it.",
-      "copiesOnHand": "Only a product with no codes in stock can be deleted ({onHand} in stock). Return them to the teacher first.",
-      "lineSeparator": ", ",
-      "linesMore": " and {count, plural, one {# more} other {# more}}",
-      "badLines": {
-        "lead": "Fix these lines and add again.",
-        "blank": "Blank: line {lines}{more}.",
-        "duplicate": "Repeated: line {lines}{more}.",
-        "tooLong": "Over 100 characters: line {lines}{more}."
-      }
+      "notEnoughStock": "Only {onHand} cards on hand.",
+      "inactive": "This product is inactive. Receive cards, or make it active, to sell it.",
+      "copiesOnHand": "Only a product with no cards on hand can be deleted ({onHand} on hand). Return them to the teacher first.",
+      "invalidQuantity": "Enter a whole number of cards, at least 1."
     },
     "delete": {
-      "offer": "No codes in stock and the teacher is settled: this product can be deleted.",
+      "offer": "No cards on hand and the teacher is settled: this product can be deleted.",
       "button": "Delete codes product",
-      "keeps": "Its sales, codes and teacher payments stay on record, and Analytics keeps counting them."
+      "keeps": "Its sales, stock and teacher payments stay on record, and Analytics keeps counting them."
     },
-    "addDialog": {
-      "button": "Add codes",
-      "title": "Add codes",
-      "description": "One code per line. {onHand} in stock now.",
-      "codes": "Codes",
-      "hint": "Paste them one per line, or upload a .txt or .csv file with one per line. Up to {max} at a time.",
-      "upload": "Upload a file",
-      "fileRead": "Read from {file}. Check them below.",
-      "fileTooLarge": "That file is too large. Use one with up to 1,000 codes.",
-      "count": "{count, plural, one {# code} other {# codes}} to add",
-      "confirm": "Add codes",
-      "confirmCount": "Add {count, plural, one {# code} other {# codes}}",
-      "reactivates": "This product is inactive. Adding codes makes it active again.",
-      "priceHint": "A new price or cut applies to every later sale. Recorded sales keep theirs."
-    },
-    "inStock": {
-      "title": "Codes in stock",
-      "description": "Sold oldest first. Codes stay hidden except to managers, who can show one. {sold} on sales · {out} returned or written off.",
-      "empty": "No codes in stock.",
-      "selectAll": "Select all shown",
-      "pick": "Select code {code}",
-      "show": "Show",
-      "hide": "Hide",
-      "voidedBack": "Back from a void",
-      "shownOf": "Showing the oldest {shown} of {total}."
-    },
-    "remove": {
+    "subtitleWorkspace": "Your own code cards for your online sessions, counted like copies and sold at your price. Every piastre is yours.",
+    "stockDialog": {
       "button": {
-        "RETURNED": "Return to teacher ({countLabel})",
-        "ADJUSTMENT": "Write off ({countLabel})"
+        "RECEIVED": "Receive cards",
+        "RETURNED": "Return to teacher",
+        "ADJUSTMENT": "Write off"
       },
       "title": {
-        "RETURNED": "Return {count, plural, one {# code} other {# codes}} to the teacher?",
-        "ADJUSTMENT": "Write off {count, plural, one {# code} other {# codes}}?"
+        "RECEIVED": "Receive code cards",
+        "RETURNED": "Return cards to the teacher",
+        "ADJUSTMENT": "Write off lost or used cards"
       },
       "description": {
-        "RETURNED": "They leave the stock for good and go back to the teacher.",
-        "ADJUSTMENT": "Codes that don't work, say. They leave the stock for good, with your reason."
+        "RECEIVED": "Cards the teacher handed to the branch. {onHand} on hand now.",
+        "RETURNED": "Cards the branch hands back to the teacher. {onHand} on hand.",
+        "ADJUSTMENT": "Cards lost, damaged or already used. They leave the stock with your reason. {onHand} on hand."
       },
       "confirm": {
+        "RECEIVED": "Receive",
         "RETURNED": "Return",
         "ADJUSTMENT": "Write off"
       },
-      "cancel": "Cancel",
-      "note": "Note",
-      "reason": "Reason",
-      "reasonHint": "Doesn't work, expired… It stays on the record."
-    },
-    "sold": {
-      "title": "{count, plural, one {Code} other {Codes}}",
-      "titleFor": "Codes: {title}",
-      "copy": "Copy code",
-      "copyAll": "Copy all",
-      "copied": "Copied",
-      "dialogTitle": "Codes sold",
-      "dialogHint": "Give the buyer their code. The sale's receipt keeps it.",
-      "done": "Done"
-    },
-    "saleCodes": {
-      "hidden": "Shown in full to staff who sell codes.",
-      "writtenOff": "Written off as used:",
-      "returned": "Its codes went back in stock."
-    },
-    "subtitleWorkspace": "Your own access codes for your online sessions, one code per copy, sold at your price. Every piastre is yours."
+      "quantity": "Cards",
+      "reasonHint": "Lost, already used… It stays on the record.",
+      "reactivates": "This product is inactive. Receiving cards makes it active again."
+    }
   },
   "Revisions": {
     "found": "{count, plural, =0 {No revisions found} one {# revision found} other {# revisions found}}",

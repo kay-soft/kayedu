@@ -12,7 +12,6 @@ import {
   centerCutError,
   parseEgpToPiastres,
 } from "../money.ts";
-import { CODE_BATCH_TEXT_MAX, MAX_CODES_PER_BATCH } from "../workbook-codes.ts";
 
 /**
  * Workbook schemas (Y13, D-Y13). Every workbook Server Action parses its
@@ -69,9 +68,22 @@ const priceField = z
 export const WORKBOOK_KINDS = ["WORKBOOK", "CODE"] as const;
 export type WorkbookKindValue = (typeof WORKBOOK_KINDS)[number];
 
-/** Z6 (D-Z06 item 4) — who may buy a workbook. */
-export const WORKBOOK_BUYER_RULES = ["ANYONE", "CLASS_WARN", "CLASS_ONLY"] as const;
+/**
+ * Who may buy a workbook or a codes product (Z6; AA8, D-AA8-1): anyone, or
+ * the students of its teacher. CLASS_WARN and CLASS_ONLY are DEPRECATED
+ * enum values — never offered, never accepted.
+ */
+export const WORKBOOK_BUYER_RULES = ["ANYONE", "TEACHER_STUDENTS"] as const;
 export type WorkbookBuyerRuleValue = (typeof WORKBOOK_BUYER_RULES)[number];
+
+/**
+ * A stored rule as the screens show it: a DEPRECATED class rule (none after
+ * the AA8 migration) reads as "Students of this teacher", as the writer
+ * applies it (`sellWorkbook`).
+ */
+export function buyerRuleValue(rule: string): WorkbookBuyerRuleValue {
+  return rule === "ANYONE" ? "ANYONE" : "TEACHER_STUDENTS";
+}
 
 const buyerRuleField = z
   .enum(WORKBOOK_BUYER_RULES, { error: "invalidBuyerRule" })
@@ -87,25 +99,29 @@ const configFields = {
   buyerRule: buyerRuleField,
 };
 
-/** A rule other than Anyone needs the workbook's class on the form (sessions are checked on the server). */
-function needsClass(value: { buyerRule: WorkbookBuyerRuleValue; classGroupId: string | null }, ctx: z.RefinementCtx): boolean {
-  if (value.buyerRule !== "ANYONE" && !value.classGroupId) {
-    ctx.addIssue({ code: "custom", path: ["buyerRule"], message: "buyerRuleNeedsClass" });
+/** AA8 (D-AA8-4) — a codes product has no class: it is never sold at a session. */
+function codeHasNoClass(value: { kind: WorkbookKindValue; classGroupId: string | null }, ctx: z.RefinementCtx): boolean {
+  if (value.kind === "CODE" && value.classGroupId) {
+    ctx.addIssue({ code: "custom", path: ["classGroupId"], message: "codeNoClass" });
     return false;
   }
   return true;
 }
 
-/** Z6 (D-Z06 item 1) — the optional "Copies received now" (empty = none). */
+/**
+ * Z6 (D-Z06 item 1) / AA8 (T28) — the optional "Copies received now" /
+ * "Quantity received" (empty or 0 = none yet).
+ */
 const optionalQuantityField = z
   .string()
   .trim()
   .optional()
   .transform((value) => (value ? Number(toAsciiDigits(value)) : null))
   .refine(
-    (value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_WORKBOOK_QUANTITY),
+    (value) => value === null || (Number.isInteger(value) && value >= 0 && value <= MAX_WORKBOOK_QUANTITY),
     "invalidQuantity",
-  );
+  )
+  .transform((value) => (value === 0 ? null : value));
 
 /**
  * The branch's cut against the workbook's own price — the class rule
@@ -146,13 +162,7 @@ export const workbookCreateSchema = z
   .transform((value, ctx) => {
     const centerShareValue = resolveCut(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
-    // Z7: a codes product's stock comes from Add codes, never "copies received now".
-    if (value.kind === "CODE" && value.initialCopies !== null) {
-      ctx.addIssue({ code: "custom", path: ["initialCopies"], message: "invalidQuantity" });
-      return z.NEVER;
-    }
-    // A rule other than Anyone needs the class: a new workbook has no session yet.
-    if (!needsClass(value, ctx)) return z.NEVER;
+    if (!codeHasNoClass(value, ctx)) return z.NEVER;
     return {
       locale: value.locale,
       teacherId: value.teacherId,
@@ -172,8 +182,6 @@ export const workbookUpdateSchema = z
   .transform((value, ctx) => {
     const centerShareValue = resolveCut(value, ctx);
     if (centerShareValue === z.NEVER) return z.NEVER;
-    // The class may also come from attached sessions: the server decides
-    // (`buyerRuleNeedsClass` when neither exists).
     return {
       locale: value.locale,
       id: value.id,
@@ -252,8 +260,6 @@ export const workbookSaleSchema = z
       .trim()
       .regex(/^\d{1,10}$/, "priceChanged")
       .transform((value) => Number(value)),
-    /** Z6 — "Sell anyway" for a buyer outside the class (a CLASS_WARN workbook). */
-    outsideBuyerConfirmed: checkbox,
   })
   .superRefine((value, ctx) => {
     if (value.buyerKind === "student" && !value.studentProfileId) {
@@ -268,75 +274,7 @@ export const workbookSaleVoidSchema = z.object({
   ...base,
   saleId: recordId,
   reason: z.string().trim().min(1, "required").max(WORKBOOK_NOTE_MAX, "tooLong"),
-  /** Z7 (D-Z07 item 3) — "This code was already used": write the codes off instead of returning them. */
-  codesUsed: checkbox,
 });
-
-// ── Z7 (D-Z07): codes ────────────────────────────────────────────────────────
-
-/**
- * "Add codes": the pasted text (or the uploaded file's, read into the same
- * field by the dialog), plus Receive copies' price and cut fields. The
- * batch itself is parsed by `parseCodeBatch` (lib/workbook-codes.ts) in the
- * action, so its refusals carry line numbers; this only bounds the text.
- */
-export const workbookCodesAddSchema = z
-  .object({
-    ...base,
-    workbookId: recordId,
-    codes: z.string().min(1, "codesRequired").max(CODE_BATCH_TEXT_MAX, "tooManyCodes"),
-    note: optionalText(WORKBOOK_NOTE_MAX),
-    price: z.string().trim().optional(),
-    centerShareType: z.enum(["FIXED", "PERCENTAGE"], { error: "invalidShareType" }).optional(),
-    shareValue: z.string().trim().optional(),
-    shownPrice: z.string().trim().optional(),
-    shownShareType: z.string().trim().optional(),
-    shownShareValue: z.string().trim().optional(),
-  })
-  .transform((value, ctx) => {
-    const out = { locale: value.locale, workbookId: value.workbookId, codes: value.codes, note: value.note };
-    if (value.price === undefined || value.centerShareType === undefined) return { ...out, restock: null };
-    const price = parseEgpToPiastres(toAsciiDigits(value.price), MAX_PRICE_PIASTRES);
-    if (price === null || price < 1) {
-      ctx.addIssue({ code: "custom", path: ["price"], message: value.price ? "invalidPrice" : "required" });
-      return z.NEVER;
-    }
-    const centerShareValue = resolveCut(
-      { centerShareType: value.centerShareType, shareValue: value.shareValue ?? "", price },
-      ctx,
-    );
-    if (centerShareValue === z.NEVER) return z.NEVER;
-    const unchanged =
-      String(price) === value.shownPrice &&
-      value.centerShareType === value.shownShareType &&
-      String(centerShareValue) === value.shownShareValue;
-    return { ...out, restock: unchanged ? null : { price, centerShareType: value.centerShareType, centerShareValue } };
-  });
-
-/** The form field of each code ticked on the codes-in-stock list. */
-export const CODE_ID_FIELD = "codeId";
-
-/**
- * Codes in stock taken out: returned to the teacher, or written off with a
- * reason. The ticked code ids (`codeId`, repeated) — read with
- * `formData.getAll` by the action and passed here as `codeIds`.
- */
-export const workbookCodesRemoveSchema = z
-  .object({
-    ...base,
-    workbookId: recordId,
-    kind: z.enum(["RETURNED", "ADJUSTMENT"], { error: "required" }),
-    codeIds: z
-      .array(z.string().trim().min(1, "notFound").max(64, "notFound"))
-      .min(1, "codesRequired")
-      .max(MAX_CODES_PER_BATCH, "tooManyCodes"),
-    note: optionalText(WORKBOOK_NOTE_MAX),
-  })
-  .superRefine((value, ctx) => {
-    if (value.kind === "ADJUSTMENT" && !value.note) {
-      ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
-    }
-  });
 
 export const workbookTeacherPaySchema = z.object({
   ...base,
@@ -372,8 +310,6 @@ export type WorkbookPurchase = {
   quantity: number;
   /** Piastres per copy as the panel showed it — a moved price is refused (`priceChanged`). */
   expectedUnitPrice: number;
-  /** Z6 — the row's "Sell anyway" tick for a buyer outside the class (CLASS_WARN). */
-  outsideConfirmed?: boolean;
 };
 
 /**
@@ -384,8 +320,6 @@ export type WorkbookPurchase = {
 export const BUY_WORKBOOK_FIELD = "buyWorkbook";
 export const workbookQuantityField = (workbookId: string) => `buyWorkbookQty.${workbookId}`;
 export const workbookPriceField = (workbookId: string) => `buyWorkbookPrice.${workbookId}`;
-/** Z6 — the row's "Sell anyway" tick (present = ticked). */
-export const workbookAnywayField = (workbookId: string) => `buyWorkbookAnyway.${workbookId}`;
 
 const purchaseSchema = z.object({
   workbookId: recordId,
@@ -423,7 +357,7 @@ export function workbookPurchasesFrom(
         message === "priceChanged" ? "priceChanged" : message === "notFound" ? "notFound" : "invalidQuantity";
       return { ok: false, error, workbookId: id };
     }
-    purchases.push({ ...parsed.data, outsideConfirmed: formData.get(workbookAnywayField(id)) === "on" });
+    purchases.push(parsed.data);
   }
   return { ok: true, purchases };
 }
@@ -456,8 +390,6 @@ export function sessionSaleErrorKey(error: string): string {
       return "workbook.outOfStock";
     case "notForThisBuyer":
       return "workbook.notForThisBuyer";
-    case "notClassStudent":
-      return "workbook.notClassStudent";
     default:
       // notFound, inactive, notOffered: the panel's list is stale.
       return "workbook.unavailable";
@@ -472,6 +404,31 @@ export const sessionWorkbookLinkSchema = z.object({
   intent: z.enum(["attach", "detach"], { error: "required" }),
 });
 
+/** AA8 (D-AA8-3) — the most sessions "Sell at" lists and accepts. */
+export const MAX_SELL_AT_SESSIONS = 200;
+/** The form field of each session ticked under "Chosen sessions" (repeated). */
+export const SELL_AT_SESSION_FIELD = "sessionId";
+
+/**
+ * "Sell at" (`workbook.manage`): every session of the class, or chosen
+ * sessions — the ticked ids (`sessionId`, repeated; read with
+ * `formData.getAll` by the action and passed here as `sessionIds`). At least
+ * one with Chosen sessions; the server re-checks each is an open session of
+ * the workbook's class.
+ */
+export const workbookSellAtSchema = z
+  .object({
+    ...base,
+    workbookId: recordId,
+    sellAt: z.enum(["class", "sessions"], { error: "required" }),
+    sessionIds: z.array(recordId).max(MAX_SELL_AT_SESSIONS, "tooManySessions"),
+  })
+  .superRefine((value, ctx) => {
+    if (value.sellAt === "sessions" && value.sessionIds.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "sessionsRequired" });
+    }
+  });
+
 /**
  * What every workbook action answers (docs/02 §7). `error` and the values in
  * `fieldErrors` are i18n keys. `saleId` lets the sell dialog offer the
@@ -484,10 +441,6 @@ export type WorkbookActionState = {
   status?: "created" | "saved" | "recorded" | "sold" | "voided" | "paid" | "attached" | "detached" | "deleted";
   saleId?: string;
   workbookId?: string;
-  /** Z7 — the codes a sale just handed out, for the seller's done screen (never stored client-side). */
-  codes?: string[];
-  /** Z7 — how many codes a batch added or took out (the toast). */
-  codeCount?: number;
 };
 
 export const IDLE_WORKBOOK_STATE: WorkbookActionState = {};
@@ -522,11 +475,7 @@ export const workspaceWorkbookCreateSchema = z
       .transform((value) => value ?? "WORKBOOK"),
   })
   .transform((value, ctx) => {
-    if (value.kind === "CODE" && value.initialCopies !== null) {
-      ctx.addIssue({ code: "custom", path: ["initialCopies"], message: "invalidQuantity" });
-      return z.NEVER;
-    }
-    if (!needsClass(value, ctx)) return z.NEVER;
+    if (!codeHasNoClass(value, ctx)) return z.NEVER;
     return {
       locale: value.locale,
       workspaceId: value.workspaceId,
@@ -591,47 +540,6 @@ export const workspaceWorkbookStockSchema = z
     };
   });
 
-export const workspaceWorkbookCodesAddSchema = z
-  .object({
-    ...base,
-    ...workspaceRef,
-    workbookId: recordId,
-    codes: z.string().min(1, "codesRequired").max(CODE_BATCH_TEXT_MAX, "tooManyCodes"),
-    note: optionalText(WORKBOOK_NOTE_MAX),
-    price: z.string().trim().optional(),
-    shownPrice: z.string().trim().optional(),
-  })
-  .transform((value, ctx) => {
-    const restock = workspaceRestockPrice(value, ctx);
-    if (restock === z.NEVER) return z.NEVER;
-    return {
-      locale: value.locale,
-      workspaceId: value.workspaceId,
-      workbookId: value.workbookId,
-      codes: value.codes,
-      note: value.note,
-      restock,
-    };
-  });
-
-export const workspaceWorkbookCodesRemoveSchema = z
-  .object({
-    ...base,
-    ...workspaceRef,
-    workbookId: recordId,
-    kind: z.enum(["RETURNED", "ADJUSTMENT"], { error: "required" }),
-    codeIds: z
-      .array(z.string().trim().min(1, "notFound").max(64, "notFound"))
-      .min(1, "codesRequired")
-      .max(MAX_CODES_PER_BATCH, "tooManyCodes"),
-    note: optionalText(WORKBOOK_NOTE_MAX),
-  })
-  .superRefine((value, ctx) => {
-    if (value.kind === "ADJUSTMENT" && !value.note) {
-      ctx.addIssue({ code: "custom", path: ["note"], message: "reasonRequired" });
-    }
-  });
-
 /** A sale in a workspace: no method (the hidden Cash, resolved on the server). */
 export const workspaceWorkbookSaleSchema = z
   .object({
@@ -648,7 +556,6 @@ export const workspaceWorkbookSaleSchema = z
       .trim()
       .regex(/^\d{1,10}$/, "priceChanged")
       .transform((value) => Number(value)),
-    outsideBuyerConfirmed: checkbox,
   })
   .superRefine((value, ctx) => {
     if (value.buyerKind === "student" && !value.studentProfileId) {
@@ -661,3 +568,18 @@ export const workspaceWorkbookSaleVoidSchema = workbookSaleVoidSchema.extend(wor
 export const workspaceWorkbookDeleteSchema = workbookDeleteSchema.extend(workspaceRef);
 
 export const workspaceSessionWorkbookLinkSchema = sessionWorkbookLinkSchema.extend(workspaceRef);
+
+/** AA8 (D-AA8-3) — "Sell at" in a workspace. */
+export const workspaceWorkbookSellAtSchema = z
+  .object({
+    ...base,
+    ...workspaceRef,
+    workbookId: recordId,
+    sellAt: z.enum(["class", "sessions"], { error: "required" }),
+    sessionIds: z.array(recordId).max(MAX_SELL_AT_SESSIONS, "tooManySessions"),
+  })
+  .superRefine((value, ctx) => {
+    if (value.sellAt === "sessions" && value.sessionIds.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["sessionIds"], message: "sessionsRequired" });
+    }
+  });

@@ -29,7 +29,6 @@ import {
   type WorkbookOffer,
 } from "@/components/center/workbook-purchase-rows";
 import { VoidSaleButton } from "@/components/workbooks/workbook-dialogs";
-import { SoldCodesList } from "@/components/center/sold-codes";
 import { FormMessage } from "@/components/shared/form-message";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { SubmitButton } from "@/components/shared/submit-button";
@@ -576,13 +575,11 @@ function AttendeeRow({
         <FormMessage>{tErrors(attendanceState.error)}</FormMessage>
       ) : null}
 
-      {/* Z7 (D-Z07 item 5) — each code sold with this payment. */}
       {paymentWorkbooks.outOfStock.map((line) => (
         <FormMessage key={line} tone="warning">
           {line}
         </FormMessage>
       ))}
-      <SoldCodesList groups={paymentWorkbooks.codes} />
 
       {/* Y14 — the workbooks this student bought here, each voided on its own. */}
       {row.workbooks.length > 0 ? (
@@ -681,7 +678,6 @@ function AttendeeRow({
               <WorkbookPurchaseRows
                 offers={workbookOffers}
                 idPrefix={`roster-${row.studentProfileId}`}
-                buyerId={row.studentProfileId}
               />
             ) : null}
             {paymentState.error ? <FormMessage>{tErrors(paymentState.error)}</FormMessage> : null}

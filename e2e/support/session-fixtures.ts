@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 
+import { createWorkbook } from "../../lib/db/workbooks";
 import { deleteAuditRows } from "../../scripts/lib/audit-maintenance";
 import { assertSafeToWrite } from "../../scripts/lib/env";
 
@@ -235,5 +236,91 @@ export async function insertPaidSession(db: PrismaClient, tag: string, payerEmai
     branchShare: branchPart * students.length,
     teacherShare: teacherPart * students.length,
     remove,
+  };
+}
+
+/**
+ * AA8 (T26, D-AA8-3) — "Sell at": a class of teacher.downtown's at Downtown
+ * with two coming sessions (in two and three days, 05:00, a time no seeded
+ * class uses) and a workbook of that class with 5 copies, made through the
+ * real writer (`createWorkbook`). The test picks one session under Chosen
+ * sessions and reads both session pages. `remove` deletes every row it made
+ * and their audit rows.
+ */
+export async function insertSellAtFixture(db: PrismaClient, tag: string) {
+  assertSafeToWrite("the e2e Sell at fixtures");
+  const membership = await db.membership.findFirstOrThrow({
+    where: {
+      role: "TEACHER",
+      active: true,
+      user: { email: ACCOUNTS.teacherDowntown.email },
+      center: { kind: "BRANCH", name: SEED.downtown },
+    },
+    select: { centerId: true, userId: true },
+  });
+  const { centerId, userId: teacherId } = membership;
+  const [room, system, manager] = await Promise.all([
+    db.room.findFirstOrThrow({ where: { centerId, active: true, capacity: { gt: 0 } }, orderBy: { name: "asc" } }),
+    db.centerCatalogSelection.findFirstOrThrow({
+      where: { centerId, kind: "EDUCATION_SYSTEM", active: true },
+      orderBy: { createdAt: "asc" },
+      select: { educationSystemId: true },
+    }),
+    db.membership.findFirstOrThrow({ where: { centerId, role: "MANAGER", active: true }, select: { userId: true } }),
+  ]);
+  const klass = await db.classGroup.create({
+    data: {
+      centerId,
+      teacherId,
+      roomId: room.id,
+      educationSystemId: system.educationSystemId,
+      price: 5_000,
+      centerShareType: "PERCENTAGE",
+      centerShareValue: 20,
+      startDate: dayFromToday(-1),
+      endDate: dayFromToday(10),
+    },
+    select: { id: true },
+  });
+  const sessionAt = (offset: number) =>
+    db.session.create({
+      data: {
+        centerId,
+        classGroupId: klass.id,
+        teacherId,
+        roomId: room.id,
+        date: dayFromToday(offset),
+        startTime: "05:00",
+        endTime: "06:00",
+        priceSnapshot: 5_000,
+        centerShareType: "PERCENTAGE",
+        centerShareValue: 20,
+      },
+      select: { id: true, date: true, startTime: true, endTime: true },
+    });
+  const chosen = await sessionAt(2);
+  const other = await sessionAt(3);
+  const title = `${tag} Sell at`;
+  const created = await db.$transaction((tx) =>
+    createWorkbook(tx, {
+      centerId, teacherId, classGroupId: klass.id, title, price: 4_000, centerShareType: "PERCENTAGE", centerShareValue: 20,
+      initialCopies: 5, actorUserId: manager.userId,
+    }),
+  );
+  if (!created.ok) throw new Error(`e2e Sell at: ${created.error}`);
+  const workbookId = created.workbookId;
+  return {
+    title,
+    workbookId,
+    chosen,
+    other,
+    remove: async () => {
+      const links = await db.sessionWorkbook.findMany({ where: { centerId, workbookId }, select: { id: true } });
+      const moves = await db.workbookStockMovement.findMany({ where: { centerId, workbookId }, select: { id: true } });
+      await deleteAuditRows(db, { centerId, entityId: { in: [workbookId, klass.id, ...links.map((row) => row.id), ...moves.map((row) => row.id)] } });
+      await db.workbook.deleteMany({ where: { centerId, id: workbookId } });
+      await db.session.deleteMany({ where: { centerId, classGroupId: klass.id } });
+      await db.classGroup.deleteMany({ where: { centerId, id: klass.id } });
+    },
   };
 }

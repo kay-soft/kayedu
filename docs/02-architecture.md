@@ -63,7 +63,9 @@ app/
     (teacher)/teacher/          # /teacher/dashboard, /teacher/sessions, /teacher/students, /teacher/classes (M7)
                                 #   + /teacher/approvals, /teacher/centers (directory, M15), /teacher/profile (photo per branch + class covers, U9),
                                 #     /teacher/settlements (M14; per session since Y12),
-                                #     /teacher/workbooks (own workbooks, read-only, workbook.own.view — Y13)
+                                #     /teacher/workbooks (own workbooks, read-only, workbook.own.view — Y13; AA8: global — every
+                                #       granting branch and the teacher's own workspaces, a period, a Sales tab; load-products.ts reads,
+                                #       teacher-products-view.tsx renders, /teacher/codes is the same view for code cards)
     (student)/                  # layout.tsx wires the skippable rating pop-up (delivered M17) —
                                 #   it spans every /student/* page, not one of them
       actions.ts                # submit/skip rating actions, identity-scoped (delivered M17)
@@ -264,14 +266,18 @@ lib/
     workbooks.ts                  # the ONLY Workbook / stock / sale / teacher-payment writes, each under the
                                   #   workbook's FOR UPDATE lock with its audit row; workbookFigures — on hand
                                   #   and the teacher's position over the whole history (Y13); Z6: starting stock,
-                                  #   restock at a price, out of stock at 0, the buyer rule (isClassBuyer), the soft
-                                  #   delete (deleteWorkbook — a deleted workbook is never locked, so never written);
-                                  #   Z7: codes products (kind CODE) — addWorkbookCodes / removeWorkbookCodes, a sale takes
-                                  #   codes oldest first under the lock, a void returns them or writes them off; the code
-                                  #   readers (codesInStock, saleCodes) — the caller masks; never audited or logged
-    session-workbooks.ts          # what a session offers (its class's + SessionWorkbook links), attach/detach,
-                                  #   sellSessionWorkbooksOrThrow — the ticked workbooks sold through sellWorkbook on
-                                  #   the check-in payment's own transaction; the receipt's Workbooks reads (Y14)
+                                  #   restock at a price, out of stock at 0, the soft delete (deleteWorkbook — a
+                                  #   deleted workbook is never locked, so never written); AA8: the buyer rule is ONE
+                                  #   function, isTeacherStudent ("Students of this teacher"); codes products (kind CODE)
+                                  #   are counted cards on the same ledger — WorkbookCode has no writer (DEPRECATED)
+    session-workbooks.ts          # what a session offers — ONE rule, offeredWhere (AA8: the class's own unless
+                                  #   sessionsOnly, plus SessionWorkbook links; never a codes product), attach/detach,
+                                  #   setWorkbookSellAt ("Sell at", AA8), sellSessionWorkbooksOrThrow — the ticked
+                                  #   workbooks sold through sellWorkbook on the check-in payment's own transaction;
+                                  #   the receipt's Workbooks reads (Y14)
+    teacher-workbooks.ts          # AA8 (T48): the teacher's own products per place (a branch, a workspace), pinned to
+                                  #   centerId + teacherId — on hand, position, the period's sales and share, the Sales
+                                  #   tab's rows (a branch buyer named only if the teacher's student); no settlement read
     ratings.ts                    # SessionRating writes + the average-only aggregate; never exposes a rater (delivered M17)
     parents.ts                    # family links (F3): codes issued/accepted/revoked, hash-only, slots, the only
     account-study.ts              # the student's own study details (F4): setAccountGrade (User.gradeId only), the declared
@@ -295,8 +301,6 @@ lib/
                                 #   Y22: owedThrough (every started, unpaid period — the dashboard's overdue total)
   announcements.ts              # Y22 (D-Y22): who an announcement reaches (announcementReaches), which language a reader
                                 #   sees (announcementTextFor), the text rule and limits; no runtime imports
-  workbook-codes.ts             # Z7: the ONE access-code batch parser (trim, blank / repeated / over-long lines by
-                                #   number, 1,000 a batch) and the mask (maskCode) — client and server alike
   limits.ts                     # Z11 (D-Z11): the ONE limits registry — every rate limit and cap (key, what it counts, default, min, max,
                                 #   security floor); limitValue/limitValues = the value in force, PlatformLimit overrides read once per request
   audit-retention.ts            # Z10 (D-Z10): the ONE audit retention list — kept 5 years / kept 30 days, the tier rule, the cut-offs (pure)
@@ -392,9 +396,9 @@ scripts/
   workbooks-check.ts             # stock never negative (parallel sales), frozen sale snapshots, void restores stock,
                                  #   the teacher's position with advances, cross-branch refusals, teacher reads own only, audit ids only (Y13);
                                  #   workbooks at a session: one transaction with the payment, out of stock refuses only the workbook (Y14);
-                                 #   starting stock, restock at a price, out of stock at 0, the three buyer rules, the soft delete (Z6);
-                                 #   codes: the batch parser, oldest first, no shared code under parallel sales, void back / used,
-                                 #   return / write off, the triggers, no code in audit rows, masking (Z7)
+                                 #   starting stock, restock at a price, out of stock at 0, the soft delete (Z6); AA8: Students of this
+                                 #   teacher, Sell at (chosen sessions), code cards by quantity (never at a session, no code text), the
+                                 #   two CHECKs, the teacher's global view (section 14)
   enrollment-check.ts            # block scopes, 7-day cooling-off, capacity cap vs. uncapped attendance, full-window reschedule (M15)
   parent-check.ts                # family links (F3): hash-only codes, single use under concurrency, every refusal,
                                  #   revocation (never by the student), rate limit, never a superset, no write path
@@ -658,7 +662,7 @@ All gates import only modules free of `@/` aliases and of Next-runtime imports �
 
 **Workbooks add four actions (Y13, D-Y13).** `workbook.view`, `workbook.manage`, `workbook.sell` and `workbook.own.view` join `PERMISSIONS`. Baseline (`DEFAULT_ROLE_GRANTS`): `workbook.view` for OWNER/MANAGER (through `MANAGER_BASELINE`), RECEPTIONIST and ACCOUNTANT; `workbook.manage` and `workbook.sell` in `MANAGER_BASELINE`; `workbook.sell` for RECEPTIONIST; `workbook.own.view` for TEACHER. **Backfilled** by the Y13 migration on every BRANCH centre (`INSERT … ON CONFLICT DO NOTHING`, the R2/Y11 shape) — without it no existing branch's staff would see the new page. **Ceilings:** the three centre actions are in TEACHER's `FORBIDDEN_CEILING` (the branch's list shows every teacher's position); `workbook.own.view` is in MANAGER's, RECEPTIONIST's and ACCOUNTANT's (the `assessment.manage.own` shape — the teacher portal's cell). ACCOUNTANT may be granted `workbook.manage` (an open cell, off by default). **Nav (P1):** centre **Workbooks** in the Money group on `workbook.view` (the list and `[id]` pages assert it); teacher **Workbooks** on `workbook.own.view` (its page asserts it through `firstGranting`), and the teacher shell also drops the item for a teacher with no workbook at a branch in view (`withoutEmptyWorkbooks` in `components/shell/nav.ts`, a per-request fact like the Approvals badge — never part of what a role may see, so `navForExperience` and the hand-written `EXPECTED_TEACHER_NAV` include it). The centre roles' hand-written expected navs now live in one constant, `EXPECTED_CENTER_NAV` in `scripts/lib/expected-nav.ts`, beside the teacher's — `check:permissions`, `seed:verify` and `e2e/navigation.spec.ts` import it. Every workbook Server Action checks its own action server-side (`actionScope` in `app/[locale]/(center)/workbooks/actions.ts`), then the writer re-checks the branch, the stock and the money under the workbook's row lock.
 
-**Codes add no matrix action (Z7, D-Z07 item 6).** A codes product is a workbook whose copies are access codes — the same ledger, money path, teacher position and settle-and-delete — so codes use the four workbook actions as they are: `workbook.view` opens **Codes** (`/codes`, `/codes/[id]` — both pages assert it) and the sale receipt; `workbook.manage` adds codes and returns or writes off codes in stock (`addWorkbookCodesAction`, `removeWorkbookCodesAction`) and is the only right that receives an unsold code in full (the product page's **Show**); `workbook.sell` sells and voids (and, with `workbook.manage`, sees a sold code in full on its receipt and sale row); `workbook.own.view` opens the teacher's **Codes** page (it asserts it, as Workbooks does) — counts and money, never a code. A separate set of actions would only let a centre grant two halves of one ledger apart. **Nav (P1):** centre **Codes** in the Money group on `workbook.view`, after Workbooks; teacher **Codes** on `workbook.own.view`, dropped with Workbooks by `withoutEmptyWorkbooks` (any product of the ledger at a branch in view); both are in `EXPECTED_CENTER_NAV` / `EXPECTED_TEACHER_NAV`. Nothing is added to `PERMISSIONS`, the baseline, the ceilings or the backfills.
+**Codes add no matrix action (Z7, D-Z07 item 6; AA8: still none — the code-text actions `addWorkbookCodesAction` / `removeWorkbookCodesAction` are gone, a code card's stock moves through `recordWorkbookStockAction` under `workbook.manage`, and **Sell at** (`setWorkbookSellAtAction`) is `workbook.manage` too; the teacher's Workbooks and Codes pages admit `workbook.own.view` at a branch in view **or** owning a workspace — D-AA8-10).** A codes product is a workbook whose copies are access codes — the same ledger, money path, teacher position and settle-and-delete — so codes use the four workbook actions as they are: `workbook.view` opens **Codes** (`/codes`, `/codes/[id]` — both pages assert it) and the sale receipt; `workbook.manage` adds codes and returns or writes off codes in stock (`addWorkbookCodesAction`, `removeWorkbookCodesAction`) and is the only right that receives an unsold code in full (the product page's **Show**); `workbook.sell` sells and voids (and, with `workbook.manage`, sees a sold code in full on its receipt and sale row); `workbook.own.view` opens the teacher's **Codes** page (it asserts it, as Workbooks does) — counts and money, never a code. A separate set of actions would only let a centre grant two halves of one ledger apart. **Nav (P1):** centre **Codes** in the Money group on `workbook.view`, after Workbooks; teacher **Codes** on `workbook.own.view`, dropped with Workbooks by `withoutEmptyWorkbooks` (any product of the ledger at a branch in view); both are in `EXPECTED_CENTER_NAV` / `EXPECTED_TEACHER_NAV`. Nothing is added to `PERMISSIONS`, the baseline, the ceilings or the backfills.
 
 **Security fix 17 — session invalidation (delivered M12, no new mechanism needed).** `getTenantContext()`'s `cache()` wrapper (§14) is per-request only, and no cookie or JWT anywhere in this app carries a role, a permission, or a grant: `kayedu_center` holds only a center/organization selection, and Supabase's session cookie holds only the auth identity. `getUserCenterRelations()`/`buildContext()` already re-derive `role`/`grants` fresh from `Membership`/`PermissionGrant` on every request, so a role or grant change takes effect on the very next request with nothing to invalidate. `check:permissions` asserts this directly — writing a change and re-reading immediately, no fresh login, no cache warm-up.
 

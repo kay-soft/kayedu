@@ -720,8 +720,8 @@ export const PREMIUM_WORKSPACE = {
  * Z8 (D-Z08) — teacher.premium's own products in Premium Physics, through
  * the real workspace writers (`lib/db/workspace-workbooks.ts`): a workbook
  * of the Grade 12 class with 20 copies and two sales (one at a check-in on
- * a closed session two days back, one from its page), and a codes product
- * with five codes and one sale. The cut is the workspace's forced 0.
+ * a closed session two days back, one from its page), and a code-card
+ * product with five cards and one sale. The cut is the workspace's forced 0.
  */
 export const Z8_WORKSPACE_PRODUCTS = {
   workbook: { title: "Physics S3 revision booklet", price: 5_000, copies: 20, classKey: "ws-physics-s3" },
@@ -729,7 +729,8 @@ export const Z8_WORKSPACE_PRODUCTS = {
   checkInSession: { daysAgo: 2, start: "16:00", end: "17:00" },
   /** Who bought: at the check-in, from the page, the code. */
   buyers: { checkIn: "ws:01", page: "ws:02", code: "ws:student" },
-  codes: { title: "Physics online sessions (access codes)", price: 8_000, codes: ["PP-PHY-0001", "PP-PHY-0002", "PP-PHY-0003", "PP-PHY-0004", "PP-PHY-0005"] },
+  /** AA8 (T28): code cards, a quantity received at creation — no code text. */
+  codes: { title: "Physics online sessions (access codes)", price: 8_000, quantity: 5 },
 };
 
 /**

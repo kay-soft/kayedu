@@ -728,6 +728,15 @@ function checkWorkbookPermissions() {
       gateOf("voidWorkbookSaleAction") === "workbook.sell" &&
       !(PERMISSIONS as readonly string[]).some((action) => action.startsWith("code") || action.startsWith("workbook.code")),
   );
+  // AA8 (D-AA8-3, D-AA8-5): "Sell at" is a workbook.manage write; codes have no actions of their own any more.
+  check(
+    "AA8: Sell at checks workbook.manage, a code card's sale and void workbook.sell, the code-text actions are gone, and the catalogue gains no action (static)",
+    gateOf("setWorkbookSellAtAction") === "workbook.manage" &&
+      gateOf("sellWorkbookAction") === "workbook.sell" &&
+      gateOf("voidWorkbookSaleAction") === "workbook.sell" &&
+      !/export async function (addWorkbookCodesAction|removeWorkbookCodesAction)\(/.test(workbookActions) &&
+      !(PERMISSIONS as readonly string[]).some((action) => action.startsWith("code") || action.startsWith("workbook.sellAt")),
+  );
   check(
     "Z7: nav — centre Codes on workbook.view (Money group), teacher Codes on workbook.own.view",
     CENTER_NAV.some((def) => def.labelKey === "codes" && def.permission === "workbook.view" && def.group === "money") &&

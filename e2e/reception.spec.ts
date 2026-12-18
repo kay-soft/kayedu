@@ -1,13 +1,15 @@
+import { PrismaClient } from "@prisma/client";
 import type { Locator, Page } from "@playwright/test";
 
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, formatTimeRange } from "@/lib/format";
 
 import { uniqueTag } from "./support/accounts";
 import { expect, expectHealthy, test } from "./support/fixtures";
 import { nameTag } from "../scripts/lib/e2e-users";
 import { t, tPattern, type AppLocale } from "./support/i18n";
 import { cairoTime, createLiveOneOff, openDeskPanel, registerStudent } from "./support/live-session";
-import { choose, dayFromToday, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
+import { insertSellAtFixture } from "./support/session-fixtures";
+import { choose, dayFromToday, escapeRegExp, field, fillNamePair, openDialog, pickDate, rosterMenuItem, shownSurname, submitConfirmingConflicts } from "./support/ui";
 
 /**
  * Journey 4 — the receptionist (SYS Part A): the desk (session mode, scan or
@@ -20,9 +22,10 @@ import { choose, dayFromToday, field, fillNamePair, openDialog, pickDate, roster
  * confirm, and shows on the roster (book badge) and the receipt (Workbooks).
  * Z6: a workbook created with copies, restocked at a new price, sold out
  * (Out of stock), settled, then deleted from its page.
- * Z7: a codes product on /codes — Add codes by paste (a repeated line named
- * first), masked until Show, a sale whose done screen shows its code, a void
- * as "already used" (written off), and the rest returned to the teacher.
+ * AA8 (replaces Z7's code-text journey): a code-card product on /codes with
+ * its quantity received at creation, two cards sold from the desk's Sell to a
+ * walk-in, 3 on hand, no code shown anywhere; and "Sell at" — a workbook sold
+ * at a chosen session shows on that session only.
  * AA6: Overtime on a live card moves the end and, with a new branch cut, splits
  * the recorded payment again — one line on the receipt, no void listed — and a
  * refused reschedule links to the paid student's own Void.
@@ -350,14 +353,12 @@ test("@write Z6 workbooks: new with copies, restock at a price, sold out (Out of
   await expect(manager.getByRole("link", { name: title })).toHaveCount(0);
 });
 
-test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), sell one (its code shown), void as already used, return the rest", async ({ as, appLocale, msg }) => {
-  // Z7 (D-Z07) on the Codes pages; the race, the triggers and the audit
-  // rows are check:workbooks' (section 12). A product of our own, so the
-  // run can sell and void it.
+test("@write AA8 code cards: a code product with its quantity received, two sold at the desk's Sell, no code text anywhere", async ({ as, appLocale, msg }) => {
+  // AA8 (T25, T28; D-AA8-4..7) on the Codes pages and the desk; the race, the
+  // triggers and the audit rows are check:workbooks' (section 12). A product of
+  // our own, so the run can sell it.
   const manager = await as("manager");
-  const tag = uniqueTag();
-  const title = `${tag} Z7 codes`;
-  const codes = [1, 2, 3].map((n) => `${tag}-CODE-${n}`);
+  const title = `${uniqueTag()} AA8 cards`;
 
   await manager.goto(`/${appLocale}/codes`);
   await expectHealthy(manager, appLocale);
@@ -366,51 +367,72 @@ test("@write Z7 codes: a codes product, Add codes by paste (a bad line named), s
   await create.getByLabel(field(msg("Workbooks.form.title"))).fill(title);
   await create.getByLabel(field(msg("Codes.form.price"))).fill("150");
   await create.getByLabel(field(msg("Workbooks.form.cutPercent"))).fill("20");
-  // A codes product takes no "copies received now".
-  await expect(create.getByLabel(field(msg("Workbooks.form.initialCopies")))).toHaveCount(0);
+  // A codes product has no class (D-AA8-4); it takes the quantity received now (T28).
+  await expect(create.getByLabel(field(msg("Workbooks.form.class")))).toHaveCount(0);
+  await create.getByLabel(field(msg("Codes.form.initialCopies"))).fill("5");
   await create.getByRole("button", { name: msg("Codes.form.create"), exact: true }).click();
   await expect(manager.getByText(msg("Codes.toasts.created"), { exact: true }).first()).toBeVisible();
 
-  // Its page under /codes: Add codes — a repeated line is named before posting.
+  // The desk's Sell: the product among the choices, two cards to a walk-in.
+  const desk = await as("receptionist");
+  await desk.goto(`/${appLocale}/reception`);
+  await expectHealthy(desk, appLocale);
+  await desk.getByRole("button", { name: msg("Workbooks.deskSell.button"), exact: true }).click();
+  const sell = desk.getByRole("dialog");
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.titleDesk"), exact: true })).toBeVisible();
+  await choose(sell, msg("Workbooks.sell.product"), new RegExp(escapeRegExp(title)));
+  await sell.getByLabel(field(msg("Codes.sell.quantity"))).fill("2");
+  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
+  await sell.getByRole("button", { name: msg("Workbooks.sell.confirm", { total: formatMoney(30_000, appLocale) }), exact: true }).click();
+  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
+  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(desk.locator(":not([data-type])"))).toBeVisible();
+  await desk.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+
+  // Its page: one RECEIVED of 5, 3 on hand, one sale of 2 cards — and no code anywhere.
+  await manager.goto(`/${appLocale}/codes`);
   await manager.getByRole("link", { name: title }).first().click();
   await expect(manager).toHaveURL(new RegExp(`/${appLocale}/codes/`));
-  await manager.getByRole("button", { name: msg("Codes.addDialog.button"), exact: true }).click();
-  const add = manager.getByRole("dialog");
-  const box = add.getByLabel(field(msg("Codes.addDialog.codes")));
-  await box.fill([codes[0], codes[0]].join("\n"));
-  await expect(add.getByText(msg("Codes.errors.badLines.lead"), { exact: false })).toBeVisible();
-  await box.fill(codes.join("\n"));
-  await add.getByRole("button", { name: tPattern(appLocale, "Codes.addDialog.confirmCount") }).click();
-  await expect(manager.getByText(msg("Codes.inStock.title"), { exact: true }).first()).toBeVisible();
-  // Masked until Show (the manager holds workbook.manage).
-  await expect(manager.getByText(codes[0], { exact: true })).toHaveCount(0);
-  await manager.getByRole("button", { name: msg("Codes.inStock.show"), exact: true }).first().click();
-  await expect(manager.getByText(codes[0], { exact: true }).first()).toBeVisible();
+  await expect(manager.getByText(msg("Codes.stock.atPrice", { price: formatMoney(15_000, appLocale) })).first()).toBeVisible();
+  await expect(manager.getByText(formatMoney(30_000, appLocale), { exact: true }).first()).toBeVisible();
+  await expect(manager.getByRole("button", { name: msg("Codes.stockDialog.button.RECEIVED"), exact: true })).toBeVisible();
+  await expect(manager.locator("[data-sold-codes]")).toHaveCount(0);
+});
 
-  // Sell one to a walk-in: the done screen shows the oldest code, copyable.
-  await manager.getByRole("button", { name: msg("Workbooks.sell.button"), exact: true }).click();
-  const sell = manager.getByRole("dialog");
-  await sell.getByRole("button", { name: msg("Workbooks.sell.buyerWalkIn"), exact: true }).click();
-  await sell.getByRole("button", { name: tPattern(appLocale, "Workbooks.sell.confirm") }).click();
-  // CP-B: the dialog's own heading — the success toast (data-type) carries the same title.
-  await expect(sell.getByRole("heading", { name: msg("Workbooks.sell.doneTitle"), exact: true }).and(manager.locator(":not([data-type])"))).toBeVisible();
-  await expect(sell.locator("[data-sold-codes]").getByText(codes[0], { exact: true })).toBeVisible(); // CP-B: the page behind lists it too
-  await manager.getByRole("button", { name: msg("Workbooks.sell.done"), exact: true }).click();
+test("@write AA8 Sell at: a workbook sold at chosen sessions shows only on the session chosen", async ({ as, appLocale, msg }) => {
+  // AA8 (T26, D-AA8-3). A class with two coming sessions and its workbook,
+  // made directly (staging-guarded); the choice itself is made on the page.
+  const db = new PrismaClient();
+  const fixture = await insertSellAtFixture(db, uniqueTag());
+  try {
+    const manager = await as("manager");
+    // By default every session of the class offers it.
+    await manager.goto(`/${appLocale}/sessions/${fixture.other.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toBeVisible();
 
-  // Void it as already used: written off, not back in stock (2 left).
-  await manager.getByRole("button", { name: msg("Workbooks.void.button"), exact: true }).first().click();
-  const voidDialog = manager.getByRole("dialog");
-  await voidDialog.getByLabel(field(msg("Workbooks.void.reason"))).fill("E2E used");
-  await voidDialog.getByText(msg("Codes.void.used"), { exact: true }).click();
-  await voidDialog.getByRole("button", { name: msg("Workbooks.void.confirm"), exact: true }).click();
-  await expect(manager.getByText(msg("Codes.toasts.voidedUsed"), { exact: true }).first()).toBeVisible();
-  await expect(manager.getByText(msg("Codes.stock.usedOnVoid"), { exact: true }).first()).toBeVisible();
+    await manager.goto(`/${appLocale}/workbooks/${fixture.workbookId}`);
+    await expectHealthy(manager, appLocale);
+    await manager.getByRole("button", { name: msg("Workbooks.sellAt.button"), exact: true }).click();
+    const dialog = manager.getByRole("dialog");
+    await dialog.getByRole("button", { name: msg("Workbooks.sellAt.chosenSessions"), exact: true }).click();
+    const label = `${formatDate(fixture.chosen.date, appLocale)} · ${formatTimeRange(fixture.chosen.startTime, fixture.chosen.endTime, appLocale)}`;
+    // CP-B: by role — the label also names Base UI's hidden (aria-hidden) input.
+    await dialog.getByRole("checkbox", { name: label }).check();
+    await dialog.getByRole("button", { name: msg("Workbooks.sellAt.save"), exact: true }).click();
+    await expect(manager.getByText(msg("Workbooks.sellAt.saved"), { exact: true }).first()).toBeVisible();
 
-  // Return the two left to the teacher: nothing in stock.
-  await manager.getByText(msg("Codes.inStock.selectAll"), { exact: true }).click();
-  await manager.getByRole("button", { name: tPattern(appLocale, "Codes.remove.button.RETURNED") }).click();
-  await manager.getByRole("dialog").getByRole("button", { name: msg("Codes.remove.confirm.RETURNED"), exact: true }).click();
-  await expect(manager.getByText(msg("Codes.inStock.empty"), { exact: true }).first()).toBeVisible(); // CP-B: the disabled Sell says the same
+    // The chosen session offers it ("This session"); the other no longer does.
+    await manager.goto(`/${appLocale}/sessions/${fixture.chosen.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toBeVisible();
+    await expect(manager.getByText(msg("Workbooks.sessionCard.thisSession"), { exact: true }).first()).toBeVisible();
+    await manager.goto(`/${appLocale}/sessions/${fixture.other.id}`);
+    await expectHealthy(manager, appLocale);
+    await expect(manager.getByRole("link", { name: fixture.title, exact: true })).toHaveCount(0);
+  } finally {
+    await fixture.remove();
+    await db.$disconnect();
+  }
 });
 
 test("@write AA6 overtime: the end and the branch cut change on the live session, the receipt says it in one line; a paid session's reschedule leads to the payment", async ({
