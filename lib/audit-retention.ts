@@ -112,6 +112,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   "session.shareOverride.update",
   "session.workbook.attach",
   "session.workbook.detach",
+  // AA12 (T36, D-AA12-1): the note for students — ids only, never the text.
+  "session.studentNote.update",
   "schedule.conflict.confirm",
   "holiday.",
   "term.",

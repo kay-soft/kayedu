@@ -85,6 +85,8 @@ export async function assistantClassDetail(
         backdatedAt: true,
         closedAt: true,
         rescheduledToId: true,
+        // AA12 (T36, D-AA12-2): the note for students — shown, and written under assessments.manage.
+        studentNote: true,
       },
       orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
       take: 200,

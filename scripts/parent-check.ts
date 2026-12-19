@@ -81,6 +81,18 @@ import {
 import { forbiddenAuditKey } from "../lib/db/audit-row.ts";
 import { scopedData } from "../lib/db/tenant-scope.ts";
 import { studentPastAttendance } from "../lib/db/student-portal.ts";
+import {
+  childAssessmentStatus,
+  listStudentAssessments,
+  readAttemptReveal,
+  readStudentAssessment,
+  resolveAssessmentStudent,
+  resolveChildAssessmentStudent,
+  saveAnswer,
+  startAttempt,
+  submitAttempt,
+} from "../lib/db/assessment-attempts.ts";
+import { resultSummary, sessionSummary } from "../lib/performance.ts";
 import { PERMISSIONS, permissionsFor, type PermissionGrants } from "../lib/auth/permissions.ts";
 import { readSource } from "./lib/source.ts";
 import { familyAutoLinkCases } from "./lib/aa9-cases.ts";
@@ -90,6 +102,8 @@ const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "
 
 const SLUG_A = "parent-check-a";
 const SLUG_B = "parent-check-b";
+/** AA12 (T50): the branch of the homework-and-exams section. */
+const SLUG_AA12 = "parent-check-aa12";
 const EMAIL_PREFIX = "parent-check-";
 const RUN = randomUUID().slice(0, 8);
 const ipsUsed = new Set<string>();
@@ -115,12 +129,12 @@ function ip(): string {
 async function cleanup() {
   const users = await prisma.user.findMany({ where: { email: { startsWith: EMAIL_PREFIX } }, select: { id: true } });
   const userIds = users.map((user) => user.id);
-  const centers = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B] } }, select: { id: true } });
+  const centers = await prisma.center.findMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_AA12] } }, select: { id: true } });
   const centerIds = centers.map((center) => center.id);
   if (userIds.length > 0 || centerIds.length > 0) {
     await deleteAuditRows(prisma, { OR: [{ actorUserId: { in: userIds } }, { centerId: { in: centerIds } }] });
   }
-  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B] } } });
+  await prisma.center.deleteMany({ where: { slug: { in: [SLUG_A, SLUG_B, SLUG_AA12] } } });
   await prisma.organization.deleteMany({ where: { name: { startsWith: "Parent Check" }, centers: { none: {} } } });
   await prisma.user.deleteMany({ where: { email: { startsWith: EMAIL_PREFIX } } });
   await prisma.rateLimitBucket.deleteMany({
@@ -271,6 +285,44 @@ function staticChecks() {
     "Y17: the parent's My classes reads no exam or homework (D-W11, backlog 39), and the shared reads it uses read none",
     !/assessment/i.test(classesSource) && !/assessment/i.test(stripComments(read("lib/my-classes.ts"))) &&
       !/assessment/i.test(stripComments(read("lib/db/student-classes.ts"))) && !/assessment/i.test(stripComments(read("components/student/my-classes.tsx"))),
+  );
+  // AA12 (T50, OLD -> NEW: "parents read no assessment (D-W11)" -> "a parent reads the
+  // child's published assessments, status, and — only when the child could — score,
+  // answers, correctness and feedback; every attempt action refuses a parent").
+  const assessmentFiles = parentFiles.filter((file) => /parent.assessments./.test(file.replace(/\\/g, "/")));
+  const assessmentSource = assessmentFiles.map((file) => stripComments(readSource(file))).join(" ");
+  check("AA12: the parent has a Homework & exams list and a page per assessment", assessmentFiles.length === 2, assessmentFiles.join(", "));
+  check(
+    "AA12: the child is picked from requireParentUser()'s own options (selectedChild), and read through the child's own profile at each place (childPlaces)",
+    /requireParentUser\(\)/.test(assessmentSource) &&
+      (assessmentSource.match(/selectedChild\(session\.children,/g) ?? []).length === 2 &&
+      (assessmentSource.match(/childPlaces\(session\.children,/g) ?? []).length === 2 &&
+      /resolveChildAssessmentStudent\(prisma, option\.centerId, option\.studentProfileId\)/.test(read("app/[locale]/(parent)/parent/child-places.ts")) &&
+      /option\.linkId === selected\.linkId/.test(read("app/[locale]/(parent)/parent/child-places.ts")),
+  );
+  check(
+    "AA12: the parent reads only the child's own readers — the list, the page read-only, the reveal and the essays — never another",
+    /listStudentAssessments\(prisma, place\.student, now\)/.test(assessmentSource) &&
+      /readStudentAssessment\(prisma, place\.student, id, now, \{ readOnly: true \}\)/.test(assessmentSource) &&
+      /readAttemptReveal\(prisma, place\.student,/.test(assessmentSource) &&
+      /readEssayAnswers\(prisma, place\.student,/.test(assessmentSource) &&
+      !/prisma\.assessment|assessment-results|assessment-grading|lib\/db\/assessments"/.test(assessmentSource),
+  );
+  const parentSources = parentFiles.map((file) => stripComments(readSource(file))).join(" ");
+  check(
+    "AA12: no parent file names an attempt writer (start, save, heartbeat, submit) or the student's attempt actions",
+    !/\b(startAttempt|saveAnswer|attemptHeartbeat|submitAttempt)\b|student\/assessments\/actions|StartAttempt|AssessmentTaker/.test(parentSources),
+  );
+  check(
+    "AA12: the parent's schedule and Performance read the child's own readers (studentScheduleAt, loadPerformance through childPlaces)",
+    /studentScheduleAt\(prisma, centerId, studentProfileId, timeZone, now\)/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
+      /loadPerformance\(/.test(read("app/[locale]/(parent)/parent/performance/page.tsx")) &&
+      /childPlaces\(session\.children, selected\)/.test(read("app/[locale]/(parent)/parent/performance/page.tsx")),
+  );
+  check(
+    "AA12: a session row links to its homework only when the child can see one (the child's own list's sessionId)",
+    /homeworkSessions\.has\(sessionId\)/.test(read("app/[locale]/(parent)/parent/page.tsx")) &&
+      /listStudentAssessments\(prisma, child, now\)/.test(read("app/[locale]/(parent)/parent/page.tsx")),
   );
   const joinForm = read("components/family/join-family-form.tsx");
   check(
@@ -645,6 +697,133 @@ async function main() {
 
   console.log("\n11. Parents linked by the parent phone (AA9)");
   await familyAutoLinkCases(prisma, check);
+
+  await checkChildAssessments();
+  checkPerformanceMath();
+}
+
+/**
+ * AA12 (T50, D-AA12-10) — a parent reads the child's homework and exams through
+ * the child's own profile and the child's own readers, so what they see is
+ * exactly what the child may see (rule 11), and they can do nothing with it.
+ */
+async function checkChildAssessments() {
+  console.log("\n12. AA12 — the child's homework and exams, read-only (T50)");
+  const branch = await makeCenter(SLUG_AA12, "Parent Check AA12");
+  const other = await makeCenter(`${SLUG_AA12}-other`, "Parent Check AA12 other");
+  const teacher = await makeStaff(branch.id, "aa12-teacher", "TEACHER");
+  const membership = await prisma.membership.findFirstOrThrow({ where: { centerId: branch.id, userId: teacher.id } });
+  const HOUR = 60 * 60 * 1000;
+  const t0 = new Date();
+  const klass = await prisma.classGroup.create({
+    data: { centerId: branch.id, teacherId: teacher.id, price: 10_000, startDate: new Date(t0.getTime() - 30 * 24 * HOUR), endDate: new Date(t0.getTime() + 120 * 24 * HOUR) },
+  });
+  const child = await makeStudent(branch.id, "aa12-child");
+  await prisma.enrollment.create({ data: scopedData(branch.id, { studentProfileId: child.profile.id, classGroupId: klass.id }) });
+  const parent = await makeUser("aa12-parent");
+  await prisma.familyLink.create({ data: { parentUserId: parent.id, studentUserId: child.user.id, source: "LEGACY_VERIFIED" } });
+
+  const exam = await prisma.assessment.create({
+    data: {
+      centerId: branch.id,
+      classGroupId: klass.id,
+      teacherMembershipId: membership.id,
+      type: "EXAM",
+      status: "PUBLISHED",
+      title: "AA12 parent exam",
+      windowStart: new Date(t0.getTime() - HOUR),
+      windowEnd: new Date(t0.getTime() + HOUR),
+      showScore: true,
+      showCorrectAnswers: true,
+      createdByUserId: teacher.id,
+      updatedByUserId: teacher.id,
+      publishedAt: new Date(t0.getTime() - HOUR),
+    },
+  });
+  const question = await prisma.assessmentQuestion.create({ data: scopedData(branch.id, { assessmentId: exam.id, position: 0, text: "2 + 2?", points: 2 }) });
+  const right = await prisma.assessmentOption.create({ data: scopedData(branch.id, { questionId: question.id, position: 0, text: "4", isCorrect: true }) });
+  await prisma.assessmentOption.create({ data: scopedData(branch.id, { questionId: question.id, position: 1, text: "5" }) });
+
+  const self = await resolveAssessmentStudent(prisma, branch.id, child.user.id);
+  const viaParent = await resolveChildAssessmentStudent(prisma, branch.id, child.profile.id);
+  check(
+    "The parent's view resolves the child's own student at that branch — the same identity the child's pages use",
+    self !== null && viaParent !== null && JSON.stringify(self) === JSON.stringify(viaParent),
+  );
+  check("…and nothing at another branch (centerId-scoped)", (await resolveChildAssessmentStudent(prisma, other.id, child.profile.id)) === null);
+  check(
+    "Every attempt action refuses a parent: the parent has no student identity of their own (resolveAssessmentStudent → null)",
+    (await resolveAssessmentStudent(prisma, branch.id, parent.id)) === null,
+  );
+
+  const listOf = async (who: NonNullable<typeof self>, now: Date) => JSON.stringify(await listStudentAssessments(prisma, who, now));
+  const firstItem = async (now: Date) => (await listStudentAssessments(prisma, viaParent!, now)).find((item) => item.id === exam.id)!;
+  check("Before the child starts: Not started, and the parent's read offers no Start and no questions", childAssessmentStatus(await firstItem(t0)) === "NOT_STARTED");
+  const before = await readStudentAssessment(prisma, viaParent!, exam.id, t0, { readOnly: true });
+  check("…the read-only view: canStart false, taking null", before !== null && before.canStart === false && before.taking === null);
+
+  const started = await startAttempt(prisma, self!, exam.id, new Date(t0.getTime() + 60_000));
+  check("fixture: the child starts", started.ok);
+  const attemptId = started.ok ? started.attemptId : "";
+  const seenBefore = (await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).lastSeenAt.getTime();
+  const during = await readStudentAssessment(prisma, viaParent!, exam.id, new Date(t0.getTime() + 5 * 60_000), { readOnly: true });
+  const seenAfter = (await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } })).lastSeenAt.getTime();
+  check(
+    "In progress: the parent reads In progress, never the questions, and the read records no \"still here\" (lastSeenAt unchanged)",
+    childAssessmentStatus(await firstItem(new Date(t0.getTime() + 5 * 60_000))) === "IN_PROGRESS" &&
+      during !== null && during.taking === null && during.canStart === false && seenBefore === seenAfter,
+  );
+
+  await saveAnswer(prisma, self!, attemptId, { questionId: question.id, optionId: right.id }, new Date(t0.getTime() + 6 * 60_000));
+  await submitAttempt(prisma, self!, attemptId, new Date(t0.getTime() + 7 * 60_000));
+  const open = new Date(t0.getTime() + 10 * 60_000);
+  check("After submitting, before the close: the parent's list is the child's, item for item", (await listOf(viaParent!, open)) === (await listOf(self!, open)));
+  check("…Graded with the score shown (showScore on, multiple choice only — D-W06)", childAssessmentStatus(await firstItem(open)) === "GRADED" && (await firstItem(open)).score?.score === 2);
+  check(
+    "…and no correct answer before the close, for the parent exactly as for the child (rule 11)",
+    (await readAttemptReveal(prisma, viaParent!, attemptId, open)) === null && (await readAttemptReveal(prisma, self!, attemptId, open)) === null,
+  );
+  const closed = new Date(t0.getTime() + 2 * HOUR);
+  const parentReveal = await readAttemptReveal(prisma, viaParent!, attemptId, closed);
+  const childReveal = await readAttemptReveal(prisma, self!, attemptId, closed);
+  check(
+    "After the close, with showCorrectAnswers on: the parent's reveal is the child's (answers, correctness, correct option)",
+    parentReveal !== null && JSON.stringify(parentReveal) === JSON.stringify(childReveal) && parentReveal[0]?.isCorrect === true && parentReveal[0]?.correctOptionId === right.id,
+  );
+  await prisma.assessment.update({ where: { id: exam.id }, data: { showCorrectAnswers: false } });
+  check(
+    "showCorrectAnswers off: no reveal for either",
+    (await readAttemptReveal(prisma, viaParent!, attemptId, closed)) === null && (await readAttemptReveal(prisma, self!, attemptId, closed)) === null,
+  );
+  await prisma.assessment.update({ where: { id: exam.id }, data: { showScore: false } });
+  check(
+    "showScore off: no score for either, and the parent reads Submitted (never Graded)",
+    (await firstItem(closed)).score === null && childAssessmentStatus(await firstItem(closed)) === "SUBMITTED" && (await listOf(viaParent!, closed)) === (await listOf(self!, closed)),
+  );
+
+  await deleteAuditRows(prisma, { centerId: { in: [branch.id, other.id] } });
+  await prisma.center.deleteMany({ where: { id: { in: [branch.id, other.id] } } });
+  await prisma.organization.deleteMany({ where: { name: { startsWith: "Parent Check AA12" }, centers: { none: {} } } });
+}
+
+/** AA12 (T51, D-AA12-12): the Performance tab's numbers — one rule (lib/performance.ts) for the student and the parent. */
+function checkPerformanceMath() {
+  console.log("\n13. AA12 — Performance (T51)");
+  const status = (list: string) => [...list].map((c) => ({ status: (c === "P" ? "PRESENT" : c === "L" ? "LATE" : "ABSENT") as "PRESENT" | "LATE" | "ABSENT" }));
+  const twelve = sessionSummary(status("PPPPPLLAAAPA"));
+  check(
+    "Last 10 sessions: the rate counts Present and Late (7 of 10 = 70%) against the 2 before (1 of 2 = 50%) — up 20",
+    twelve.last.length === 10 && twelve.comparison?.current === 70 && twelve.comparison?.previous === 50 && twelve.comparison?.delta === 20 && twelve.comparison?.trend === "up",
+  );
+  check("Ten or fewer sessions: no comparison before them", sessionSummary(status("PPA")).comparison?.previous === null && sessionSummary(status("PPA")).comparison?.trend === null);
+  check("No marked session: no figure at all", sessionSummary([]).comparison === null);
+  const pct = (...values: number[]) => values.map((percentage) => ({ percentage }));
+  const results = resultSummary(pct(60, 70, 80, 90, 100, 100, 100, 100, 100, 100, 10));
+  check(
+    "Last 5 results: the average (80) against the 5 before (100) — down 20; the 11th never counts",
+    results.last.length === 5 && results.comparison?.current === 80 && results.comparison?.previous === 100 && results.comparison?.delta === -20 && results.comparison?.trend === "down",
+  );
+  check("Equal windows read Same", resultSummary(pct(50, 50, 50, 50, 50, 50)).comparison?.trend === "same");
 }
 
 main()

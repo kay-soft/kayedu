@@ -1,3 +1,7 @@
+import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -197,6 +201,16 @@ export default async function AssistantWorkspaceSessionPage({
               />
             </DetailCard>
           ) : null}
+          {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, on the teacher's behalf, under assessments.manage. */}
+          <StudentNoteCard
+            note={session.studentNote}
+            lock={studentNoteLock(session, timeZone, new Date())}
+            startsAt={sessionStartsAt(session, timeZone)}
+            timeZone={timeZone}
+            action={saveAssistantStudentNoteAction}
+            hidden={{ teacherId, centerId, sessionId: session.id }}
+            canWrite={writable && scopeCan(scope, "assessments.manage", centerId)}
+          />
           <DetailCard title={t("detailsTitle")} contentClassName="gap-0">
             <DetailRow stacked label={tSessions("fields.date")} value={formatDate(session.date, locale)} />
             <DetailRow stacked label={tSessions("fields.time")} value={formatTimeRange(session.startTime, session.endTime, locale)} />

@@ -82,6 +82,26 @@ export async function resolveAssessmentStudent(db: Db, centerId: string, userId:
   return profile ? { centerId, studentProfileId: profile.id, userId } : null;
 }
 
+/**
+ * AA12 (T50, D-AA12-10): the child's student at one branch or workspace, for a
+ * parent's **read-only** view — the child's own ACTIVE profile there, re-read
+ * (never trusted). The caller takes `centerId` and `studentProfileId` from the
+ * parent's own options (`requireParentUser`: ACTIVE family links only). The
+ * result is handed only to the reads below (`listStudentAssessments`,
+ * `readStudentAssessment` with `readOnly`, `readAttemptReveal`,
+ * `readEssayAnswers`) — so the parent sees exactly what the child may see,
+ * under the child's reveal rules (rule 11). No attempt writer takes it: every
+ * attempt action resolves the signed-in person's own profile
+ * (`resolveAssessmentStudent`), which a parent does not have.
+ */
+export async function resolveChildAssessmentStudent(db: Db, centerId: string, studentProfileId: string): Promise<AssessmentStudent | null> {
+  const profile = await db.studentProfile.findFirst({
+    where: scopedWhere(centerId, { id: studentProfileId, active: true }),
+    select: { id: true, userId: true },
+  });
+  return profile ? { centerId, studentProfileId: profile.id, userId: profile.userId } : null;
+}
+
 const TIMING_SELECT = {
   type: true,
   windowStart: true,
@@ -532,6 +552,10 @@ export type StudentAssessmentListItem = {
   score: StudentScore | null;
   /** AA11: final, showScore on, and an essay still waiting for the teacher's mark. */
   awaitingMark: boolean;
+  /** AA12 (T50): the session a homework is set from (an exam's linked one), else null — a schedule row's link. */
+  sessionId: string | null;
+  /** AA12 (T50): whether an attempt exists, and whether it is final — the parent's status, nothing more. */
+  attempt: "NONE" | "OPEN" | "FINAL";
 };
 
 /**
@@ -594,6 +618,7 @@ export async function listStudentAssessments(
       title: true,
       showScore: true,
       scoreMode: true,
+      sessionId: true,
       ...TIMING_SELECT,
       session: { select: { timezone: true } },
       classGroup: {
@@ -630,6 +655,8 @@ export async function listStudentAssessments(
       timeZone: row.session?.timezone ?? null,
       score: shownScore(row, attempt, now),
       awaitingMark: awaitingMark(row, attempt),
+      sessionId: row.sessionId,
+      attempt: attempt === null ? "NONE" : attempt.submittedAt === null ? "OPEN" : "FINAL",
     });
   }
   return items;
@@ -696,7 +723,14 @@ export async function readStudentAssessment(
   student: AssessmentStudent,
   assessmentId: string,
   now: Date,
+  /**
+   * AA12 (T50, D-AA12-10): the parent's read — it never records "still here"
+   * (only the lazy finaliser runs, as any reader's may), never sends the
+   * questions of an attempt in progress, and never offers Start.
+   */
+  options: { readOnly?: boolean } = {},
 ): Promise<StudentAssessmentView | null> {
+  const readOnly = options.readOnly === true;
   const { centerId, studentProfileId } = student;
   const row = await db.assessment.findFirst({
     where: visibleTo(student, { id: assessmentId }),
@@ -720,7 +754,10 @@ export async function readStudentAssessment(
     where: scopedWhere(centerId, { assessmentId, studentProfileId }),
     select: { id: true, submittedAt: true },
   });
-  if (found && !found.submittedAt) await inTransaction(db, (tx) => studentTouch(tx, student, found.id, now));
+  if (found && !found.submittedAt) {
+    if (readOnly) await finaliseIfDue(db, centerId, found.id, now);
+    else await inTransaction(db, (tx) => studentTouch(tx, student, found.id, now));
+  }
   const attempt = found
     ? await db.assessmentAttempt.findFirstOrThrow({
         where: scopedWhere(centerId, { id: found.id }),
@@ -730,7 +767,7 @@ export async function readStudentAssessment(
 
   const state = studentAssessmentState(row, attempt, now);
   let taking: StudentTaking | null = null;
-  if (attempt && !attempt.submittedAt) {
+  if (attempt && !attempt.submittedAt && !readOnly) {
     const saved = await db.assessmentAnswer.findMany({
       where: scopedWhere(centerId, { attemptId: attempt.id }),
       select: { questionId: true, optionId: true, text: true },
@@ -764,7 +801,7 @@ export async function readStudentAssessment(
     totalPoints: totalPoints(row.questions),
     timeZone: row.session?.timezone ?? null,
     state,
-    canStart: !attempt && state === "OPEN" && row.classGroup.enrollments.length > 0,
+    canStart: !readOnly && !attempt && state === "OPEN" && row.classGroup.enrollments.length > 0,
     taking,
     finished:
       attempt?.submittedAt && attempt.finalisedBy
@@ -952,4 +989,32 @@ export async function readEssayAnswers(
           : null,
     };
   });
+}
+
+// ── The parent's view (AA12, T50, D-AA12-10) ───────────────────────────────
+
+/** What a parent reads about the child's work on one assessment. */
+export type ChildAssessmentStatus = "NOT_STARTED" | "IN_PROGRESS" | "SUBMITTED" | "WAITING_FOR_MARKS" | "GRADED";
+
+/** Semantic colours (rule 8): in progress / waiting amber, graded green, not started neutral. */
+export const CHILD_STATUS_BADGE = {
+  NOT_STARTED: "neutral",
+  IN_PROGRESS: "warning",
+  SUBMITTED: "info",
+  WAITING_FOR_MARKS: "warning",
+  GRADED: "success",
+} as const satisfies Record<ChildAssessmentStatus, "neutral" | "warning" | "info" | "success">;
+
+/**
+ * The child's status, from the child's own list item and nothing else — so a
+ * parent learns no more than the child: "Graded" only when the score is shown
+ * to the child (`studentScoreVisible`), "Waiting for marks" only when the child
+ * is told so (`awaitingMark`), otherwise "Submitted".
+ */
+export function childAssessmentStatus(item: Pick<StudentAssessmentListItem, "attempt" | "score" | "awaitingMark">): ChildAssessmentStatus {
+  if (item.attempt === "NONE") return "NOT_STARTED";
+  if (item.attempt === "OPEN") return "IN_PROGRESS";
+  if (item.score) return "GRADED";
+  if (item.awaitingMark) return "WAITING_FOR_MARKS";
+  return "SUBMITTED";
 }

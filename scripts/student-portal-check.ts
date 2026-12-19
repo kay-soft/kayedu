@@ -13,7 +13,7 @@
  * Needs a reachable database and cleans up after itself.
  */
 import { gatePrisma } from "./lib/gate-db.ts";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { classGroupSchema, classGroupUpdateSchema } from "../lib/validation/classes.ts";
 import { DEFAULT_SESSION_BOOKING_MODE } from "../lib/db/class-sessions.ts";
 import { type BlockScope } from "@prisma/client";
@@ -52,7 +52,12 @@ import {
   studentBookedUpcoming,
   studentReservationStatusByClass,
   studentUpcomingSessions,
+  scheduleStatus,
+  sessionPhase,
+  splitBookedSessions,
+  studentScheduleAt,
 } from "../lib/db/student-portal.ts";
+import { hasStudentNote, normalizeStudentNote, setSessionStudentNote, studentNoteLock, STUDENT_NOTE_MAX } from "../lib/db/session-notes.ts";
 import {
   listPublicBranches,
   publicBranchBySlug,
@@ -428,6 +433,229 @@ async function main() {
   await checkSessionBookings(centerA, centerB, teacherA);
   await checkCalendar(centerA, centerB, teacherA);
   await checkMyClasses(centerA, centerB, teacherA, teacherB);
+  await checkStudentNotesAndLiveSchedule(centerA, centerB, teacherA);
+}
+
+/**
+ * AA12 (T36, T51; D-AA12-1, D-AA12-3, D-AA12-5, D-AA12-8) — the note for
+ * students (written until the start, read-only after, audited with no text)
+ * and the schedule's split: a session that is live or has ended (closed
+ * early, or past its end time) is under Past with its status, never missing
+ * from both lists, and a live one is "Now". `now` is pinned, so the clock
+ * of the run never decides a result.
+ */
+async function checkStudentNotesAndLiveSchedule(
+  centerA: { id: string },
+  centerB: { id: string },
+  teacherA: { id: string },
+): Promise<void> {
+  console.log("\nAA12 — the note for students, and live sessions on the schedule");
+  const ZONE = "Africa/Cairo";
+  const DAY = 24 * 60 * 60 * 1000;
+  const utcDay = (offset: number) => {
+    const d = new Date(Date.now() + offset * DAY);
+    return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  };
+  const day = utcDay(1);
+  const at = (minutes: number) => zonedDateTimeToUtc(dateKey(day), minutes, ZONE);
+  const NOW = at(10 * 60 + 30); // 10:30 Cairo, tomorrow
+
+  // ── Pure rules ─────────────────────────────────────────────────────────
+  const shape = { date: day, startTime: "10:00", endTime: "11:00", closedAt: null, timezone: ZONE };
+  check(
+    "sessionPhase: before the start UPCOMING, start ≤ now < end LIVE, past the end ENDED, closed early ENDED",
+    sessionPhase(shape, ZONE, at(9 * 60)) === "UPCOMING" &&
+      sessionPhase(shape, ZONE, at(10 * 60)) === "LIVE" &&
+      sessionPhase(shape, ZONE, at(11 * 60 + 1)) === "ENDED" &&
+      sessionPhase({ ...shape, closedAt: at(10 * 60 + 15) }, ZONE, NOW) === "ENDED",
+  );
+  check(
+    "scheduleStatus: nothing recorded, or a live session's ABSENT row, is Not marked yet; a closed absence is Absent; a drop-in's ABSENT never is",
+    scheduleStatus(null, false) === "NOT_MARKED" &&
+      scheduleStatus({ isDropIn: false, attendanceStatus: "ABSENT" }, false) === "NOT_MARKED" &&
+      scheduleStatus({ isDropIn: false, attendanceStatus: "ABSENT" }, true) === "ABSENT" &&
+      scheduleStatus({ isDropIn: true, attendanceStatus: "ABSENT" }, true) === "NOT_MARKED" &&
+      scheduleStatus({ isDropIn: false, attendanceStatus: "LATE" }, false) === "LATE",
+  );
+  const lockShape = { ...shape, status: "SCHEDULED", rescheduledToId: null };
+  check(
+    "studentNoteLock: open before the start; started from the start (its own zone); cancelled, moved or closed is notEditable",
+    studentNoteLock(lockShape, "UTC", at(9 * 60 + 59)) === null &&
+      studentNoteLock(lockShape, "UTC", at(10 * 60)) === "started" &&
+      studentNoteLock({ ...lockShape, status: "CANCELLED" }, ZONE, at(9 * 60)) === "notEditable" &&
+      studentNoteLock({ ...lockShape, rescheduledToId: "x" }, ZONE, at(9 * 60)) === "notEditable" &&
+      studentNoteLock({ ...lockShape, closedAt: at(8 * 60) }, ZONE, at(9 * 60)) === "notEditable",
+  );
+  const trimmed = normalizeStudentNote("  Bring a calculator  ");
+  const emptied = normalizeStudentNote("   ");
+  check(
+    "A note is trimmed, empty clears it, 500 is the limit (501 tooLong)",
+    trimmed.ok && trimmed.note === "Bring a calculator" && emptied.ok && emptied.note === null &&
+      normalizeStudentNote("x".repeat(STUDENT_NOTE_MAX)).ok && !normalizeStudentNote("x".repeat(STUDENT_NOTE_MAX + 1)).ok,
+  );
+
+  // ── Fixture: one class, one enrolled student, sessions around NOW ──────
+  const klass = await makeClass(centerA.id, teacherA.id);
+  const otherTeacher = await makeTeacher(centerA.id, "aa12-other-teacher");
+  const student = await makeStudentUser("aa12-schedule");
+  const enrolled = await prisma.$transaction((tx) => reserveOrEnroll(tx, { centerId: centerA.id, classGroupId: klass.id, studentUserId: student.id }));
+  check("fixture: the AA12 student is enrolled", enrolled.ok);
+  const profile = await prisma.studentProfile.findFirstOrThrow({ where: { centerId: centerA.id, userId: student.id } });
+  await prisma.enrollment.updateMany({
+    where: { centerId: centerA.id, studentProfileId: profile.id, classGroupId: klass.id },
+    data: { enrolledAt: utcDay(-10), activeSince: utcDay(-10) },
+  });
+  const make = (date: Date, startTime: string, endTime: string, extra: { closedAt?: Date } = {}) =>
+    prisma.session.create({
+      data: scopedData(centerA.id, { classGroupId: klass.id, teacherId: teacherA.id, date, startTime, endTime, priceSnapshot: 10_000, timezone: ZONE, ...extra }),
+    });
+  const attend = (sessionId: string, attendanceStatus: "PRESENT" | "LATE" | "ABSENT") =>
+    prisma.sessionAttendee.create({ data: scopedData(centerA.id, { sessionId, studentProfileId: profile.id, attendanceStatus, isDropIn: false, recordedBy: teacherA.id }) });
+  const later = await make(day, "15:00", "16:00");
+  const live = await make(day, "10:00", "11:00");
+  const endedEarly = await make(day, "08:00", "12:00", { closedAt: at(9 * 60) });
+  await attend(endedEarly.id, "PRESENT");
+  const pastEnd = await make(day, "07:00", "08:00");
+  await attend(pastEnd.id, "ABSENT");
+  const yesterdayUnmarked = await make(utcDay(0), "09:00", "10:00");
+
+  // ── The note ───────────────────────────────────────────────────────────
+  const before = at(14 * 60);
+  const written = await setSessionStudentNote(prisma, {
+    centerId: centerA.id,
+    sessionId: later.id,
+    actor: { kind: "TEACHER", userId: teacherA.id },
+    note: "  Exam next session — bring a calculator  ",
+    now: before,
+  });
+  const stored = await prisma.session.findUniqueOrThrow({ where: { id: later.id } });
+  check(
+    "The session's teacher writes the note before the start: stored trimmed, with who and when",
+    written.ok && written.changed && stored.studentNote === "Exam next session — bring a calculator" && stored.studentNoteBy === teacherA.id && stored.studentNoteAt?.getTime() === before.getTime(),
+  );
+  check("The branch's internal note (description) is untouched", stored.description === null);
+  const audit = await prisma.auditLog.findMany({ where: { centerId: centerA.id, action: "session.studentNote.update", entityId: later.id } });
+  check(
+    "Audited session.studentNote.update — ids, a flag and a length, never the text (D-20)",
+    audit.length === 1 &&
+      audit[0].actorUserId === teacherA.id &&
+      audit[0].onBehalfOfUserId === null &&
+      !JSON.stringify([audit[0].before, audit[0].after]).includes("calculator") &&
+      forbiddenAuditKey(audit[0].after) === null &&
+      (audit[0].after as { hasNote?: boolean }).hasNote === true,
+  );
+  const again = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "Exam next session — bring a calculator", now: before });
+  check(
+    "The same note again writes nothing and audits nothing",
+    again.ok && !again.changed && (await prisma.auditLog.count({ where: { centerId: centerA.id, action: "session.studentNote.update", entityId: later.id } })) === 1,
+  );
+  const foreign = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: otherTeacher.id }, note: "x", now: before });
+  check("Another teacher at the branch: notFound (only the session's own teacher)", !foreign.ok && foreign.error === "notFound");
+  const elsewhere = await setSessionStudentNote(prisma, { centerId: centerB.id, sessionId: later.id, actor: { kind: "STAFF", userId: teacherA.id }, note: "x", now: before });
+  check("Another branch's id finds nothing (centerId-scoped)", !elsewhere.ok && elsewhere.error === "notFound");
+  const tooLong = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: later.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "x".repeat(501), now: before });
+  check("501 characters: tooLong, nothing written", !tooLong.ok && tooLong.error === "tooLong");
+  const started = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "TEACHER", userId: teacherA.id }, note: "late note", now: NOW });
+  const staffStarted = await setSessionStudentNote(prisma, { centerId: centerA.id, sessionId: live.id, actor: { kind: "STAFF", userId: otherTeacher.id }, note: "late note", now: NOW });
+  check(
+    "Read-only after the start, for everyone (the teacher and branch staff alike): started",
+    !started.ok && started.error === "started" && !staffStarted.ok && staffStarted.error === "started" &&
+      (await prisma.session.findUniqueOrThrow({ where: { id: live.id } })).studentNote === null,
+  );
+  let checkFailed = false;
+  try {
+    await prisma.$executeRaw`UPDATE "Session" SET "studentNote" = ${"x".repeat(501)} WHERE "id" = ${later.id}`;
+  } catch {
+    checkFailed = true;
+  }
+  check("The database CHECK refuses a note over 500 characters", checkFailed);
+
+  // ── The split ──────────────────────────────────────────────────────────
+  const schedule = await studentScheduleAt(prisma, centerA.id, profile.id, ZONE, NOW);
+  const upcomingIds = new Set(schedule.upcoming.map((row) => row.id));
+  const startedById = new Map(schedule.started.map((entry) => [entry.session.id, entry]));
+  check(
+    "A session still to start is Upcoming only, with its note (the dot)",
+    upcomingIds.has(later.id) && !startedById.has(later.id) && hasStudentNote(schedule.upcoming.find((row) => row.id === later.id)!),
+  );
+  check(
+    "A live session is under Past and flagged for Now, Not marked yet (nothing recorded)",
+    !upcomingIds.has(live.id) && startedById.get(live.id)?.live === true && startedById.get(live.id)?.status === "NOT_MARKED",
+  );
+  check(
+    "A session closed before its end time is under Past with its status (Present), not live",
+    !upcomingIds.has(endedEarly.id) && startedById.get(endedEarly.id)?.status === "PRESENT" && startedById.get(endedEarly.id)?.live === false,
+  );
+  check(
+    "A session past its end time and not closed is under Past; its ABSENT row reads Not marked yet until the close (T5)",
+    !upcomingIds.has(pastEnd.id) && startedById.get(pastEnd.id)?.status === "NOT_MARKED",
+  );
+  check(
+    "Yesterday's session with no attendance row yet is under Past, Not marked yet — never missing from both lists",
+    startedById.get(yesterdayUnmarked.id)?.status === "NOT_MARKED" && !upcomingIds.has(yesterdayUnmarked.id),
+  );
+  check(
+    "Every session of the fixture is in exactly one list",
+    [later, live, endedEarly, pastEnd, yesterdayUnmarked].every((row) => Number(upcomingIds.has(row.id)) + Number(startedById.has(row.id)) === 1),
+  );
+  check("Another branch's read of this profile returns nothing", (await studentScheduleAt(prisma, centerB.id, profile.id, ZONE, NOW)).started.length === 0);
+
+  const booking = (row: typeof live, bookingStatus: "PENDING" | "CONFIRMED") => ({
+    bookingId: `b-${row.id}-${bookingStatus}`,
+    bookingStatus,
+    centerId: centerA.id,
+    centerName: "Student Portal A",
+    centerNameEn: null,
+    session: { ...row, classGroup: null, subject: null, grade: null, educationSystem: null, room: null, rescheduledFrom: null },
+  });
+  const split = splitBookedSessions([booking(later, "CONFIRMED"), booking(live, "CONFIRMED"), booking(live, "PENDING")], NOW);
+  check(
+    "A booked session moves to Past (and Now) once it starts; a request never confirmed drops off",
+    split.upcoming.length === 1 && split.upcoming[0].session.id === later.id &&
+      split.started.length === 1 && split.started[0].session.id === live.id && split.started[0].live === true,
+  );
+
+  // ── Statics ────────────────────────────────────────────────────────────
+  const studentPage = readFileSync("app/[locale]/(student)/student/schedule/page.tsx", "utf8");
+  const parentPage = readFileSync("app/[locale]/(parent)/parent/page.tsx", "utf8");
+  const noteDetail = readFileSync("components/student/session-note-detail.tsx", "utf8");
+  check(
+    "The student's and the parent's schedules read the one split (studentScheduleAt) and show Now and the note's dot",
+    [studentPage, parentPage].every((source) => /studentScheduleAt\(prisma,/.test(source) && /<ScheduleNow rows=\{nowRows\}/.test(source) && /<SessionNoteDetail note=\{row\.note\}/.test(source)),
+  );
+  check(
+    "Students and parents are shown studentNote only — never the branch's internal note (description)",
+    [studentPage, parentPage, noteDetail].every((source) => !/\.description\b/.test(source)) && /note: row\.studentNote/.test(studentPage) && /note: row\.studentNote/.test(parentPage),
+  );
+  const writers = ["lib", "app", "components"].flatMap((dir) => walkSources(dir)).filter((file) => /\bstudentNote(By|At)?:\s*(?!true\b)/.test(stripCode(readFileSync(file, "utf8"))));
+  check(
+    "Only lib/db/session-notes.ts writes the note (and the reschedule copies it to the replacement)",
+    writers.sort().join() === ["lib/db/session-notes.ts", "lib/db/sessions.ts"].join(),
+    writers.join(", "),
+  );
+
+  await deleteAuditRows(prisma, { centerId: centerA.id, action: "session.studentNote.update" });
+}
+
+/** Every .ts/.tsx file under `dir`, relative to the repository root, with forward slashes. */
+function walkSources(dir: string): string[] {
+  const out: string[] = [];
+  const stack = [dir];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+      const full = `${current}/${entry.name}`;
+      if (entry.isDirectory()) stack.push(full);
+      else if (/\.tsx?$/.test(entry.name)) out.push(full);
+    }
+  }
+  return out;
+}
+
+/** Comments out, so a doc comment naming a column is not a write. */
+function stripCode(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 }
 
 /**

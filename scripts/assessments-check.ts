@@ -1645,9 +1645,29 @@ async function checkAttemptTablesAndStatics() {
     publishActions.length === 2 && publishActions.every((fn) => fn.body.indexOf("teacherBranchContext(") > -1 && fn.body.indexOf("resolveAssessmentTeacher(") > fn.body.indexOf("teacherBranchContext(")),
   );
 
-  const groups = ["(center)", "(parent)", "(admin)"];
+  // AA12 (T50) OLD -> NEW, listed in the prompt: "parents read no assessment (D-W11)" ->
+  // "a parent reads the child's published assessments, status, and — only when the
+  // child could — score, answers, correctness and feedback; every attempt action
+  // refuses a parent". Centre and admin files still never reach it.
+  const groups = ["(center)", "(admin)"];
   const offenders = groups.flatMap((group) => walk(join(ROOT, "app", "[locale]", group)).filter((file) => /assessment-attempts|student\/assessments/.test(readSource(file))));
-  check("No centre, parent or admin file reaches the attempts module (D-W11)", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+  check("No centre or admin file reaches the attempts module (D-W11)", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+  const parentFiles = walk(join(ROOT, "app", "[locale]", "(parent)"));
+  const parentReaders = parentFiles.filter((file) => /assessment-attempts/.test(readSource(file)));
+  const parentWriters = parentFiles.filter((file) =>
+    /\b(startAttempt|saveAnswer|attemptHeartbeat|submitAttempt|finaliseDueAttempts)\b|student\/assessments\/(actions|start-attempt|taker)|["']use server["']/.test(readSource(file)),
+  );
+  check(
+    "AA12 (T50): a parent file reaches the attempts module only to read — the child's list, the read-only page, the reveal and the essays — and names no attempt writer, action or taker",
+    parentReaders.length > 0 && parentWriters.length === 0 &&
+      parentReaders.every((file) => /readOnly: true|listStudentAssessments|resolveChildAssessmentStudent|childAssessmentStatus/.test(readSource(file))),
+    parentWriters.map((f) => relative(ROOT, f)).join(", "),
+  );
+  const childRead = functionBodies(readSource(join(ROOT, "lib/db/assessment-attempts.ts"))).find((fn) => fn.name === "readStudentAssessment")?.body ?? "";
+  check(
+    "AA12 (T50): the read-only view never records \"still here\", never sends the questions in progress and never offers Start",
+    /if \(readOnly\) await finaliseIfDue\(/.test(childRead) && /!attempt\.submittedAt && !readOnly/.test(childRead) && /canStart: !readOnly &&/.test(childRead),
+  );
 
   // Y17 (D-Y17 item 2): My classes' class page lists the class's upcoming exams
   // and homework through the student's own list (listStudentAssessments), copied

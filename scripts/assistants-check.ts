@@ -131,6 +131,7 @@ import { todayInTimezone } from "../lib/scheduling.ts";
 import { assistantCan } from "../lib/db/assistant-acting.ts";
 import { createWorkspace } from "../lib/db/workspaces.ts";
 import { setTeacherAssistantsAllowed } from "../lib/db/platform.ts";
+import { setSessionStudentNote } from "../lib/db/session-notes.ts";
 
 const prisma = await gatePrisma();
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -1426,6 +1427,60 @@ async function checkActingOnBehalf(input: {
   const ownRow = teacherOwn.ok ? await prisma.auditLog.findFirst({ where: { entityType: "Assessment", entityId: teacherOwn.id } }) : null;
   check("The teacher's own write leaves onBehalfOf null", ownRow !== null && ownRow.actorUserId === t.id && ownRow.onBehalfOfUserId === null);
   if (teacherOwn.ok) await deleteAssessment(prisma, { userId: t.id }, tAtB1, teacherOwn.id);
+
+  // ── 15b. AA12 (OD-19 decided, D-AA12-2): the note for students on behalf ──
+  // NEW (listed in the prompt): "the co-teacher grant may write the student note on-behalf".
+  console.log("\n15b. AA12 — the note for students on the teacher's behalf (assessments.manage, the Co-teacher grant)");
+  const note = (assistantUserId: string, sessionId: string, at: Date = now, teacherUserId: string = t.id, centerId: string = b1.id) =>
+    setSessionStudentNote(prisma, { centerId, sessionId, actor: { kind: "ASSISTANT", userId: assistantUserId, teacherUserId }, note: "Quiz next session", now: at });
+  const byCo = await note(co.id, sNext.id);
+  const noteRow = await prisma.auditLog.findFirst({ where: { action: "session.studentNote.update", entityId: sNext.id }, orderBy: { createdAt: "desc" } });
+  check(
+    "A Co-teacher assistant writes the note on the teacher's session; audited actor = the assistant, onBehalfOf = the teacher, never the text",
+    byCo.ok && byCo.changed &&
+      (await prisma.session.findUniqueOrThrow({ where: { id: sNext.id } })).studentNote === "Quiz next session" &&
+      noteRow?.actorUserId === co.id && noteRow?.onBehalfOfUserId === t.id && noteRow?.centerId === b1.id &&
+      forbiddenAuditKey(noteRow?.after) === null && !JSON.stringify([noteRow?.before, noteRow?.after]).includes("Quiz"),
+  );
+  const refusals = [
+    await note(grader.assistant.id, sNext.id),
+    await note(custom.assistant.id, sNext.id),
+    await note(ofOther.assistant.id, sNext.id),
+  ];
+  check(
+    "Without assessments.manage (Grader, classes.view only) or as another teacher's assistant: forbidden, nothing written",
+    refusals.every((result) => !result.ok && result.error === "forbidden"),
+    refusals.map((r) => (r.ok ? "ok" : r.error)).join(","),
+  );
+  const sOfU = await sessionAt(b1.id, cU.id, u.id, 2);
+  const crossings = [
+    // Another teacher's session at the same branch, through our teacher.
+    await note(co.id, sOfU.id),
+    // Our teacher's session by id, at another centre.
+    await note(co.id, sNext.id, now, t.id, x.id),
+    // A swapped teacher (the assistant has no link to U): the link is refused first.
+    await note(co.id, sOfU.id, now, u.id),
+  ];
+  check(
+    "Another teacher's session: notFound; another centre: notFound; a swapped teacher: forbidden",
+    crossings.map((r) => (r.ok ? "ok" : r.error)).join() === "notFound,notFound,forbidden",
+    crossings.map((r) => (r.ok ? "ok" : r.error)).join(),
+  );
+  const startsAt = new Date(`${sNext.date.toISOString().slice(0, 10)}T23:59:00.000Z`);
+  const afterStart = await note(co.id, sNext.id, startsAt);
+  check("After the session starts: read-only for the assistant too (started)", !afterStart.ok && afterStart.error === "started");
+  await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { allowTeacherAssistants: false } });
+  const settingOff = await note(co.id, sNext.id);
+  await prisma.centerSettings.update({ where: { centerId: b1.id }, data: { allowTeacherAssistants: true } });
+  check("Branch setting off: the assistant's note is refused", !settingOff.ok && settingOff.error === "forbidden");
+  const noteAction = stripComments(read("app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions.ts"));
+  check(
+    "The assistant's note action re-resolves the teacher (assistantActionScope), accepts only that teacher's place where assessments.manage holds, and writes as ASSISTANT on the teacher's behalf",
+    /assistantActionScope\(teacherId\)/.test(noteAction) &&
+      /scopeCan\(scope, "assessments\.manage", place\.centerId\)/.test(noteAction) &&
+      /kind: "ASSISTANT", userId: scope\.user\.id, teacherUserId: scope\.acting\.teacherUserId/.test(noteAction) &&
+      /permission: "assessments\.manage"/.test(stripComments(read("lib/db/session-notes.ts"))),
+  );
 
   // ── 16. Requests on behalf ────────────────────────────────────────────
   console.log("\n16. Requests on behalf: stored as the teacher's, via assistant");

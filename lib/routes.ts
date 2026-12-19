@@ -213,6 +213,8 @@ export const ROUTES = {
     `/student/classes/${encodeURIComponent(centerId)}/${encodeURIComponent(classId)}`,
   studentAssessments: "/student/assessments",
   studentAssessment: (id: string) => `/student/assessments/${id}`,
+  // AA12 (T51): the student's Performance tab.
+  studentPerformance: "/student/performance",
   /** Not a page: the beacon a one-sitting exam sends when it closes (no locale prefix). */
   assessmentAttemptClose: (attemptId: string) => `/api/assessment-attempts/${attemptId}/close`,
   studentProfile: "/student/profile",
@@ -223,6 +225,10 @@ export const ROUTES = {
   // Y17 (D-Y17 item 4): the selected child's classes, read-only (`?child=` carries the child).
   parentClasses: "/parent/classes",
   parentClass: (classId: string) => `/parent/classes/${encodeURIComponent(classId)}`,
+  // AA12 (T50, T51): the selected child's homework and exams (read-only), one of them, and Performance.
+  parentAssessments: "/parent/assessments",
+  parentAssessment: (id: string) => `/parent/assessments/${encodeURIComponent(id)}`,
+  parentPerformance: "/parent/performance",
   adminCenters: "/admin/centers",
   adminCenter: (id: string) => `/admin/centers/${id}`,
   // Y20 (D-Y20): everything audited at one branch, support rows marked.

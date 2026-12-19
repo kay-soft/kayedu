@@ -273,6 +273,35 @@ export function findOwnSessionForHomework(db: Db, teacher: AssessmentTeacher, se
   });
 }
 
+/** AA12 (T43, D-AA12-13): how far the pickers look — the next 30 days, and the last 14 (homework on a held session is allowed, D-W03). */
+export const PICKER_UPCOMING_DAYS = 30;
+export const PICKER_RECENT_DAYS = 14;
+
+/**
+ * AA12 (T43, D-AA12-13): the sessions "New homework" and "New exam" offer at one
+ * branch or workspace — the teacher's **own** sessions of their **active**
+ * classes, not cancelled and not moved away (the same rows
+ * `findOwnSessionForHomework` accepts), from `from` to `to` (calendar days,
+ * the caller's own "today" ± the picker's window, never before the teacher's
+ * history floor), oldest first. One scoped read per place (rule 1); the page
+ * unions them. The builder re-checks the picked one.
+ */
+export function assessmentSessionChoices(db: Db, teacher: AssessmentTeacher, range: { from: Date; to: Date }) {
+  return db.session.findMany({
+    where: scopedWhere(teacher.centerId, {
+      teacherId: teacher.userId,
+      classGroupId: { not: null },
+      classGroup: { active: true },
+      status: { not: "CANCELLED" as const },
+      rescheduledToId: null,
+      date: { gte: range.from, lte: range.to },
+    }),
+    select: { ...sessionSummarySelect, classGroupId: true, classGroup: { select: { teacherId: true, ...classLabelSelect(teacher.centerId) } } },
+    orderBy: [{ date: "asc" }, { startTime: "asc" }, { id: "asc" }],
+    take: 200,
+  });
+}
+
 /**
  * Z9 (D-Z09 item 2): a session an exam on `classGroupId` may be linked to —
  * one of that class's own sessions, not cancelled and not moved away (D-W02:

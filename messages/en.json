@@ -226,7 +226,8 @@
     "myClasses": "My classes",
     "billing": "Billing",
     "announcements": "Announcements",
-    "limits": "Limits"
+    "limits": "Limits",
+    "performance": "Performance"
   },
   "Roles": {
     "OWNER": "Owner",
@@ -3113,9 +3114,9 @@
       "emptyHint": "Enrolled students appear here so you can mark attendance."
     },
     "description": {
-      "title": "Session note",
-      "hintDeadline": "Visible to this branch's staff. You can edit it until {hours, plural, one {# hour} other {# hours}} after the start of the session's day.",
-      "hintNoDeadline": "Visible to this branch's staff. This branch lets you edit it at any time.",
+      "title": "Note for the branch",
+      "hintDeadline": "Only this branch's staff see it — never your students. You can edit it until {hours, plural, one {# hour} other {# hours}} after the start of the session's day.",
+      "hintNoDeadline": "Only this branch's staff see it — never your students. This branch lets you edit it at any time.",
       "label": "Note",
       "placeholder": "What was covered, homework assigned, anything worth noting",
       "save": "Save note",
@@ -3584,6 +3585,19 @@
         "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
         "network": "Couldn't reach the server. Try again."
       }
+    },
+    "newHomework": "New homework",
+    "pick": {
+      "homeworkTitle": "New homework",
+      "homeworkDescription": "Choose the session this homework is for — your own sessions at every branch and workspace, upcoming first, then the last 14 days.",
+      "homeworkEmpty": "No session to set homework on",
+      "homeworkEmptyHint": "Sessions of your active classes in the next 30 days or the last 14 appear here.",
+      "upcoming": "Upcoming",
+      "recent": "Recent",
+      "placeBranch": "— Branch: {name}",
+      "placeWorkspace": "— Workspace: {name}",
+      "wholeClass": "For the whole class",
+      "forSession": "Or link it to one of its next sessions:"
     }
   },
   "TeacherClass": {
@@ -4089,7 +4103,9 @@
     "howToGet": "Where to get a code: your child opens Account → Family → Invite a parent, or the branch's reception prints one for you.",
     "noBranchTitle": "Not at a branch yet",
     "noBranch": "{names} — classes appear here once they join a branch.",
-    "linkAnother": "Link another child"
+    "linkAnother": "Link another child",
+    "homeworkLink": "Homework",
+    "childOnlyLabel": "Child"
   },
   "AdminCenters": {
     "title": "Branches",
@@ -8759,5 +8775,90 @@
     "opensInNewTab": "(opens in a new tab)",
     "confirm": "Continue anyway",
     "confirmHint": "Only you see this — it's your own schedule. Nothing else is changed."
+  },
+  "StudentNote": {
+    "title": "Note for students",
+    "hintOpen": "The session's students and their parents see it on their schedule — a dot on the session, the note when they open it. No notification is sent. You can change it until the session starts ({time}).",
+    "hintStarted": "The session has started, so the note is read-only now.",
+    "hintClosed": "This session was cancelled, moved or closed, so the note is read-only.",
+    "hintReadOnly": "What the session's students see on their schedule.",
+    "label": "Note",
+    "placeholder": "For example: bring your calculator — there's a quiz next session",
+    "limit": "Up to {max} characters.",
+    "save": "Save note",
+    "saved": "Saved — the students see it on their schedule.",
+    "unchanged": "Nothing changed.",
+    "none": "No note for students.",
+    "hasNote": "Has a note",
+    "errors": {
+      "forbidden": "You can't write the note on this session.",
+      "notFound": "This session wasn't found.",
+      "started": "The session has started, so the note can't be changed.",
+      "notEditable": "This session was cancelled, moved or closed, so the note can't be changed.",
+      "tooLong": "Keep the note to 500 characters.",
+      "premiumRequired": "Your premium has ended, so this workspace is read-only.",
+      "workspaceArchived": "This workspace is archived, so it is read-only."
+    }
+  },
+  "ScheduleNow": {
+    "title": "Now",
+    "titleParent": "Now",
+    "notCheckedIn": "Not checked in yet",
+    "liveBadge": "Live",
+    "notMarked": "Not marked yet"
+  },
+  "ParentAssessments": {
+    "title": "Homework & exams",
+    "subtitle": "Your child's homework and exams, their status and, when your child can see it, the result. Read-only: only your child can start or answer them.",
+    "noChild": "No child to show yet",
+    "allOfThem": "Show all homework and exams",
+    "sessionOnly": "Showing this session's homework and exams.",
+    "empty": "No homework or exams yet.",
+    "emptyHint": "Published homework and exams of your child's classes appear here.",
+    "emptySession": "Nothing for this session.",
+    "status": {
+      "NOT_STARTED": "Not started",
+      "IN_PROGRESS": "In progress",
+      "SUBMITTED": "Submitted",
+      "WAITING_FOR_MARKS": "Waiting for marks",
+      "GRADED": "Graded"
+    },
+    "readOnly": "You're viewing your child's work. Only your child can start, answer or submit it.",
+    "inProgress": "Your child is working on it now.",
+    "missed": "Your child didn't start it before it closed.",
+    "notStartedOpen": "It's open — your child hasn't started it yet.",
+    "notOpenYet": "It hasn't opened yet.",
+    "by": {
+      "STUDENT": "Your child submitted it.",
+      "DEADLINE": "Time ran out, so what your child had saved was submitted.",
+      "ONE_SITTING_GAP": "Your child left this one-sitting exam, so what they had saved was submitted."
+    },
+    "awaitingMark": "Waiting for the teacher's mark",
+    "markedLater": "Marked. The result shows after {date}.",
+    "submitted": "Submitted",
+    "revealLater": "Correct answers appear after it closes on {date}.",
+    "essaysTitle": "Written answers",
+    "childAnswer": "Your child's answer",
+    "childChoice": "Your child's choice"
+  },
+  "Performance": {
+    "title": "Performance",
+    "subtitle": "Your last sessions, exams and homework, and how they compare with the ones before.",
+    "subtitleParent": "Your child's last sessions, exams and homework, and how they compare with the ones before.",
+    "sessionsTitle": "Last 10 sessions",
+    "sessionsHint": "Sessions with attendance marked, newest first. The rate counts Present and Late, against the 10 sessions before.",
+    "attendanceRate": "Attendance",
+    "examsTitle": "Last 5 exams",
+    "homeworkTitle": "Last 5 homework",
+    "resultsHint": "Graded results that are shown, newest first. The average is compared with the 5 before.",
+    "average": "Average",
+    "percent": "{value}%",
+    "noBefore": "Nothing before to compare with yet.",
+    "up": "Up {delta} points from {before}",
+    "down": "Down {delta} points from {before}",
+    "same": "Same as before ({before})",
+    "noSessions": "No marked sessions yet.",
+    "noExams": "No graded exams yet.",
+    "noHomework": "No graded homework yet."
   }
 }

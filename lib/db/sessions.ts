@@ -437,6 +437,12 @@ export async function rescheduleSession(
           centerShareType: session.centerShareType,
           centerShareValue: session.centerShareValue,
           description: session.description,
+          // AA12 (D-AA12-3): the note for students moves with the session it
+          // was written for, with who wrote it and when (no new audit row —
+          // the reschedule's own records the move).
+          studentNote: session.studentNote,
+          studentNoteBy: session.studentNoteBy,
+          studentNoteAt: session.studentNoteAt,
           // R5: the replacement is the same kind of session as the original —
           // a one-time session keeps its title, subject, grade, system and own
           // cut (the invariant), and a manual one stays manual.

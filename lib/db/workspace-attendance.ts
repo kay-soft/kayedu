@@ -609,6 +609,8 @@ export function workspaceSessionDetail(db: Db, centerId: string, sessionId: stri
       isManual: true,
       classGroupId: true,
       priceSnapshot: true,
+      // AA12 (T36): the note for students (the teacher's and the assistant's session pages).
+      studentNote: true,
       subject: CATALOG_NAME,
       grade: CATALOG_NAME,
       educationSystem: CATALOG_NAME,

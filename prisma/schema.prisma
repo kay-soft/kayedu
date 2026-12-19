@@ -1718,7 +1718,22 @@ model Session {
   discountReason     String?
   discountSetBy      String?
   discountSetAt      DateTime?
+  // Z9 (D-Z09 item 2) — "Note for the branch": the teacher's internal note,
+  // read by the branch's staff only. Never shown to a student or a parent.
   description      String?
+  // AA12 (T36, D-AA12-1) — "Note for students": what the teacher (or branch
+  // staff with `session.manage`, or a co-teacher assistant on the teacher's
+  // behalf) wants the session's students to read — "bring your calculator",
+  // "exam next session". ≤ 500 characters (`Session_student_note_length_check`).
+  // Editable until the session starts (its start in its own frozen timezone),
+  // read-only for everyone after; written only by lib/db/session-notes.ts,
+  // audited `session.studentNote.update` (ids only, never the text). Shown to
+  // the students expected at or booked for the session, and their parents —
+  // a dot on the schedule row, the text on the row's detail; no notice.
+  // `studentNoteBy` / `studentNoteAt` stamp the last write (null = never set).
+  studentNote      String?
+  studentNoteBy    String?
+  studentNoteAt    DateTime?
   // R2 — a closed session is an immutable record: no attendance, payment,
   // void, refund, cancel or reschedule is accepted once `closedAt` is set
   // (lib/db/session-lifecycle.ts is the single owner of that rule). Closing

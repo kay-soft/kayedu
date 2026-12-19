@@ -1,3 +1,7 @@
+import { saveStaffStudentNoteAction } from "@/app/[locale]/(center)/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import { notFound } from "next/navigation";
 import { Clock, DoorOpen, Lock, Printer, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -716,6 +720,16 @@ export default async function SessionDetailPage({
                 />
               </DetailCard>
             ) : null}
+            {/* AA12 (T36, D-AA12-1): the teacher's note for the students — staff with session.manage may write it until it starts. */}
+            <StudentNoteCard
+              note={session.studentNote}
+              lock={studentNoteLock(session, timeZone, new Date())}
+              startsAt={sessionStartsAt(session, timeZone)}
+              timeZone={timeZone}
+              action={saveStaffStudentNoteAction}
+              hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+              canWrite={canReschedule}
+            />
             <DetailCard title={t("context.title")} contentClassName="gap-0">
               {/* `stacked`: in the one-third column a side label left the value
                   too narrow, so a combined room set or a long time range wrapped

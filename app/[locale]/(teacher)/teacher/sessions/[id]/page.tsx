@@ -14,6 +14,10 @@ import { pendingScheduleRequestsFor } from "@/lib/db/schedule-requests";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
 import { readRescheduleRequest, requestsAllowed } from "@/lib/teacher-requests";
 import { SessionDescriptionForm } from "@/app/[locale]/(teacher)/teacher/sessions/[id]/description-form";
+import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { sessionStartsAt } from "@/lib/expected-at";
+import { studentNoteLock } from "@/lib/db/session-notes";
 import { LinkedAssessments } from "@/app/[locale]/(teacher)/teacher/assessments/linked-assessments";
 import { SessionReceipt } from "@/app/[locale]/(center)/sessions/[id]/session-receipt";
 import { SessionReceiptShort } from "@/app/[locale]/(center)/sessions/[id]/session-receipt-short";
@@ -287,6 +291,16 @@ export default async function TeacherSessionDetailPage({
               </CardContent>
             </Card>
           ) : null}
+
+          {/* AA12 (T36, D-AA12-1): what the session's students read — editable until it starts. */}
+          <StudentNoteCard
+            note={session.studentNote}
+            lock={studentNoteLock(session, timeZone, new Date())}
+            startsAt={sessionStartsAt(session, timeZone)}
+            timeZone={timeZone}
+            action={saveTeacherStudentNoteAction}
+            hidden={{ centerId: ctx.center.id, sessionId: session.id }}
+          />
 
           <Card>
             <CardHeader>

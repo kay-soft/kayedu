@@ -1,3 +1,7 @@
+import { saveTeacherStudentNoteAction } from "@/app/[locale]/(teacher)/teacher/sessions/student-note-actions";
+import { StudentNoteCard } from "@/components/shared/student-note-card";
+import { studentNoteLock } from "@/lib/db/session-notes";
+import { sessionStartsAt } from "@/lib/expected-at";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Clock, Lock } from "lucide-react";
@@ -265,6 +269,16 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
               sessionId={session.id}
               classGroupId={session.classGroupId}
               canCreate={writable && displayStatus !== "CANCELLED" && displayStatus !== "RESCHEDULED"}
+            />
+            {/* AA12 (T36, D-AA12-1): the note for the students — the owner's, premium now and not archived; read-only once it starts. */}
+            <StudentNoteCard
+              note={session.studentNote}
+              lock={studentNoteLock(session, timeZone, new Date())}
+              startsAt={sessionStartsAt(session, timeZone)}
+              timeZone={timeZone}
+              action={saveTeacherStudentNoteAction}
+              hidden={{ centerId, sessionId: session.id }}
+              canWrite={writable && workspaceCan(ctx, "workspace.sessions.manage")}
             />
           </>
         }

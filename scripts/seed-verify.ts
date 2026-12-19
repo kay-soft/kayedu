@@ -320,8 +320,8 @@ async function main() {
     const profiles = await prisma.studentProfile.findMany({ where: { userId: both.id }, include: { center: true } });
     check("The shared student studies in two organizations", new Set(profiles.map((p) => p.center.organizationId)).size === 2);
   }
-  check("Student nav is the 6 student items", same(navForExperience("student", "STUDENT").map((i) => i.labelKey), EXPECTED_STUDENT_NAV));
-  check("Parent nav is the 3 parent items", same(navForExperience("parent", "PARENT").map((i) => i.labelKey), EXPECTED_PARENT_NAV));
+  check("Student nav is the 7 student items (AA12: + Performance)", same(navForExperience("student", "STUDENT").map((i) => i.labelKey), EXPECTED_STUDENT_NAV));
+  check("Parent nav is the 5 parent items (AA12: + Homework & exams, Performance)", same(navForExperience("parent", "PARENT").map((i) => i.labelKey), EXPECTED_PARENT_NAV));
 
   // F3: families are FamilyLinks (a real code issued and accepted, or the
   // migration's LEGACY_VERIFIED copy of a verified ParentLink).

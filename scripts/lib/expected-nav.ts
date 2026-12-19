@@ -63,9 +63,11 @@ export const EXPECTED_ASSISTANT_NAV = {
  * constant each for `seed:verify` and `e2e/navigation.spec.ts` (Y17: they each
  * kept a copy until then).
  * Y17 (D-Y17 items 1, 4): + "myClasses" right after Schedule, in both.
+ * AA12 (T50, T51): + "performance" after Exams & homework (student); + "assessments"
+ * and "performance" after Calendar (parent).
  */
-export const EXPECTED_STUDENT_NAV = ["schedule", "myClasses", "calendar", "assessments", "discover", "reservations"];
-export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar"];
+export const EXPECTED_STUDENT_NAV = ["schedule", "myClasses", "calendar", "assessments", "performance", "discover", "reservations"];
+export const EXPECTED_PARENT_NAV = ["schedule", "myClasses", "calendar", "assessments", "performance"];
 
 /**
  * The platform admin's nav — hand-written, the same oracle discipline. One

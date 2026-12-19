@@ -7,7 +7,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireParentUser } from "@/lib/auth/tenant";
 import { prisma } from "@/lib/db/client";
 import { teacherDisplayNames } from "@/lib/db/discover";
-import { childBookedUpcoming, studentPastAttendance, studentUpcomingSessions } from "@/lib/db/student-portal";
+import { childBookedUpcoming, splitBookedSessions, studentScheduleAt, type ScheduleStatus } from "@/lib/db/student-portal";
+import { listStudentAssessments, resolveChildAssessmentStudent } from "@/lib/db/assessment-attempts";
+import { ScheduleNow, type NowRow } from "@/components/student/schedule-now";
+import { SessionNoteDetail } from "@/components/student/session-note-detail";
+import { ROUTES } from "@/lib/routes";
 import { formatDate, formatDay, formatMoney, formatTime, formatTimeRange } from "@/lib/format";
 import { centerTimeZone } from "@/lib/db/session-lifecycle";
 import { dateKey, todayInTimezone } from "@/lib/scheduling";
@@ -21,11 +25,14 @@ import { LinkChildPrompt } from "@/components/family/link-child-prompt";
 import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { accountPath } from "@/lib/routes";
+import { FileQuestion } from "lucide-react";
 
 const ATTENDANCE_BADGE = {
   PRESENT: "success",
   LATE: "warning",
   ABSENT: "danger",
+  // AA12 (T51): started, nothing recorded yet — neutral, never red (T5).
+  NOT_MARKED: "neutral",
 } as const;
 
 type UpcomingRow = {
@@ -41,18 +48,25 @@ type UpcomingRow = {
   bookingStatus?: "PENDING" | "CONFIRMED";
   /** U2 — a replacement's original slot ("Moved from …"). */
   movedFrom: { date: Date; startTime: string } | null;
+  /** AA12 (T36): the teacher's note for students. */
+  note: string | null;
 };
 
 type PastRow = {
-  attendeeId: string;
+  sessionId: string;
   date: Date;
   startTime: string;
+  endTime: string;
   subjectName: string | null;
   gradeName: string | null;
-  attendanceStatus: "PRESENT" | "LATE" | "ABSENT";
+  /** AA12 (T51): Present / Late / Absent, or Not marked yet. */
+  attendanceStatus: ScheduleStatus;
   isDropIn: boolean;
   paidAmount: number | null;
   teacherName: string;
+  /** AA12 (T51): running now — also under "Now". */
+  live: boolean;
+  note: string | null;
 };
 
 /**
@@ -66,30 +80,39 @@ type PastRow = {
 async function loadChildSchedule(
   centerId: string,
   studentProfileId: string,
-  today: Date,
+  timeZone: string,
   locale: string,
   /** AA9 (T49): a workspace's money is never shown to a parent. */
   showMoney: boolean,
-): Promise<{ upcoming: UpcomingRow[]; past: PastRow[] }> {
-  const [futureSessions, history, booked] = await Promise.all([
-    studentUpcomingSessions(prisma, centerId, studentProfileId, today),
-    studentPastAttendance(prisma, centerId, studentProfileId, today),
-    childBookedUpcoming(prisma, centerId, studentProfileId),
+): Promise<{ upcoming: UpcomingRow[]; past: PastRow[]; homeworkSessions: Set<string> }> {
+  const now = new Date();
+  // AA12 (T51, D-AA12-8): the child's own split — exactly the student page's reader.
+  const [schedule, booked, child] = await Promise.all([
+    studentScheduleAt(prisma, centerId, studentProfileId, timeZone, now),
+    childBookedUpcoming(prisma, centerId, studentProfileId, now).then((rows) => splitBookedSessions(rows, now)),
+    resolveChildAssessmentStudent(prisma, centerId, studentProfileId),
   ]);
+  // AA12 (T50): which sessions have homework (or a linked exam) the child can see — the row's link.
+  const homeworkSessions = new Set(
+    (child ? await listStudentAssessments(prisma, child, now) : []).flatMap((item) => (item.sessionId ? [item.sessionId] : [])),
+  );
   // An enrolled session wins: a child who enrolled after booking shows it once.
-  const enrolledIds = new Set(futureSessions.map((row) => row.id));
-  const bookedSessions = booked.filter((entry) => !enrolledIds.has(entry.session.id));
+  const enrolledIds = new Set(schedule.upcoming.map((row) => row.id));
+  const bookedSessions = booked.upcoming.filter((entry) => !enrolledIds.has(entry.session.id));
+  const startedIds = new Set(schedule.started.map((row) => row.session.id));
+  const bookedStarted = booked.started.filter((entry) => !startedIds.has(entry.session.id));
 
   const teacherIds = [
     ...new Set([
-      ...futureSessions.map((row) => row.teacherId),
+      ...schedule.upcoming.map((row) => row.teacherId),
       ...bookedSessions.map((entry) => entry.session.teacherId),
-      ...history.map((row) => row.session.teacherId),
+      ...schedule.started.map((row) => row.session.teacherId),
+      ...bookedStarted.map((entry) => entry.session.teacherId),
     ]),
   ];
   const names = await teacherDisplayNames(prisma, centerId, teacherIds, await getLocale());
 
-  const toUpcoming = (row: (typeof futureSessions)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
+  const toUpcoming = (row: (typeof schedule.upcoming)[number], bookingStatus?: "PENDING" | "CONFIRMED"): UpcomingRow => ({
     sessionId: row.id,
     date: row.date,
     startTime: row.startTime,
@@ -99,25 +122,45 @@ async function loadChildSchedule(
     teacherName: names.get(row.teacherId) ?? "—",
     bookingStatus,
     movedFrom: row.rescheduledFrom,
+    note: row.studentNote,
   });
   const upcoming = [
-    ...futureSessions.map((row) => toUpcoming(row)),
+    ...schedule.upcoming.map((row) => toUpcoming(row)),
     ...bookedSessions.map((entry) => toUpcoming(entry.session, entry.bookingStatus)),
   ].sort((a, b) => a.date.getTime() - b.date.getTime() || a.startTime.localeCompare(b.startTime));
 
-  const past = history.map((row) => ({
-    attendeeId: row.id,
-    date: row.session.date,
-    startTime: row.session.startTime,
-    // R5 — a one-time (drop-in only) session shows its own title here.
-    ...sessionLabelParts(locale, row.session),
-    attendanceStatus: row.attendanceStatus,
-    isDropIn: row.isDropIn,
-    paidAmount: showMoney ? (row.payments[0]?.amount ?? null) : null,
-    teacherName: names.get(row.session.teacherId) ?? "—",
-  }));
+  const past = [
+    ...schedule.started.map((row) => ({
+      sessionId: row.session.id,
+      date: row.session.date,
+      startTime: row.session.startTime,
+      endTime: row.session.endTime,
+      // R5 — a one-time (drop-in only) session shows its own title here.
+      ...sessionLabelParts(locale, row.session),
+      attendanceStatus: row.status,
+      isDropIn: row.isDropIn,
+      paidAmount: showMoney ? (row.payments[0]?.amount ?? null) : null,
+      teacherName: names.get(row.session.teacherId) ?? "—",
+      live: row.live,
+      note: row.session.studentNote,
+    })),
+    // AA12 (T51): a booked session that has started — "Not marked yet" until recorded.
+    ...bookedStarted.map((entry): PastRow => ({
+      sessionId: entry.session.id,
+      date: entry.session.date,
+      startTime: entry.session.startTime,
+      endTime: entry.session.endTime,
+      ...sessionLabelParts(locale, entry.session),
+      attendanceStatus: "NOT_MARKED",
+      isDropIn: false,
+      paidAmount: null,
+      teacherName: names.get(entry.session.teacherId) ?? "—",
+      live: entry.live,
+      note: entry.session.studentNote,
+    })),
+  ].sort((a, b) => b.date.getTime() - a.date.getTime() || b.startTime.localeCompare(a.startTime));
 
-  return { upcoming, past };
+  return { upcoming, past, homeworkSessions };
 }
 
 /**
@@ -199,13 +242,35 @@ export default async function ParentPage({
   // R7b: "today" is the selected child's own centre's calendar day.
   const timeZone = await centerTimeZone(prisma, selected.centerId);
   const today = todayInTimezone(timeZone);
-  const { upcoming, past } = await loadChildSchedule(
+  const { upcoming, past, homeworkSessions } = await loadChildSchedule(
     selected.centerId,
     selected.studentProfileId,
-    today,
+    timeZone,
     locale,
     !selected.workspace,
   );
+  const tNow = await getTranslations("ScheduleNow");
+  const homeworkHref = (sessionId: string) =>
+    `${ROUTES.parentAssessments}?child=${encodeURIComponent(selected.studentProfileId)}&session=${encodeURIComponent(sessionId)}`;
+  const homeworkLink = (sessionId: string) =>
+    homeworkSessions.has(sessionId) ? (
+      <LinkButton href={homeworkHref(sessionId)} variant="ghost" className="w-full text-brand sm:w-fit" data-homework-link>
+        <FileQuestion className="size-4" aria-hidden />
+        {t("homeworkLink")}
+      </LinkButton>
+    ) : null;
+  const nowRows: NowRow[] = past
+    .filter((row) => row.live)
+    .map((row) => ({
+      key: row.sessionId,
+      title: [row.subjectName, row.gradeName].filter(Boolean).join(" · ") || tCommon("none"),
+      details: [selected.centerName, row.teacherName],
+      startTime: row.startTime,
+      endTime: row.endTime,
+      status: row.attendanceStatus,
+      note: row.note,
+      extra: homeworkLink(row.sessionId),
+    }));
 
   const upcomingFiltered = dateFilter ? upcoming.filter((row) => dateKey(row.date) === dateFilter) : upcoming;
   const pastFiltered = dateFilter ? past.filter((row) => dateKey(row.date) === dateFilter) : past;
@@ -219,6 +284,9 @@ export default async function ParentPage({
           {t("noBranch", { names: withoutBranch.map((child) => child.childName).join(locale === "ar" ? "، " : ", ") })}
         </FormMessage>
       ) : null}
+
+      {/* AA12 (T51, D-AA12-9): the child's session running now, at the top. */}
+      <ScheduleNow rows={nowRows} heading="parent" />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         {session.children.length > 1 ? (
@@ -284,14 +352,18 @@ export default async function ParentPage({
                         })}
                       </p>
                     ) : null}
+                    <SessionNoteDetail note={row.note} />
                   </div>
-                  <Badge variant={row.bookingStatus === "PENDING" ? "warning" : "info"}>
-                    {row.bookingStatus === "CONFIRMED"
-                      ? t("bookedBadge")
-                      : row.bookingStatus === "PENDING"
-                        ? t("requestedBadge")
-                        : t("upcomingBadge")}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    {homeworkLink(row.sessionId)}
+                    <Badge variant={row.bookingStatus === "PENDING" ? "warning" : "info"}>
+                      {row.bookingStatus === "CONFIRMED"
+                        ? t("bookedBadge")
+                        : row.bookingStatus === "PENDING"
+                          ? t("requestedBadge")
+                          : t("upcomingBadge")}
+                    </Badge>
+                  </div>
                 </div>
                 )}
               />
@@ -309,7 +381,7 @@ export default async function ParentPage({
             ) : (
               pastFiltered.map((row) => (
                 <div
-                  key={row.attendeeId}
+                  key={row.sessionId}
                   className="flex flex-col gap-2 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="min-w-0">
@@ -323,10 +395,15 @@ export default async function ParentPage({
                       {row.isDropIn ? <span>{t("dropIn")}</span> : null}
                       {row.paidAmount !== null ? <span>{formatMoney(row.paidAmount, locale)}</span> : null}
                     </p>
+                    <SessionNoteDetail note={row.note} />
                   </div>
-                  <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
-                    {tAttendance(row.attendanceStatus)}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    {homeworkLink(row.sessionId)}
+                    {row.live ? <Badge variant="success">{tNow("liveBadge")}</Badge> : null}
+                    <Badge variant={ATTENDANCE_BADGE[row.attendanceStatus]}>
+                      {row.attendanceStatus === "NOT_MARKED" ? tNow("notMarked") : tAttendance(row.attendanceStatus)}
+                    </Badge>
+                  </div>
                 </div>
               ))
             )}

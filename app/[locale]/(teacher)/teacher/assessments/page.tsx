@@ -37,6 +37,10 @@ import { sessionDisplayName } from "@/lib/session-label";
  *
  * AA11 (D-AA11-10): a line says how many submissions wait for an essay mark
  * across what is listed, and each such row offers Review.
+ *
+ * AA12 (T43): **New homework** beside **New exam** — each opens its picker
+ * (`new?type=HOMEWORK` / `new?type=EXAM`), which lists every branch and
+ * workspace where the teacher may build.
  */
 export default async function TeacherAssessmentsPage({
   searchParams,
@@ -104,10 +108,17 @@ export default async function TeacherAssessmentsPage({
         // Z17 (D-Z17): the page's one main action — at the thumb on a phone.
         action={
           <BottomActionBar>
-            <LinkButton variant="default" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
-              <Plus className="size-4" aria-hidden />
-              {t("newExam")}
-            </LinkButton>
+            {/* AA12 (T43, D-AA12-13): pick the session (homework) or the class (exam) at any branch or workspace. */}
+            <div className="flex w-full gap-2 sm:w-auto">
+              <LinkButton variant="outline" className="flex-1 sm:flex-none" href={`${ROUTES.teacherAssessmentNew}?type=HOMEWORK`}>
+                <Plus className="size-4" aria-hidden />
+                {t("newHomework")}
+              </LinkButton>
+              <LinkButton variant="default" className="flex-1 sm:flex-none" href={`${ROUTES.teacherAssessmentNew}?type=EXAM`}>
+                <Plus className="size-4" aria-hidden />
+                {t("newExam")}
+              </LinkButton>
+            </div>
           </BottomActionBar>
         }
       />

@@ -266,7 +266,10 @@ async function enrolledInClass(tx: Db, centerId: string, classGroupId: string) {
       classGroupId,
       status: ACTIVE_ENROLLMENT,
       classGroup: { active: true },
-      ...(linkedOnly ? { studentProfile: { user: { authId: { not: null } } } } : {}),
+      // AA12 (T36, D-AA12-6): an ACTIVE profile only — the one `resolveAssessmentStudent`
+      // and the "soon" notices read — so a deactivated profile is never told about an
+      // assessment it cannot open. W9: in a workspace, a linked one too.
+      studentProfile: { active: true, ...(linkedOnly ? { user: { authId: { not: null } } } : {}) },
     }),
     select: { studentProfileId: true, studentProfile: { select: { userId: true } } },
   });

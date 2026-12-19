@@ -1,3 +1,7 @@
+import { MessageSquareText } from "lucide-react";
+import { saveAssistantStudentNoteAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/student-note-actions";
+import { StudentNoteForm } from "@/components/shared/student-note-form";
+import { studentNoteLock } from "@/lib/db/session-notes";
 import { notFound } from "next/navigation";
 import { CalendarDays, Plus, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -61,6 +65,7 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
   const tDays = await getTranslations("Classes");
   const tStatus = await getTranslations("Sessions.status");
   const tAssess = await getTranslations("TeacherAssessments");
+  const tNote = await getTranslations("StudentNote");
   const locale = await getLocale();
   const dayNames = tDays.raw("dayNames") as string[];
   const now = new Date();
@@ -149,10 +154,8 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                     dateKey(session.date) >= todayIso;
                   const context = `${className} — ${slotOf(dateKey(session.date), session.startTime, session.endTime)}`;
                   return (
-                    <li
-                      key={session.id}
-                      className="flex flex-col gap-2 rounded-xl border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
+                    <li key={session.id} className="flex flex-col gap-2 rounded-xl border border-border p-3">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0 text-sm sm:w-40 sm:shrink-0">
                         <p className="font-medium text-text-primary">{formatDay(session.date, locale)}</p>
                         <p className="text-xs text-text-muted" dir="ltr">
@@ -230,6 +233,29 @@ export default async function AssistantClassPage({ params }: { params: Promise<{
                           </>
                         ) : null}
                       </div>
+                      </div>
+                      {/* AA12 (T36, OD-19 → D-AA12-2): the note for students, under assessments.manage, until the session starts. */}
+                      {canManage && studentNoteLock(session, branch.zone, now) === null ? (
+                        <details className="rounded-lg border border-border px-3 text-sm" data-assistant-student-note>
+                          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-text-primary">
+                            <MessageSquareText className="size-4 shrink-0 text-text-muted" aria-hidden />
+                            {tNote("title")}
+                            {session.studentNote ? <span className="size-2 rounded-full bg-brand" aria-label={tNote("hasNote")} /> : null}
+                          </summary>
+                          <div className="pb-3">
+                            <StudentNoteForm
+                              action={saveAssistantStudentNoteAction}
+                              hidden={{ teacherId, centerId: branch.centerId, sessionId: session.id }}
+                              note={session.studentNote ?? ""}
+                            />
+                          </div>
+                        </details>
+                      ) : session.studentNote ? (
+                        <p dir="auto" className="flex items-start gap-2 whitespace-pre-line break-words text-xs text-text-secondary">
+                          <MessageSquareText className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                          <span>{session.studentNote}</span>
+                        </p>
+                      ) : null}
                     </li>
                   );
                 })}

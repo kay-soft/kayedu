@@ -402,15 +402,9 @@
 
 ---
 
-## 39. Parents seeing exams, homework and results
+## 39. ~~Parents seeing exams, homework and results~~ — delivered at AA12 (T50, D-AA12-10)
 
-**What it is.** A parent seeing what their child has been set, whether it was submitted, and the score, in the per-child mirror of the student portal.
-
-**Why deferred.** W3a decided parents see nothing in v1 (D-W11, D-W31). Reveal rules were designed around the student: a parent's view needs its own answer to whether a score hidden from the student is hidden from the parent too, and before reveal it must carry the same guarantee (CLAUDE.md rule 11).
-
-**Depends on.** A decision on what a parent may see against `showScore` and `showCorrectAnswers`; a read of its own (W4's `lib/db/assessment-results.ts` is teacher-only and returns correctness, so a parent must never reuse it); `check:assessments` extending its sweep to `(parent)` for anything it starts reading.
-
-*W9 (D-W42):* this covers **PERSONAL-workspace** assessments too — parents see none in v1. A parent's view of a private class's exams also depends on entry 57 (parents see no workspace class at all yet).
+**Delivered, not dropped.** The user decided it (T50): a parent reads the child's published homework and exams, the child's status and — only when the child could — the score, the child's answers, correctness and feedback, through the child's own profile and the child's own readers (so rule 11 holds for the parent exactly as for the child), read-only (`03-build-order.md` AA-batch AA12, `00-master-product-spec.md` §4.5 item 5, D-AA12-10). The number is kept so older references still resolve; an item lives in one list only.
 
 ---
 
@@ -437,6 +431,8 @@
 ---
 
 ## 42. Comparing a student across assessments
+
+> **Narrowed at AA12 (D-AA12-12):** the student's own **Performance** tab (and the parent's, per child) is built — the last 5 exams and 5 homework the student is shown, with their average against the 5 before. What stays here is the teacher's side: one student's scores over time within a class, and any weighting of homework against exams.
 
 **What it is.** One student's scores over time, across every exam and homework in a class or from a teacher.
 
@@ -779,6 +775,16 @@
 **Why deferred.** Removed at AA9 (T7, D-AA9-4) by the user's decision: students have no photo on the desk, the student's page, the forms or the ID card. `StudentProfile.photoUrl` is DEPRECATED and never read; the stored objects stay (2 on staging, 2 on dev). Bring it back if impersonation appears — a borrowed card checked in by someone else.
 
 **Depends on.** An observed impersonation problem. Then: the upload and remove actions and their audit rows (D-27, D-28) and the photo on the desk's confirm header, or the dynamic token of entry 1 instead. Separately, a decision to delete the old objects and drop the column (after the pilot, with a backup).
+
+---
+
+## 80. A class average beside a student's result
+
+**What it is.** A "show the class average" choice on an exam or homework, and the class's average shown beside the student's own score — on the result and on the Performance tab (T51: "class average if the teacher shows it").
+
+**Why deferred.** AA12 (D-AA12-12): no assessment has such a setting, so "if the teacher shows it" is never true and no average is shown. An average is a figure computed from other students' scores reaching a student and a parent: it needs its own reveal rule (graded attempts only? a minimum class size so one student's score cannot be worked out?) beside `showScore` and `showCorrectAnswers`.
+
+**Depends on.** A decision on the setting and its rule; an `Assessment` column; a read that returns only the average, never a row (rule 11's spirit); the lock (D-W08) if it may not change once a student has started.
 
 ---
 
