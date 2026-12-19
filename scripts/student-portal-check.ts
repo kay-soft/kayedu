@@ -627,7 +627,7 @@ async function checkStudentNotesAndLiveSchedule(
     "Students and parents are shown studentNote only — never the branch's internal note (description)",
     [studentPage, parentPage, noteDetail].every((source) => !/\.description\b/.test(source)) && /note: row\.studentNote/.test(studentPage) && /note: row\.studentNote/.test(parentPage),
   );
-  const writers = ["lib", "app", "components"].flatMap((dir) => walkSources(dir)).filter((file) => /\bstudentNote(By|At)?:\s*(?!true\b)/.test(stripCode(readFileSync(file, "utf8"))));
+  const writers = ["lib", "app", "components"].flatMap((dir) => walkSources(dir)).filter((file) => /\bstudentNote(By|At)?:(?!\s*true\b)/.test(stripCode(readFileSync(file, "utf8"))));
   check(
     "Only lib/db/session-notes.ts writes the note (and the reschedule copies it to the replacement)",
     writers.sort().join() === ["lib/db/session-notes.ts", "lib/db/sessions.ts"].join(),

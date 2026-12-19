@@ -1487,7 +1487,8 @@ async function checkActingOnBehalf(input: {
   const tomorrow = new Date(now.getTime() + 3 * DAY_MS).toISOString().slice(0, 10);
   // Y9: the teacher's request shapes, read through the one payload reader (a pre-Y9 payload still reads).
   const sessionPayload = readSessionRequest({ classGroupId: c1.id, date: tomorrow, startTime: "18:00", endTime: "19:00", note: "Private note text" });
-  const classPayload = readClassRequest({ subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null });
+  // AA4 (T55, D-AA4-13): a new class request names its price (input only — AA-FINAL).
+  const classPayload = readClassRequest({ subjectId: null, gradeId: null, dayOfWeek: 2, startTime: "10:00", endTime: "11:00", lateThresholdMinutes: 10, note: null, proposedPrice: 15_000 });
   const sessionReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b1.id, request: { type: "NEW_SESSION", details: sessionPayload }, now });
   const classReq = await fileRequestOnBehalf(prisma, { assistantUserId: co.id, teacherUserId: t.id, centerId: b2.id, request: { type: "NEW_CLASS", details: classPayload }, now });
   const stored = sessionReq.ok ? await prisma.changeRequest.findUniqueOrThrow({ where: { id: sessionReq.id } }) : null;

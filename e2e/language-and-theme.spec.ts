@@ -24,6 +24,16 @@ async function switchLanguage(page: Page, scope: Page | Locator, to: AppLocale) 
   await expect(page).toHaveURL(new RegExp(`/${to}/`));
 }
 
+/**
+ * Waits until React has hydrated this element (its props are on the node), so
+ * typing reaches the form's draft. On a production build the server's HTML is
+ * there first, and a field filled before hydration is never recorded (AA-FINAL:
+ * ar-375, round 1).
+ */
+async function hydrated(locator: Locator) {
+  await expect.poll(() => locator.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps")))).toBe(true);
+}
+
 /** A running class of the seeded Downtown teacher — what an exam belongs to. */
 async function teachersClass() {
   const db = new PrismaClient();
@@ -110,6 +120,7 @@ test("@write the New class dialog opens again in the other language with what wa
 
 test("sign-up keeps the name through a switch, never the password, and says so", async ({ page, appLocale, problems }) => {
   await page.goto(`/${appLocale}/register`);
+  await hydrated(page.locator("#register-firstName"));
   await page.locator("#register-firstName").fill("Eetoo");
   await page.locator("#password").fill("not-kept-1");
   const to = other(appLocale);
@@ -124,6 +135,8 @@ test("sign-up keeps the name through a switch, never the password, and says so",
 test("dark mode: light until someone picks, then the pick stays — and paper is always light", async ({ page, appLocale }) => {
   const html = page.locator("html");
   const canvas = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg-surface").trim());
+  // The production build's CSS minifier writes #ffffff as #fff; both are white (AA-FINAL).
+  const isWhite = (value: string) => /^#(?:fff|ffffff)$/i.test(value);
   const pick = (key: "toDark" | "toLight") => page.getByRole("button", { name: t(appLocale, `ThemeToggle.${key}`), exact: true }).first();
 
   await page.emulateMedia({ colorScheme: "dark" });
@@ -131,11 +144,11 @@ test("dark mode: light until someone picks, then the pick stays — and paper is
   await expectHealthy(page, appLocale);
   // A dark device is not a pick.
   await expect(html).not.toHaveClass(/(^|\s)dark(\s|$)/);
-  expect(await canvas()).toBe("#ffffff");
+  expect(isWhite(await canvas()), "the light canvas is white").toBe(true);
 
   await pick("toDark").click();
   await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
-  expect(await canvas()).not.toBe("#ffffff");
+  expect(isWhite(await canvas()), "the dark canvas is not white").toBe(false);
   expect((await page.context().cookies()).find((cookie) => cookie.name === "kayedu_theme")?.value).toBe("dark");
 
   // It survives a reload, a language switch (which rebuilds <html>) and the static page.
@@ -147,7 +160,7 @@ test("dark mode: light until someone picks, then the pick stays — and paper is
   await expect(html).toHaveClass(/(^|\s)dark(\s|$)/);
 
   await page.emulateMedia({ media: "print" });
-  expect(await canvas()).toBe("#ffffff");
+  expect(isWhite(await canvas()), "paper is white").toBe(true);
   await page.emulateMedia({ media: "screen" });
 
   await pick("toLight").click();

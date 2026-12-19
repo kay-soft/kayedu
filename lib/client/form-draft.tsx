@@ -355,7 +355,7 @@ function DraftRound({
 }
 
 /** Whether a dialog's draft asks to be opened again — read once, when its button appears. */
-export function useReopenAfterSwitch(form: string | undefined, open: () => void): void {
+export function useOpenAgainAfterSwitch(form: string | undefined, open: () => void): void {
   const key = useDraftKey(form ?? "");
   useEffect(() => {
     if (!form) return;

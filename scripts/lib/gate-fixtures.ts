@@ -65,9 +65,10 @@ export const GATE_FIXTURE_EXTRA_EMAIL_PREFIXES = ["isolation-family-"] as const;
 
 /**
  * Literals that contain `-check` but are not fixtures (an idempotency token, a
- * word in prose). Anything else matching the shape must be a registered stem.
+ * word in prose, a source path such as `reception/recent-check-ins.tsx`).
+ * Anything else matching the shape must be a registered stem.
  */
-export const NOT_A_FIXTURE_LITERALS = ["re-check", "spot-check", "session-check", "re-check-in"] as const;
+export const NOT_A_FIXTURE_LITERALS = ["re-check", "spot-check", "session-check", "re-check-in", "recent-check"] as const;
 
 /** A fixture older than this has outlived any gate run: it was left behind. */
 export const FIXTURE_STALE_AFTER_MS = 30 * 60_000;

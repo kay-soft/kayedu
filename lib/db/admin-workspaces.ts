@@ -263,13 +263,16 @@ export async function workspaceViewData(db: Db, input: { actorUserId: string; wo
     }),
     revenueTotals(db, centerId, { from: null, to: null }),
     revenueTotals(db, centerId, { from: new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1)), to: today }),
-    db.workbookSale.groupBy({
-      by: ["workbookId"],
-      where: where({ voided: false }),
-      _sum: { amount: true, quantity: true },
-    }),
+    // Money sums are 64-bit (D-17, SEC-24): SUM(...)::bigint, never a Prisma _sum.
+    db.$queryRaw<{ workbookId: string; amount: bigint; copies: bigint }[]>`
+      SELECT s."workbookId",
+             COALESCE(SUM(s."amount"), 0)::bigint AS "amount",
+             COALESCE(SUM(s."quantity"), 0)::bigint AS "copies"
+      FROM "WorkbookSale" s
+      WHERE s."centerId" = ${centerId} AND s."voided" = false
+      GROUP BY s."workbookId"`,
   ]);
-  const salesByBook = new Map(sales.map((row) => [row.workbookId, { amount: moneyNumber(row._sum.amount), copies: row._sum.quantity ?? 0 }]));
+  const salesByBook = new Map(sales.map((row) => [row.workbookId, { amount: moneyNumber(row.amount), copies: Number(row.copies) }]));
   return {
     ok: true as const,
     session,

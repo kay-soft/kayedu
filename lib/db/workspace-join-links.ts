@@ -144,7 +144,7 @@ function sessionOpen(session: SessionTarget, now: Date, zone: string): boolean {
     session.status === "SCHEDULED" &&
     session.closedAt === null &&
     session.rescheduledToId === null &&
-    (session.classGroup === null || session.classGroup.active) &&
+    (session.classGroup?.active ?? true) &&
     !hasSessionStarted(session, now, session.timezone ?? zone)
   );
 }
@@ -503,9 +503,13 @@ export type JoinThroughLinkResult =
   | { ok: false; error: JoinLinkError | "wrongChoice" | "studentInactive" | "classFull" | "busy" | LinkBookingError };
 
 /** Thrown inside Register to roll back a profile made for a registration that was then refused. */
+// No TypeScript parameter property: the gates run this module under Node's strip-only
+// TypeScript, which refuses one (ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX).
 class JoinRefused extends Error {
-  constructor(readonly code: Exclude<JoinThroughLinkResult, { ok: true }>["error"]) {
+  readonly code: Exclude<JoinThroughLinkResult, { ok: true }>["error"];
+  constructor(code: Exclude<JoinThroughLinkResult, { ok: true }>["error"]) {
     super(code);
+    this.code = code;
   }
 }
 

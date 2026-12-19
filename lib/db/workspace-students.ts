@@ -279,13 +279,15 @@ export async function updateWorkspaceStudentParent(
     const data = parentData(parent);
     const updated = await tx.studentProfile.updateMany({ where: scopedWhere(centerId, { id: studentProfileId }), data });
     if (updated.count !== 1) return { ok: false, error: "notFound" };
+    // Which fields are set, never a value. The keys are not the contact fields' own names:
+    // those are forbidden audit keys (D-20), and writeAuditRow refuses the whole row on the key alone.
     await writeAuditRow(tx, {
       centerId,
       actorUserId,
       action: WORKSPACE_STUDENT_AUDIT.parent,
       entityType: "StudentProfile",
       entityId: studentProfileId,
-      after: { parentName: Boolean(data.parentFirstName), parentPhone: Boolean(data.parentPhone), parentAltPhone: Boolean(data.parentAltPhone) },
+      after: { parentNameSet: Boolean(data.parentFirstName), parentPhoneSet: Boolean(data.parentPhone), parentAltPhoneSet: Boolean(data.parentAltPhone) },
     });
     await linkParentsOfProfile(tx, { centerId, studentProfileId, actorUserId });
     return { ok: true };

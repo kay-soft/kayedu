@@ -8,6 +8,8 @@ import { setSessionStudentNote } from "@/lib/db/session-notes";
 import { ROUTES } from "@/lib/routes";
 import { assistantStudentNoteSchema, type StudentNoteState } from "@/lib/validation/session-notes";
 
+const FORBIDDEN: StudentNoteState = { error: "forbidden" };
+
 /**
  * AA12 (T36, OD-19 decided — D-AA12-2): an assistant writes the "Note for
  * students" on the teacher's session, on the teacher's behalf. The teacher is
@@ -25,10 +27,10 @@ export async function saveAssistantStudentNoteAction(_state: StudentNoteState, f
   const { locale, teacherId, centerId, sessionId, note } = parsed.data;
 
   const scope = await assistantActionScope(teacherId);
-  if (!scope) return { error: "forbidden" };
+  if (!scope) return FORBIDDEN;
   const place =
     scope.branches.find((branch) => branch.centerId === centerId) ?? scope.workspaces.find((workspace) => workspace.centerId === centerId);
-  if (!place || !scopeCan(scope, "assessments.manage", place.centerId)) return { error: "forbidden" };
+  if (!place || !scopeCan(scope, "assessments.manage", place.centerId)) return FORBIDDEN;
 
   const result = await setSessionStudentNote(prisma, {
     centerId: place.centerId,

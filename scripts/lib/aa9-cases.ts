@@ -321,7 +321,11 @@ export async function familyAutoLinkCases(prisma: PrismaClient, check: Check): P
   const authIds = new Set<string>();
   const organization = await prisma.organization.create({ data: { name: `AA9 Family ${run}` } });
   const branch = await prisma.center.create({ data: { slug: `aa9-family-${run}`, name: `AA9 Family ${run}`, organizationId: organization.id } });
-  const workspace = await prisma.center.create({ data: { slug: `aa9-family-ws-${run}`, name: `AA9 Workspace ${run}`, kind: "PERSONAL", organizationId: organization.id } });
+  // A PERSONAL centre belongs to its teacher's personal organization (a database rule): the
+  // workspace gets an owner of its own, under this run's email prefix (AA-FINAL fix).
+  const wsOwner = await prisma.user.create({ data: { firstName: "W", lastName: "Owner", email: `${emailPrefix}ws-owner@kayedu.test`, locale: "en" } });
+  const personalOrganization = await prisma.organization.create({ data: { name: `AA9 Family personal ${run}`, ownerUserId: wsOwner.id } });
+  const workspace = await prisma.center.create({ data: { slug: `aa9-family-ws-${run}`, name: `AA9 Workspace ${run}`, kind: "PERSONAL", organizationId: personalOrganization.id } });
   let seq = 0;
   const person = async (extra: { phone?: string; login?: boolean } = {}) => {
     seq += 1;
@@ -486,7 +490,7 @@ export async function familyAutoLinkCases(prisma: PrismaClient, check: Check): P
     await deleteAuditRows(prisma, { OR: [{ centerId: { in: [branch.id, workspace.id] } }, { actorUserId: { in: ids } }, { entityId: { in: ids } }] });
     await prisma.rateLimitBucket.deleteMany({ where: { key: { in: [...authIds].map((id) => `identityLookupPerUser:signup-link:${id}`) } } });
     await prisma.center.deleteMany({ where: { id: { in: [branch.id, workspace.id] } } });
-    await prisma.organization.delete({ where: { id: organization.id } });
+    await prisma.organization.deleteMany({ where: { id: { in: [organization.id, personalOrganization.id] } } });
     await prisma.user.deleteMany({ where: { id: { in: ids } } });
   }
 }

@@ -533,8 +533,9 @@ export async function linkBookSession(
   if (existing && OPEN_STATUSES.includes(existing.status)) return { ok: false, error: "alreadyBooked" };
 
   // A class session takes the class's seats; a one-time session its own (Y16's revision rule).
-  const target: BookingTarget = session.classGroup && session.kind !== "REVISION"
-    ? { revision: false, mode: "INSTANT", maxBookingSeats: session.classGroup.maxBookingSeats, classGroup: session.classGroup }
+  const seatClass = session.kind !== "REVISION" ? session.classGroup : null;
+  const target: BookingTarget = seatClass
+    ? { revision: false, mode: "INSTANT", maxBookingSeats: seatClass.maxBookingSeats, classGroup: seatClass }
     : { revision: true, mode: "INSTANT", maxBookingSeats: session.maxBookingSeats, classGroup: session.classGroup };
   const seat = await lockAndCheckSeat(tx, centerId, session, target);
   if (seat) return { ok: false, error: seat };

@@ -137,8 +137,8 @@ export async function addTeacherMembership(
   const phone = normalizePhone(input.phone);
   const altPhone = normalizePhone(input.altPhone);
   const contact = { email, phone };
+  // AA9 (T3): the import's rows run on the budget it spent for the whole file.
   const resolution = await resolveContact(
-    // AA9 (T3): the import's rows run on the budget it spent for the whole file.
     { centerId, actorUserId: options.actorUserId, adding: "teacher", ...(options.via === "teacher.import" ? { budget: "import" as const } : {}) },
     contact,
     tx,

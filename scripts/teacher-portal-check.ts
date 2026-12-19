@@ -579,12 +579,14 @@ async function main() {
   });
   const enrol = (centerId: string, studentProfileId: string, classGroupId: string, status: "ACTIVE" | "REMOVED" = "ACTIVE") =>
     prisma.enrollment.create({ data: scopedData(centerId, { studentProfileId, classGroupId, status }) });
-  await enrol(centerA.id, studentA1.profile.id, classA.id);
-  await enrol(centerA.id, studentA1.profile.id, secondClass.id);
-  await enrol(centerA.id, studentA2.profile.id, classA.id, "REMOVED");
-  await enrol(centerA.id, studentA3.profile.id, classA.id);
-  await enrol(centerA.id, studentA4.profile.id, endedClass.id);
-  await enrol(centerB.id, studentB1.profile.id, classB.id);
+  const aa2Enrolments = [
+    await enrol(centerA.id, studentA1.profile.id, classA.id),
+    await enrol(centerA.id, studentA1.profile.id, secondClass.id),
+    await enrol(centerA.id, studentA2.profile.id, classA.id, "REMOVED"),
+    await enrol(centerA.id, studentA3.profile.id, classA.id),
+    await enrol(centerA.id, studentA4.profile.id, endedClass.id),
+    await enrol(centerB.id, studentB1.profile.id, classB.id),
+  ];
   check(
     "AA2: enrolled now counts each student once (two classes = one), never a removed enrolment or an ended class; a class ending today still counts",
     (await enrolledNowCount(prisma, centerA.id, teacher.id, today)) === 2,
@@ -613,6 +615,12 @@ async function main() {
       !(await enrolledWithTeacher(prisma, centerA.id, teacher.id, studentA2.profile.id)) &&
       !(await enrolledWithTeacher(prisma, centerB.id, teacher.id, studentA3.profile.id)),
   );
+  // AA2's enrolments and its two extra classes are taken away again (AA-FINAL):
+  // the checks below were written for a world with no enrolment and one class
+  // per branch — the student search would match a student enrolled in the
+  // class, and My classes would list the extra classes.
+  await prisma.enrollment.deleteMany({ where: { id: { in: aa2Enrolments.map((row) => row.id) } } });
+  await prisma.classGroup.deleteMany({ where: { id: { in: [secondClass.id, endedClass.id] } } });
 
   // ── 1. Per-center session queries never cross ────────────────────────────
   const sessionsA = await prisma.session.findMany({

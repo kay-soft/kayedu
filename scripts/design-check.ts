@@ -172,11 +172,18 @@ function checkDensity() {
     ].every((file) => /h-11[^"`]*md:dense:h-10|md:dense:h-10[^"`]*h-11|size-11 md:dense:size-10/.test(read(file))),
   );
 
-  // Wide (56rem) is for the class and session forms only.
+  // Wide (56rem) is for the class forms, and the two list-heavy dialogs that
+  // show a class or a file row per card: Copy to next term (AA5) and Import
+  // from Excel (AA9) — docs/04 §11.15 and §15.
   const wideUsers = FILES.filter((file) => /size="wide"/.test(stripComments(read(file))));
-  const allowedWide = ["classes/class-form.tsx", "classes/[id]/class-profile-form.tsx"];
+  const allowedWide = [
+    "classes/class-form.tsx",
+    "classes/[id]/class-profile-form.tsx",
+    "classes/copy-to-term-dialog.tsx",
+    "components/center/people-import-dialog.tsx",
+  ];
   check(
-    'size="wide" is used only by the class forms',
+    'size="wide" is used only by the class forms, Copy to next term and Import from Excel',
     wideUsers.every((file) => allowedWide.some((allowed) => norm(file).endsWith(allowed))),
     wideUsers.join(", "),
   );
@@ -1114,6 +1121,7 @@ const PAGEHEADER_EXEMPT: Record<string, string> = {
   "app/[locale]/(auth)/family/join/page.tsx": "auth screen (F3, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/assistant-join/page.tsx": "auth screen (W7a, guests too) — AuthCard carries the heading",
   "app/[locale]/(auth)/workspace-join/page.tsx": "auth screen (W10, guests too) — AuthCard carries the heading",
+  "app/[locale]/(auth)/join/[token]/page.tsx": "auth screen (AA10 registration link, guests too) — AuthCard carries the heading",
   "app/[locale]/(restricted)/account-suspended/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(restricted)/change-password/page.tsx": "restricted screen (Y19) in the signed-out frame — AuthCard carries the heading",
   "app/[locale]/(print)/sessions/[id]/print/page.tsx": "print sheet — no app chrome",
@@ -1649,6 +1657,8 @@ const VOID_ACTION_ALLOWLIST: Record<string, string> = {
   selectTeacherBranchAction: "ends in redirect() back into the teacher portal (U7)",
   switchExperienceAction: "ends in redirect() into the chosen experience's landing page (W5)",
   exitSupportAction: "ends in redirect() to the branch's admin page (Y20); the banner's Exit has nothing to report back",
+  exitWorkspaceViewAction:
+    "ends in redirect() to the teacher's admin page (AA10, D-AA10-11) — the read-only workspace view's Exit, like exitSupportAction; nothing to report back",
   remindYearLaterAction:
     "sets this sign-in's cookie only (Y18, D-Y18): it writes no row and has no refusal to report; the page re-renders without the dialog, or redirects to `next`",
 };

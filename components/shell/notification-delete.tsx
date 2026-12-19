@@ -28,8 +28,13 @@ function useNoticeDelete(
   const [pending, start] = useTransition();
   const run = (formData: FormData) =>
     start(async () => {
-      const result = await action(IDLE_NOTIFICATION_STATE, formData).catch(() => null);
-      if (result?.status) notify("success", success);
+      let deleted = false;
+      try {
+        deleted = Boolean((await action(IDLE_NOTIFICATION_STATE, formData))?.status);
+      } catch {
+        deleted = false; // a dropped request is reported like a refusal, below
+      }
+      if (deleted) notify("success", success);
       else notify("error", t("deleteFailed"));
     });
   return [run, pending] as const;

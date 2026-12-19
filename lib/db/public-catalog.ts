@@ -587,14 +587,17 @@ const CATALOG_OPTION_SELECT = { id: true, nameAr: true, nameEn: true } as const;
  * limits (AA4), so the filter never offers what it does not teach there.
  */
 export async function publicFilterOptions(db: Db, branchSlug?: string) {
-  const named = { where: { active: true }, select: CATALOG_OPTION_SELECT } as const;
   const branch = branchSlug
     ? await db.center.findFirst({ where: publicBranchWhere({ slug: branchSlug }), select: { id: true } })
     : null;
   const [systems, subjects, grades, scopes] = await Promise.all([
-    db.catalogEducationSystem.findMany(named),
-    db.catalogSubject.findMany(named),
-    db.catalogGrade.findMany({ ...named, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }] }),
+    db.catalogEducationSystem.findMany({ where: { active: true }, select: CATALOG_OPTION_SELECT }),
+    db.catalogSubject.findMany({ where: { active: true }, select: CATALOG_OPTION_SELECT }),
+    db.catalogGrade.findMany({
+      where: { active: true },
+      select: CATALOG_OPTION_SELECT,
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    }),
     branch ? centerSubjectScopes(db, branch.id) : null,
   ]);
   return {

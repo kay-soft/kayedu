@@ -142,7 +142,8 @@ parses("Classes: every filter on All", classListFilterSchema, {
 });
 // AA4 (B.4): wherever Grade is a filter, System is one too.
 for (const [name, schema] of [["Sessions", sessionListFilterSchema], ["Classes", classListFilterSchema]] as const) {
-  const chosen = schema.safeParse({ range: "today", gradeId: "g", educationSystemId: "s" });
+  // No range: Sessions' defaults to "day" ("today" is not one of its ranges); Classes has none.
+  const chosen = schema.safeParse({ gradeId: "g", educationSystemId: "s" });
   check(
     `AA4: ${name}: the education system and the grade are both read from the address`,
     chosen.success && chosen.data.educationSystemId === "s" && chosen.data.gradeId === "g",

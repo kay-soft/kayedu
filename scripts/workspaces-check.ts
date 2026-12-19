@@ -1018,6 +1018,12 @@ async function workspaceParents(fx: { ownerA: FixtureUser; ownerB: FixtureUser; 
       viaCode?.ok === true && (await prisma.familyInvitation.findUniqueOrThrow({ where: { id: viaCode.invitationId } })).studentUserId === child.id &&
       (await prisma.user.count({ where: { id: placeholder } })) === 0,
   );
+  // AA-FINAL: section 13 counts every invitation of wsA and lists every student of it, as
+  // it was written before 12b existed — so 12b's two students go again (their
+  // invitations cascade). The links and parent codes it checked stay with their users.
+  await prisma.studentProfile.deleteMany({
+    where: { centerId: wsA, id: { in: [profile?.id, movingProfile?.id].filter((id): id is string => Boolean(id)) } },
+  });
 }
 
 async function addAuditShape(centerId: string, profileId: string) {

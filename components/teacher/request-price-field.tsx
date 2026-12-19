@@ -16,8 +16,9 @@ type Answer = { key: string; terms: RequestTerms | null };
  * The price a teacher asks for on a new class or a one-time session (AA4, T55:
  * required), with the branch's cut for the chosen education system under it and
  * the split as they type (T20). Every figure comes from the server
- * (`requestTermsAction` → lib/money.ts); this only formats it. The answer is
- * shown only while it is about the branch, system and price on screen.
+ * (`requestTermsAction`, which splits through the one money module); this only
+ * formats it. The answer is shown only while it is about the branch, system and
+ * price on screen.
  */
 export function RequestPriceField({
   idPrefix,

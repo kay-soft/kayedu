@@ -8740,6 +8740,7 @@
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the link and copy it.",
     "share": "Share",
+    "shareFailed": "Couldn't open sharing here. Copy the link instead.",
     "whatsApp": "Share on WhatsApp",
     "shareText": {
       "class": "Register for my class on KayEdu:",

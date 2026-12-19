@@ -71,8 +71,10 @@ export function WorkspaceJoinLinkCard({
     if (!link) return;
     try {
       await navigator.share({ url: link, text: t(`shareText.${kind}`) });
-    } catch {
-      // Dismissed, or not allowed here: Copy link is right beside it.
+    } catch (error) {
+      // Closing the share sheet rejects with AbortError: nothing failed. Anything
+      // else (sharing refused here) says so; Copy link is right beside it.
+      if (!(error instanceof DOMException && error.name === "AbortError")) notify("error", t("shareFailed"));
     }
   }
 

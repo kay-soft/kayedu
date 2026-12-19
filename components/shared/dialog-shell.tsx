@@ -25,7 +25,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { FormDraft, useDraftDialog, useDraftForm, useReopenAfterSwitch } from "@/lib/client/form-draft";
+import { FormDraft, useDraftDialog, useDraftForm, useOpenAgainAfterSwitch } from "@/lib/client/form-draft";
 import { cn } from "@/lib/utils";
 
 /**
@@ -271,7 +271,7 @@ export function DialogLauncher({
     setOpen(false);
     requestAnimationFrame(() => setOpen(true));
   }, []);
-  useReopenAfterSwitch(draft, openDialog);
+  useOpenAgainAfterSwitch(draft, openDialog);
   const dialog = { open, onOpenChange: setOpen };
   return (
     <>
