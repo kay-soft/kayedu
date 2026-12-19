@@ -41,7 +41,7 @@ import { logBestEffort } from "./log.ts";
 
 export type LimitGroup = "signIn" | "identity" | "account" | "codes" | "selfService" | "teachHere" | "workspaces" | "assessments";
 /** What one count is attached to. */
-export type LimitSubject = "account" | "ip" | "email" | "branch";
+export type LimitSubject = "account" | "ip" | "email" | "branch" | "link";
 
 export type LimitDefinition = {
   group: LimitGroup;
@@ -103,6 +103,11 @@ export const LIMITS = {
   assistantJoinPerIp: guard("codes", "ip", HOUR, 10),
   workspaceJoinPerUser: guard("codes", "account", HOUR, 10),
   workspaceJoinPerIp: guard("codes", "ip", HOUR, 60),
+  // AA10 (T33, D-AA10): opening and using a workspace registration link — per
+  // account (every open and every Register counts, right or wrong), and per
+  // link (how many registrations one link takes in an hour).
+  workspaceJoinLinkPerUser: guard("codes", "account", HOUR, 20),
+  workspaceJoinLinkPerLink: guard("codes", "link", HOUR, 60),
   // D-18 (SEC-2c): the student portal's reserve / enrol / book. The IP limits
   // are generous on purpose: a whole centre's Wi-Fi is one IP.
   openReservations: cap("selfService", 30),

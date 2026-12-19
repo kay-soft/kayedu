@@ -3165,6 +3165,16 @@
         "upcoming": "New sessions appear here once the branch schedules them.",
         "past": "Your history setting on Centers profile decides how far back this goes."
       }
+    },
+    "privateTag": "Private",
+    "filters": {
+      "place": "Place",
+      "allPlaces": "All",
+      "myWorkspaces": "My workspaces",
+      "grade": "Grade",
+      "allGrades": "All grades",
+      "system": "System",
+      "allSystems": "All systems"
     }
   },
   "TeacherAssessments": {
@@ -5523,7 +5533,8 @@
       "ACCOUNT_LINKED": "Your account is linked to {branch}'s record.",
       "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}.",
       "FAMILY_AUTO_LINKED": "You are now linked to {name} as their parent — their parent phone on file is yours.",
-      "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent."
+      "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent.",
+      "WORKSPACE_JOINED": "{name} joined {workspace} through your registration link."
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -5695,7 +5706,11 @@
       "endBeforeStart": "The start date can't be after the end date.",
       "startWhileActive": "This account is premium now, so a later start would switch it off until that day. Choose today or an earlier start, or revoke premium and grant it again."
     },
-    "startLabel": "Start date"
+    "startLabel": "Start date",
+    "workspaces": {
+      "title": "Workspaces",
+      "hint": "This teacher's private workspaces. Open one to look at it read-only, for support or abuse checks."
+    }
   },
   "AdminUsers": {
     "title": "Users",
@@ -5877,7 +5892,8 @@
       "selfHint": "This is your own account. Ban, sign-out and temporary passwords are for other accounts.",
       "noLoginHint": "This person has never signed in, so there is no password to set.",
       "banHint": "Blocks every page and action until you unban them.",
-      "unbanHint": "They see \"Your account is suspended\" until you unban them."
+      "unbanHint": "They see \"Your account is suspended\" until you unban them.",
+      "workspacesTitle": "Workspaces (read-only view)"
     },
     "audit": {
       "platform_user_ban": "Banned",
@@ -5944,7 +5960,8 @@
       "account": "per account",
       "ip": "per network (IP address)",
       "email": "per email address",
-      "branch": "per branch"
+      "branch": "per branch",
+      "link": "per link"
     },
     "window": {
       "minutes": "{count, plural, one {minute} other {# minutes}}",
@@ -5966,7 +5983,7 @@
       },
       "codes": {
         "title": "One-time codes",
-        "description": "Parent, assistant and workspace share codes — every try counts, right or wrong. A security floor."
+        "description": "Parent, assistant and workspace share codes, and workspace registration links — every try counts, right or wrong. A security floor."
       },
       "selfService": {
         "title": "Student self-service",
@@ -6011,11 +6028,13 @@
       "teachRequestPerIp": "Teacher requests per network",
       "workspaceStudentAddPerUser": "Students added to workspaces per teacher",
       "workspaceInvitePerUser": "Workspace invitations sent again per teacher",
-      "workspaceShareCodePerUser": "Workspace share codes made per teacher",
+      "workspaceShareCodePerUser": "Workspace share codes and registration links made per teacher",
       "workspaceActive": "Active workspaces per teacher",
       "assessmentWritePerUser": "Exam and homework saves per student",
       "peopleImportPerUser": "Excel imports per staff member",
-      "peopleImportPerCenter": "Excel imports per branch"
+      "peopleImportPerCenter": "Excel imports per branch",
+      "workspaceJoinLinkPerUser": "Registration link tries per account",
+      "workspaceJoinLinkPerLink": "Registrations per link"
     },
     "edit": {
       "open": "Edit",
@@ -6388,7 +6407,8 @@
       "delete": "Delete class",
       "deleteTitle": "Delete this class?",
       "deleteDescription": "Only a class that never ran can be deleted. This cannot be undone.",
-      "back": "All classes"
+      "back": "All classes",
+      "joinLinkTitle": "Registration link"
     },
     "sessions": {
       "title": "Sessions",
@@ -6448,7 +6468,10 @@
       "unarchiveConfirm": "Unarchive",
       "unarchived": "Workspace unarchived.",
       "unarchivePremium": "Unarchiving needs premium.",
-      "unarchiveFull": "You have {active} of {max} active workspaces. Archive one to unarchive this one."
+      "unarchiveFull": "You have {active} of {max} active workspaces. Archive one to unarchive this one.",
+      "colorTitle": "Colour",
+      "colorDescription": "The dot and stripe that mark this workspace's sessions in Sessions and on your calendar.",
+      "colorSaved": "Colour saved."
     },
     "errors": {
       "generic": "That didn't work. Try again.",
@@ -6467,15 +6490,30 @@
       "gradeNotFound": "Choose an available grade.",
       "subjectNotFound": "Choose an available subject.",
       "titleRequired": "Enter a title.",
-      "systemRequired": "Choose an education system."
+      "systemRequired": "Choose an education system.",
+      "invalidColor": "Choose one of the colours."
+    },
+    "colors": {
+      "label": "Colour",
+      "hint": "Tells this workspace's sessions apart in Sessions and on your calendar.",
+      "blue": "Blue",
+      "teal": "Teal",
+      "violet": "Violet",
+      "amber": "Amber",
+      "rose": "Rose",
+      "green": "Green",
+      "indigo": "Indigo",
+      "cyan": "Cyan",
+      "fuchsia": "Fuchsia",
+      "slate": "Slate"
     }
   },
   "WorkspaceSession": {
     "metaTitle": "Session",
     "back": "Back to sessions",
     "rosterTitle": "Roster",
-    "rosterDescription": "The students enrolled in this class. Check a student in — Present or Late is set from the arrival time — then record their payment. Corrections are possible until the session is ended.",
-    "oneTimeNote": "A one-time session has no enrolled students, so there is nobody to check in here.",
+    "rosterDescription": "The students enrolled in this class, and anyone who registered for this session through its link. Check a student in — Present or Late is set from the arrival time — then record their payment. Corrections are possible until the session is ended.",
+    "oneTimeNote": "A one-time session has no class: the students who registered for it through its registration link are listed here to check in.",
     "rosterEmpty": "No students enrolled",
     "rosterEmptyHint": "Enroll students in this class from the class page; they appear here.",
     "notCheckedIn": "Not checked in",
@@ -6518,7 +6556,9 @@
       "saleLine": "{buyer} · {count, plural, one {# copy} other {# copies}}",
       "walkIn": "Walk-in",
       "voided": "Voided"
-    }
+    },
+    "registeredByLink": "Registered by link",
+    "joinLinkTitle": "Registration link"
   },
   "WorkspaceStudents": {
     "title": "Students",
@@ -6634,7 +6674,9 @@
       "invitationGone": "This invitation is no longer available.",
       "alreadyInWorkspace": "You already have a record in this workspace, so this invitation can't be used.",
       "codeGone": "No code is active for this record any more. Refresh the page.",
-      "educationSystemNotFound": "Choose an available education system."
+      "educationSystemNotFound": "Choose an available education system.",
+      "classFull": "This class is full.",
+      "sessionFull": "One of this class's coming sessions is full."
     },
     "parent": {
       "label": "Parent:",
@@ -8403,5 +8445,213 @@
       "staffMember": "Already a staff member here.",
       "privilegedPerson": "This contact can't be added as a teacher."
     }
+  },
+  "JoinLink": {
+    "title": "Register for a private class",
+    "signedOutDescription": "A teacher sent you a registration link. Sign in or create an account to see it and register.",
+    "signedOutHint": "This link waits for you: you come back here after signing in.",
+    "signIn": "Sign in",
+    "register": "Create an account",
+    "backToHub": "Back",
+    "signedInAs": "Signed in as {name}.",
+    "sessionTitle": "Register for a session",
+    "classTitle": "Register for a class",
+    "description": "Check who this is from before you register.",
+    "withTeacher": "with {teacher}",
+    "fields": {
+      "date": "Date",
+      "time": "Time",
+      "period": "Runs",
+      "weekly": "Every week",
+      "price": "Price"
+    },
+    "period": "{start} to {end}",
+    "priceValue": "{price} a session",
+    "payAtSession": "Registering is free. You pay the teacher at the session, as usual.",
+    "choiceLegend": "How do you want to join?",
+    "choices": {
+      "enroll": "Enroll in the class",
+      "enrollHint": "Every session from now on is yours.",
+      "oneSession": "Just this one session",
+      "oneSessionHint": "Pick one of the next sessions.",
+      "noSessions": "No upcoming session to pick."
+    },
+    "sessionLabel": "Session",
+    "enroll": "Enroll",
+    "registerButton": "Register",
+    "registering": "Registering…",
+    "alreadyEnrolled": "You're already enrolled in this class — every session is yours.",
+    "alreadyBooked": "You're already registered for this session.",
+    "done": {
+      "booked": "You're registered. The session is on your schedule; pay the teacher when you arrive.",
+      "enrolled": "You're enrolled. The class's sessions are on your schedule."
+    },
+    "openSchedule": "Open my schedule",
+    "errors": {
+      "signInRequired": "Sign in first.",
+      "forbidden": "This account can't register. Sign in with your own account.",
+      "unverified": "Confirm your email address first.",
+      "rateLimited": "Too many attempts. Try again in an hour.",
+      "invalidLink": "This link doesn't work any more. It may have expired or been revoked, or the class or session is no longer open. Ask the teacher for a new one.",
+      "ownWorkspace": "This link is for your own workspace. Send it to your students.",
+      "blocked": "You can't register for this teacher's classes. Ask the teacher.",
+      "wrongChoice": "Choose how you want to join.",
+      "pickSession": "Pick a session.",
+      "studentInactive": "Your record in this workspace is turned off. Ask the teacher.",
+      "alreadyEnrolled": "You're already enrolled in this class.",
+      "alreadyBooked": "You're already registered for this session.",
+      "alreadyCheckedIn": "You're already checked in to this session.",
+      "sessionUnavailable": "This session has started or is no longer open.",
+      "sessionFull": "This session is full.",
+      "bookingSeatsFull": "This session is full.",
+      "classFull": "This class is full.",
+      "notFound": "This session is no longer open.",
+      "busy": "Something else was saving at the same moment. Try again.",
+      "failed": "Something went wrong. Try again."
+    }
+  },
+  "AdminWorkspaces": {
+    "none": "No workspaces.",
+    "archived": "Archived",
+    "counts": "{classes, plural, one {{classesFormatted} active class} other {{classesFormatted} active classes}} · {students, plural, one {{studentsFormatted} student} other {{studentsFormatted} students}}",
+    "open": {
+      "button": "Open",
+      "title": "Open “{workspace}” read-only?",
+      "description": "You'll see the workspace as it is, for {minutes} minutes.",
+      "rules": {
+        "readOnly": "Read-only: nothing can be changed from this view, and no money can be recorded.",
+        "notTold": "The teacher is not notified and sees nothing of it.",
+        "audit": "Opening it is recorded on KayEdu's audit page only, with your reason.",
+        "ends": "It ends when you press Exit, when you sign out, or after {minutes} minutes."
+      },
+      "reason": "Reason",
+      "reasonHint": "Why you need to look. Kept on KayEdu's audit page. Up to {max} characters.",
+      "cancel": "Cancel",
+      "confirm": "Open read-only"
+    },
+    "errors": {
+      "forbidden": "Only KayEdu platform admins can do this.",
+      "notFound": "This workspace no longer exists.",
+      "reasonRequired": "Write why you need to look.",
+      "reasonTooLong": "The reason is too long.",
+      "generic": "Something went wrong. Try again."
+    },
+    "view": {
+      "metaTitle": "Workspace (read-only)",
+      "description": "{teacher}'s workspace — KayEdu's read-only view.",
+      "descriptionNoTeacher": "KayEdu's read-only view.",
+      "closedDescription": "KayEdu's read-only view of a teacher's workspace.",
+      "closedTitle": "No view open",
+      "closedHint": "Open the workspace with a reason to look at it. The view lasts 60 minutes.",
+      "back": "Back to the teacher",
+      "banner": "Read-only view, until {time}.",
+      "bannerHint": "Nothing here can be changed. The teacher is not notified; the opening is on KayEdu's audit page only.",
+      "exit": "Exit view",
+      "archived": "Archived",
+      "active": "Active",
+      "inactive": "Inactive",
+      "created": "Created {date}",
+      "period": "{start} to {end}",
+      "money": {
+        "title": "Money",
+        "hint": "Collected at the workspace's sessions, net of refunds; workbook and code sales apart.",
+        "thisMonth": "Collected this month",
+        "allTime": "Collected, all time",
+        "payments": "Payments, all time",
+        "workbooks": "Workbook and code sales"
+      },
+      "classes": {
+        "title": "Classes ({count})",
+        "enrolled": "{count, plural, one {{formatted} enrolled} other {{formatted} enrolled}}",
+        "empty": "No classes."
+      },
+      "sessions": {
+        "title": "Sessions",
+        "hint": "The last 30 days and the next 30.",
+        "attendees": "{count, plural, one {{formatted} on the roster} other {{formatted} on the roster}}",
+        "closed": "Ended",
+        "empty": "No sessions in these 60 days."
+      },
+      "students": {
+        "title": "Students ({count})",
+        "hint": "Names and codes, and whether the record is linked to a KayEdu account. No phones.",
+        "linked": "Linked",
+        "notLinked": "Not linked",
+        "empty": "No students."
+      },
+      "assessments": {
+        "title": "Exams and homework ({count})",
+        "hint": "Titles and states only — never questions or answers.",
+        "counts": "{questions, plural, one {# question} other {# questions}} · {attempts, plural, one {# attempt} other {# attempts}}",
+        "empty": "No exams or homework."
+      },
+      "workbooks": {
+        "title": "Workbooks and codes ({count})",
+        "kind": {
+          "WORKBOOK": "Workbook",
+          "CODE": "Code cards"
+        },
+        "sold": "{copies, plural, one {# sold} other {# sold}} · {amount}",
+        "empty": "No workbooks or codes."
+      }
+    }
+  },
+  "WorkspaceJoinLinks": {
+    "howItWorks": {
+      "class": "Send your students a link. Whoever opens it signs in, then enrolls in this class or registers for one of its sessions — no payment; they pay at the session.",
+      "session": "Send your students a link. Whoever opens it signs in and registers for this session — no payment; they pay at the session."
+    },
+    "duration": "Link works",
+    "durations": {
+      "default": {
+        "class": "Until the class ends",
+        "session": "Until the session starts"
+      },
+      "1d": "For 1 day",
+      "7d": "For 7 days"
+    },
+    "create": "Share registration link",
+    "newLink": "New registration link",
+    "worksUntil": "Works until {date}.",
+    "onceWarning": "This link is shown only now. Copy or share it before you leave this page — you can make a new one any time.",
+    "copy": "Copy link",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the link and copy it.",
+    "share": "Share",
+    "whatsApp": "Share on WhatsApp",
+    "shareText": {
+      "class": "Register for my class on KayEdu:",
+      "session": "Register for my session on KayEdu:"
+    },
+    "closed": {
+      "class": "This class has ended or is turned off, so no new link can be made.",
+      "session": "This session has started or is no longer open, so no new link can be made."
+    },
+    "activeTitle": "Links that still work",
+    "activeLine": "Made {made} · works until {until}",
+    "revoke": "Revoke",
+    "revokeTitle": "Revoke this link?",
+    "revokeDescription": "Nobody can register through it any more. People who already registered stay registered.",
+    "revokeConfirm": "Revoke link",
+    "revoked": "Link revoked.",
+    "errors": {
+      "forbidden": "You can't do that here.",
+      "notFound": "This isn't in your workspace.",
+      "premiumRequired": "Your premium has ended — links can't be made until it's renewed.",
+      "workspaceArchived": "This workspace is archived.",
+      "rateLimited": "You've made a lot of links and codes this hour. Try again later.",
+      "sessionUnavailable": "This session has started or is no longer open.",
+      "classInactive": "This class has ended or is turned off.",
+      "linkGone": "This link was already revoked or has expired.",
+      "generic": "Something went wrong. Try again."
+    }
+  },
+  "OwnSchedule": {
+    "title": "You already have something at this time",
+    "line": "You already have <link>{session}</link> at <where>{place}</where> at this time — {date}, {time}",
+    "more": "{count, plural, one {and # more} other {and # more}}",
+    "opensInNewTab": "(opens in a new tab)",
+    "confirm": "Continue anyway",
+    "confirmHint": "Only you see this — it's your own schedule. Nothing else is changed."
   }
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { OwnOverlapState } from "./own-schedule.ts";
 
 // Relative imports on purpose, matching lib/validation/sessions.ts and
 // lib/validation/classes.ts: this module stays resolvable outside the
@@ -81,6 +82,9 @@ export const TEACHER_UPCOMING_DAYS = 30;
 export const teacherSessionTabSchema = z.object({
   tab: z.enum(TEACHER_SESSION_TABS).catch("today").default("today"),
 });
+
+/** AA10 (T32): the Sessions Place filter's "every workspace" value — never an id (ids are uuids). */
+export const ALL_WORKSPACES_PLACE = "workspaces";
 
 /**
  * Session-description edit (spec §4.2 item 2). No teacher edit-deadline
@@ -398,7 +402,7 @@ export const withdrawRequestSchema = z.object({ ...base, ...branchRef, id: recor
 
 // ── Action state ────────────────────────────────────────────────────────────
 
-export type TeacherActionState = {
+export type TeacherActionState = OwnOverlapState & {
   error?: string;
   fieldErrors?: Record<string, string>;
   status?: "created" | "saved" | "deleted" | "withdrawn";

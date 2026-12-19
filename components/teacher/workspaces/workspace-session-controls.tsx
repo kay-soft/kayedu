@@ -13,6 +13,8 @@ import {
 } from "@/app/[locale]/(teacher)/teacher/workspaces/actions";
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { TimeRangeFields } from "@/components/center/time-range-fields";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { ConfirmAction } from "@/components/shared/confirm-action";
@@ -51,7 +53,7 @@ import { useDraftState } from "@/lib/client/form-draft";
 export type WorkspaceClassOption = { id: string; label: string };
 
 function dialogBanner(error: string | undefined): boolean {
-  return Boolean(error) && error !== "conflictsNeedConfirmation" && error !== "scheduleConflict";
+  return Boolean(error) && error !== "conflictsNeedConfirmation" && error !== "scheduleConflict" && error !== OWN_OVERLAP_ERROR;
 }
 
 export function NewWorkspaceSessionButton({
@@ -133,6 +135,8 @@ function NewSessionDialog({
   const [kind, setKind] = useDraftState<"extra" | "oneOff">("kind", defaultClassId || classes.length > 0 ? "extra" : "oneOff");
   const [state, dispatch, pending] = useGuardedActionState(createWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  // AA10 (T32): the teacher's own sessions elsewhere at this time.
+  const own = useOwnOverlapConfirmation(state);
   const errors = state.fieldErrors ?? {};
   // AA5 (D-AA5-2): the teacher's own workspace may be backdated like a branch,
   // after the same red warning; a page older than the day still warns.
@@ -151,7 +155,9 @@ function NewSessionDialog({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSentDate(date);
-    startTransition(() => dispatch(new FormData(event.currentTarget)));
+    const formData = new FormData(event.currentTarget);
+    own.apply(formData);
+    startTransition(() => dispatch(formData));
   }
 
   return (
@@ -164,7 +170,7 @@ function NewSessionDialog({
       cancelLabel={t("cancel")}
       submitLabel={t("create")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -255,6 +261,7 @@ function NewSessionDialog({
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
         />
+        <OwnScheduleNotice idPrefix="ws-session" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
       </div>
     </DialogShell>
   );
@@ -308,6 +315,7 @@ function RescheduleDialog({
   const locale = useLocale();
   const [state, dispatch, pending] = useGuardedActionState(rescheduleWorkspaceSessionAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  const own = useOwnOverlapConfirmation(state);
   const errors = state.fieldErrors ?? {};
   useActionFeedback(state, {
     success: (status) => {
@@ -319,7 +327,9 @@ function RescheduleDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    startTransition(() => dispatch(new FormData(event.currentTarget)));
+    const formData = new FormData(event.currentTarget);
+    own.apply(formData);
+    startTransition(() => dispatch(formData));
   }
 
   return (
@@ -332,7 +342,7 @@ function RescheduleDialog({
       cancelLabel={t("cancel")}
       submitLabel={t("reschedule")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -368,6 +378,13 @@ function RescheduleDialog({
           conflicts={conflicts.conflicts}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
+        />
+        <OwnScheduleNotice
+          idPrefix={`ws-reschedule-${sessionId}`}
+          overlaps={own.overlaps}
+          total={own.total}
+          confirmed={own.confirmed}
+          onConfirmedChange={own.setConfirmed}
         />
       </div>
     </DialogShell>
@@ -450,6 +467,7 @@ function WorkspaceHoursDialog({
   const [draft, setDraft] = useState(() => initialHoursDraft(session, mode));
   const [state, formAction, pending] = useGuardedActionState(changeWorkspaceSessionHoursAction, IDLE_WORKSPACE_STATE);
   const conflicts = useRefusedSlotConflicts(state);
+  const own = useOwnOverlapConfirmation(state);
   useActionFeedback(state, {
     success: (status) => {
       if (status !== "hoursChanged") return null;
@@ -465,7 +483,10 @@ function WorkspaceHoursDialog({
       session={session}
       draft={draft}
       onDraftChange={setDraft}
-      formAction={formAction}
+      formAction={(formData: FormData) => {
+        own.apply(formData);
+        formAction(formData);
+      }}
       pending={pending}
       hiddenFields={
         <>
@@ -474,17 +495,26 @@ function WorkspaceHoursDialog({
         </>
       }
       errorText={(key) => message(key)}
-      error={state.error}
+      error={state.error === OWN_OVERLAP_ERROR ? undefined : state.error}
       fieldErrors={state.fieldErrors}
-      conflictsBlocked={conflicts.blocked}
+      conflictsBlocked={conflicts.blocked || own.blocked}
       conflictNotice={
-        <SlotConflictNotice
-          workspaceId={workspaceId}
-          idPrefix={`ws-hours-${session.sessionId}`}
-          conflicts={conflicts.conflicts}
-          confirmed={conflicts.confirmed}
-          onConfirmedChange={conflicts.setConfirmed}
-        />
+        <>
+          <SlotConflictNotice
+            workspaceId={workspaceId}
+            idPrefix={`ws-hours-${session.sessionId}`}
+            conflicts={conflicts.conflicts}
+            confirmed={conflicts.confirmed}
+            onConfirmedChange={conflicts.setConfirmed}
+          />
+          <OwnScheduleNotice
+            idPrefix={`ws-hours-${session.sessionId}`}
+            overlaps={own.overlaps}
+            total={own.total}
+            confirmed={own.confirmed}
+            onConfirmedChange={own.setConfirmed}
+          />
+        </>
       }
       onReschedule={onReschedule}
     />

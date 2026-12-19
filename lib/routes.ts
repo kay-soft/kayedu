@@ -52,6 +52,8 @@ export const ROUTES = {
    * fragment (`workspaceJoinUrl`), never a query.
    */
   workspaceJoin: "/workspace-join",
+  // AA10 (T33): a workspace registration link — the token is the link itself.
+  joinLink: (token: string) => `/join/${encodeURIComponent(token)}`,
   invite: (token: string) => `/invite/${token}`,
   /**
    * Z14 (D-Z14): "What is KayEdu?" — the one public page about the product, for
@@ -234,6 +236,8 @@ export const ROUTES = {
   // page, every Owner with their organization, and the self-service watch.
   adminUsers: "/admin/users",
   adminUser: (id: string) => `/admin/users/${encodeURIComponent(id)}`,
+  // AA10 (T37): KayEdu's read-only view of one teacher's workspace (a support session).
+  adminWorkspace: (id: string) => `/admin/workspaces/${encodeURIComponent(id)}`,
   adminOwners: "/admin/owners",
   adminWatch: "/admin/watch",
   // Y20 (D-Y20): every platform.* row and every support-mode row.
@@ -327,6 +331,11 @@ export function workspaceJoinUrl(origin: string, locale: "ar" | "en", code: stri
  * The WhatsApp share for a join link (W10, D-W43 item 2): `wa.me` with the
  * text only — never a phone number, so WhatsApp asks whom to send it to.
  */
+/** AA10 (T33): a workspace registration link, absolute — `/{locale}/join/<token>` on this origin. */
+export function joinLinkUrl(origin: string, locale: "ar" | "en", token: string): string {
+  return `${origin.replace(/\/+$/, "")}/${locale}${ROUTES.joinLink(token)}`;
+}
+
 export function whatsAppShareUrl(text: string): string {
   return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }

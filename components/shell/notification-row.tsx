@@ -64,6 +64,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   // AA9: a parent linked to a child by the parent phone — done, green.
   FAMILY_AUTO_LINKED: { icon: Users, tone: "bg-success-bg text-success-fg" },
   FAMILY_AUTO_LINKED_STUDENT: { icon: Users, tone: "bg-success-bg text-success-fg" },
+  // AA10: someone joined the teacher's workspace through a registration link — done, green.
+  WORKSPACE_JOINED: { icon: UserPlus, tone: "bg-success-bg text-success-fg" },
 };
 
 /**

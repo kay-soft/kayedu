@@ -20,6 +20,8 @@ import { Badge } from "@/components/ui/badge";
 import { premiumStatus } from "@/lib/auth/premium";
 import { requirePlatformAdmin } from "@/lib/auth/tenant";
 import { AdminNotesSection } from "@/components/admin/admin-notes-section";
+import { TeacherWorkspacesList } from "@/components/admin/workspace-view-open";
+import { adminTeacherWorkspaces } from "@/lib/db/admin-workspaces";
 import { branchName, orgName } from "@/lib/branch-name";
 import { listAdminNotes } from "@/lib/db/admin-notes";
 import { adminUserDetail, type AdminUserDetail } from "@/lib/db/admin-users";
@@ -77,11 +79,13 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
   const account = found.ok ? found.account : null;
   if (!account) notFound();
 
-  const [signedIn, grades, systems, notes] = await Promise.all([
+  const [signedIn, grades, systems, notes, ownWorkspaces] = await Promise.all([
     lastSignInAt(account.authId),
     listCatalogGrades(prisma, false),
     listCatalogEducationSystems(prisma, false),
     listAdminNotes(prisma, { actorUserId: admin.id, subject: { userId: account.id } }),
+    // AA10 (T37): the account's own workspaces — reached only through the person.
+    adminTeacherWorkspaces(prisma, { actorUserId: admin.id, teacherUserId: account.id }),
   ]);
   const studyOptions = studyPickerData(locale, { grades, systems }, account, t("inactive"));
 
@@ -200,6 +204,20 @@ export default async function AdminUserPage({ params }: { params: Promise<{ id: 
                   t("noneYet"),
                 )}
                 <p className="text-sm text-text-secondary">{t("workspaces", { count: workspaces.length })}</p>
+              </div>
+              {/* AA10 (T37, D-AA10-10): each workspace, opened read-only as a support session. */}
+              <div className="flex flex-col gap-1 xl:col-span-2">
+                <h3 className="text-sm font-semibold text-text-primary">{t("workspacesTitle")}</h3>
+                <TeacherWorkspacesList
+                  workspaces={(ownWorkspaces.ok ? ownWorkspaces.rows : []).map((row) => ({
+                    id: row.id,
+                    name: row.name,
+                    color: row.color,
+                    archived: row.archivedAt !== null,
+                    activeClasses: row.activeClasses,
+                    students: row.students,
+                  }))}
+                />
               </div>
               <div className="flex flex-col gap-1">
                 <h3 className="text-sm font-semibold text-text-primary">{t("studentBranches")}</h3>

@@ -6,6 +6,7 @@ import { localeSchema } from "./auth.ts";
 import { dateOnlyField, withPeriodRule } from "./class-period.ts";
 import { classSlotsSchema, MAX_LATE_THRESHOLD_MINUTES } from "./classes.ts";
 import { confirmConflictsField, type SlotConflictState } from "./room-set.ts";
+import type { OwnOverlapState } from "./own-schedule.ts";
 import { MAX_PRICE_PIASTRES, parseEgpToPiastres } from "../money.ts";
 import { isValidTime } from "../scheduling.ts";
 import type { PaidStudent } from "./sessions.ts";
@@ -69,7 +70,13 @@ export const WORKSPACE_NAME_MAX_LENGTH = 80;
 
 const workspaceName = z.string().trim().min(1, "nameRequired").max(WORKSPACE_NAME_MAX_LENGTH, "nameTooLong");
 
-export const workspaceCreateSchema = z.object({ locale: localeSchema, name: workspaceName });
+/** AA10 (T32): one of the ten colours — the writer decides which (lib/workspace-colors.ts). */
+const workspaceColor = z.string().trim().max(16, "invalidColor");
+
+export const workspaceCreateSchema = z.object({ locale: localeSchema, name: workspaceName, color: workspaceColor.optional() });
+
+/** AA10 (T32): Settings → Colour. */
+export const workspaceColorSchema = z.object({ ...base, color: workspaceColor.min(1, "invalidColor") });
 
 export const workspaceRenameSchema = z.object({ ...base, name: workspaceName });
 
@@ -182,7 +189,7 @@ export const workspaceSessionRecordSchema = z.object({ ...base, sessionId: recor
  * What every workspace action returns. `error` and the `fieldErrors` values
  * are i18n keys (`Workspaces.errors` first, then `Classes.errors`).
  */
-export type WorkspaceActionState = SlotConflictState & {
+export type WorkspaceActionState = SlotConflictState & OwnOverlapState & {
   error?: string;
   /** ICU values for `error` (the cap's count). */
   errorValues?: Record<string, number>;

@@ -18,7 +18,7 @@ import { gatePrisma } from "./lib/gate-db.ts";
 import { TEACHER_NAV, TEACHER_WORKSPACE_ONLY_NAV } from "../components/shell/nav.ts";
 import { ROUTES } from "../lib/routes.ts";
 import { classRequestPayload, readClassRequest, readSessionRequest, requestsAllowed, sessionRequestPayload } from "../lib/teacher-requests.ts";
-import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema } from "../lib/validation/teacher.ts";
+import { classRequestSchema, sessionRequestSchema, TEACHER_SESSION_TABS, TEACHER_UPCOMING_DAYS, teacherSessionTabSchema, ALL_WORKSPACES_PLACE } from "../lib/validation/teacher.ts";
 import { type BlockScope } from "@prisma/client";
 import { scopedData, scopedFindById, scopedWhere } from "../lib/db/tenant-scope.ts";
 import { createAttendance } from "../lib/db/attendance.ts";
@@ -351,9 +351,36 @@ function checkSessionsTabsAndSessionEntries(): void {
       teacherSessionTabSchema.parse({ tab: "x" }).tab === "today" && TEACHER_UPCOMING_DAYS === 30 &&
       /upcoming: \{ from: addDays\(today, 1\), to: addDays\(today, TEACHER_UPCOMING_DAYS\) \}/.test(page),
   );
+  // AA10 (T32) OLD -> NEW (not protected — a UI filter): "no date, range, status
+  // or grade filter" -> "no date, range or status filter, and no student search";
+  // Grade and System came back with the Place filter (D-AA10-2).
   check(
-    "Z9: the Sessions page has no student search and no date, range, status or grade filter",
-    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|gradeId|studentQuery|name="(date|range|status)"/.test(page),
+    "Z9, AA10: the Sessions page has no student search and no date, range or status filter (Grade and System are AA10's)",
+    !/TypeAheadSearch|TeacherSessionFilters|filters\.status|studentQuery|name="(date|range|status)"/.test(page),
+  );
+  // AA10 (T32, D-AA10-2): All lists branch and workspace sessions together — a
+  // union of per-place reads, each workspace under its own context.
+  const placeFilters = read("components/teacher/session-place-filters.tsx");
+  check(
+    "AA10: the Sessions list unions the branches in view and the teacher's own workspaces (getWorkspaceContext, per place — never one query across centres)",
+    /getTeacherWorkspaceScope\(\)/.test(page) && /listOwnedWorkspaces\(prisma, scope\.user\.id\)/.test(page) &&
+      /getWorkspaceContext\(workspace\.id\)/.test(page) && /places\.map\(async \(\{ ctx, workspace \}\)/.test(page) && /scoped\(ctx\)/.test(page) &&
+      !/centerId: \{ in:/.test(page),
+  );
+  check(
+    "AA10: Place is All · each branch · My workspaces · each workspace; Grade and System filter it; every value is re-checked against what the teacher holds",
+    /name="place"/.test(placeFilters) && /name="grade"/.test(placeFilters) && /name="system"/.test(placeFilters) && /ALL_WORKSPACES_PLACE/.test(placeFilters) &&
+      /placeIsBranch = scope\.inView\.some/.test(page) && /placeIsWorkspace = owned\.some/.test(page) &&
+      /educationSystemId: systemId/.test(page) && ALL_WORKSPACES_PLACE === "workspaces",
+  );
+  check(
+    "AA10: a workspace row links to the workspace's own session page and carries its colour and the Private tag",
+    /ROUTES\.teacherWorkspaceSession\(workspace\.id, row\.id\)/.test(page) && /workspaceStripeClass\(workspace\.color\)/.test(page) && /<WorkspaceDot/.test(page),
+  );
+  const calendar = read("app/[locale]/(teacher)/teacher/calendar/page.tsx");
+  check(
+    "AA10: the calendar colours workspace sessions, exams and homework by their workspace (workspaceColor) and lists each in the legend; branch rows keep their tones",
+    (calendar.match(/workspaceColor: workspace\.color/g) ?? []).length === 2 && /workspaceLegend=/.test(calendar),
   );
   check(
     "Z9: the Sessions page keeps the Branch filter, pages, and reads per branch (union, never one cross-branch query)",

@@ -86,6 +86,17 @@
   --color-warning-fg: var(--warning-fg);
   --color-danger-fg: var(--danger-fg);
   --color-info-fg: var(--info-fg);
+  /* AA10: a PERSONAL workspace's colour (lib/workspace-colors.ts). */
+  --color-ws-1: var(--ws-1);
+  --color-ws-2: var(--ws-2);
+  --color-ws-3: var(--ws-3);
+  --color-ws-4: var(--ws-4);
+  --color-ws-5: var(--ws-5);
+  --color-ws-6: var(--ws-6);
+  --color-ws-7: var(--ws-7);
+  --color-ws-8: var(--ws-8);
+  --color-ws-9: var(--ws-9);
+  --color-ws-10: var(--ws-10);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -156,6 +167,18 @@
   --warning-fg: #b45309;
   --danger-fg: #b91c1c;
   --info-fg: #1d4ed8;
+  /* AA10 (T32): the ten workspace colours — a dot or a stripe, 3:1 on the
+     surface in both themes (check:design). The stored value is the light one. */
+  --ws-1: #2563eb;
+  --ws-2: #0f766e;
+  --ws-3: #7c3aed;
+  --ws-4: #b45309;
+  --ws-5: #e11d48;
+  --ws-6: #15803d;
+  --ws-7: #4f46e5;
+  --ws-8: #0e7490;
+  --ws-9: #c026d3;
+  --ws-10: #475569;
 
   --thumb: #ffffff; /* a switch's thumb, on either track */
   --logo-plate: #ffffff; /* behind a branch's own logo: most are drawn for white paper */
@@ -273,6 +296,17 @@
     --warning-fg: #fcd34d;
     --danger-fg: #fca5a5;
     --info-fg: #93c5fd;
+    /* AA10: the workspace colours, lighter on navy. */
+    --ws-1: #60a5fa;
+    --ws-2: #2dd4bf;
+    --ws-3: #a78bfa;
+    --ws-4: #fbbf24;
+    --ws-5: #fb7185;
+    --ws-6: #4ade80;
+    --ws-7: #818cf8;
+    --ws-8: #22d3ee;
+    --ws-9: #e879f9;
+    --ws-10: #94a3b8;
 
     /* A shadow is barely seen on navy: depth is the lighter surface and its
        border, and the shadow only separates what floats. */

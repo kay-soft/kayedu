@@ -17,6 +17,7 @@ import {
   deleteWorkspaceSession,
   renameWorkspace,
   rescheduleWorkspaceSession,
+  setWorkspaceColor,
   setWorkspaceClassActive,
   unarchiveWorkspace,
   updateWorkspaceClass,
@@ -30,6 +31,7 @@ import {
   workspaceClassCreateSchema,
   workspaceClassRecordSchema,
   workspaceClassUpdateSchema,
+  workspaceColorSchema,
   workspaceCreateSchema,
   workspaceRecordSchema,
   workspaceRenameSchema,
@@ -42,6 +44,11 @@ import {
   type WorkspaceActionState,
 } from "@/lib/validation/workspaces";
 import { paidStudents } from "@/lib/db/session-hours";
+import { ownScheduleOverlaps, type OwnScheduleWindow } from "@/lib/db/own-schedule";
+import { resolveWorkspaceAccess } from "@/lib/db/workspaces";
+import { scopedWhere } from "@/lib/db/tenant-scope";
+import { DEFAULT_TIMEZONE, todayInTimezone } from "@/lib/scheduling";
+import { OWN_OVERLAP_ERROR, ownOverlapConfirmed } from "@/lib/validation/own-schedule";
 import type { DatedConflict } from "@/lib/db/sessions";
 
 /**
@@ -93,6 +100,44 @@ async function refusal(
   return { error: result.error };
 }
 
+/**
+ * AA10 (T32, D-AA10-4): the teacher's own-schedule warning. Unless "Continue
+ * anyway" was posted, read the teacher's **own** sessions at their branches
+ * and other workspaces (`ownScheduleOverlaps` — this workspace is left out:
+ * its own engine already warns about the same teacher) and, if any overlap,
+ * answer with them before anything is written. Never a refusal: the same
+ * submit with the tick writes. The workspace is resolved for the actor first,
+ * so a foreign id reads nothing (the writer then answers notFound).
+ */
+async function ownOverlapStop(
+  userId: string,
+  workspaceId: string,
+  formData: FormData,
+  windows: (access: { centerId: string }) => Promise<OwnScheduleWindow[]>,
+  exclude: { sessionId?: string; classGroupId?: string } = {},
+): Promise<WorkspaceActionState | null> {
+  if (ownOverlapConfirmed(formData)) return null;
+  const access = await resolveWorkspaceAccess(prisma, userId, workspaceId);
+  if (!access) return null;
+  const list = await windows(access);
+  if (list.length === 0) return null;
+  const result = await ownScheduleOverlaps(prisma, {
+    teacherUserId: userId,
+    windows: list,
+    locale: await getLocale(),
+    excludeCenterId: access.centerId,
+    excludeSessionId: exclude.sessionId ?? null,
+    excludeClassGroupId: exclude.classGroupId ?? null,
+  });
+  return result.total > 0 ? { error: OWN_OVERLAP_ERROR, ownOverlaps: result.overlaps, ownOverlapTotal: result.total } : null;
+}
+
+/** From today on: a class's past days never warn. */
+function fromToday(start: Date): Date {
+  const today = todayInTimezone(DEFAULT_TIMEZONE);
+  return start > today ? start : today;
+}
+
 function revalidateWorkspace(locale: string, workspaceId: string, classId?: string): void {
   revalidatePath(`/${locale}${ROUTES.teacherWorkspaces}`);
   revalidatePath(`/${locale}${ROUTES.teacherWorkspace(workspaceId)}`, "layout");
@@ -115,9 +160,10 @@ export async function createWorkspaceAction(
   if (!user) return FORBIDDEN;
   const parsed = workspaceCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
-  const result = await createWorkspace(prisma, user.id, { name: parsed.data.name });
+  const result = await createWorkspace(prisma, user.id, { name: parsed.data.name, color: parsed.data.color });
   if (!result.ok) {
     if (result.error === "invalidName") return { fieldErrors: { name: "nameRequired" } };
+    if (result.error === "invalidColor") return { fieldErrors: { color: "invalidColor" } };
     return refusal("", result);
   }
   revalidatePath(`/${parsed.data.locale}${ROUTES.teacherWorkspaces}`);
@@ -140,6 +186,27 @@ export async function renameWorkspaceAction(
     return { error: result.error };
   }
   revalidateWorkspace(locale, workspaceId);
+  return { status: "saved" };
+}
+
+/** AA10 (T32, D-AA10-1): Settings → Colour — one of the ten, audited `workspace.color`. */
+export async function setWorkspaceColorAction(
+  _state: WorkspaceActionState,
+  formData: FormData,
+): Promise<WorkspaceActionState> {
+  const user = await getCurrentUser();
+  if (!user) return FORBIDDEN;
+  const parsed = workspaceColorSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
+  const { locale, workspaceId, color } = parsed.data;
+  const result = await setWorkspaceColor(prisma, user.id, workspaceId, color);
+  if (!result.ok) {
+    if (result.error === "invalidColor") return { fieldErrors: { color: "invalidColor" } };
+    return { error: result.error };
+  }
+  revalidateWorkspace(locale, workspaceId);
+  revalidatePath(`/${locale}${ROUTES.teacherSessions}`);
+  revalidatePath(`/${locale}${ROUTES.teacherCalendar}`);
   return { status: "saved" };
 }
 
@@ -187,6 +254,10 @@ export async function createWorkspaceClassAction(
   const parsed = workspaceClassCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, confirmConflicts, centerShareType, shareValue, slots, ...fields } = parsed.data;
+  const own = await ownOverlapStop(user.id, workspaceId, formData, async () =>
+    slots.map((slot) => ({ kind: "weekly" as const, ...slot, from: fromToday(fields.startDate), to: fields.endDate })),
+  );
+  if (own) return own;
   const result = await createWorkspaceClass(
     prisma,
     user.id,
@@ -213,6 +284,18 @@ export async function updateWorkspaceClassAction(
   const parsed = workspaceClassUpdateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, classId, confirmConflicts, centerShareType, shareValue, ...fields } = parsed.data;
+  // The class's own weekly slots over its new period (its own sessions are left out).
+  const own = await ownOverlapStop(
+    user.id,
+    workspaceId,
+    formData,
+    async (access) =>
+      (await prisma.classSchedule.findMany({ where: scopedWhere(access.centerId, { classGroupId: classId }), select: { dayOfWeek: true, startTime: true, endTime: true } })).map(
+        (slot) => ({ kind: "weekly" as const, ...slot, from: fromToday(fields.startDate), to: fields.endDate }),
+      ),
+    { classGroupId: classId },
+  );
+  if (own) return own;
   const result = await updateWorkspaceClass(
     prisma,
     user.id,
@@ -275,6 +358,11 @@ export async function addWorkspaceSlotAction(
   const parsed = workspaceSlotCreateSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, classId, dayOfWeek, startTime, endTime, confirmConflicts } = parsed.data;
+  const own = await ownOverlapStop(user.id, workspaceId, formData, async (access) => {
+    const period = await prisma.classGroup.findFirst({ where: scopedWhere(access.centerId, { id: classId }), select: { startDate: true, endDate: true } });
+    return period ? [{ kind: "weekly" as const, dayOfWeek, startTime, endTime, from: fromToday(period.startDate), to: period.endDate }] : [];
+  });
+  if (own) return own;
   const result = await writeWorkspaceClassSlot(
     prisma,
     user.id,
@@ -334,6 +422,10 @@ export async function createWorkspaceSessionAction(
           startTime: parsed.data.startTime,
           endTime: parsed.data.endTime,
         };
+  const own = await ownOverlapStop(user.id, workspaceId, formData, async () => [
+    { kind: "dated" as const, date: input.date, startTime: input.startTime, endTime: input.endTime },
+  ]);
+  if (own) return own;
   const result = await createWorkspaceSession(prisma, user.id, workspaceId, input, { confirmConflicts, backdate, locale });
   if (!result.ok) return refusal(workspaceId, result);
   revalidateWorkspace(locale, workspaceId, parsed.data.kind === "extra" ? parsed.data.classId : undefined);
@@ -349,6 +441,8 @@ export async function rescheduleWorkspaceSessionAction(
   const parsed = workspaceRescheduleSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, sessionId, date, startTime, endTime, confirmConflicts } = parsed.data;
+  const own = await ownOverlapStop(user.id, workspaceId, formData, async () => [{ kind: "dated" as const, date, startTime, endTime }], { sessionId });
+  if (own) return own;
   const result = await rescheduleWorkspaceSession(prisma, user.id, workspaceId, sessionId, { date, startTime, endTime }, {
     confirmConflicts,
     locale,
@@ -392,6 +486,17 @@ export async function changeWorkspaceSessionHoursAction(
   const parsed = workspaceSessionHoursSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, workspaceId, sessionId, date, startTime, endTime, paymentsChoice, reason, confirmConflicts } = parsed.data;
+  const own = await ownOverlapStop(
+    user.id,
+    workspaceId,
+    formData,
+    async (access) => {
+      const current = await prisma.session.findFirst({ where: scopedWhere(access.centerId, { id: sessionId }), select: { date: true } });
+      return current ? [{ kind: "dated" as const, date: current.date, startTime, endTime }] : [];
+    },
+    { sessionId },
+  );
+  if (own) return own;
   const result = await changeWorkspaceSessionHours(
     prisma,
     user.id,

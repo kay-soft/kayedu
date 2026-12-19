@@ -69,6 +69,7 @@ import ts from "typescript";
 
 import { PICK_BRANCH, isPickBranch, requireBranchScope } from "../lib/auth/branch-scope.ts";
 import { brandColors, contrast, readableOn } from "../lib/brand-color.ts";
+import { WORKSPACE_COLORS } from "../lib/workspace-colors.ts";
 import {
   DRAFT_MAX_AGE_MS,
   DRAFT_PREFIX,
@@ -807,6 +808,22 @@ function checkTheme() {
   }
   const dots = ["success", "warning", "danger", "info"].filter((status) => contrast(value(dark, `--${status}`), value(dark, "--bg-surface")) < 3);
   check("The four status colours stand out on the dark surface (3:1)", dots.length === 0, dots.join(", "));
+
+  // AA10 (T32, D-AA10-1): the ten workspace colours — a dot or a stripe — 3:1 on the surface in both themes,
+  // and the tokens hold exactly the palette's values (the stored one is the light value).
+  const workspaceLow = WORKSPACE_COLORS.flatMap((color, index) =>
+    (["light", "dark"] as const).flatMap((theme) => {
+      const set = theme === "light" ? light : dark;
+      const measured = contrast(value(set, `--ws-${index + 1}`), value(set, "--bg-surface"));
+      return measured >= 3 ? [] : [`--ws-${index + 1} ${theme} ${measured.toFixed(2)} < 3`];
+    }),
+  );
+  check(
+    "AA10: the ten workspace colours stand out on the surface in both themes (3:1) and the tokens are lib/workspace-colors.ts's values",
+    workspaceLow.length === 0 &&
+      WORKSPACE_COLORS.every((color, index) => value(light, `--ws-${index + 1}`).toLowerCase() === color.hex && value(dark, `--ws-${index + 1}`).toLowerCase() === color.dark),
+    workspaceLow.join(" | "),
+  );
 
   // The branch's own colour.
   const branches = ["#2563eb", "#0D9488", "#7C3AED", "#F59E0B", "#DC2626", "#16A34A", "#0f172a", "#fff59d"];

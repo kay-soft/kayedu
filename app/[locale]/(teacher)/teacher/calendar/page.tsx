@@ -49,6 +49,10 @@ import { sessionDisplayName } from "@/lib/session-label";
  * floor, drafts included and labelled. A draft exam with no window has no day yet.
  * Started and submitted are read for the selected day's published rows only.
  *
+ * AA10 (T32, D-AA10-3): a workspace's sessions, exams and homework carry its
+ * colour (the grid's dot, the day row's stripe, a legend line); branch
+ * sessions keep the existing tone colours.
+ *
  * W9 (D-W42 item 7): each owned workspace adds its own exams and homework the
  * same way — under its own context, `resolveAssessmentTeacher` deciding by
  * `workspaceCan`, the same read, floor, badges and counts — named and tagged
@@ -238,6 +242,8 @@ export default async function TeacherCalendarPage({
               : undefined,
         }),
         privateClass: { label: t("privateTag") },
+        // AA10 (T32): coloured by its workspace.
+        workspaceColor: workspace.color,
       });
     }
     for (const row of rows) {
@@ -254,6 +260,8 @@ export default async function TeacherCalendarPage({
         href: ROUTES.teacherWorkspaceSession(workspace.id, row.id),
         counts: counts.get(row.id),
         privateClass: { label: t("privateTag") },
+        // AA10 (T32, D-AA10-3): coloured by its workspace; branch sessions keep the tone colours.
+        workspaceColor: workspace.color,
       });
     }
   }
@@ -278,6 +286,9 @@ export default async function TeacherCalendarPage({
         todayKey={dateKey(today)}
         entries={entries}
         legend={[...TEACHER_CALENDAR_TONES, ...ASSESSMENT_CALENDAR_TONES]}
+        workspaceLegend={perWorkspace
+          .filter((entry) => entry.rows.length > 0 || entry.assessments.length > 0)
+          .map(({ workspace }) => ({ id: workspace.id, name: workspace.name, color: workspace.color }))}
         emptyMonthHint={t("teacherEmpty")}
       />
     </div>

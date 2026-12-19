@@ -217,6 +217,8 @@ export function teacherSessionListWhere(filters: {
   from: Date;
   to: Date;
   gradeId?: string | null;
+  /** AA10 (T32): the education system, read like the grade. */
+  educationSystemId?: string | null;
   studentQuery?: string | null;
 }): Prisma.SessionWhereInput {
   const and: Prisma.SessionWhereInput[] = [OPEN_CLASS_SESSION];
@@ -224,6 +226,15 @@ export function teacherSessionListWhere(filters: {
   if (filters.gradeId) {
     and.push({
       OR: [{ classGroup: { gradeId: filters.gradeId } }, { classGroupId: null, gradeId: filters.gradeId }],
+    });
+  }
+  // AA10 (T32): the same for the education system (AA4 — on the class, or on a one-time session).
+  if (filters.educationSystemId) {
+    and.push({
+      OR: [
+        { classGroup: { educationSystemId: filters.educationSystemId } },
+        { classGroupId: null, educationSystemId: filters.educationSystemId },
+      ],
     });
   }
   const where: Prisma.SessionWhereInput = {

@@ -718,7 +718,38 @@ export async function pendingInvitationCenterIds(db: Db, userId: string): Promis
 
 export type WorkspaceEnrollResult =
   | { ok: true }
-  | { ok: false; error: WorkspaceAuthError | "classInactive" | "studentInactive" | "alreadyEnrolled" };
+  | { ok: false; error: WorkspaceAuthError | "classInactive" | "studentInactive" | "alreadyEnrolled" | "classFull" | "sessionFull" };
+
+/**
+ * The enrolment itself, on the caller's transaction — the one body the
+ * teacher's Enrol (below) and a registration link's "Enroll in the class"
+ * (AA10, `lib/db/workspace-join-links.ts`) share: the class active, the
+ * profile active, no live enrolment yet, then the shared seat function
+ * (`claimClassSeat`, the class row locked first) — so the seat limit holds
+ * either way. A workspace's hidden room has capacity 0 (no limit), so a seat
+ * refusal is only ever a full future session of bookings.
+ */
+export async function enrolProfileInClass(
+  tx: Tx,
+  centerId: string,
+  classGroupId: string,
+  studentProfileId: string,
+): Promise<WorkspaceEnrollResult> {
+  const [classGroup, profile] = await Promise.all([
+    tx.classGroup.findFirst({ where: scopedWhere(centerId, { id: classGroupId }), select: { active: true } }),
+    tx.studentProfile.findFirst({ where: scopedWhere(centerId, { id: studentProfileId }), select: { active: true } }),
+  ]);
+  if (!classGroup || !profile) return { ok: false, error: "notFound" };
+  if (!classGroup.active) return { ok: false, error: "classInactive" };
+  if (!profile.active) return { ok: false, error: "studentInactive" };
+  const existing = await tx.enrollment.count({
+    where: scopedWhere(centerId, { classGroupId, studentProfileId, status: { in: LIVE_ENROLLMENT_STATUSES } }),
+  });
+  if (existing > 0) return { ok: false, error: "alreadyEnrolled" };
+  const seat = await claimClassSeat(tx, centerId, classGroupId, studentProfileId);
+  if (!seat.ok) return { ok: false, error: seat.error === "notFound" ? "notFound" : seat.error };
+  return { ok: true };
+}
 
 /**
  * Enrols one of the workspace's own profiles in one of its classes (D-W39
@@ -739,22 +770,7 @@ export async function enrolWorkspaceStudent(
   return db.$transaction(async (tx): Promise<WorkspaceEnrollResult> => {
     const again = await regate(tx, actorUserId, workspaceId, now);
     if (!again.ok) return again;
-    const centerId = again.access.centerId;
-    const [classGroup, profile] = await Promise.all([
-      tx.classGroup.findFirst({ where: scopedWhere(centerId, { id: classGroupId }), select: { active: true } }),
-      tx.studentProfile.findFirst({ where: scopedWhere(centerId, { id: studentProfileId }), select: { active: true } }),
-    ]);
-    if (!classGroup || !profile) return { ok: false, error: "notFound" };
-    if (!classGroup.active) return { ok: false, error: "classInactive" };
-    if (!profile.active) return { ok: false, error: "studentInactive" };
-    const existing = await tx.enrollment.count({
-      where: scopedWhere(centerId, { classGroupId, studentProfileId, status: { in: LIVE_ENROLLMENT_STATUSES } }),
-    });
-    if (existing > 0) return { ok: false, error: "alreadyEnrolled" };
-    const seat = await claimClassSeat(tx, centerId, classGroupId, studentProfileId);
-    // A capacity-0 room has no cap, so only a vanished row can refuse here.
-    if (!seat.ok) return { ok: false, error: "notFound" };
-    return { ok: true };
+    return enrolProfileInClass(tx, again.access.centerId, classGroupId, studentProfileId);
   }, WRITE_TRANSACTION_OPTIONS);
 }
 

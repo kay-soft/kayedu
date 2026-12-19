@@ -40,6 +40,8 @@ import { closeSessionIfDayOver, sessionTimeZone } from "@/lib/db/session-lifecyc
 import { deriveSessionDisplayStatus } from "@/lib/db/sessions";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { workspaceSessionDetail, workspaceSessionRoster } from "@/lib/db/workspace-attendance";
+import { activeJoinLinks } from "@/lib/db/workspace-join-links";
+import { WorkspaceJoinLinkCard } from "@/components/teacher/workspaces/workspace-join-link-card";
 import { formatDate, formatDateTime, formatMoney, formatTimeRange } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { centreTimeZone, dateKey, sessionOpenDay, todayInTimezone } from "@/lib/scheduling";
@@ -112,14 +114,18 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
   // AA5: a session added after its date is "today's" on the day it was added.
   const sessionToday = dateKey(sessionOpenDay(session, timeZone)) === dateKey(todayInTimezone(timeZone));
   const canSellWorkbooks = writable && !readOnly && sessionToday && workspaceCan(ctx, "workspace.payments.manage");
-  const [rows, receipt, offered, workbookSales, ownProducts] = await Promise.all([
+  const [rows, receipt, offered, workbookSales, ownProducts, joinLinks] = await Promise.all([
     workspaceSessionRoster(prisma, centerId, session, readOnly),
     loadSessionReceiptView(centerId, session, timeZone),
     offeredWorkbooks(prisma, centerId, session),
     sessionWorkbookSales(prisma, centerId, session.id),
     // AA8 (D-AA8-4): workbooks only — a codes product is never attached to a session.
     canManageWorkbooks ? scoped(ctx).workbooks.list({ active: true, kind: "WORKBOOK" }) : Promise.resolve([]),
+    // AA10 (T33): the session's registration links that still work.
+    activeJoinLinks(prisma, centerId, { sessionId }),
   ]);
+  // A link can be made until the session starts (the server re-checks).
+  const canShareLink = writable && displayStatus === "SCHEDULED" && workspaceCan(ctx, "workspace.students.manage");
   const offers = canSellWorkbooks ? workbookOffers(offered) : [];
   const canEnd = writable && !readOnly && displayStatus === "LIVE";
   const canChangeHours =
@@ -278,6 +284,18 @@ export default async function WorkspaceSessionPage({ params }: { params: Promise
                   canManage={canManageWorkbooks}
                   canSell={canSellWorkbooks}
                   canView
+                />
+              </DetailCard>
+            ) : null}
+            {/* AA10 (T33, D-AA10-5): a registration link to this session. */}
+            {canShareLink || joinLinks.length > 0 ? (
+              <DetailCard title={t("joinLinkTitle")}>
+                <WorkspaceJoinLinkCard
+                  workspaceId={id}
+                  target={{ sessionId: session.id }}
+                  links={joinLinks.map((link) => ({ id: link.id, createdAt: link.createdAt.toISOString(), expiresAt: link.expiresAt.toISOString() }))}
+                  canShare={canShareLink}
+                  timeZone={timeZone}
                 />
               </DetailCard>
             ) : null}

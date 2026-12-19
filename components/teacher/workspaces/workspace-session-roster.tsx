@@ -215,7 +215,8 @@ function RosterRow({
           <p className="flex flex-wrap items-center gap-2 text-xs text-text-secondary">
             <Ltr>{row.studentCode}</Ltr>
             {row.phone ? <Ltr>{formatPhone(row.phone)}</Ltr> : null}
-            {row.enrolled ? null : <span>{t("noLongerEnrolled")}</span>}
+            {/* AA10: registered for this session through a link — a drop-in on this one session. */}
+            {row.enrolled ? null : row.booked ? <Badge variant="info">{t("registeredByLink")}</Badge> : <span>{t("noLongerEnrolled")}</span>}
           </p>
         </div>
         {/* The status is always a word (never colour alone); "Not arrived" and "Not checked in" are neutral. */}
@@ -224,7 +225,7 @@ function RosterRow({
         </Badge>
       </div>
 
-      {attendanceLive && !checkedIn && row.enrolled ? (
+      {attendanceLive && !checkedIn && (row.enrolled || row.booked) ? (
         <form action={checkInAction}>
           {studentFields}
           <SubmitButton className="h-11 w-full px-4 sm:w-auto">

@@ -4,6 +4,7 @@ import { getLocale } from "next-intl/server";
 import { revalidatePath } from "next/cache";
 
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
+import { ownRequestOverlapStop } from "@/lib/own-schedule-gate";
 import { branchName } from "@/lib/branch-name";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
 import { requestsAllowed, sessionRequestPayload } from "@/lib/teacher-requests";
@@ -151,6 +152,9 @@ export async function createSessionRequestAction(
   const parsed = sessionRequestSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
   const { locale, centerId, mode, details } = parsed.data;
+  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time — a warning, never a refusal.
+  const own = await ownRequestOverlapStop(formData, { kind: "session", date: details.date, startTime: details.startTime, endTime: details.endTime });
+  if (own) return own;
 
   const ctx = await teacherBranchContext(centerId);
   if (!ctx) return requestToTeachAction(state, formData);

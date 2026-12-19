@@ -15,6 +15,7 @@ import {
   lookupPremiumAccountAction,
   revokePremiumAction,
 } from "@/app/[locale]/(admin)/admin/teachers/actions";
+import { TeacherWorkspacesList } from "@/components/admin/workspace-view-open";
 import { ConfirmAction } from "@/components/shared/confirm-action";
 import { EmptyState } from "@/components/shared/empty-state";
 import { DetailRow } from "@/components/shared/field";
@@ -216,6 +217,15 @@ function AccountCard({
             />
           </div>
         ) : null}
+
+        {/* AA10 (T37, D-AA10-10): the teacher's own workspaces, each opened read-only as a support session. */}
+        <section aria-labelledby="premium-workspaces-title" className="flex flex-col gap-2 border-t border-border-subtle pt-4">
+          <h3 id="premium-workspaces-title" className="text-sm font-semibold text-text-primary">
+            {t("workspaces.title")}
+          </h3>
+          <p className="text-xs text-text-secondary">{t("workspaces.hint")}</p>
+          <TeacherWorkspacesList workspaces={account.workspaces} />
+        </section>
       </CardContent>
     </Card>
   );

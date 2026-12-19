@@ -13,7 +13,7 @@ import { EXCLUDE_DROP_IN_NO_SHOWS, attendanceDisplay } from "../attendance-rules
 import { CATALOG_OVERRIDE_SELECT, type CatalogNameOverride } from "../catalog.ts";
 import { DEFAULT_TIMEZONE, addDays, earliestTodayAnywhere, startOfUtcDay, todayInTimezone } from "../scheduling.ts";
 import { expectedAt } from "../expected-at.ts";
-import { ACCESSIBLE_CENTER } from "./platform.ts";
+import { ACCESSIBLE_CENTER, LIVE_WORKSPACE } from "./platform.ts";
 import { BOOKABLE_NOW_SELECT, BOOKABLE_SESSION, isBookableNow } from "./session-seats.ts";
 import { NOT_MOVED_SESSION } from "./slot-conflicts.ts";
 import { scopedWhere } from "./tenant-scope.ts";
@@ -379,10 +379,16 @@ async function bookedUpcoming(
     where: {
       ...bookingWhere,
       status: { in: SCHEDULE_BOOKING_STATUSES },
-      center: ACCESSIBLE_CENTER,
+      // AA10 (D-AA10-6): a booking made through a workspace's registration
+      // link shows too — in a live workspace, where a one-time session can be
+      // booked (it is booked like a revision, `linkBookSession`).
+      OR: [
+        { center: ACCESSIBLE_CENTER, session: BOOKABLE_SESSION },
+        { center: LIVE_WORKSPACE, session: { status: "SCHEDULED" as const, closedAt: null, rescheduledToId: null } },
+      ],
       // Bookings across branches: a floor safe in any frozen zone; each row
       // is then judged in its own session's zone below.
-      session: { ...BOOKABLE_SESSION, date: { gte: earliestTodayAnywhere(now) } },
+      session: { date: { gte: earliestTodayAnywhere(now) } },
     },
     orderBy: [{ session: { date: "asc" } }, { session: { startTime: "asc" } }],
     take: 100,

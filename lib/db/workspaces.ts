@@ -5,6 +5,7 @@ import type { CenterKind, Prisma, PrismaClient, Role, ShareType } from "@prisma/
 // lib/db/assistants.ts and lib/db/platform.ts). The client is injected.
 import { requirePremium } from "../auth/premium.ts";
 import { LIMITS, limitValue } from "../limits.ts";
+import { nextWorkspaceColor, normalizeWorkspaceColor } from "../workspace-colors.ts";
 import { MAX_PRICE_PIASTRES } from "../money.ts";
 import { CONFLICT_POLICY, dateKey } from "../scheduling.ts";
 import { writeAuditRow } from "./audit-row.ts";
@@ -262,7 +263,7 @@ export function normalizeWorkspaceName(raw: string): string | null {
 
 export type CreateWorkspaceResult =
   | { ok: true; workspaceId: string }
-  | { ok: false; error: "invalidName" | "notFound" | "premiumRequired" }
+  | { ok: false; error: "invalidName" | "invalidColor" | "notFound" | "premiumRequired" }
   | { ok: false; error: "workspaceCapReached"; active: number };
 
 /**
@@ -271,15 +272,21 @@ export type CreateWorkspaceResult =
  * workspaces counted **after** the lock is held (so two concurrent creations
  * at the limit serialise and the second is refused), then
  * `createPersonalWorkspace` (lib/db/platform.ts) and the audit row.
+ *
+ * AA10 (T32, D-AA10-1): the workspace's colour — one of the ten
+ * (lib/workspace-colors.ts), chosen in the form; left out (a gate, the seed),
+ * the first of the ten this teacher's workspaces do not use yet.
  */
 export async function createWorkspace(
   db: PrismaClient,
   actorUserId: string,
-  input: { name: string },
+  input: { name: string; color?: string | null },
   now: Date = new Date(),
 ): Promise<CreateWorkspaceResult> {
   const name = normalizeWorkspaceName(input.name);
   if (!name) return { ok: false, error: "invalidName" };
+  const posted = input.color === undefined || input.color === null || input.color === "" ? null : normalizeWorkspaceColor(input.color);
+  if (input.color && !posted) return { ok: false, error: "invalidColor" };
   return db.$transaction(async (tx): Promise<CreateWorkspaceResult> => {
     const owner = await lockTeacher(tx, actorUserId);
     if (!owner) return { ok: false, error: "notFound" };
@@ -287,6 +294,14 @@ export async function createWorkspace(
     const active = await countActiveWorkspaces(tx, actorUserId);
     if (active >= (await limitValue("workspaceActive"))) return { ok: false, error: "workspaceCapReached", active };
     const rows = await createPersonalWorkspace(tx, { owner, name });
+    const color =
+      posted ??
+      nextWorkspaceColor(
+        (await tx.center.findMany({ where: { ...ownedWorkspaceWhere(actorUserId), id: { not: rows.center.id } }, select: { color: true } })).map(
+          (row) => row.color,
+        ),
+      );
+    await tx.center.update({ where: { id: rows.center.id }, data: { color } });
     await writeAuditRow(tx, {
       centerId: rows.center.id,
       actorUserId,
@@ -298,6 +313,7 @@ export async function createWorkspace(
         organizationId: rows.organizationId,
         organizationCreated: rows.organizationCreated,
         membershipId: rows.membershipId,
+        color,
       },
     });
     return { ok: true, workspaceId: rows.center.id };
@@ -326,6 +342,41 @@ export async function renameWorkspace(
       action: "workspace.rename",
       entityType: "Center",
       entityId: gate.access.centerId,
+    });
+    return { ok: true };
+  }, WRITE_TRANSACTION_OPTIONS);
+}
+
+export type SetWorkspaceColorResult = { ok: true } | { ok: false; error: WorkspaceAuthError | "invalidColor" };
+
+/**
+ * AA10 (T32, D-AA10-1): Settings → Colour. A write like Rename — premium now
+ * and not archived — and audited `workspace.color` with the two values (a
+ * palette entry, never a name or free text).
+ */
+export async function setWorkspaceColor(
+  db: PrismaClient,
+  actorUserId: string,
+  workspaceId: string,
+  rawColor: string,
+  now: Date = new Date(),
+): Promise<SetWorkspaceColorResult> {
+  const color = normalizeWorkspaceColor(rawColor);
+  if (!color) return { ok: false, error: "invalidColor" };
+  return db.$transaction(async (tx): Promise<SetWorkspaceColorResult> => {
+    const gate = await authorizeWrite(tx, actorUserId, workspaceId, "workspace.archive", now);
+    if (!gate.ok) return gate;
+    const before = await tx.center.findUniqueOrThrow({ where: { id: gate.access.centerId }, select: { color: true } });
+    if (before.color === color) return { ok: true };
+    await tx.center.update({ where: { id: gate.access.centerId }, data: { color } });
+    await writeAuditRow(tx, {
+      centerId: gate.access.centerId,
+      actorUserId,
+      action: "workspace.color",
+      entityType: "Center",
+      entityId: gate.access.centerId,
+      before: { color: before.color },
+      after: { color },
     });
     return { ok: true };
   }, WRITE_TRANSACTION_OPTIONS);
@@ -433,6 +484,8 @@ export async function unarchiveWorkspace(
 export type WorkspaceListRow = {
   id: string;
   name: string;
+  /** AA10 (T32): the stored light value, or null (no colour yet). */
+  color: string | null;
   archivedAt: Date | null;
   activeClasses: number;
   createdAt: Date;
@@ -445,6 +498,7 @@ export async function listOwnedWorkspaces(db: Db, userId: string): Promise<Works
     select: {
       id: true,
       name: true,
+      color: true,
       archivedAt: true,
       createdAt: true,
       _count: { select: { classGroups: { where: { active: true } } } },
@@ -454,6 +508,7 @@ export async function listOwnedWorkspaces(db: Db, userId: string): Promise<Works
     .map((row) => ({
       id: row.id,
       name: row.name,
+      color: row.color,
       archivedAt: row.archivedAt,
       createdAt: row.createdAt,
       activeClasses: row._count.classGroups,

@@ -20,13 +20,15 @@
 
 ---
 
-## 2. Cross-center teacher conflict detection
+## 2. Cross-center teacher conflict detection *(teacher-side warning built at AA10; the branch side stays here)*
 
-**What it is.** Warn when a teacher's session at Center A overlaps a session at Center B — a genuinely cross-tenant read.
+**What it is.** Warn **a branch** when its teacher's session there overlaps that teacher's session at another branch — a genuinely cross-tenant read.
 
 **Why deferred.** Every conflict check in Phase 1 is deliberately **within one center** (`00-master-product-spec.md` §5 "Scheduling", `02-architecture.md` §11). Detecting a cross-center clash means one center learning that a teacher works somewhere else, when, and with which class — precisely the leak M12's teacher-detail fix closes on purpose. The feature is not hard to build; it is hard to build *without* breaking the isolation guarantee the product is sold on.
 
 *(Y5: the time picker's busy times, `checkBusyTimesAction`, are `centerId`-scoped like every other conflict read — they mark only the active branch's bookings.)*
+
+*(AA10, D-AA10-4 — narrowed: the **teacher-side** half is built. When a teacher writes a slot in their own workspace, or files a class or session request to a branch, the teacher is warned about **their own** sessions at every branch and workspace they hold ("You already have … at … at this time" — **Continue anyway**), never blocked and never shown another teacher's data (`lib/db/own-schedule.ts`, a union of per-centre scoped reads of the teacher's own rows). What stays here is the **branch** side: a branch still never sees where else its teacher works, and its own room/teacher conflict check is unchanged and `centerId`-scoped.)*
 
 **Depends on.** A teacher-consented disclosure model: the teacher, not the center, opting in to publish busy/free intervals (never class, student or center identity) across their own centers. That is a new consent entity plus a free/busy read path that is not `centerId`-scoped — a category of query this codebase currently has exactly one of (`lib/db/discover.ts`) and treats as an explicit exception.
 
@@ -574,9 +576,11 @@
 
 ---
 
-## 60. Drop-in attendees in a workspace
+## 60. Drop-in attendees in a workspace *(partly delivered at AA10)*
 
 **What it is.** Checking in a workspace student who is not enrolled in the session's class — and so any check-in or payment on a workspace **one-time session**, which has no class and therefore no enrolled students.
+
+*(AA10, D-AA10-6: a student **registered for the session through the workspace's registration link** — a CONFIRMED booking — is listed on the roster and checked in and paid like an enrolled one, which is how a one-time session takes a check-in at all. What stays here is the **walk-in**: a workspace student with neither an enrolment nor a booking, picked at the session.)*
 
 **Why deferred.** W8c (D-W40 item 4) checks in ACTIVE-enrolled students only, by direct call, so a workspace's roster is exactly its class. Drop-ins raise questions a branch answers with its desk (search, the confirm panel's photo, blocks) that a workspace does not have yet.
 

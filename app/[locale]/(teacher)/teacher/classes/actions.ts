@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requestToTeachAction } from "@/app/[locale]/(teacher)/teacher/centers/actions";
+import { ownRequestOverlapStop } from "@/lib/own-schedule-gate";
 import { ctxCan } from "@/lib/auth/tenant";
 import { teacherBranchContext } from "@/lib/auth/teacher-scope";
 import { requestCatalogRefusal } from "@/lib/db/request-terms";
@@ -38,6 +39,14 @@ export async function createClassRequestAction(
   if (!parsed.success) return { fieldErrors: fieldErrorsFrom(parsed.error) };
 
   const { locale, centerId, details } = parsed.data;
+  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere on these weekdays and times — a warning, never a refusal.
+  const own = await ownRequestOverlapStop(formData, {
+    kind: "class",
+    slots: details.slots,
+    startDate: details.startDate ?? null,
+    endDate: details.endDate ?? null,
+  });
+  if (own) return own;
 
   const ctx = await teacherBranchContext(centerId);
   // Not a teacher here: the teach-here path decides (open, not blocked, D-18).

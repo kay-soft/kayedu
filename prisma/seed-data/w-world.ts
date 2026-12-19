@@ -27,6 +27,7 @@
  * re-expired; nothing is deleted to make a re-run work.
  */
 import type { PrismaClient, Room, User } from "@prisma/client";
+import { nextWorkspaceColor } from "../../lib/workspace-colors.ts";
 
 import { isPremium } from "../../lib/auth/premium.ts";
 import { assessmentDefaults, type AssessmentDraft, type AssessmentSettings } from "../../lib/assessments.ts";
@@ -566,8 +567,16 @@ async function ensureFixedShareCode(ctx: Ctx, teacherUserId: string, centerId: s
 // ── Workspaces ──────────────────────────────────────────────────────────────
 
 async function ensureWorkspace(ctx: Ctx, ownerId: string, name: string, now: Date): Promise<string> {
-  const existing = await ctx.prisma.center.findFirst({ where: { ...ownedWorkspaceWhere(ownerId), name }, select: { id: true } });
-  if (existing) return existing.id;
+  const existing = await ctx.prisma.center.findFirst({ where: { ...ownedWorkspaceWhere(ownerId), name }, select: { id: true, color: true } });
+  if (existing) {
+    // AA10 (T32): a workspace seeded before colours existed takes the first one its teacher does not use.
+    if (!existing.color) {
+      const used = await ctx.prisma.center.findMany({ where: ownedWorkspaceWhere(ownerId), select: { color: true } });
+      await ctx.prisma.center.update({ where: { id: existing.id }, data: { color: nextWorkspaceColor(used.map((row) => row.color)) } });
+    }
+    return existing.id;
+  }
+  // AA10 (T32): `createWorkspace` gives a new workspace the first colour its teacher does not use yet.
   const created = await createWorkspace(ctx.prisma, ownerId, { name }, now);
   if (!created.ok) failed(`workspace "${name}"`, created);
   return created.workspaceId;

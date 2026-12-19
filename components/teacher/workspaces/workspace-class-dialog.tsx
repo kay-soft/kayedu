@@ -11,6 +11,8 @@ import {
 import { CatalogPickerFields } from "@/components/center/catalog-picker-fields";
 import { ClassPeriodFields } from "@/components/center/class-period-fields";
 import { SlotConflictNotice, useRefusedSlotConflicts } from "@/components/shared/slot-conflicts";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { WeeklyScheduleRows } from "@/components/center/weekly-schedule-rows";
 import { useWorkspaceMessage } from "@/components/teacher/workspaces/use-workspace-message";
 import { DialogLauncher, DialogSections, DialogShell, FormSection } from "@/components/shared/dialog-shell";
@@ -93,6 +95,8 @@ function WorkspaceClassDialog({
     IDLE_WORKSPACE_STATE,
   );
   const conflicts = useRefusedSlotConflicts(state);
+  // AA10 (T32): the teacher's own sessions elsewhere at these times.
+  const own = useOwnOverlapConfirmation(state);
   const [price, setPrice] = useDraftState("price", defaults?.price ?? "0.00");
   const errors = state.fieldErrors ?? {};
 
@@ -111,10 +115,12 @@ function WorkspaceClassDialog({
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     if (conflicts.confirmed) formData.set("confirmConflicts", "on");
+    own.apply(formData);
     startTransition(() => dispatch(formData));
   }
 
-  const showBanner = state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict";
+  const showBanner =
+    state.error && state.error !== "conflictsNeedConfirmation" && state.error !== "scheduleConflict" && state.error !== OWN_OVERLAP_ERROR;
 
   return (
     <DialogShell
@@ -125,7 +131,7 @@ function WorkspaceClassDialog({
       cancelLabel={t("cancel")}
       submitLabel={editing ? t("save") : t("create")}
       submitPending={pending}
-      submitDisabled={conflicts.blocked}
+      submitDisabled={conflicts.blocked || own.blocked}
       formProps={{ onSubmit: submit, noValidate: true }}
     >
       <input type="hidden" name="locale" value={locale} />
@@ -217,6 +223,13 @@ function WorkspaceClassDialog({
           conflicts={conflicts.conflicts}
           confirmed={conflicts.confirmed}
           onConfirmedChange={conflicts.setConfirmed}
+        />
+        <OwnScheduleNotice
+          idPrefix="ws-class"
+          overlaps={own.overlaps}
+          total={own.total}
+          confirmed={own.confirmed}
+          onConfirmedChange={own.setConfirmed}
         />
       </div>
     </DialogShell>

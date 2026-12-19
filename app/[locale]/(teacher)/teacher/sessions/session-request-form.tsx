@@ -24,6 +24,8 @@ import type { CatalogPickerData } from "@/lib/catalog-picker";
 import { cn } from "@/lib/utils";
 import { IDLE_TEACHER_STATE, type TeacherActionState } from "@/lib/validation/teacher";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
+import { OwnScheduleNotice, useOwnOverlapConfirmation } from "@/components/shared/own-schedule-notice";
+import { OWN_OVERLAP_ERROR } from "@/lib/validation/own-schedule";
 import { useDraftState } from "@/lib/client/form-draft";
 
 /** `price`: the class's own, formatted — an extra session is at that price (AA4, T55). */
@@ -108,10 +110,13 @@ export function SessionRequestForm({
   }, IDLE_TEACHER_STATE);
 
   const error = (name: string) => (state.fieldErrors?.[name] ? tErrors(state.fieldErrors[name]) : undefined);
+  // AA10 (T32, D-AA10-4): the teacher's own sessions anywhere at this time.
+  const own = useOwnOverlapConfirmation(state);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
+    own.apply(formData);
     startTransition(() => formAction(formData));
   }
 
@@ -123,7 +128,7 @@ export function SessionRequestForm({
       {teacherId ? <input type="hidden" name="teacherId" value={teacherId} /> : null}
       {branches.length === 1 ? <input type="hidden" name="centerId" value={branchId} /> : null}
 
-      {state.error ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
+      {state.error && state.error !== OWN_OVERLAP_ERROR ? <FormMessage>{tErrors(state.error)}</FormMessage> : null}
       {state.status === "created" && !onSent ? (
         <FormMessage tone="success">{branch && !branch.member ? t("submittedTeachHere") : t("submitted")}</FormMessage>
       ) : null}
@@ -296,8 +301,10 @@ export function SessionRequestForm({
         </Field>
       </div>
 
+      <OwnScheduleNotice idPrefix="session-request" overlaps={own.overlaps} total={own.total} confirmed={own.confirmed} onConfirmedChange={own.setConfirmed} />
+
       <div className="flex flex-col gap-2 sm:flex-row">
-        <SubmitButton className="w-full sm:w-auto">{t("submit")}</SubmitButton>
+        <SubmitButton className="w-full sm:w-auto" disabled={own.blocked}>{t("submit")}</SubmitButton>
         {onCancel ? (
           <Button type="button" variant="outline" className="h-11 w-full px-4 sm:w-auto" onClick={onCancel}>
             {tShared("cancel")}

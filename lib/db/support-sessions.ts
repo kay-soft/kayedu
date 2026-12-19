@@ -165,11 +165,12 @@ export async function startSupportSession(
 
 /**
  * Closes every open session of this admin (there is at most one — the
- * partial unique index `SupportSession_one_open_per_admin`), each with a
+ * partial unique index `SupportSession_one_open_per_admin`; AA10: a branch's
+ * support session or a workspace view, either one), each with a
  * `platform.support.end` row. One already past its end is recorded EXPIRED at
  * its own `endsAt`; the others take `reason` now. Returns what was closed.
  */
-async function closeOpenSessions(
+export async function closeOpenSessions(
   tx: Prisma.TransactionClient,
   adminUserId: string,
   reason: Exclude<SupportSessionEnd, "EXPIRED">,

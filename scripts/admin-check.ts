@@ -202,6 +202,16 @@ import { AUDIT_CATEGORIES } from "../lib/audit-categories.ts";
 import { DASHBOARD_MONTHS, DASHBOARD_WEEKS, organizationState, platformDashboard } from "../lib/db/platform-dashboard.ts";
 import { CHECKLIST_ITEMS, HEALTH_RECENT_DAYS, healthFlags, platformBranchHealth } from "../lib/db/branch-health.ts";
 import { ADMIN_NOTE_AUDIT_ACTION, addAdminNote, listAdminNotes } from "../lib/db/admin-notes.ts";
+// AA10 (T37, D-AA10-10 … D-AA10-13): KayEdu's read-only view of a teacher's workspace.
+import {
+  WORKSPACE_VIEW_AUDIT_ACTION,
+  adminTeacherWorkspaces,
+  adminWorkspaceHeader,
+  liveWorkspaceView,
+  startWorkspaceView,
+  workspaceViewData,
+} from "../lib/db/admin-workspaces.ts";
+import { auditRetentionTier } from "../lib/audit-retention.ts";
 
 const prisma = await gatePrisma();
 
@@ -238,7 +248,21 @@ function check(name: string, passed: boolean, detail = "") {
   }
 }
 
+const AA10_EMAIL_PREFIX = "admin-check-aa10-";
+
 async function cleanup() {
+  // AA10: the workspace-view fixtures — a support session restricts its workspace, so it and its rows go first.
+  const aa10Orgs = await prisma.organization.findMany({ where: { owner: { email: { startsWith: AA10_EMAIL_PREFIX } } }, select: { id: true } });
+  const aa10Centers = await prisma.center.findMany({ where: { organizationId: { in: aa10Orgs.map((org) => org.id) } }, select: { id: true } });
+  const aa10CenterIds = aa10Centers.map((center) => center.id);
+  if (aa10CenterIds.length > 0) {
+    const sessions = await prisma.supportSession.findMany({ where: { centerId: { in: aa10CenterIds } }, select: { id: true } });
+    const ids = sessions.map((row) => row.id);
+    await deleteAuditRows(prisma, { OR: [{ centerId: { in: aa10CenterIds } }, { supportSessionId: { in: ids } }] });
+    await prisma.supportSession.deleteMany({ where: { id: { in: ids } } });
+    await prisma.center.deleteMany({ where: { id: { in: aa10CenterIds } } });
+  }
+  await prisma.organization.deleteMany({ where: { id: { in: aa10Orgs.map((org) => org.id) } } });
   // Y22: notes (author RESTRICT), the premium payment, the plan, the workspace and its personal organization.
   await prisma.adminNote.deleteMany({ where: { OR: [{ author: { email: { startsWith: "admin-check-" } } }, { user: { email: { startsWith: Y22_EMAIL_PREFIX } } }] } });
   await deleteAuditRows(prisma, { action: "platform.note.create", actor: { email: { startsWith: "admin-check-" } } });
@@ -757,6 +781,7 @@ async function main() {
   await checkPremium(admin.id, centerA.id);
   await checkAdminUsers(admin.id, centerA.id);
   await checkSupportMode(admin.id, centerA.id, centerB.id);
+  await checkWorkspaceView(admin.id);
   await checkBilling(admin.id);
   await checkDashboardHealthNotes(admin.id);
   await checkPlatformLimits(admin.id);
@@ -1558,6 +1583,133 @@ async function checkAdminUsers(adminId: string, centerId: string) {
     adminPages.every((file) => !/assessmentAnswer|assessmentOption|isCorrect|assessmentAttempt/.test(stripComments(readSource(join(process.cwd(), file))))));
 }
 
+
+// ── 11b. AA10 (T37): the read-only view of a teacher's workspace ────────────
+
+/**
+ * AA10 (D-AA10-10 … D-AA10-13). OLD -> NEW (listed in the AA10 prompt): a
+ * support session was opened only at a BRANCH (Y20) -> also, read-only, at a
+ * PERSONAL workspace (`platform.workspace.view`). The money refusal assertions
+ * of section 11 are unchanged.
+ */
+async function checkWorkspaceView(adminId: string) {
+  console.log("\nAA10 — the admin's read-only view of a teacher's workspace (T37)");
+  const teacher = await prisma.user.create({
+    data: { firstName: "Aa10", lastName: "Teacher", email: `${AA10_EMAIL_PREFIX}teacher@kayedu.test`, locale: "en", authId: `admin-check-aa10-auth-${randomUUID()}` },
+  });
+  const other = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Other", email: `${AA10_EMAIL_PREFIX}other@kayedu.test`, locale: "en" } });
+  const notAdmin = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Staff", email: `${AA10_EMAIL_PREFIX}staff@kayedu.test`, locale: "en" } });
+  const ws = await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: teacher.id, firstName: "Aa10", lastName: "Teacher", email: teacher.email, phone: null }, name: "AA10 workspace" }),
+  );
+  const otherWs = await prisma.$transaction((tx) =>
+    createPersonalWorkspace(tx, { owner: { id: other.id, firstName: "Aa10", lastName: "Other", email: other.email, phone: null }, name: "AA10 other" }),
+  );
+  const wsId = ws.center.id;
+  const student = await prisma.user.create({ data: { firstName: "Aa10", lastName: "Student", email: `${AA10_EMAIL_PREFIX}student@kayedu.test`, locale: "en", phone: "+201011110000" } });
+  await prisma.studentProfile.create({
+    data: { userId: student.id, centerId: wsId, studentCode: `AA10-${randomUUID().slice(0, 6)}`, firstName: "Aa10", lastName: "Student", phone: "+201011110000" },
+  });
+
+  // ── Reached only through a teacher (rule 13) ─────────────────────────────
+  const refusedList = await adminTeacherWorkspaces(prisma, { actorUserId: notAdmin.id, teacherUserId: teacher.id });
+  check("AA10: a non-admin cannot list a teacher's workspaces (forbidden)", !refusedList.ok && refusedList.error === "forbidden");
+  const listed = await adminTeacherWorkspaces(prisma, { actorUserId: adminId, teacherUserId: teacher.id });
+  check(
+    "AA10: the admin lists exactly that teacher's PERSONAL workspaces — never another teacher's",
+    listed.ok && listed.rows.length === 1 && listed.rows[0].id === wsId && !listed.rows.some((row) => row.id === otherWs.center.id) && listed.rows[0].students === 1,
+  );
+  const adminWorkspacesSource = readSource(join(process.cwd(), "lib/db/admin-workspaces.ts"));
+  const centreListSources = ["app/[locale]/(admin)/admin/centers", "app/[locale]/(admin)/admin/organizations", "app/[locale]/(admin)/admin/platform"]
+    .flatMap((dir) => sourceFiles(dir))
+    .map((file) => stripComments(readSource(join(process.cwd(), file))));
+  check(
+    "AA10 (rule 13): the admin workspace list is reached only through a teacher — its reader takes the teacher's id, and no centre list, organization page or KPI imports it",
+    /organization: \{ ownerUserId: teacherUserId \}/.test(adminWorkspacesSource) &&
+      /adminTeacherWorkspaces\(/.test(stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/users/[id]/page.tsx")))) &&
+      /adminTeacherWorkspaces\(/.test(stripComments(readSource(join(process.cwd(), "app/[locale]/(admin)/admin/teachers/actions.ts")))) &&
+      centreListSources.every((source) => !/admin-workspaces/.test(source)),
+  );
+  const branchRow = await prisma.center.findFirst({ where: { slug: SLUG_A }, select: { id: true } });
+  check(
+    "AA10: a branch id is no workspace to the view (header not found), and a workspace's header is found",
+    branchRow !== null &&
+      (await adminWorkspaceHeader(prisma, { actorUserId: adminId, workspaceId: branchRow.id })) === null &&
+      (await adminWorkspaceHeader(prisma, { actorUserId: adminId, workspaceId: wsId }))?.teacherUserId === teacher.id,
+  );
+
+  // ── Opening it: a support session for the workspace, reason required ─────
+  const forbidden = await startWorkspaceView(prisma, { actorUserId: notAdmin.id, workspaceId: wsId, reason: "abuse report" });
+  check("AA10: only a platform admin opens a workspace view (forbidden)", !forbidden.ok && forbidden.error === "forbidden");
+  const blank = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: wsId, reason: "  " });
+  check("AA10: a workspace view needs a reason (reasonRequired)", !blank.ok && blank.error === "reasonRequired");
+  const notWorkspace = await prisma.center.findFirst({ where: { slug: SLUG_A }, select: { id: true } });
+  if (notWorkspace) {
+    const branchRefused = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: notWorkspace.id, reason: "x" });
+    check("AA10: a branch cannot be opened through the workspace view (notFound)", !branchRefused.ok && branchRefused.error === "notFound");
+  }
+  const noticesBefore = await prisma.notification.count({ where: { userId: teacher.id } });
+  const started = await startWorkspaceView(prisma, { actorUserId: adminId, workspaceId: wsId, reason: "Teacher reported missing classes" });
+  check("AA10: a platform admin opens the workspace read-only", started.ok);
+  if (!started.ok) return;
+  const session = started.session;
+  check(
+    `AA10: it is a SupportSession for the workspace's centre, ${SUPPORT_SESSION_MINUTES} minutes, the reason on the session`,
+    session.centerId === wsId && session.adminUserId === adminId && session.reason === "Teacher reported missing classes" &&
+      session.endsAt.getTime() - session.startedAt.getTime() === SUPPORT_SESSION_MINUTES * 60_000,
+  );
+  const viewRow = await prisma.auditLog.findFirst({ where: { action: WORKSPACE_VIEW_AUDIT_ACTION, entityId: session.id } });
+  check(
+    "AA10: platform.workspace.view is audited at the workspace, PLATFORM_SUPPORT with its session, ids only (the teacher, the end — never the reason)",
+    viewRow?.centerId === wsId && viewRow.actorUserId === adminId && viewRow.actorKind === "PLATFORM_SUPPORT" && viewRow.supportSessionId === session.id &&
+      forbiddenAuditKey(viewRow.after) === null && JSON.stringify(viewRow.after).includes(teacher.id) && !JSON.stringify(viewRow).includes("missing classes"),
+  );
+  check("AA10: platform.workspace.view is kept 5 years (support-mode rows)", auditRetentionTier(WORKSPACE_VIEW_AUDIT_ACTION) === "FIVE_YEARS");
+  const platformAudit = await listPlatformAudit(prisma, {
+    actorUserId: adminId,
+    scope: "platform",
+    filters: { actorUserId: null, centerId: null, action: WORKSPACE_VIEW_AUDIT_ACTION, from: null, to: null },
+    page: 1,
+  });
+  check("AA10: the row is on /admin/audit", platformAudit.ok && platformAudit.rows.some((row) => row.entityId === session.id));
+  const branchTrail = await prisma.auditLog.count({ where: { action: WORKSPACE_VIEW_AUDIT_ACTION, actorKind: "USER" } });
+  check("AA10: no USER row is ever written for a workspace view (the branches' and teachers' trails read USER rows only)", branchTrail === 0);
+  check("AA10: the teacher is not told (no notice written)", (await prisma.notification.count({ where: { userId: teacher.id } })) === noticesBefore);
+
+  // ── It grants nothing: never a tenant relation ───────────────────────────
+  check(
+    "AA10: the workspace view is no tenant relation — the support-mode resolver reads accessible branches only",
+    (await liveSupportSession(prisma, adminId)) === null && (await liveWorkspaceView(prisma, adminId, wsId))?.id === session.id,
+  );
+  const data = await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: wsId });
+  check(
+    "AA10: while live, the view reads the workspace — students with names and codes and Linked / Not linked, no phone or email",
+    data.ok && data.students.length === 1 && data.students[0].linked === false &&
+      !JSON.stringify(data.students).includes("+20101111") && !/"(phone|email)"/.test(JSON.stringify(data.students)),
+  );
+  check(
+    "AA10: another admin, or this admin on another workspace, holds no view (noSession)",
+    !(await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: otherWs.center.id })).ok,
+  );
+  const viewSources = [
+    "lib/db/admin-workspaces.ts",
+    "app/[locale]/(admin)/admin/workspaces/[id]/page.tsx",
+    "app/[locale]/(admin)/admin/workspaces/actions.ts",
+  ].map((file) => stripComments(readSource(join(process.cwd(), file))));
+  check(
+    "AA10: the view writes nothing but its own session — no create, update or delete of workspace data, no money writer, no answer read (rule 11)",
+    !/\.(create|update|upsert|delete)(Many)?\(/.test(viewSources[0].replace(/tx\.supportSession\.create\(/, "")) &&
+      !/recordPayment|voidPayment|refundPayment|sellWorkbook|workspaceCheckIn|assessmentAnswer|assessmentOption|isCorrect/.test(viewSources.join("\n")) &&
+      (viewSources[2].match(/export async function/g) ?? []).length === 2,
+  );
+
+  // ── Exit ends it, like support mode ──────────────────────────────────────
+  await endSupportSession(prisma, { actorUserId: adminId, reason: "EXIT" });
+  check("AA10: after Exit the view reads nothing (noSession)", !(await workspaceViewData(prisma, { actorUserId: adminId, workspaceId: wsId })).ok);
+  const ended = await prisma.supportSession.findUniqueOrThrow({ where: { id: session.id } });
+  const endRow = await prisma.auditLog.findFirst({ where: { action: SUPPORT_AUDIT_ACTIONS.end, entityId: session.id } });
+  check("AA10: Exit closes the session (EXIT) and audits platform.support.end as PLATFORM_SUPPORT", ended.endReason === "EXIT" && endRow?.actorKind === "PLATFORM_SUPPORT");
+}
 
 // ── 11. Y20 (D-Y20): support mode ───────────────────────────────────────────
 

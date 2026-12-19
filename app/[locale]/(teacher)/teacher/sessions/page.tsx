@@ -10,11 +10,16 @@ import { BottomActionBar } from "@/components/shared/bottom-action-bar";
 import { PageHeader } from "@/components/shared/page-header";
 import { QueueTabs } from "@/components/shared/queue-tabs";
 import { SessionKindBadge } from "@/components/shared/session-kind-badge";
-import { BranchFilter } from "@/components/teacher/branch-filter";
+import { WorkspaceDot } from "@/components/shared/workspace-dot";
+import { SessionPlaceFilters } from "@/components/teacher/session-place-filters";
 import { Badge } from "@/components/ui/badge";
-import { ctxCan } from "@/lib/auth/tenant";
-import { branchesInView, getTeacherScope, showsBranches } from "@/lib/auth/teacher-scope";
+import { ctxCan, type TenantContext } from "@/lib/auth/tenant";
+import { getTeacherWorkspaceScope } from "@/lib/auth/teacher-scope";
+import { getWorkspaceContext } from "@/lib/auth/workspace-context";
 import { branchName } from "@/lib/branch-name";
+import { catalogLabel } from "@/lib/catalog";
+import { listCatalogEducationSystems, listCatalogGrades } from "@/lib/db/catalog";
+import { listOwnedWorkspaces } from "@/lib/db/workspaces";
 import { scoped } from "@/lib/db/scoped";
 import { listRequestBranches } from "@/lib/db/teacher-requests";
 import {
@@ -36,6 +41,7 @@ import { closeEndedSessions } from "@/lib/db/session-lifecycle";
 import { prisma } from "@/lib/db/client";
 import { DEFAULT_PAGE_SIZE, parsePageParam } from "@/lib/validation/people";
 import {
+  ALL_WORKSPACES_PLACE,
   TEACHER_SESSION_TABS,
   TEACHER_UPCOMING_DAYS,
   teacherSessionTabSchema,
@@ -44,6 +50,7 @@ import {
 import { EmptyState } from "@/components/shared/empty-state";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { cn } from "@/lib/utils";
+import { workspaceStripeClass } from "@/lib/workspace-colors";
 
 const STATUS_BADGE = {
   SCHEDULED: "info",
@@ -72,18 +79,43 @@ const BEGINNING = new Date("2000-01-01T00:00:00.000Z");
  * own history floor (U6); each row names its branch under All branches. Past
  * reads each branch's newest `page × size` rows (`searchLatest`) and pages the
  * merge, so a deep page never loads a whole history.
+ *
+ * AA10 (T32, D-AA10-2): the union also takes the teacher's own PERSONAL
+ * workspaces — each read under its own context (`getWorkspaceContext`, the
+ * owner's), the same search, close and history floor, exactly as the
+ * calendar does (W8d) — so **All** lists branch and workspace sessions
+ * together, each row tagged with its place (a branch's name, or the
+ * workspace's name and colour dot). Filters: **Place** (All · each branch ·
+ * My workspaces · each workspace), **Grade**, **System**. A workspace-only
+ * teacher reaches the page too (`getTeacherWorkspaceScope`). Every filter
+ * value is re-checked against what the teacher holds; workspaces never join
+ * the branch scope (`inView`).
  */
 export default async function TeacherSessionsPage({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const scope = await getTeacherScope();
+  const scope = await getTeacherWorkspaceScope();
   const rawParams = await searchParams;
   const { tab } = teacherSessionTabSchema.parse(rawParams);
-  const branches = branchesInView(scope, rawParams.branch);
-  const withBranch = showsBranches(scope);
-  const branchFilter = withBranch && branches.length === 1 ? branches[0].center.id : null;
+  const owned = await listOwnedWorkspaces(prisma, scope.user.id);
+  // `?branch=` (U7's link) still works: it is a place.
+  const rawPlace = rawParams.place ?? rawParams.branch ?? "";
+  const placeIsBranch = scope.inView.some((ctx) => ctx.center.id === rawPlace);
+  const placeIsWorkspace = owned.some((workspace) => workspace.id === rawPlace);
+  const place = placeIsBranch || placeIsWorkspace || (rawPlace === ALL_WORKSPACES_PLACE && owned.length > 0) ? rawPlace : "";
+  const branches: TenantContext[] = placeIsBranch
+    ? scope.inView.filter((ctx) => ctx.center.id === place)
+    : place === "" ? scope.inView : [];
+  const workspacesShown = placeIsWorkspace
+    ? owned.filter((workspace) => workspace.id === place)
+    : place === "" || place === ALL_WORKSPACES_PLACE ? owned : [];
+  // A row names its place whenever the teacher has more than one.
+  const withPlace = scope.inView.length + owned.length > 1;
+  const [grades, systems] = await Promise.all([listCatalogGrades(prisma, false), listCatalogEducationSystems(prisma, false)]);
+  const gradeId = grades.some((grade) => grade.id === rawParams.grade) ? rawParams.grade! : null;
+  const systemId = systems.some((system) => system.id === rawParams.system) ? rawParams.system! : null;
   const page = parsePageParam(rawParams.page);
   const pageSize = DEFAULT_PAGE_SIZE;
 
@@ -94,8 +126,16 @@ export default async function TeacherSessionsPage({
   const locale = await getLocale();
   const now = new Date();
 
+  const workspaceContexts = (
+    await Promise.all(workspacesShown.map(async (workspace) => ({ workspace, ctx: await getWorkspaceContext(workspace.id) })))
+  ).flatMap((entry) => (entry.ctx ? [{ workspace: entry.workspace, ctx: entry.ctx }] : []));
+  const places: { ctx: TenantContext; workspace: (typeof owned)[number] | null }[] = [
+    ...branches.map((ctx) => ({ ctx, workspace: null })),
+    ...workspaceContexts.map(({ workspace, ctx }) => ({ ctx: ctx as TenantContext, workspace })),
+  ];
+
   const perBranch = await Promise.all(
-    branches.map(async (ctx) => {
+    places.map(async ({ ctx, workspace }) => {
       // R7b: each branch's own calendar day — the same "today" its own
       // sessions list and reception desk use.
       const timeZone = centreTimeZone(ctx.settings);
@@ -111,7 +151,7 @@ export default async function TeacherSessionsPage({
         past: { from: floor && floor > BEGINNING ? floor : BEGINNING, to: yesterday },
       };
       const whereFor = (key: TeacherSessionTab) =>
-        teacherSessionListWhere({ teacherId: ctx.user.id, ...ranges[key] });
+        teacherSessionListWhere({ teacherId: ctx.user.id, ...ranges[key], gradeId, educationSystemId: systemId });
 
       // R2's lazy end-of-day close for the Past rows about to be shown (a
       // write, bounded to this teacher's ended days in view).
@@ -131,6 +171,7 @@ export default async function TeacherSessionsPage({
         rows: rows.map((row) => ({
           row,
           branch: ctx.center,
+          workspace,
           displayStatus: deriveSessionDisplayStatus(row, now, timeZone),
         })),
       };
@@ -184,17 +225,21 @@ export default async function TeacherSessionsPage({
       (a, b) =>
         direction * (a.row.date.getTime() - b.row.date.getTime()) ||
         direction * a.row.startTime.localeCompare(b.row.startTime) ||
-        branchName(a.branch, locale).localeCompare(branchName(b.branch, locale), locale),
+        placeName(a).localeCompare(placeName(b), locale),
     );
   // Today and Next 30 days are read whole (bounded); Past is the merge of
   // each branch's newest page × size rows, so its total is the counted one.
   const total = tab === "past" ? counts.past : merged.length;
   const pageEntries = merged.slice((page - 1) * pageSize, page * pageSize);
 
+  const placeName = (entry: { branch: { name: string; nameEn: string | null }; workspace: { name: string } | null }) =>
+    entry.workspace ? entry.workspace.name : branchName(entry.branch, locale);
   const buildHref = (targetPage: number) => {
     const params = new URLSearchParams();
     if (tab !== "today") params.set("tab", tab);
-    if (branchFilter) params.set("branch", branchFilter);
+    if (place) params.set("place", place);
+    if (gradeId) params.set("grade", gradeId);
+    if (systemId) params.set("system", systemId);
     if (targetPage > 1) params.set("page", String(targetPage));
     const qs = params.toString();
     return qs ? `${ROUTES.teacherSessions}?${qs}` : ROUTES.teacherSessions;
@@ -232,31 +277,36 @@ export default async function TeacherSessionsPage({
         selectLabel={t("tabs.selectLabel")}
         allKey="today"
         param="tab"
-        keep={{ branch: branchFilter }}
+        keep={{ place: place || null, grade: gradeId, system: systemId }}
       />
 
-      {withBranch ? (
-        <BranchFilter
-          branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
-          value={branchFilter ?? ""}
-        />
-      ) : null}
+      <SessionPlaceFilters
+        branches={scope.inView.map((ctx) => ({ id: ctx.center.id, name: branchName(ctx.center, locale) }))}
+        workspaces={owned.map((workspace) => ({ id: workspace.id, name: workspace.name, color: workspace.color }))}
+        grades={grades.map((grade) => ({ id: grade.id, name: catalogLabel(locale, grade) }))}
+        systems={systems.map((system) => ({ id: system.id, name: catalogLabel(locale, system) }))}
+        place={place}
+        gradeId={gradeId ?? ""}
+        systemId={systemId ?? ""}
+      />
 
       <ResultsRegion className="flex flex-col gap-4">
         {pageEntries.length === 0 ? (
           <EmptyState icon={<CalendarSearch />} title={t(`tabs.empty.${tab}`)} description={t(`tabs.emptyHint.${tab}`)} />
         ) : (
           <ul className="stagger-in flex flex-col gap-3">
-            {pageEntries.map(({ row, branch, displayStatus }) => {
+            {pageEntries.map(({ row, branch, workspace, displayStatus }) => {
               const live = displayStatus === "LIVE";
               return (
                 <li key={row.id}>
                   <Link
-                    href={ROUTES.teacherSession(row.id)}
+                    href={workspace ? ROUTES.teacherWorkspaceSession(workspace.id, row.id) : ROUTES.teacherSession(row.id)}
                     className={cn(
                       "flex min-h-11 flex-col gap-2 rounded-xl border p-4 transition-ui hover:shadow-card-hover focus-ring sm:flex-row sm:items-center sm:justify-between",
                       // Z9: a Live session is highlighted (present = green, docs/04 semantic colours).
                       live ? "border-success bg-success-bg" : "border-border bg-surface hover:border-border-strong",
+                      // AA10 (T32): a workspace session carries its colour as a stripe on the start edge.
+                      workspace ? cn("border-s-4", workspaceStripeClass(workspace.color)) : null,
                     )}
                   >
                     <div className="min-w-0">
@@ -265,10 +315,16 @@ export default async function TeacherSessionsPage({
                         <SessionKindBadge kind={sessionKind(row)} />
                       </p>
                       <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-                        {withBranch ? <span className="font-medium text-text-secondary">{branchName(branch, locale)}</span> : null}
+                        {withPlace ? (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-text-secondary">
+                            {workspace ? <WorkspaceDot color={workspace.color} /> : null}
+                            {placeName({ branch, workspace })}
+                          </span>
+                        ) : null}
+                        {workspace ? <Badge variant="neutral">{t("privateTag")}</Badge> : null}
                         {tab === "today" ? null : <span>{formatDate(row.date, locale)}</span>}
                         <span className="tabular-nums">{formatTimeRange(row.startTime, row.endTime, locale)}</span>
-                        <span>{row.room?.name ?? tCommon("none")}</span>
+                        {workspace ? null : <span>{row.room?.name ?? tCommon("none")}</span>}
                       </p>
                       {/* U2 — a replacement says where it came from; the original is not listed. */}
                       {row.rescheduledFrom ? (

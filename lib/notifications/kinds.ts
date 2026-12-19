@@ -242,6 +242,16 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => accountPath("student"),
   },
+  // AA10 (T33, D-AA10): someone joined the teacher's workspace through a
+  // registration link — to the workspace's owner, "<name> joined <workspace>
+  // through your registration link". The name is the workspace's own record,
+  // read at render. The owner's own workspace, so `self` (a workspace is never
+  // a relation); it opens the workspace's Students.
+  WORKSPACE_JOINED: {
+    ids: ["studentProfileId"],
+    audience: "self",
+    href: () => ROUTES.teacherWorkspaces,
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -402,6 +412,8 @@ export const dedupeKeys = {
   // AA9: one notice per link — the other person and the moment it was made.
   familyAutoLinked: (studentUserId: string, at: Date) => `family-auto-linked:${studentUserId}:${at.getTime()}`,
   familyAutoLinkedStudent: (parentUserId: string, at: Date) => `family-auto-linked-student:${parentUserId}:${at.getTime()}`,
+  // AA10: one notice per registration — the joining record and the moment.
+  workspaceJoined: (studentProfileId: string, at: Date) => `workspace-joined:${studentProfileId}:${at.getTime()}`,
   // W3b: every assessment key opens with this prefix, which is how deleting an
   // assessment finds its notices. Republishing and each new end time are new notices.
   assessmentPrefix: (assessmentId: string) => `assessment:${assessmentId}:`,

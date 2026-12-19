@@ -802,6 +802,8 @@ export type NotificationSubjects = {
    * reader's language; read through that branch's scope only.
    */
   linkedPeople: Map<string, string>;
+  /** AA10: a WORKSPACE_JOINED notice's person — `<centerId>:<studentProfileId>`, the workspace's own record. */
+  workspaceProfiles: Map<string, string>;
 };
 
 /**
@@ -853,7 +855,7 @@ export async function loadNotificationSubjects(
 ): Promise<NotificationSubjects> {
   const byCenter = new Map<
     string,
-    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string> }
+    { classIds: Set<string>; sessionIds: Set<string>; assessmentIds: Set<string>; linkedUserIds: Set<string>; profileIds: Set<string> }
   >();
   for (const row of rows) {
     if (!row.centerId || !isIdsOnlyPayload(row.kind, row.payload)) continue;
@@ -862,8 +864,11 @@ export async function loadNotificationSubjects(
       sessionIds: new Set<string>(),
       assessmentIds: new Set<string>(),
       linkedUserIds: new Set<string>(),
+      profileIds: new Set<string>(),
     };
     const payload = row.payload;
+    // AA10 (T33): the workspace's own record of who joined through a link.
+    if (row.kind === "WORKSPACE_JOINED" && payload.studentProfileId) entry.profileIds.add(payload.studentProfileId);
     // Z13: the person a branch's link notice names (its own record of them).
     if (row.kind === ACCOUNT_LINKED_BRANCH && payload.userId) entry.linkedUserIds.add(payload.userId);
     if (payload.classGroupId) entry.classIds.add(payload.classGroupId);
@@ -921,7 +926,7 @@ export async function loadNotificationSubjects(
       [...byCenter.entries()].map(async ([centerId, wanted]) => {
         const label = sessionLabelSelect(centerId);
         const linkedIds = [...wanted.linkedUserIds];
-        const [classes, sessions, assessments, linkedProfiles, linkedMemberships] = await Promise.all([
+        const [classes, sessions, assessments, linkedProfiles, linkedMemberships, joinedProfiles] = await Promise.all([
           wanted.classIds.size
             ? db.classGroup.findMany({
                 where: scopedWhere(centerId, { id: { in: [...wanted.classIds] } }),
@@ -963,12 +968,20 @@ export async function loadNotificationSubjects(
                 select: { userId: true, ...LOCAL_NAME_SELECT },
               })
             : Promise.resolve([]),
+          wanted.profileIds.size
+            ? db.studentProfile.findMany({
+                where: scopedWhere(centerId, { id: { in: [...wanted.profileIds] } }),
+                select: { id: true, ...LOCAL_NAME_SELECT },
+              })
+            : Promise.resolve([]),
         ]);
         const linked = new Map<string, string>();
         for (const record of [...linkedMemberships, ...linkedProfiles]) {
           linked.set(`${centerId}:${record.userId}`, localDisplayName(record, record.user, locale));
         }
-        return { classes, sessions, assessments, linked };
+        const profiles = new Map<string, string>();
+        for (const record of joinedProfiles) profiles.set(`${centerId}:${record.id}`, localDisplayName(record, record.user, locale));
+        return { classes, sessions, assessments, linked, profiles };
       }),
     ),
     workspaceTeacherNames(db, invitationCenterIds, locale),
@@ -1005,6 +1018,8 @@ export async function loadNotificationSubjects(
     accounts: new Map(accounts.map((row) => [row.id, { firstName: row.firstName, lastName: row.lastName, firstNameAr: row.firstNameAr, lastNameAr: row.lastNameAr }])),
     announcements: new Map(announcements.map(({ id, ...text }) => [id, text])),
     linkedPeople: new Map(perCenter.flatMap((entry) => [...entry.linked])),
+    // AA10: "<centerId>:<studentProfileId>" → the workspace's own record's name.
+    workspaceProfiles: new Map(perCenter.flatMap((entry) => [...entry.profiles])),
   };
 }
 

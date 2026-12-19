@@ -6,6 +6,11 @@ export type PremiumAccountView = {
   name: string;
   email: string | null;
   status: PremiumStatus;
+  /**
+   * AA10 (T37, D-AA10-10): the account's own PERSONAL workspaces — reached
+   * only through this teacher, never a centre list. Dates as ISO strings.
+   */
+  workspaces: { id: string; name: string; color: string | null; archived: boolean; activeClasses: number; students: number }[];
 };
 
 export type PremiumActionState = {

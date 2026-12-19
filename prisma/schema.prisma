@@ -349,6 +349,10 @@ enum NotificationKind {
   // {parentUserId}. Audience self; the branch is never told (T9).
   FAMILY_AUTO_LINKED
   FAMILY_AUTO_LINKED_STUDENT
+  // AA10 (T33, D-AA10): someone joined a workspace class or session through
+  // its registration link. To the workspace's owner: payload
+  // {studentProfileId} (the workspace's own record; the name read at render).
+  WORKSPACE_JOINED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -540,6 +544,8 @@ model User {
   // W10 (D-W43) — workspace share codes this teacher issued / this account redeemed.
   workspaceShareCodesIssued WorkspaceShareCode[] @relation("WorkspaceShareCodeCreatedBy")
   workspaceShareCodesUsed   WorkspaceShareCode[] @relation("WorkspaceShareCodeUsedBy")
+  // AA10 (T33): registration links this teacher made for their workspace.
+  workspaceJoinLinksCreated WorkspaceJoinLink[] @relation("WorkspaceJoinLinkCreatedBy")
   // Y18 (D-Y18) — this student's year-end decisions, one per system per year.
   yearDecisions             StudentYearDecision[]
   // Y21 (D-Y21) — KayEdu's premium payments by this teacher, and the
@@ -686,6 +692,10 @@ model Center {
   // in the migration: both or neither, and only on a PERSONAL centre.
   archivedAt       DateTime?
   archivedByUserId String?
+  // AA10 (T32, D-AA10-1): a PERSONAL workspace's colour — the light value of
+  // one of the ten in lib/workspace-colors.ts ("#rrggbb"). Null on every
+  // branch (CHECK `Center_color_check`); null on a workspace = no colour yet.
+  color            String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -746,6 +756,8 @@ model Center {
   workspaceInvitations WorkspaceInvitation[]
   // W10 — a PERSONAL workspace's student share codes (D-W43).
   workspaceShareCodes  WorkspaceShareCode[]
+  // AA10 (T33) — a PERSONAL workspace's registration links.
+  workspaceJoinLinks   WorkspaceJoinLink[]
   // Y13 (D-Y13) — workbooks a teacher hands over: stock, sales, teacher payments.
   workbooks               Workbook[]
   workbookStockMovements  WorkbookStockMovement[]
@@ -1372,6 +1384,8 @@ model ClassGroup {
   assessments  Assessment[]
   // Y13 (D-Y13) — workbooks tied to this class (optional on the workbook).
   workbooks    Workbook[]
+  // AA10 (T33) — registration links to this (workspace) class.
+  joinLinks    WorkspaceJoinLink[]
 
   @@index([centerId])
   @@index([centerId, teacherId])
@@ -1752,6 +1766,8 @@ model Session {
   workbookSales     WorkbookSale[]
   // Y14 (D-Y14) — workbooks attached to this one session (beside its class's).
   sessionWorkbooks  SessionWorkbook[]
+  // AA10 (T33) — registration links to this (workspace) session.
+  joinLinks         WorkspaceJoinLink[]
 
   // The idempotency backstop of the class-sessions engine (R4, docs/02 §11,
   // lib/db/class-sessions.ts): materializing a class's range is a
@@ -3251,6 +3267,35 @@ model WorkspaceShareCode {
 
   @@index([centerId])
   @@index([studentProfileId])
+}
+
+// AA10 (T33, D-AA10; docs/02 §18): a registration link to one workspace class
+// or one workspace session — `/{locale}/join/<token>`. The token (24 URL-safe
+// characters) is shown to the teacher when made and never stored: only its
+// sha256 (`codeHash`). Exactly one of `classGroupId` / `sessionId` (CHECK
+// `WorkspaceJoinLink_target_check`); only on a PERSONAL centre (trigger
+// `WorkspaceJoinLink_personal_only`). Expires at `expiresAt` (default: the
+// session's start, or the class's last day); revoked by the teacher. Many
+// people may join through one link. The only writer is
+// lib/db/workspace-join-links.ts.
+model WorkspaceJoinLink {
+  id              String      @id @default(uuid())
+  centerId        String
+  center          Center      @relation(fields: [centerId], references: [id], onDelete: Cascade)
+  classGroupId    String?
+  classGroup      ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: Cascade)
+  sessionId       String?
+  session         Session?    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdByUserId String
+  createdBy       User        @relation("WorkspaceJoinLinkCreatedBy", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  codeHash        String      @unique
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime    @default(now())
+
+  @@index([centerId])
+  @@index([classGroupId])
+  @@index([sessionId])
 }
 
 // ─────────────────────────────────────────────────────────────

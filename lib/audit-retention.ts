@@ -72,10 +72,16 @@ export const FIVE_YEAR_AUDIT_ACTIONS: readonly string[] = [
   "workspace.invitation.",
   "workspace.code.",
   "workspace.student.invite",
+  // AA10 (T33): a registration link made or revoked, and an account joining
+  // through one (a profile linked to the account — an identity link).
+  "workspace.joinLink.",
+  "workspace.join",
   // KayEdu: users (ban, sign-out, passwords), support mode, billing, premium,
   // a branch's lifecycle, deletes and limits.
   "platform.user.",
   "platform.support.",
+  // AA10 (T37): KayEdu opening a teacher's workspace read-only (a support session).
+  "platform.workspace.view",
   "platform.billing.",
   "platform.payment.",
   "platform.premium.",
@@ -143,6 +149,8 @@ export const THIRTY_DAY_AUDIT_ACTIONS: readonly string[] = [
   // Workspaces (their links and codes are above).
   "workspace.create",
   "workspace.rename",
+  // AA10 (T32): the workspace's colour.
+  "workspace.color",
   "workspace.archive",
   "workspace.unarchive",
   "workspace.student.add",

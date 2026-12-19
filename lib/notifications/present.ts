@@ -211,6 +211,12 @@ export async function presentNotifications(
         text = t(`kinds.${row.kind}`, { name: other ? isolate(displayName(other, locale)) : fallback });
         break;
       }
+      // AA10 (T33): "<name> joined <workspace> through your registration link".
+      case "WORKSPACE_JOINED": {
+        const name = row.centerId && payload.studentProfileId ? subjects.workspaceProfiles.get(`${row.centerId}:${payload.studentProfileId}`) : undefined;
+        text = t("kinds.WORKSPACE_JOINED", { name: name ? isolate(name) : fallback, workspace: branchRow ? isolate(branchName(branchRow, locale)) : fallback });
+        break;
+      }
       // Y22 (D-Y22): "KayEdu: <title>" with the body under it — the reader's
       // language when the announcement has it, else the other one (isolated).
       case "PLATFORM_ANNOUNCEMENT": {

@@ -397,6 +397,12 @@ export const adminUserGradeSchema = z.object({
 // ── Support mode (Y20, D-Y20) ───────────────────────────────────────────────
 
 /** "Open as support" on /admin/centers/[id]: the branch and a required reason. */
+/** AA10 (T37): Exit from a workspace view — back to the teacher's user page. */
+export const workspaceViewExitSchema = z.object({
+  locale: localeSchema,
+  teacherId: z.string().trim().min(1).max(64),
+});
+
 export const supportStartSchema = z.object({
   locale: localeSchema,
   id: centerId,
