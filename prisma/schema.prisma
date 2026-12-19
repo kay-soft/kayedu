@@ -353,6 +353,10 @@ enum NotificationKind {
   // its registration link. To the workspace's owner: payload
   // {studentProfileId} (the workspace's own record; the name read at render).
   WORKSPACE_JOINED
+  // AA11 (T46, D-AA11-9): the teacher finished marking the student's essays.
+  // Payload exactly {assessmentId}. Written by "Finish grading" when the score
+  // is already visible to the student, else computed on read once it is.
+  ASSESSMENT_GRADED
 }
 
 // Y18 (D-Y18): what a student did about one year-end prompt. MOVED — "Move to
@@ -2989,6 +2993,30 @@ enum AssessmentStatus {
   PUBLISHED
 }
 
+// AA11 (T46, D-AA11-1): a multiple-choice question (options, one correct,
+// graded at finalisation) or an essay (no options, no correct answer, marked
+// by the teacher or an assistant with the review grant).
+enum AssessmentQuestionKind {
+  MULTIPLE_CHOICE
+  ESSAY
+}
+
+// AA11 (D-AA11-2): how a result is shown to students and in lists — "78 %"
+// or "39 / 50". The stored score is points either way.
+enum AssessmentScoreMode {
+  PERCENT
+  POINTS
+}
+
+// AA11 (D-AA11-4): a final attempt's marking. NOT_NEEDED = no essay (the
+// score froze at finalisation, as before); PENDING = an essay waits for its
+// mark, `score` null; GRADED = "Finish grading" set the score.
+enum AssessmentGradingStatus {
+  NOT_NEEDED
+  PENDING
+  GRADED
+}
+
 // A teacher's multiple-choice exam (a class, a window, a duration) or homework
 // (a session, a deadline). Written only by lib/db/assessments.ts and authorised
 // by owning the row: an ACTIVE TEACHER membership at this branch that holds
@@ -3023,6 +3051,10 @@ model Assessment {
   shuffle             Boolean          @default(false)
   showScore           Boolean          @default(false)
   showCorrectAnswers  Boolean          @default(false)
+  // AA11 (D-AA11-2, D-AA11-3): how the result is shown, and the one word
+  // limit for every essay answer of this assessment (CHECK 1–2000).
+  scoreMode           AssessmentScoreMode @default(PERCENT)
+  essayWordLimit      Int              @default(200)
   createdByUserId     String
   updatedByUserId     String
   createdAt           DateTime         @default(now())
@@ -3041,7 +3073,8 @@ model Assessment {
   @@index([centerId, status, deadline])
 }
 
-// Text only in v1 (D-W04). Points 1–100 (a CHECK).
+// Text only in v1 (D-W04). Points 1–100 (a CHECK). AA11: `kind` — an ESSAY
+// question has no options (the writer's rule, `draftErrors`).
 model AssessmentQuestion {
   id           String     @id @default(uuid())
   centerId     String
@@ -3049,6 +3082,7 @@ model AssessmentQuestion {
   assessmentId String
   assessment   Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   position     Int
+  kind         AssessmentQuestionKind @default(MULTIPLE_CHOICE)
   text         String
   points       Int        @default(1)
 
@@ -3096,6 +3130,14 @@ enum AssessmentFinalisedBy {
 // recomputed (D-W09). The shuffled order is derived from the attempt id, not
 // stored. CHECK in the migration: submittedAt and finalisedBy are both set or
 // both null. Written only by lib/db/assessment-attempts.ts.
+//
+// AA11 (D-AA11-4, D-AA11-5): `autoScore` is the multiple-choice points, frozen
+// at finalisation for every attempt. With no essay the score froze with it
+// (NOT_NEEDED). With an essay `score` stays null (PENDING) until "Finish
+// grading" sets autoScore + Σ gradedPoints (GRADED, `gradedAt`/`gradedBy`);
+// an audited correction re-sets it. The marks are written only by
+// lib/db/assessment-grading.ts. CHECKs: PENDING has no score; GRADED has a
+// score and its stamps.
 model AssessmentAttempt {
   id               String                 @id @default(uuid())
   centerId         String
@@ -3110,6 +3152,12 @@ model AssessmentAttempt {
   finalisedBy      AssessmentFinalisedBy?
   score            Int?
   maxScore         Int?
+  gradingStatus    AssessmentGradingStatus @default(NOT_NEEDED)
+  autoScore        Int?
+  gradedAt         DateTime?
+  // The user who finished or last corrected the marking (the teacher or their
+  // assistant) — a plain id, never sent to a student or parent.
+  gradedBy         String?
 
   answers AssessmentAnswer[]
 
@@ -3121,6 +3169,13 @@ model AssessmentAttempt {
 // One saved answer per question (autosave overwrites it until the attempt is
 // final). isCorrect and pointsAwarded are set only at finalisation and are
 // never selected by a student read before reveal (D-W09, CLAUDE.md rule 11).
+//
+// AA11: an essay's answer is `text` (≤ the assessment's word limit, counted on
+// the server, and ≤ 20,000 characters — a CHECK); its mark is `gradedPoints`
+// (0..the question's points, CHECK ≥ 0), `feedback` (≤ 1,000, optional) and
+// the grader's `gradedBy`/`gradedAt`. A student reads the mark and feedback
+// only once the attempt is GRADED, showScore is on and it has closed; never
+// `gradedBy` (lib/assessments.ts `essayMarksVisible`).
 model AssessmentAnswer {
   id            String             @id @default(uuid())
   centerId      String
@@ -3133,6 +3188,11 @@ model AssessmentAnswer {
   option        AssessmentOption?  @relation(fields: [optionId], references: [id], onDelete: SetNull)
   isCorrect     Boolean?
   pointsAwarded Int?
+  text          String?
+  gradedPoints  Int?
+  gradedBy      String?
+  gradedAt      DateTime?
+  feedback      String?
   updatedAt     DateTime           @updatedAt
 
   @@unique([attemptId, questionId])

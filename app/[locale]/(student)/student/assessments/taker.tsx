@@ -14,6 +14,10 @@ import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+// The one word counter (lib/word-count.ts) — the student files never import the assessment modules (D-W11).
+import { ESSAY_MAX_CHARS, countWords } from "@/lib/word-count";
 import type { StudentTaking } from "@/lib/db/assessment-attempts";
 import { formatNumber, formatTwoDigits } from "@/lib/format";
 import { logBestEffort } from "@/lib/log";
@@ -21,6 +25,11 @@ import { ROUTES } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 type SaveState = "idle" | "saving" | "saved" | "failed";
+/** One answer waiting to be sent: a pick (null clears it), or an essay's whole text (AA11). */
+type Queued = { kind: "option"; optionId: string | null } | { kind: "text"; text: string };
+
+/** AA11: an essay is saved this long after the student stops typing (and at once on leaving the box). */
+const ESSAY_SAVE_DELAY_MS = 1_200;
 
 /**
  * The taking screen (W3a, docs/04 §11.34): one question at a time, a grid of
@@ -54,6 +63,10 @@ export function AssessmentTaker({
   const { attemptId, questions } = taking;
 
   const [answers, setAnswers] = useState<Record<string, string | null>>(taking.answers);
+  // AA11 (D-AA11-6): each essay's text as typed, and which are over the limit (not sent).
+  const [texts, setTexts] = useState<Record<string, string>>(taking.texts);
+  const [overLimit, setOverLimit] = useState<Record<string, boolean>>({});
+  const essayTimer = useRef<number | undefined>(undefined);
   const [index, setIndex] = useState(0);
   const [reviewing, setReviewing] = useState(false);
   const [save, setSave] = useState<SaveState>("idle");
@@ -63,7 +76,7 @@ export function AssessmentTaker({
   const [leftMs, setLeftMs] = useState(taking.clock.endsAtMs - taking.clock.serverNowMs);
 
   const done = useRef(false);
-  const queue = useRef(new Map<string, string | null>());
+  const queue = useRef(new Map<string, Queued>());
   const draining = useRef<Promise<boolean> | null>(null);
   const anchor = useRef({ leftMs: taking.clock.endsAtMs - taking.clock.serverNowMs, at: 0 });
 
@@ -81,17 +94,23 @@ export function AssessmentTaker({
       setSave("saving");
       try {
         while (queue.current.size > 0) {
-          const [questionId, optionId] = queue.current.entries().next().value as [string, string | null];
-          const result = await saveAnswerAction(attemptId, questionId, optionId);
+          const [questionId, item] = queue.current.entries().next().value as [string, Queued];
+          const result = await saveAnswerAction(attemptId, questionId, item.kind === "text" ? { text: item.text } : item.optionId);
           if (!result.ok && result.error === "submitted") {
             finish();
             return false;
+          }
+          // AA11: the server counted more words than the limit — this text is not saved; the last saved one stands.
+          if (!result.ok && (result.error === "tooManyWords" || result.error === "tooLong")) {
+            setOverLimit((current) => ({ ...current, [questionId]: true }));
+            if (queue.current.get(questionId) === item) queue.current.delete(questionId);
+            continue;
           }
           if (!result.ok && result.error !== "invalidOption" && result.error !== "notFound") {
             setSave("failed");
             return false;
           }
-          if (queue.current.get(questionId) === optionId) queue.current.delete(questionId);
+          if (queue.current.get(questionId) === item) queue.current.delete(questionId);
         }
         setSave("saved");
         return true;
@@ -205,11 +224,31 @@ export function AssessmentTaker({
   const choose = (questionId: string, optionId: string | null) => {
     setAnswers((current) => ({ ...current, [questionId]: optionId }));
     queue.current.delete(questionId);
-    queue.current.set(questionId, optionId);
+    queue.current.set(questionId, { kind: "option", optionId });
     void drain();
   };
 
-  const isAnswered = (questionId: string) => (answers[questionId] ?? null) !== null;
+  // AA11 (D-AA11-6): an essay autosaves like a pick, a moment after typing stops.
+  // Over the limit it is not sent at all; the server counts again either way.
+  const write = (questionId: string, text: string) => {
+    setTexts((current) => ({ ...current, [questionId]: text }));
+    const over = countWords(text) > taking.wordLimit || text.length > ESSAY_MAX_CHARS;
+    setOverLimit((current) => ({ ...current, [questionId]: over }));
+    queue.current.delete(questionId);
+    if (over) return;
+    queue.current.set(questionId, { kind: "text", text });
+    window.clearTimeout(essayTimer.current);
+    essayTimer.current = window.setTimeout(() => void drain(), ESSAY_SAVE_DELAY_MS);
+  };
+  const flushEssay = () => {
+    window.clearTimeout(essayTimer.current);
+    void drain();
+  };
+  useEffect(() => () => window.clearTimeout(essayTimer.current), []);
+
+  const essayIds = new Set(questions.filter((question) => question.kind === "ESSAY").map((question) => question.id));
+  const isAnswered = (questionId: string) =>
+    essayIds.has(questionId) ? (texts[questionId] ?? "").trim() !== "" : (answers[questionId] ?? null) !== null;
   const unanswered = questions.filter((question) => !isAnswered(question.id)).length;
   const total = questions.length;
   const current = questions[Math.min(index, total - 1)];
@@ -326,6 +365,18 @@ export function AssessmentTaker({
                   <span>{t("pointsLabel", { count: current.points })}</span>
                 </div>
                 <p dir="auto" className="whitespace-pre-line break-words text-base font-medium text-text-primary">{current.text}</p>
+                {current.kind === "ESSAY" ? (
+                  <EssayField
+                    key={current.id}
+                    id={`essay-${current.id}`}
+                    label={t("essayLabel", { n: index + 1 })}
+                    value={texts[current.id] ?? ""}
+                    limit={taking.wordLimit}
+                    over={overLimit[current.id] === true}
+                    onChange={(text) => write(current.id, text)}
+                    onBlur={flushEssay}
+                  />
+                ) : (
                 <div role="radiogroup" aria-label={t("questionOf", { n: index + 1, total })} className="flex flex-col gap-2">
                   {current.options.map((option) => (
                     <label
@@ -343,7 +394,8 @@ export function AssessmentTaker({
                     </label>
                   ))}
                 </div>
-                {isAnswered(current.id) ? (
+                )}
+                {current.kind !== "ESSAY" && isAnswered(current.id) ? (
                   <Button type="button" variant="ghost" className="self-start" onClick={() => choose(current.id, null)}>
                     {t("clearAnswer")}
                   </Button>
@@ -404,6 +456,57 @@ export function AssessmentTaker({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * AA11 (D-AA11-6, docs/04 §11.34): one essay answer — a textarea with a live
+ * word count against the assessment's one limit. Over the limit the count turns
+ * red and the text is not saved (the last saved one stands) until it is shorter.
+ */
+function EssayField({
+  id,
+  label,
+  value,
+  limit,
+  over,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  limit: number;
+  over: boolean;
+  onChange: (text: string) => void;
+  onBlur: () => void;
+}) {
+  const t = useTranslations("StudentAssessments.take");
+  const locale = useLocale();
+  const words = countWords(value);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id} className="sr-only">{label}</Label>
+      <Textarea
+        id={id}
+        dir="auto"
+        rows={8}
+        value={value}
+        maxLength={ESSAY_MAX_CHARS}
+        aria-describedby={`${id}-count`}
+        aria-invalid={over ? true : undefined}
+        onChange={(event) => onChange(event.target.value)}
+        onBlur={onBlur}
+      />
+      <p
+        id={`${id}-count`}
+        aria-live="polite"
+        className={cn("text-xs tabular-nums", over ? "font-medium text-danger-fg" : "text-text-secondary")}
+      >
+        {t("wordCount", { count: formatNumber(words, locale), limit: formatNumber(limit, locale) })}
+      </p>
+      {over ? <FormMessage className="text-xs">{t("overLimit", { limit: formatNumber(limit, locale) })}</FormMessage> : null}
     </div>
   );
 }

@@ -9,6 +9,7 @@ import {
   draftErrors,
   finalisationDue,
   hasClosed,
+  isEssay,
   isReady,
   pickNextSessionStart,
   readiness,
@@ -437,13 +438,23 @@ function draftColumns(draft: AssessmentDraft) {
     shuffle: draft.shuffle,
     showScore: draft.showScore,
     showCorrectAnswers: draft.showCorrectAnswers,
+    // AA11 (D-AA11-2, D-AA11-3): how the result shows, and the one essay word limit.
+    scoreMode: draft.scoreMode,
+    essayWordLimit: draft.essayWordLimit,
   };
+}
+
+/** AA11: how many of a draft's questions are essays (an audit count, never their text). */
+function essayCount(questions: AssessmentDraft["questions"]): number {
+  return questions.filter(isEssay).length;
 }
 
 /**
  * The single writer of questions and options: replaces the whole set in the
  * caller's transaction (W2 drafts; nothing references a question id until W3
  * attempts, and those lock it first). Asks the lock helper before touching a row.
+ * AA11 (D-AA11-1): an ESSAY question is written with its kind and **no
+ * options**, whatever the draft holds (`draftErrors` refused any before this).
  */
 async function replaceQuestions(
   tx: Prisma.TransactionClient,
@@ -458,10 +469,11 @@ async function replaceQuestions(
       data: scopedData(centerId, {
         assessmentId,
         position,
+        kind: isEssay(question) ? ("ESSAY" as const) : ("MULTIPLE_CHOICE" as const),
         text: question.text.trim(),
         points: question.points,
         options: {
-          create: question.options.map((option, optionPosition) => ({
+          create: (isEssay(question) ? [] : question.options).map((option, optionPosition) => ({
             centerId,
             position: optionPosition,
             text: option.text.trim(),
@@ -547,6 +559,8 @@ export async function createAssessment(
         sessionId,
         teacherMembershipId: teacher.membershipId,
         questionCount: input.draft.questions.length,
+        essayCount: essayCount(input.draft.questions),
+        scoreMode: input.draft.scoreMode,
       },
     });
     return { ok: true, id: created.id } as const;
@@ -601,6 +615,9 @@ export async function saveAssessmentDraft(
         showScore: draft.showScore,
         showCorrectAnswers: draft.showCorrectAnswers,
         oneSitting: draft.oneSitting,
+        essayCount: essayCount(draft.questions),
+        scoreMode: draft.scoreMode,
+        essayWordLimit: draft.essayWordLimit,
       },
     });
     return { ok: true, id: assessmentId } as const;

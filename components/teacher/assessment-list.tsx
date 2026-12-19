@@ -1,6 +1,6 @@
 import { getLocale, getTranslations } from "next-intl/server";
 
-import { BarChart3 } from "lucide-react";
+import { BarChart3, PenLine } from "lucide-react";
 
 import { LinkButton } from "@/components/shared/link-button";
 import { Badge } from "@/components/ui/badge";
@@ -28,7 +28,8 @@ export type AssessmentListEntry = {
  * under All branches, the window or deadline in its own timezone, and the
  * question count. A published row adds "submitted / eligible" and its Results
  * action beside the row's own link (W4). One list for the Exams & homework page,
- * a class page and a session page.
+ * a class page and a session page. AA11 (D-AA11-10): a row with essays waiting
+ * for a mark says "N to grade" and offers **Review**.
  */
 export async function AssessmentList({
   entries,
@@ -87,6 +88,17 @@ export async function AssessmentList({
                 <span data-result-progress className="text-xs font-medium tabular-nums text-text-secondary">
                   {t("results.progress", { submitted: formatNumber(progress.submitted, locale), eligible: formatNumber(progress.eligible, locale) })}
                 </span>
+              ) : null}
+              {progress && progress.toGrade > 0 ? (
+                <Badge variant="warning" data-to-grade={progress.toGrade}>
+                  {t("grading.toGradeBadge", { countText: formatNumber(progress.toGrade, locale) })}
+                </Badge>
+              ) : null}
+              {progress && progress.toGrade > 0 ? (
+                <LinkButton variant="default" href={routes.review(row.id)}>
+                  <PenLine className="size-4" aria-hidden />
+                  {t("grading.reviewAction")}
+                </LinkButton>
               ) : null}
               {row.status === "PUBLISHED" ? (
                 <LinkButton href={routes.results(row.id)}>

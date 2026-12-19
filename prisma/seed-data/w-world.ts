@@ -12,7 +12,7 @@
  * `acceptWorkspaceInvitation` / `enrolWorkspaceStudent`, `workspaceCheckIn` /
  * `workspaceRecordPayment` (the live session, real clock), the class engine,
  * and `createAssessment` / `publishAssessment` / `startAttempt` /
- * `saveAnswer` / `submitAttempt`. The direct writes — each commented where it
+ * `saveAnswer` / `submitAttempt` / `gradeAttempt` (AA11: an essay marked). The direct writes — each commented where it
  * happens — are the ones with no writer: the two fixed-plaintext dev codes
  * (and the renewal of their expiry), past workspace sessions, the student
  * profiles and enrolments a desk would type, and multi.experience's family
@@ -34,6 +34,7 @@ import { assessmentDefaults, type AssessmentDraft, type AssessmentSettings } fro
 import { ASSISTANT_LIMITS, detectPreset, sortPermissions, type AssistantPermission } from "../../lib/assistant-catalog.ts";
 import { createAssessment, homeworkDeadlineFor, publishAssessment, type AssessmentTeacher } from "../../lib/db/assessments.ts";
 import { resolveAssessmentStudent, saveAnswer, startAttempt, submitAttempt } from "../../lib/db/assessment-attempts.ts";
+import { gradeAttempt } from "../../lib/db/assessment-grading.ts";
 import {
   ASSISTANT_AUDIT_ACTIONS,
   assistantSlotsInUse,
@@ -340,7 +341,13 @@ type AssessmentSpec = {
   publish: boolean;
   /** The clock the create and publish run on (backdated for a closed exam). */
   clock: Date;
+  /** AA11 (T46): one essay question (5 points) after the multiple-choice ones. */
+  essay?: boolean;
 };
+
+/** AA11: the seeded essay question, and the answer a seeded student writes. */
+const ESSAY_QUESTION = { text: "Explain, in your own words, why a series circuit stops when one bulb fails.", points: 5 };
+const ESSAY_ANSWER = "In a series circuit there is only one path for the current, so a broken bulb opens the circuit and no current flows.";
 
 const QUESTION_BANK = [
   { text: "Which unit measures force?", options: ["Newton", "Joule", "Watt", "Pascal"] },
@@ -358,11 +365,15 @@ function draftFor(spec: AssessmentSpec): AssessmentDraft {
     windowEnd: spec.type === "EXAM" ? (spec.windowEnd ?? null) : null,
     deadline: spec.type === "HOMEWORK" ? (spec.deadline ?? null) : null,
     // The first option is the correct one; `shuffle` (an exam's default) reorders it for the student.
-    questions: QUESTION_BANK.map((question) => ({
-      text: question.text,
-      points: 1,
-      options: question.options.map((text, index) => ({ text, isCorrect: index === 0 })),
-    })),
+    questions: [
+      ...QUESTION_BANK.slice(0, spec.essay ? 2 : QUESTION_BANK.length).map((question) => ({
+        kind: "MULTIPLE_CHOICE" as const,
+        text: question.text,
+        points: spec.essay ? 2 : 1,
+        options: question.options.map((text, index) => ({ text, isCorrect: index === 0 })),
+      })),
+      ...(spec.essay ? [{ kind: "ESSAY" as const, text: ESSAY_QUESTION.text, points: ESSAY_QUESTION.points, options: [] }] : []),
+    ],
   };
 }
 
@@ -411,6 +422,12 @@ async function ensureAttempt(ctx: Ctx, centerId: string, assessmentId: string, u
     include: { options: { orderBy: { position: "asc" } } },
   });
   for (const [index, question] of questions.entries()) {
+    // AA11: an essay is answered in words.
+    if (question.kind === "ESSAY") {
+      const saved = await saveAnswer(ctx.prisma, student, started.attemptId, { questionId: question.id, text: ESSAY_ANSWER }, new Date(startedAt.getTime() + (index + 1) * MINUTE));
+      if (!saved.ok) failed("save essay", saved);
+      continue;
+    }
     const correct = question.options.find((option) => option.isCorrect) ?? question.options[0];
     const wrong = question.options.find((option) => !option.isCorrect) ?? question.options[0];
     const saved = await saveAnswer(
@@ -1274,6 +1291,44 @@ export async function seedWWorld(deps: WWorldDeps): Promise<void> {
     if (await ensureAttempt(ctx, downtownId, optics.id, userId, new Date(at(-5.5).getTime() + index * 20 * MINUTE), [2, 1, 3][index])) attempts += 1;
   }
   branch.push(`closed "Waves exam" (revealed) ${waves.state}`, `closed "Optics exam" (hidden) ${optics.state}`, `${attempts} new attempt(s)`);
+  // AA11 (T46): a closed exam with an essay, results in points — student.downtown's
+  // essay marked 3 / 5 by the teacher (through `gradeAttempt`), another still waiting.
+  const essayExam = await ensureAssessment(ctx, branchTeacher, {
+    title: "Circuits essay exam",
+    type: "EXAM",
+    classGroupId: downtownClass.id,
+    windowStart: at(-4),
+    windowEnd: at(-3),
+    settings: { showScore: true, showCorrectAnswers: true, scoreMode: "POINTS" },
+    essay: true,
+    publish: true,
+    clock: at(-5),
+  });
+  let essayAttempts = 0;
+  for (const [index, userId] of [takers[0], takers[1]].entries()) {
+    if (await ensureAttempt(ctx, downtownId, essayExam.id, userId, new Date(at(-3.5).getTime() + index * 20 * MINUTE), 2)) essayAttempts += 1;
+  }
+  const youssefEssay = await prisma.assessmentAttempt.findFirst({
+    where: { centerId: downtownId, assessmentId: essayExam.id, studentProfile: { userId: youssefUserId }, gradingStatus: "PENDING" },
+    select: { id: true },
+  });
+  if (youssefEssay) {
+    const essayQuestion = await prisma.assessmentQuestion.findFirstOrThrow({ where: { centerId: downtownId, assessmentId: essayExam.id, kind: "ESSAY" }, select: { id: true } });
+    const marked = await gradeAttempt(
+      prisma,
+      { userId: premiumId },
+      branchTeacher,
+      {
+        assessmentId: essayExam.id,
+        attemptId: youssefEssay.id,
+        marks: [{ questionId: essayQuestion.id, points: 3, feedback: "Right idea — name the open circuit and the single path." }],
+        finish: true,
+      },
+      ctx.now,
+    );
+    if (!marked.ok) failed("grade essay", marked);
+  }
+  branch.push(`closed "Circuits essay exam" (points, one marked) ${essayExam.state}`, `${essayAttempts} essay attempt(s)`);
   line(`  Downtown assessments: ${branch.join("; ")}`);
 
   // ── Assessments in the workspace (W9) ─────────────────────────────────────

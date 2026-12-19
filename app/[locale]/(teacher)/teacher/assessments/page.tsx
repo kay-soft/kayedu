@@ -1,4 +1,4 @@
-import { FileQuestion, Plus } from "lucide-react";
+import { FileQuestion, Hourglass, Plus } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { AssessmentFilters } from "@/app/[locale]/(teacher)/teacher/assessments/assessment-filters";
@@ -16,6 +16,7 @@ import { branchName } from "@/lib/branch-name";
 import { assessmentResultProgress } from "@/lib/db/assessment-results";
 import { listTeacherAssessments } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
+import { formatNumber } from "@/lib/format";
 import { ROUTES } from "@/lib/routes";
 import { sessionDisplayName } from "@/lib/session-label";
 
@@ -33,6 +34,9 @@ import { sessionDisplayName } from "@/lib/session-label";
  * named and tagged Private. A workspace-only teacher reaches the page
  * (`getTeacherWorkspaceScope`); the branch gate applies only when there is no
  * workspace and no granting branch.
+ *
+ * AA11 (D-AA11-10): a line says how many submissions wait for an essay mark
+ * across what is listed, and each such row offers Review.
  */
 export default async function TeacherAssessmentsPage({
   searchParams,
@@ -90,6 +94,7 @@ export default async function TeacherAssessmentsPage({
     .filter((entry) => !classFilter || entry.row.classGroupId === classFilter)
     .sort((a, b) => b.row.updatedAt.getTime() - a.row.updatedAt.getTime());
   const filtered = Boolean(type || classFilter || branchFilter);
+  const toGrade = entries.reduce((sum, entry) => sum + (entry.progress?.toGrade ?? 0), 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,6 +121,12 @@ export default async function TeacherAssessmentsPage({
             workspaces={withSource ? workspaceOptions : []}
             branch={branchFilter}
           />
+          {toGrade > 0 ? (
+            <p data-to-grade={toGrade} className="inline-flex items-center gap-2 rounded-xl border border-warning/30 bg-warning-bg p-3 text-sm font-medium text-warning-fg">
+              <Hourglass className="size-4 shrink-0" aria-hidden />
+              {t("grading.toGradeLine", { count: toGrade, countText: formatNumber(toGrade, locale) })}
+            </p>
+          ) : null}
           <ResultsRegion className="flex flex-col gap-4">
             {entries.length === 0 ? (
               <EmptyState

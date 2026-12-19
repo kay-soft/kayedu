@@ -13,7 +13,18 @@ import {
   type ResultRow,
   type ResultSummary,
 } from "../assessment-results.ts";
-import { attemptEnd, finalisationDue, hasClosed, percentage, totalPoints, type AssessmentTiming } from "../assessments.ts";
+import {
+  attemptEnd,
+  finalisationDue,
+  hasClosed,
+  hasEssay,
+  percentage,
+  totalPoints,
+  type AssessmentTiming,
+  type GradingStatus,
+  type QuestionKind,
+  type ScoreMode,
+} from "../assessments.ts";
 import { can } from "../auth/permissions.ts";
 import { centreTimeZone } from "../scheduling.ts";
 import { finaliseIfDue } from "./assessment-attempts.ts";
@@ -69,7 +80,18 @@ function studentName(
   return localDisplayName(row, row.user, locale);
 }
 
-async function holdsResultsAuthority(db: PrismaClient, actor: AssessmentActor, teacher: AssessmentTeacher): Promise<boolean> {
+/**
+ * The results authority — and, since AA11 (D-AA11-5), the essay marker's: the
+ * teacher, or their assistant with `assessments.review` (Manage covers it);
+ * the ACTIVE TEACHER membership; the branch's `assessment.manage.own` cell, or
+ * in a workspace the owner's fixed capability. Takes a transaction client, so
+ * the grader re-reads all of it inside its own write.
+ */
+export async function holdsResultsAuthority(
+  db: PrismaClient | Prisma.TransactionClient,
+  actor: AssessmentActor,
+  teacher: AssessmentTeacher,
+): Promise<boolean> {
   // W7b: anyone but the teacher must be their assistant with review rights here.
   if (
     actor.userId !== teacher.userId &&
@@ -110,6 +132,8 @@ async function ownedPublished(db: PrismaClient, actor: AssessmentActor, teacher:
       deadline: true,
       durationMinutes: true,
       oneSitting: true,
+      showScore: true,
+      scoreMode: true,
       classGroupId: true,
       classGroup: { select: classLabelSelect(centerId) },
       session: { select: { date: true, startTime: true, endTime: true, timezone: true } },
@@ -176,6 +200,9 @@ export type AssessmentResults = {
   classGroup: Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
   questionCount: number;
   totalPoints: number;
+  /** AA11: how the result is shown, and whether any question is an essay. */
+  scoreMode: ScoreMode;
+  hasEssay: boolean;
   summary: ResultSummary;
   students: ResultRow[];
   questions: AnalysisQuestion[];
@@ -198,7 +225,7 @@ export async function readAssessmentResults(
   const { centerId } = teacher;
   await finaliseDue(db, centerId, assessmentId, row, now);
 
-  const [enrolments, attempts, questions, groups] = await Promise.all([
+  const [enrolments, attempts, questions, groups, essayMarks] = await Promise.all([
     db.enrollment.findMany({
       where: activeEnrolmentWhere(centerId, [row.classGroupId]),
       select: { studentProfileId: true, enrolledAt: true, studentProfile: { select: NAME_SELECT } },
@@ -213,6 +240,7 @@ export async function readAssessmentResults(
         finalisedBy: true,
         score: true,
         maxScore: true,
+        gradingStatus: true,
         studentProfile: { select: NAME_SELECT },
       },
     }),
@@ -221,6 +249,7 @@ export async function readAssessmentResults(
       orderBy: { position: "asc" },
       select: {
         id: true,
+        kind: true,
         text: true,
         points: true,
         options: { orderBy: { position: "asc" }, select: { id: true, text: true, isCorrect: true } },
@@ -229,6 +258,17 @@ export async function readAssessmentResults(
     db.assessmentAnswer.groupBy({
       by: ["questionId", "optionId", "isCorrect"],
       where: scopedWhere(centerId, { attempt: { assessmentId, submittedAt: { not: null } } }),
+      _count: { _all: true },
+    }),
+    // AA11 (D-AA11-8): each essay's marks over GRADED attempts only.
+    db.assessmentAnswer.groupBy({
+      by: ["questionId"],
+      where: scopedWhere(centerId, {
+        attempt: { assessmentId, gradingStatus: "GRADED" as const },
+        question: { kind: "ESSAY" as const },
+        gradedPoints: { not: null },
+      }),
+      _sum: { gradedPoints: true },
       _count: { _all: true },
     }),
   ]);
@@ -261,12 +301,15 @@ export async function readAssessmentResults(
       classGroup: row.classGroup,
       questionCount: questions.length,
       totalPoints: totalPoints(questions),
+      scoreMode: row.scoreMode,
+      hasEssay: hasEssay(questions),
       summary,
       students,
       questions: analyseQuestions(
         questions,
         groups.map((group) => ({ questionId: group.questionId, optionId: group.optionId, isCorrect: group.isCorrect, count: group._count._all })),
         summary.submitted,
+        essayMarks.map((group) => ({ questionId: group.questionId, sum: group._sum.gradedPoints ?? 0, count: group._count._all })),
       ),
     },
   };
@@ -276,6 +319,8 @@ export async function readAssessmentResults(
 
 export type ResultAnswer = {
   id: string;
+  /** AA11: an essay carries `essay` and no options. */
+  kind: QuestionKind;
   text: string;
   points: number;
   pointsAwarded: number;
@@ -283,6 +328,8 @@ export type ResultAnswer = {
   correctOptionId: string | null;
   outcome: AnswerOutcome;
   options: { id: string; text: string }[];
+  /** AA11: the student's text and its mark (null = not marked yet). Null on a multiple-choice question. */
+  essay: { answer: string | null; gradedPoints: number | null; feedback: string | null } | null;
 };
 
 export type AttemptResult = {
@@ -303,6 +350,10 @@ export type AttemptResult = {
   timeLeftMs: number | null;
   /** Null while in progress: nothing a student has picked shows before it is final. */
   answers: ResultAnswer[] | null;
+  /** AA11: the attempt's marking (null while in progress), its multiple-choice points, and how the result shows. */
+  gradingStatus: GradingStatus | null;
+  autoScore: number | null;
+  scoreMode: ScoreMode;
 };
 
 export type AttemptResultRead = { ok: true; attempt: AttemptResult } | { ok: false; error: ResultsRefusal };
@@ -341,6 +392,8 @@ export async function readAttemptResult(
       finalisedBy: true,
       score: true,
       maxScore: true,
+      gradingStatus: true,
+      autoScore: true,
       studentProfile: { select: NAME_SELECT },
     },
   });
@@ -360,6 +413,7 @@ export async function readAttemptResult(
     studentName: studentName(attempt.studentProfile, locale),
     left: enrolled === null,
     startedAt: attempt.startedAt,
+    scoreMode: row.scoreMode,
   };
 
   if (!attempt.submittedAt) {
@@ -375,6 +429,8 @@ export async function readAttemptResult(
         timeTakenMs: null,
         timeLeftMs: Math.max(0, attemptEnd(row, attempt.startedAt).getTime() - now.getTime()),
         answers: null,
+        gradingStatus: null,
+        autoScore: null,
       },
     };
   }
@@ -385,6 +441,7 @@ export async function readAttemptResult(
       orderBy: { position: "asc" },
       select: {
         id: true,
+        kind: true,
         text: true,
         points: true,
         options: { orderBy: { position: "asc" }, select: { id: true, text: true, isCorrect: true } },
@@ -392,7 +449,8 @@ export async function readAttemptResult(
     }),
     db.assessmentAnswer.findMany({
       where: scopedWhere(centerId, { attemptId }),
-      select: { questionId: true, optionId: true, isCorrect: true, pointsAwarded: true },
+      // AA11: an essay's text and its mark — never who marked it on this read.
+      select: { questionId: true, optionId: true, isCorrect: true, pointsAwarded: true, text: true, gradedPoints: true, feedback: true },
     }),
   ]);
   const byQuestion = new Map(answers.map((answer) => [answer.questionId, answer]));
@@ -409,17 +467,24 @@ export async function readAttemptResult(
       percentage: score !== null && maxScore !== null ? percentage(score, maxScore) : null,
       timeTakenMs: Math.max(0, attempt.submittedAt.getTime() - attempt.startedAt.getTime()),
       timeLeftMs: null,
+      gradingStatus: attempt.gradingStatus,
+      autoScore: attempt.autoScore,
       answers: questions.map((question) => {
         const answer = byQuestion.get(question.id);
+        const essay = question.kind === "ESSAY";
         return {
           id: question.id,
+          kind: question.kind,
           text: question.text,
           points: question.points,
-          pointsAwarded: answer?.pointsAwarded ?? 0,
-          chosenOptionId: answer?.optionId ?? null,
-          correctOptionId: question.options.find((option) => option.isCorrect)?.id ?? null,
-          outcome: answerOutcome(answer),
+          pointsAwarded: essay ? (answer?.gradedPoints ?? 0) : (answer?.pointsAwarded ?? 0),
+          chosenOptionId: essay ? null : (answer?.optionId ?? null),
+          correctOptionId: essay ? null : (question.options.find((option) => option.isCorrect)?.id ?? null),
+          outcome: answerOutcome(essay ? null : answer),
           options: question.options.map((option) => ({ id: option.id, text: option.text })),
+          essay: essay
+            ? { answer: answer?.text ?? null, gradedPoints: answer?.gradedPoints ?? null, feedback: answer?.feedback ?? null }
+            : null,
         };
       }),
     },
@@ -428,7 +493,8 @@ export async function readAttemptResult(
 
 // ── "submitted / eligible" on a list ───────────────────────────────────────
 
-export type ResultProgress = { submitted: number; eligible: number };
+/** AA11: `toGrade` — final attempts whose essays wait for a mark (PENDING). */
+export type ResultProgress = { submitted: number; eligible: number; toGrade: number };
 
 /**
  * The teacher's lists: for the ids given, re-reads the owner's published rows,
@@ -487,7 +553,190 @@ export async function assessmentResultProgress(
       .filter((enrolment) => enrolment.classGroupId === row.classGroupId)
       .map((enrolment) => ({ studentProfileId: enrolment.studentProfileId, name: "", enrolledAt: enrolment.enrolledAt }));
     const summary = summariseResults(buildResultRows(row, roster, shaped, now));
-    progress.set(row.id, { submitted: summary.submitted, eligible: summary.eligible });
+    progress.set(row.id, { submitted: summary.submitted, eligible: summary.eligible, toGrade: 0 });
+  }
+  // AA11: read after the finalisations above, so an attempt that just ended counts.
+  const pending = await db.assessmentAttempt.groupBy({
+    by: ["assessmentId"],
+    where: scopedWhere(centerId, { assessmentId: { in: published.map((row) => row.id) }, gradingStatus: "PENDING" as const }),
+    _count: { _all: true },
+  });
+  for (const group of pending) {
+    const entry = progress.get(group.assessmentId);
+    if (entry) entry.toGrade = group._count._all;
   }
   return progress;
+}
+
+// ── The marking queue (AA11, T46, D-AA11-5) ────────────────────────────────
+
+export type GradingQueueEntry = {
+  attemptId: string;
+  studentProfileId: string;
+  name: string;
+  submittedAt: Date;
+  finalisedBy: AssessmentFinalisedBy | null;
+  gradingStatus: "PENDING" | "GRADED";
+  score: number | null;
+  maxScore: number | null;
+  gradedAt: Date | null;
+};
+
+export type GradingQueue = {
+  id: string;
+  type: AssessmentTiming["type"];
+  title: string;
+  zone: string;
+  closed: boolean;
+  classGroup: Prisma.ClassGroupGetPayload<{ select: ReturnType<typeof classLabelSelect> }>;
+  scoreMode: ScoreMode;
+  essayCount: number;
+  /** Waiting for a mark, the oldest submission first. */
+  pending: GradingQueueEntry[];
+  /** Marked, the latest first — open one to correct it. */
+  graded: GradingQueueEntry[];
+};
+
+export type GradingQueueRead = { ok: true; queue: GradingQueue } | { ok: false; error: ResultsRefusal | "noEssay" };
+
+/**
+ * "Review" (D-AA11-5): the published assessment's attempts that wait for an
+ * essay mark, then those already marked. The results authority and window
+ * (`ownedPublished`), and what is due is finalised first (D-W10), so an attempt
+ * that ran out of time is in the queue. An assessment with no essay has none.
+ */
+export async function readGradingQueue(
+  db: PrismaClient,
+  actor: AssessmentActor,
+  teacher: AssessmentTeacher,
+  assessmentId: string,
+  now: Date,
+  locale: string = "en",
+): Promise<GradingQueueRead> {
+  const owned = await ownedPublished(db, actor, teacher, assessmentId, now);
+  if (!owned.ok) return owned;
+  const { row, zone } = owned;
+  const { centerId } = teacher;
+  const essayCount = await db.assessmentQuestion.count({ where: scopedWhere(centerId, { assessmentId, kind: "ESSAY" as const }) });
+  if (essayCount === 0) return { ok: false, error: "noEssay" };
+  await finaliseDue(db, centerId, assessmentId, row, now);
+
+  const attempts = await db.assessmentAttempt.findMany({
+    where: scopedWhere(centerId, { assessmentId, gradingStatus: { in: ["PENDING" as const, "GRADED" as const] } }),
+    select: {
+      id: true,
+      studentProfileId: true,
+      submittedAt: true,
+      finalisedBy: true,
+      gradingStatus: true,
+      score: true,
+      maxScore: true,
+      gradedAt: true,
+      studentProfile: { select: NAME_SELECT },
+    },
+  });
+  const entries = attempts
+    .filter((attempt) => attempt.submittedAt !== null)
+    .map(
+      (attempt): GradingQueueEntry => ({
+        attemptId: attempt.id,
+        studentProfileId: attempt.studentProfileId,
+        name: studentName(attempt.studentProfile, locale),
+        submittedAt: attempt.submittedAt!,
+        finalisedBy: attempt.finalisedBy,
+        gradingStatus: attempt.gradingStatus === "GRADED" ? "GRADED" : "PENDING",
+        score: attempt.score,
+        maxScore: attempt.maxScore,
+        gradedAt: attempt.gradedAt,
+      }),
+    );
+  const pending = entries
+    .filter((entry) => entry.gradingStatus === "PENDING")
+    .sort((a, b) => a.submittedAt.getTime() - b.submittedAt.getTime() || a.attemptId.localeCompare(b.attemptId));
+  const graded = entries
+    .filter((entry) => entry.gradingStatus === "GRADED")
+    .sort((a, b) => (b.gradedAt?.getTime() ?? 0) - (a.gradedAt?.getTime() ?? 0) || a.attemptId.localeCompare(b.attemptId));
+  return {
+    ok: true,
+    queue: {
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      zone,
+      closed: hasClosed(row, now),
+      classGroup: row.classGroup,
+      scoreMode: row.scoreMode,
+      essayCount,
+      pending,
+      graded,
+    },
+  };
+}
+
+/**
+ * The next attempt waiting for a mark on this assessment, oldest first, other
+ * than `afterAttemptId` — where "Finish grading" goes next. An id only; the page
+ * it opens re-checks the authority.
+ */
+export async function nextPendingAttempt(
+  db: PrismaClient,
+  teacher: AssessmentTeacher,
+  assessmentId: string,
+  afterAttemptId: string,
+): Promise<string | null> {
+  const next = await db.assessmentAttempt.findFirst({
+    where: scopedWhere(teacher.centerId, {
+      assessmentId,
+      id: { not: afterAttemptId },
+      gradingStatus: "PENDING" as const,
+      assessment: { teacherMembershipId: teacher.membershipId },
+    }),
+    orderBy: [{ submittedAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  return next?.id ?? null;
+}
+
+/** One place the teacher's "To grade" is counted at: a branch or an owned workspace, with the teacher's own window there. */
+export type ToGradePlace = { centerId: string; floor: Date | null; zone: string };
+
+/**
+ * "To grade" (D-AA11-10): final attempts waiting for an essay mark on the
+ * teacher's own published rows at one place, inside their history window (a
+ * row they cannot open is not counted). The caller passes only places where the
+ * teacher holds the assessment authority (a branch's `assessment.manage.own`, an
+ * owned workspace). It reads final attempts only — one past its end becomes
+ * PENDING when anything reads it (D-W10) — so it is cheap enough for the nav
+ * and the dashboard. One scoped read per place (rule 1).
+ */
+export async function pendingGradingCount(db: PrismaClient, teacherUserId: string, place: ToGradePlace): Promise<number> {
+  const groups = await db.assessmentAttempt.groupBy({
+    by: ["assessmentId"],
+    where: scopedWhere(place.centerId, {
+      gradingStatus: "PENDING" as const,
+      assessment: {
+        status: "PUBLISHED" as const,
+        teacherMembership: { userId: teacherUserId, role: "TEACHER" as const, active: true },
+      },
+    }),
+    _count: { _all: true },
+  });
+  if (groups.length === 0) return 0;
+  if (!place.floor) return groups.reduce((sum, group) => sum + group._count._all, 0);
+  const rows = await db.assessment.findMany({
+    where: scopedWhere(place.centerId, { id: { in: groups.map((group) => group.assessmentId) } }),
+    select: { id: true, status: true, type: true, windowEnd: true, deadline: true, session: { select: { timezone: true } } },
+  });
+  const visible = new Set(
+    rows
+      .filter((row) => !outsideTeacherHistory(row, row.session ? sessionZone(row.session, place.zone) : place.zone, place.floor))
+      .map((row) => row.id),
+  );
+  return groups.filter((group) => visible.has(group.assessmentId)).reduce((sum, group) => sum + group._count._all, 0);
+}
+
+/** The total over several places — each its own scoped read, summed here. */
+export async function teacherToGradeTotal(db: PrismaClient, teacherUserId: string, places: readonly ToGradePlace[]): Promise<number> {
+  const counts = await Promise.all(places.map((place) => pendingGradingCount(db, teacherUserId, place)));
+  return counts.reduce((sum, count) => sum + count, 0);
 }

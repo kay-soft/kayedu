@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/shared/empty-state";
 import { FormMessage } from "@/components/shared/form-message";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
 import type { toStudentAssessment } from "@/lib/assessments";
 import { formatDateTime, formatNumber, formatTwoDigits } from "@/lib/format";
 
@@ -97,6 +98,15 @@ export async function AssessmentPreviewBody({
                     <span>{t("pointsLabel", { count: question.points })}</span>
                   </div>
                   <p dir="auto" className="whitespace-pre-line break-words text-base font-medium text-text-primary">{question.text}</p>
+                  {/* AA11 (D-AA11-6): an essay is a box with its word count, as the student sees it. */}
+                  {question.kind === "ESSAY" ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Textarea dir="auto" rows={5} aria-label={t("essayLabel", { n: index + 1 })} />
+                      <p className="text-xs text-text-secondary">
+                        {t("essayCount", { limit: formatNumber(view.essayWordLimit, locale) })}
+                      </p>
+                    </div>
+                  ) : (
                   <div role="radiogroup" aria-label={t("questionOf", { n: index + 1, total })} className="flex flex-col gap-2">
                     {question.options.map((option) => (
                       <label
@@ -108,6 +118,7 @@ export async function AssessmentPreviewBody({
                       </label>
                     ))}
                   </div>
+                  )}
                 </CardContent>
               </Card>
             </li>

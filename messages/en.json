@@ -75,7 +75,9 @@
       "noResults": "Nothing matched this filter"
     },
     "score": {
-      "points": "{scoreText} / {maxText} {max, plural, one {point} other {points}}"
+      "points": "{scoreText} / {maxText} {max, plural, one {point} other {points}}",
+      "pointsHeadline": "{scoreText} / {maxText}",
+      "percentLine": "{percent}"
     },
     "timePicker": {
       "placeholder": "e.g. 4:30 PM",
@@ -2995,7 +2997,13 @@
     "subtitleAll": "Your work at every branch you teach at.",
     "withWorkspaces": "Collected this month, including workspaces: {amount}",
     "withWorkspacesHint": "Your branch earnings above plus your private workspaces. See the breakdown on Earnings.",
-    "openEarnings": "Open Earnings"
+    "openEarnings": "Open Earnings",
+    "toGrade": {
+      "count": "{count, plural, one {{countText} submission waits for your marks} other {{countText} submissions wait for your marks}}",
+      "none": "Nothing to grade",
+      "hint": "Essay answers in your exams and homework that still need a mark.",
+      "open": "Open Exams & homework"
+    }
   },
   "Earnings": {
     "title": "Earnings",
@@ -3273,7 +3281,7 @@
       "moveUp": "Move question {n} up",
       "moveDown": "Move question {n} down",
       "deleteQuestion": "Delete question {n}",
-      "addQuestion": "Add question",
+      "addQuestion": "Add multiple-choice question",
       "noQuestions": "No questions yet",
       "noQuestionsHint": "Add your first question below.",
       "maxQuestions": "You've reached the limit of 200 questions.",
@@ -3296,14 +3304,34 @@
         "body": "The draft and all its questions will be deleted. This can't be undone."
       },
       "viewExamTitle": "Exam",
-      "viewHomeworkTitle": "Homework"
+      "viewHomeworkTitle": "Homework",
+      "scoreMode": "Score shown as",
+      "scoreModes": {
+        "PERCENT": {
+          "label": "Percent",
+          "hint": "Students see e.g. 78%"
+        },
+        "POINTS": {
+          "label": "Points",
+          "hint": "Students see e.g. 39 / 50"
+        }
+      },
+      "wordLimit": "Essay word limit",
+      "wordLimitHint": "For every essay answer here, 1 to 2,000 words.",
+      "kindChoice": "Multiple choice",
+      "kindEssay": "Essay",
+      "essayHint": "Students write their answer — up to {limit} words.",
+      "essayNoCorrect": "There's no correct answer to set: you mark it after students submit.",
+      "addEssay": "Add essay question",
+      "showScoreHintEssay": "With an essay, students see their score once you've marked it and the closing time has passed.",
+      "showCorrectHintEssay": "Multiple-choice questions only: their correct answers appear after the closing time or deadline. An essay has none."
     },
     "ready": {
       "title": "Ready to publish",
       "description": "What publishing asks for. It reads your last saved version.",
       "hasQuestions": "At least one question",
       "allTextFilled": "Every question and option has text",
-      "oneCorrectEach": "Each question has exactly one correct option",
+      "oneCorrectEach": "Each multiple-choice question has exactly one correct option",
       "windowSet": "Opening and closing times are set",
       "deadlineInFuture": "The deadline is in the future",
       "done": "done",
@@ -3345,7 +3373,10 @@
       "windowOrder": "The closing time must be after the opening time.",
       "durationLongerThanWindow": "The duration can't be longer than the time between opening and closing.",
       "deadlineRequired": "Set a deadline.",
-      "fieldsForType": "These timing fields don't apply to this type."
+      "fieldsForType": "These timing fields don't apply to this type.",
+      "essayOptions": "An essay question has no options.",
+      "wordLimitRange": "The essay word limit must be a whole number from 1 to 2,000.",
+      "scoreMode": "Choose Percent or Points."
     },
     "preview": {
       "title": "Preview",
@@ -3365,7 +3396,9 @@
       "pointsLabel": "{count, plural, one {# point} other {# points}}",
       "empty": "This draft has no questions yet.",
       "start": "Start",
-      "startDisabled": "Students can start once it's published."
+      "startDisabled": "Students can start once it's published.",
+      "essayLabel": "Answer to question {n}",
+      "essayCount": "Up to {limit} words"
     },
     "unpublish": {
       "label": "Back to draft",
@@ -3478,7 +3511,9 @@
         "correctLine": "{percent}% correct · {correct} of {submitted}",
         "correctAnswer": "Correct answer",
         "chosenBy": "Chosen by {count}",
-        "unanswered": "Unanswered"
+        "unanswered": "Unanswered",
+        "averageMark": "Average mark {average} / {points} ({marked} marked)",
+        "noMarks": "No marks yet"
       },
       "answers": {
         "back": "Back to results",
@@ -3492,6 +3527,62 @@
           "INCORRECT": "Incorrect",
           "UNANSWERED": "Unanswered"
         }
+      },
+      "awaitingMarks": "{count, plural, one {{countText} submission waits for your marks} other {{countText} submissions wait for your marks}} — the averages count marked ones only.",
+      "allMarked": "Every submission is marked."
+    },
+    "grading": {
+      "title": "Review",
+      "backToResults": "Results",
+      "reviewAction": "Review",
+      "toGradeBadge": "{countText} to grade",
+      "toGradeLine": "{count, plural, one {{countText} submission waits for your marks.} other {{countText} submissions wait for your marks.}} Open Review on each one below.",
+      "pendingTitle": "Waiting for marks ({count})",
+      "pendingHint": "{count, plural, one {One essay} other {{countText} essays}} to mark in each. The oldest submission first.",
+      "gradedTitle": "Marked ({count})",
+      "gradedHint": "Open one to correct a mark. Every change is recorded.",
+      "emptyPending": "Nothing to mark",
+      "emptyPendingHint": "Every submission so far is marked.",
+      "emptyGraded": "Nothing marked yet",
+      "mark": "Mark",
+      "open": "Open",
+      "submittedAt": "Submitted {date}",
+      "markedAt": "Marked {date}",
+      "notMarked": "Not marked",
+      "allDone": "Done — nothing else waits for a mark.",
+      "nextAfterGraded": "Marks saved. This is the next submission waiting.",
+      "essayTag": "Essay",
+      "studentAnswer": "Student's answer",
+      "noAnswer": "No answer",
+      "waiting": "Waiting for your marks",
+      "autoScoreLine": "Multiple choice: {points} points. The score is set when you finish grading.",
+      "barPending": "Mark every essay, then Finish grading.",
+      "barGraded": "Marked. A change here is saved as a correction.",
+      "saving": "Saving…",
+      "saveMarks": "Save marks",
+      "finish": "Finish grading",
+      "saveCorrection": "Save correction",
+      "points": "Mark for question {n}",
+      "outOf": "out of {max}",
+      "feedback": "Feedback",
+      "optional": "(optional)",
+      "feedbackHint": "The student reads it with their result.",
+      "saved": "Marks saved.",
+      "corrected": "Correction saved.",
+      "unchanged": "Nothing changed.",
+      "errors": {
+        "unmarked": "{count, plural, one {One essay still needs a mark.} other {{countText} essays still need a mark.}}",
+        "markThis": "Give a mark from 0 to {max}.",
+        "pointsRange": "A whole number from 0 to {max}.",
+        "feedbackTooLong": "Keep the feedback to 1,000 characters.",
+        "forbidden": "You can't mark this exam or homework.",
+        "notFound": "This submission couldn't be found.",
+        "notFinal": "This attempt is still in progress.",
+        "notNeeded": "There's no essay to mark here.",
+        "invalid": "Some marks need fixing. See the messages below.",
+        "premiumRequired": "Read-only — renew premium to make changes in this workspace.",
+        "workspaceArchived": "This workspace is archived. Unarchive it to make changes.",
+        "network": "Couldn't reach the server. Try again."
       }
     }
   },
@@ -5534,7 +5625,8 @@
       "ACCOUNT_LINKED_BRANCH": "{name} signed up and was linked to their record at {branch}.",
       "FAMILY_AUTO_LINKED": "You are now linked to {name} as their parent — their parent phone on file is yours.",
       "FAMILY_AUTO_LINKED_STUDENT": "{name} is now linked to your account as your parent.",
-      "WORKSPACE_JOINED": "{name} joined {workspace} through your registration link."
+      "WORKSPACE_JOINED": "{name} joined {workspace} through your registration link.",
+      "ASSESSMENT_GRADED": "{type, select, EXAM {Your exam “{title}” for {className} at {branch} (closed {end}) is marked — see your result.} other {Your homework “{title}” for {className} at {branch} (due {end}) is marked — see your result.}}"
     },
     "rowActions": "Notification options",
     "delete": "Delete",
@@ -5611,7 +5703,10 @@
       "confirmTitle": "Submit your answers?",
       "confirmUnanswered": "{count, plural, one {# question is not answered and scores 0.} other {# questions are not answered and score 0.}}",
       "confirmAllAnswered": "You answered every question.",
-      "confirmFinal": "You can't change your answers after this."
+      "confirmFinal": "You can't change your answers after this.",
+      "essayLabel": "Your answer to question {n}",
+      "wordCount": "{count} / {limit} words",
+      "overLimit": "Over the {limit}-word limit — this isn't saved until it's shorter."
     },
     "result": {
       "title": "Your result",
@@ -5622,7 +5717,9 @@
         "DEADLINE": "Time ran out, so what you had saved was submitted.",
         "ONE_SITTING_GAP": "You left this one-sitting exam, so what you had saved was submitted."
       },
-      "revealLater": "Correct answers appear after it closes on {date}."
+      "revealLater": "Correct answers appear after it closes on {date}.",
+      "awaitingMark": "Waiting for your teacher's mark",
+      "markedLater": "Marked. Your result shows after {date}."
     },
     "reveal": {
       "right": "Right",
@@ -5641,6 +5738,15 @@
       "submitted": "This has already been submitted.",
       "rateLimited": "Too many requests. Wait a moment and try again.",
       "network": "Couldn't reach the server. Check your connection and try again."
+    },
+    "essays": {
+      "title": "Your written answers",
+      "number": "Written answer {n}",
+      "outOf": "Out of {max}",
+      "mark": "{points} / {max}",
+      "yourAnswer": "Your answer",
+      "empty": "You left this empty.",
+      "feedback": "Your teacher's feedback"
     }
   },
   "Premium": {

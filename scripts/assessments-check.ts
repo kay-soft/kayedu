@@ -47,6 +47,12 @@
  * 30. After it closes; no submissions. 31. Frozen scores, derived percentage.
  * 32. Every refused role by direct call, the switch-off, cross-centre, All branches.
  * 33. The list's numbers, the history window, the student path, statics.
+ * 34. AA11, pure: essay drafts, the word limit, readiness, grading, reveal, marks.
+ * 35. Essay questions in the writer and the CHECKs. 36. An essay attempt: autosave,
+ *     the word limit, finalisation (PENDING, autoScore); MC-only unchanged.
+ * 37. Reveal timing for essays (rule 11 additions), ASSESSMENT_GRADED.
+ * 38. Marking: the teacher, an assistant with the review grant, corrections.
+ * 39. Results, Review and To grade with essays. 40. Essay statics.
  *
  * Needs a reachable database and cleans up after itself.
  */
@@ -68,10 +74,17 @@ import {
   assessmentDefaults,
   attemptEnd,
   attemptOrder,
+  awaitingMark,
+  countWords,
+  essayMarksVisible,
+  essayTextRefusal,
   finalisationDue,
   gradeAnswers,
+  markErrors,
+  markedScore,
   percentage,
   revealAllowed,
+  studentScoreVisible,
   startRefusal,
   studentAssessmentState,
   type AssessmentTiming,
@@ -107,7 +120,16 @@ import {
   type ResultSort,
   type RosterAttempt,
 } from "../lib/assessment-results.ts";
-import { assessmentResultProgress, readAssessmentResults, readAttemptResult } from "../lib/db/assessment-results.ts";
+import {
+  assessmentResultProgress,
+  nextPendingAttempt,
+  pendingGradingCount,
+  readAssessmentResults,
+  readAttemptResult,
+  readGradingQueue,
+} from "../lib/db/assessment-results.ts";
+import { gradeAttempt } from "../lib/db/assessment-grading.ts";
+import { syncAssessmentGradedNotices } from "../lib/db/notifications.ts";
 import { teacherHistoryFloor } from "../lib/db/visibility.ts";
 import {
   assessmentAttemptCounts,
@@ -129,6 +151,7 @@ import {
   finaliseIfDue,
   listStudentAssessments,
   readAttemptReveal,
+  readEssayAnswers,
   readStudentAssessment,
   resolveAssessmentStudent,
   saveAnswer,
@@ -2229,6 +2252,520 @@ async function checkTaking(ids: { fx: Fixture; otherTeacher: AssessmentTeacher; 
   await checkNoticesFromWriters(fx, now);
 }
 
+
+// ── 34–40. Essays (AA11, T46, D-AA11-1–D-AA11-10) ──────────────────────────
+
+function essayQuestion(points = 5, extra: Partial<DraftQuestion> = {}): DraftQuestion {
+  return { kind: "ESSAY", text: "Explain it", points, options: [], ...extra };
+}
+
+/** 2 + 2 multiple-choice points (the first option right) and a 5-point essay: 9 in all. */
+function essayExamQuestions(): DraftQuestion[] {
+  return [question(4, 0, { points: 2 }), question(4, 0, { points: 2 }), essayQuestion(5)];
+}
+
+function checkEssayRules() {
+  console.log("\n34. Essay rules (pure, AA11 — D-AA11-1–D-AA11-8)");
+  const exam = assessmentDefaults("EXAM");
+  const homework = assessmentDefaults("HOMEWORK");
+  check(
+    "AA11: both types default to Percent and a 200-word essay limit",
+    exam.scoreMode === "PERCENT" && homework.scoreMode === "PERCENT" && exam.essayWordLimit === 200 && homework.essayWordLimit === 200,
+  );
+  const freshEssay = newDraftQuestion("ESSAY");
+  check("AA11: a new essay question has no options, 1 point, kind ESSAY", freshEssay.kind === "ESSAY" && freshEssay.options.length === 0 && freshEssay.points === 1);
+  check("AA11: a new question with no kind is multiple choice, 4 options", newDraftQuestion().kind === "MULTIPLE_CHOICE" && newDraftQuestion().options.length === 4);
+
+  check("AA11: an essay with no options saves", codes("EXAM", examDraft({ questions: [essayQuestion()] })).length === 0);
+  check(
+    "AA11: an essay carrying an option is refused (essayOptions)",
+    codes("EXAM", examDraft({ questions: [essayQuestion(5, { options: [{ text: "x", isCorrect: true }] })] })).includes("essayOptions"),
+  );
+  check(
+    "AA11: an essay's points are 1–100 like any question",
+    codes("EXAM", examDraft({ questions: [essayQuestion(0)] })).includes("pointsRange") &&
+      codes("EXAM", examDraft({ questions: [essayQuestion(101)] })).includes("pointsRange") &&
+      codes("EXAM", examDraft({ questions: [essayQuestion(100)] })).length === 0,
+  );
+  check(
+    "AA11: the word limit is a whole number 1–2,000 (wordLimitRange)",
+    codes("EXAM", examDraft({ essayWordLimit: 0 })).includes("wordLimitRange") &&
+      codes("EXAM", examDraft({ essayWordLimit: 2001 })).includes("wordLimitRange") &&
+      codes("EXAM", examDraft({ essayWordLimit: Number.NaN })).includes("wordLimitRange") &&
+      codes("EXAM", examDraft({ essayWordLimit: 1.5 })).includes("wordLimitRange") &&
+      codes("EXAM", examDraft({ essayWordLimit: 1 })).length === 0 &&
+      codes("EXAM", examDraft({ essayWordLimit: 2000 })).length === 0,
+  );
+  check("AA11: a score mode other than Percent or Points is refused", codes("EXAM", examDraft({ scoreMode: "BOGUS" as never })).includes("scoreMode"));
+
+  // OLD -> NEW (listed): every MULTIPLE_CHOICE question has 2–5 options and exactly one correct at publish; an ESSAY has no options.
+  const now = new Date();
+  const ready = (questions: DraftQuestion[]) => Object.fromEntries(readiness("EXAM", examDraft({ questions }), now).map((item) => [item.key, item.ok]));
+  check(
+    "AA11 (publish): every MULTIPLE_CHOICE question needs exactly one correct option; an ESSAY needs only its text and points",
+    ready([question(), essayQuestion()]).oneCorrectEach === true &&
+      ready([question(4, -1), essayQuestion()]).oneCorrectEach === false &&
+      ready([essayQuestion()]).oneCorrectEach === true &&
+      ready([essayQuestion(5, { text: " " })]).allTextFilled === false &&
+      ready([question(), essayQuestion()]).allTextFilled === true,
+  );
+  check(
+    "AA11 (save): a MULTIPLE_CHOICE question still needs 2–5 options; an ESSAY none",
+    codes("EXAM", examDraft({ questions: [question(1), essayQuestion()] })).includes("optionCount") &&
+      codes("EXAM", examDraft({ questions: [question(2), essayQuestion()] })).length === 0,
+  );
+  check("AA11: an exam of essays only is ready to publish", isReady(readiness("EXAM", examDraft({ questions: [essayQuestion(), essayQuestion(3)] }), now)));
+
+  check(
+    "AA11: words are whitespace-separated, in any script",
+    countWords("") === 0 && countWords("   ") === 0 && countWords("  one   two\nthree ") === 3 && countWords("واحد اثنان ثلاثة") === 3,
+  );
+  check(
+    "AA11: over the limit is tooManyWords; over 20,000 characters is tooLong",
+    essayTextRefusal("a b c", 3) === null && essayTextRefusal("a b c d", 3) === "tooManyWords" && essayTextRefusal("x".repeat(20_001), 2000) === "tooLong",
+  );
+
+  const graded = gradeAnswers(
+    [
+      { id: "a", points: 2, options: [{ id: "a1", isCorrect: true }, { id: "a2", isCorrect: false }] },
+      { id: "e", kind: "ESSAY", points: 5, options: [] },
+    ],
+    [{ questionId: "a", optionId: "a1" }],
+  );
+  check(
+    "AA11: grading counts multiple choice only — the essay is never marked right or wrong, but is in maxScore",
+    graded.score === 2 && graded.maxScore === 7 && graded.answers.length === 1 && graded.answers[0].questionId === "a" && graded.hasEssay,
+    JSON.stringify(graded),
+  );
+  check("AA11: an MC-only grading has no essay", !gradeAnswers([{ id: "a", points: 1, options: [{ id: "a1", isCorrect: true }] }], []).hasEssay);
+
+  const open = { type: "EXAM" as const, windowEnd: new Date(now.getTime() + HOUR), deadline: null, showScore: true };
+  const closed = { ...open, windowEnd: new Date(now.getTime() - HOUR) };
+  const final = { submittedAt: new Date(now.getTime() - 2 * HOUR), score: 7, maxScore: 9 };
+  check(
+    "AA11 (MC-only unchanged): a NOT_NEEDED score shows on submit, before the close, with showScore",
+    studentScoreVisible(open, { ...final, gradingStatus: "NOT_NEEDED" }, now) && !studentScoreVisible({ ...open, showScore: false }, { ...final, gradingStatus: "NOT_NEEDED" }, now),
+  );
+  check(
+    "AA11 (reveal): with an essay the score shows only once GRADED, with showScore, after the close",
+    !studentScoreVisible(open, { ...final, score: null, gradingStatus: "PENDING" }, now) &&
+      !studentScoreVisible(closed, { ...final, score: null, gradingStatus: "PENDING" }, now) &&
+      !studentScoreVisible(open, { ...final, gradingStatus: "GRADED" }, now) &&
+      studentScoreVisible(closed, { ...final, gradingStatus: "GRADED" }, now) &&
+      !studentScoreVisible({ ...closed, showScore: false }, { ...final, gradingStatus: "GRADED" }, now),
+  );
+  check(
+    "AA11 (reveal): essay marks and feedback show under the same rule — showCorrectAnswers plays no part",
+    essayMarksVisible(closed, { submittedAt: final.submittedAt, gradingStatus: "GRADED" }, now) &&
+      !essayMarksVisible(open, { submittedAt: final.submittedAt, gradingStatus: "GRADED" }, now) &&
+      !essayMarksVisible(closed, { submittedAt: final.submittedAt, gradingStatus: "PENDING" }, now) &&
+      !essayMarksVisible({ ...closed, showScore: false }, { submittedAt: final.submittedAt, gradingStatus: "GRADED" }, now) &&
+      !essayMarksVisible(closed, { submittedAt: null, gradingStatus: "GRADED" }, now),
+  );
+  check(
+    "AA11: 'Waiting for your teacher's mark' only when final, PENDING and showScore on",
+    awaitingMark({ showScore: true }, { submittedAt: now, gradingStatus: "PENDING" }) &&
+      !awaitingMark({ showScore: false }, { submittedAt: now, gradingStatus: "PENDING" }) &&
+      !awaitingMark({ showScore: true }, { submittedAt: now, gradingStatus: "GRADED" }) &&
+      !awaitingMark({ showScore: true }, null),
+  );
+
+  const essays = [{ id: "e1", points: 5 }, { id: "e2", points: 3 }];
+  const markCodes = (marks: Parameters<typeof markErrors>[1], complete: boolean) => markErrors(essays, marks, complete).map((error) => `${error.questionId}:${error.code}`).sort().join();
+  check(
+    "AA11: a mark is a whole number 0..the question's points",
+    markCodes([{ questionId: "e1", points: 0, feedback: null }, { questionId: "e2", points: 3, feedback: null }], true) === "" &&
+      markCodes([{ questionId: "e1", points: 6, feedback: null }], false) === "e1:pointsRange" &&
+      markCodes([{ questionId: "e1", points: -1, feedback: null }], false) === "e1:pointsRange" &&
+      markCodes([{ questionId: "e1", points: 2.5, feedback: null }], false) === "e1:pointsRange" &&
+      markCodes([{ questionId: "e1", points: Number.NaN, feedback: null }], false) === "e1:pointsRange",
+  );
+  check(
+    "AA11: Finish grading needs every essay marked; Save marks does not",
+    markCodes([{ questionId: "e1", points: 4, feedback: null }], true) === "e2:unmarked" &&
+      markCodes([{ questionId: "e1", points: null, feedback: null }], false) === "" &&
+      markCodes([], true) === "e1:unmarked,e2:unmarked",
+  );
+  check(
+    "AA11: feedback is at most 1,000 characters; a question that is not an essay is refused",
+    markCodes([{ questionId: "e1", points: 1, feedback: "x".repeat(1001) }], false) === "e1:feedbackTooLong" &&
+      markCodes([{ questionId: "mc", points: 1, feedback: null }], false) === "mc:unknownQuestion",
+  );
+  check("AA11: the marked score is autoScore + Σ marks", markedScore(4, [3]) === 7 && markedScore(0, []) === 0 && markedScore(2, [1, 5]) === 8);
+
+  // Results: averages over marked attempts only, "N waiting for marks", an essay's average mark.
+  const assessment: AssessmentTiming = { type: "EXAM", windowStart: null, windowEnd: new Date(now.getTime() + HOUR), deadline: null, durationMinutes: null, oneSitting: false };
+  const attempt = (id: string, score: number | null, gradingStatus: "NOT_NEEDED" | "PENDING" | "GRADED"): RosterAttempt => ({
+    id,
+    studentProfileId: id,
+    name: id,
+    startedAt: new Date(now.getTime() - 20 * MINUTE),
+    submittedAt: new Date(now.getTime() - 10 * MINUTE),
+    finalisedBy: "STUDENT",
+    score,
+    maxScore: 10,
+    gradingStatus,
+  });
+  const rows = buildResultRows(assessment, [], [attempt("a", 8, "GRADED"), attempt("b", null, "PENDING"), attempt("c", 4, "GRADED")], now);
+  const summary = summariseResults(rows);
+  check(
+    "AA11 (results): averages count GRADED attempts only and say how many wait for marks",
+    summary.submitted === 3 && summary.awaitingMarks === 1 && summary.scored === 2 && summary.averagePercentage === 60 && summary.lowestPercentage === 40,
+    JSON.stringify(summary),
+  );
+  check("AA11 (results): a PENDING row has no score and says so", rows.find((row) => row.studentProfileId === "b")?.gradingStatus === "PENDING" && rows.find((row) => row.studentProfileId === "b")?.score === null);
+  const analysis = analyseQuestions(
+    [
+      { id: "q1", text: "MC", points: 2, options: [{ id: "o1", text: "x", isCorrect: true }] },
+      { id: "q2", kind: "ESSAY", text: "Essay", points: 5, options: [] },
+    ],
+    [{ questionId: "q1", optionId: "o1", isCorrect: true, count: 2 }],
+    2,
+    [{ questionId: "q2", sum: 7, count: 2 }],
+  );
+  check(
+    "AA11 (results): an essay's analysis is its average mark (one decimal) over marked attempts",
+    analysis[1].kind === "ESSAY" && analysis[1].averageMark === 3.5 && analysis[1].marked === 2 && analysis[1].options.length === 0 && analysis[0].correctCount === 2,
+    JSON.stringify(analysis[1]),
+  );
+  check("AA11 (results): no marks yet = no average", analyseQuestions([{ id: "q", kind: "ESSAY", text: "E", points: 5, options: [] }], [], 1)[0].averageMark === null);
+}
+
+/** The essay fixture's question ids: the two multiple-choice ones (right and wrong option) and the essay. */
+async function essayFixtureIds(assessmentId: string) {
+  const questions = await prisma.assessmentQuestion.findMany({
+    where: { assessmentId },
+    orderBy: { position: "asc" },
+    include: { options: { orderBy: { position: "asc" } } },
+  });
+  const mc = questions
+    .filter((row) => row.kind === "MULTIPLE_CHOICE")
+    .map((row) => ({ id: row.id, right: row.options.find((option) => option.isCorrect)!.id, wrong: row.options.find((option) => !option.isCorrect)!.id }));
+  const essay = questions.find((row) => row.kind === "ESSAY")!;
+  return { mc, essayId: essay.id, essayOptions: essay ? (await prisma.assessmentOption.count({ where: { questionId: essay.id } })) : -1 };
+}
+
+async function makeAssistant(teacherUserId: string, tag: string, permissions: string[]) {
+  const assistant = await prisma.user.create({ data: { firstName: "As", lastName: tag, email: `${STEM}-${tag}@kayedu.test`, locale: "en" } });
+  const link = await prisma.teacherAssistant.create({
+    data: { teacherUserId, assistantUserId: assistant.id, preset: "GRADER", grants: { create: permissions.map((permission) => ({ permission })) } },
+  });
+  return { actor: { userId: assistant.id }, linkId: link.id };
+}
+
+async function checkEssays(centerA: string) {
+  const now = new Date();
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * MINUTE);
+
+  // A teacher of their own (premium, so an assistant's link is effective), a class, students.
+  const member = await makeMember(centerA, "essay-teacher", "TEACHER");
+  await prisma.user.update({ where: { id: member.user.id }, data: { premiumUntil: new Date(now.getTime() + 30 * DAY) } });
+  const teacher = await resolveAssessmentTeacher(prisma, await authority(centerA, member.user.id, "TEACHER"));
+  if (!teacher) return check("AA11: the essay teacher resolves", false);
+  const actor = { userId: member.user.id };
+  const other = await makeMember(centerA, "essay-other", "TEACHER");
+  const otherTeacher: AssessmentTeacher = { centerId: centerA, membershipId: other.membership.id, userId: other.user.id };
+  const classId = (await makeClass(centerA, member.user.id)).id;
+  const fx: Fixture = { teacher, actor, classGroupId: classId };
+  const writer = await makeStudent(centerA, "essay-writer", classId);
+  const blank = await makeStudent(centerA, "essay-blank", classId);
+  const intruder = await makeStudent(centerA, "essay-intruder", classId);
+
+  // ── 35. The model and the builder's writer ───────────────────────────────
+  console.log("\n35. Essay questions in the model and the writer (AA11)");
+  const examId = await publishedExam(fx, now, { questions: essayExamQuestions(), scoreMode: "POINTS", essayWordLimit: 5, showScore: true, showCorrectAnswers: true });
+  const stored = await prisma.assessment.findUniqueOrThrow({ where: { id: examId }, include: { questions: { orderBy: { position: "asc" } } } });
+  const ids = await essayFixtureIds(examId);
+  check(
+    "AA11: the writer stores each question's kind, the essay with no option, the score mode and the word limit",
+    stored.scoreMode === "POINTS" && stored.essayWordLimit === 5 && stored.questions.map((q) => q.kind).join() === "MULTIPLE_CHOICE,MULTIPLE_CHOICE,ESSAY" && ids.essayOptions === 0,
+  );
+  const draftWithOption = await createAssessment(prisma, actor, teacher, {
+    type: "EXAM",
+    classGroupId: classId,
+    draft: examDraft({ questions: [essayQuestion(5, { options: [{ text: "x", isCorrect: true }] })] }),
+  });
+  check("AA11: the writer refuses an essay with an option (essayOptions)", !draftWithOption.ok && draftWithOption.errors?.some((error) => error.code === "essayOptions") === true);
+  check("AA11: CHECK — the word limit is 1–2000 in the database", await refusedByDb(() => prisma.assessment.update({ where: { id: examId }, data: { essayWordLimit: 0 } })) && await refusedByDb(() => prisma.assessment.update({ where: { id: examId }, data: { essayWordLimit: 2001 } })));
+  const audited = await prisma.auditLog.findFirst({ where: { entityId: examId, action: "assessment.create" } });
+  check("AA11: assessment.create counts essays, no text", (audited?.after as Record<string, unknown> | null)?.essayCount === 1 && forbiddenAuditKey(audited?.after) === null);
+
+  // ── 36. Taking: autosave, the word limit, finalisation ───────────────────
+  console.log("\n36. An essay attempt: autosave, the word limit, finalisation (AA11 — D-AA11-4, D-AA11-6)");
+  const attemptId = await startedAttempt(writer.student, examId, minutesAgo(10));
+  const view = await readStudentAssessment(prisma, writer.student, examId, minutesAgo(9));
+  const takingEssay = view?.taking?.questions.find((q) => q.id === ids.essayId);
+  check("AA11: the taking payload names the essay's kind and the word limit, and no correctness", takingEssay?.kind === "ESSAY" && takingEssay.options.length === 0 && view?.taking?.wordLimit === 5 && !keysDeep(view).has("isCorrect"));
+  const tooMany = await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.essayId, text: "one two three four five six" }, minutesAgo(9));
+  check("AA11: an essay over the word limit is refused (tooManyWords), counted on the server", !tooMany.ok && tooMany.error === "tooManyWords");
+  check("AA11: …and nothing was stored", (await prisma.assessmentAnswer.count({ where: { attemptId, questionId: ids.essayId } })) === 0);
+  const savedText = await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.essayId, text: "first draft" }, minutesAgo(9));
+  const overwritten = await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.essayId, text: "current flows one way" }, minutesAgo(8));
+  const essayRow = await prisma.assessmentAnswer.findFirstOrThrow({ where: { attemptId, questionId: ids.essayId } });
+  check("AA11: autosave overwrites the text (at the limit is allowed)", savedText.ok && overwritten.ok && essayRow.text === "current flows one way" && essayRow.optionId === null);
+  check("AA11: the autosave answer says nothing about marks", !/points|score|feedback|graded/i.test(JSON.stringify(overwritten)));
+  const textOnChoice = await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.mc[0].id, text: "hello" }, minutesAgo(8));
+  const pickOnEssay = await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.essayId, optionId: ids.mc[0].right }, minutesAgo(8));
+  check("AA11: text on a multiple-choice question, or a pick on an essay, is refused (invalidOption)", !textOnChoice.ok && textOnChoice.error === "invalidOption" && !pickOnEssay.ok && pickOnEssay.error === "invalidOption");
+  check("AA11: CHECK — an answer's text is at most 20,000 characters", await refusedByDb(() => prisma.assessmentAnswer.update({ where: { id: essayRow.id }, data: { text: "x".repeat(20_001) } })));
+  const resumed = await readStudentAssessment(prisma, writer.student, examId, minutesAgo(7));
+  check("AA11: the taking payload gives the student their own saved text back", resumed?.taking?.texts[ids.essayId] === "current flows one way");
+  await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.mc[0].id, optionId: ids.mc[0].right }, minutesAgo(7));
+  await saveAnswer(prisma, writer.student, attemptId, { questionId: ids.mc[1].id, optionId: ids.mc[1].right }, minutesAgo(7));
+  await submitAttempt(prisma, writer.student, attemptId, minutesAgo(6));
+  const pending = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } });
+  check(
+    "AA11 (OLD -> NEW): with an essay, autoScore freezes at finalisation, score stays null, maxScore freezes, PENDING",
+    pending.gradingStatus === "PENDING" && pending.score === null && pending.autoScore === 4 && pending.maxScore === 9 && pending.submittedAt !== null,
+    JSON.stringify({ status: pending.gradingStatus, score: pending.score, autoScore: pending.autoScore, max: pending.maxScore }),
+  );
+  const essayAfter = await prisma.assessmentAnswer.findFirstOrThrow({ where: { attemptId, questionId: ids.essayId } });
+  check("AA11: the essay is never marked right or wrong at finalisation", essayAfter.isCorrect === null && essayAfter.pointsAwarded === null && essayAfter.gradedPoints === null);
+  const submitRow = await prisma.auditLog.findFirst({ where: { entityId: attemptId, action: "attempt.submit" } });
+  const submitAfter = submitRow?.after as Record<string, unknown> | null;
+  check("AA11: attempt.submit records autoScore and PENDING, no text", submitAfter?.autoScore === 4 && submitAfter.score === null && submitAfter.gradingStatus === "PENDING" && forbiddenAuditKey(submitRow?.after) === null && !JSON.stringify(submitRow?.after).includes("current flows"));
+
+  const blankAttempt = await startedAttempt(blank.student, examId, minutesAgo(10));
+  await submitAttempt(prisma, blank.student, blankAttempt, minutesAgo(9));
+  const blankEssay = await prisma.assessmentAnswer.findFirst({ where: { attemptId: blankAttempt, questionId: ids.essayId } });
+  check("AA11: an essay left empty still gets its answer row (no text), so marking finds it", blankEssay !== null && blankEssay.text === null && (await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: blankAttempt } })).gradingStatus === "PENDING");
+
+  // MC-only: unchanged (OLD -> NEW: "MC-only: frozen at finalisation (unchanged)").
+  const mcOnly = await publishedExam(fx, now, { showScore: true });
+  const mcAttempt = await startedAttempt(writer.student, mcOnly, minutesAgo(10));
+  await answerAs(writer.student, mcAttempt, mcOnly, [0, 1], [2], minutesAgo(9));
+  await submitAttempt(prisma, writer.student, mcAttempt, minutesAgo(8));
+  const mcRow = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: mcAttempt } });
+  check(
+    "AA11 (OLD -> NEW, MC-only unchanged): the score and maxScore freeze at finalisation, NOT_NEEDED, autoScore = score",
+    mcRow.gradingStatus === "NOT_NEEDED" && mcRow.score === 5 && mcRow.maxScore === 10 && mcRow.autoScore === 5,
+  );
+  const mcView = await readStudentAssessment(prisma, writer.student, mcOnly, now);
+  check("AA11 (MC-only unchanged): its score shows right after submit (showScore on)", mcView?.finished?.score?.score === 5 && mcView.finished.awaitingMark === false);
+
+  check(
+    "AA11: CHECK — PENDING carries no score, GRADED needs its score and stamps, a mark is never negative, feedback ≤ 1,000",
+    (await refusedByDb(() => prisma.assessmentAttempt.update({ where: { id: attemptId }, data: { score: 4 } }))) &&
+      (await refusedByDb(() => prisma.assessmentAttempt.update({ where: { id: attemptId }, data: { gradingStatus: "GRADED" } }))) &&
+      (await refusedByDb(() => prisma.assessmentAnswer.update({ where: { id: essayAfter.id }, data: { gradedPoints: -1 } }))) &&
+      (await refusedByDb(() => prisma.assessmentAnswer.update({ where: { id: essayAfter.id }, data: { feedback: "x".repeat(1001) } }))),
+  );
+
+  // ── 37. What the student sees, and when (rule 11 additions) ──────────────
+  console.log("\n37. Reveal timing for essays (AA11 — D-AA11-7; rule 11 additions)");
+  const afterClose = new Date(now.getTime() + 3 * HOUR + MINUTE);
+  const pendingView = await readStudentAssessment(prisma, writer.student, examId, now);
+  check("AA11: PENDING — no score, 'Waiting for your teacher's mark'", pendingView?.finished?.score === null && pendingView.finished.awaitingMark === true && pendingView.finished.hasEssay);
+  const pendingEssays = await readEssayAnswers(prisma, writer.student, attemptId, now);
+  check(
+    "AA11: the student reads their own text, and no mark, no feedback, no grader before it is GRADED",
+    pendingEssays?.length === 1 && pendingEssays[0].answer === "current flows one way" && pendingEssays[0].mark === null && !keysDeep(pendingEssays).has("gradedBy") && !keysDeep(pendingEssays).has("gradedPoints"),
+  );
+  check("AA11: never another student's text — their attempt reads as nothing", (await readEssayAnswers(prisma, intruder.student, attemptId, now)) === null);
+  check("AA11: the student list says it waits for a mark, with no score", (await listStudentAssessments(prisma, writer.student, now)).find((item) => item.id === examId)?.awaitingMark === true);
+
+  // Marked before the close: still nothing for the student, and no notice yet.
+  const marked = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId, marks: [{ questionId: ids.essayId, points: 3, feedback: "Name the single path." }], finish: true }, now);
+  const gradedRow = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } });
+  check(
+    "AA11 (OLD -> NEW): Finish grading sets score = autoScore + Σ gradedPoints and GRADED, with who and when",
+    marked.ok && marked.status === "graded" && gradedRow.gradingStatus === "GRADED" && gradedRow.score === 7 && gradedRow.autoScore === 4 && gradedRow.gradedBy === actor.userId && gradedRow.gradedAt !== null,
+    JSON.stringify(marked),
+  );
+  const beforeClose = await readStudentAssessment(prisma, writer.student, examId, now);
+  check("AA11 (reveal): GRADED before the close — still no score, 'shows after it closes'", beforeClose?.finished?.score === null && beforeClose.finished.markedShowsLater === true && beforeClose.finished.awaitingMark === false);
+  check("AA11 (reveal): GRADED before the close — no essay mark or feedback in the payload", (await readEssayAnswers(prisma, writer.student, attemptId, now))?.[0].mark === null && !JSON.stringify(await readEssayAnswers(prisma, writer.student, attemptId, now)).includes("single path"));
+  check("AA11: no ASSESSMENT_GRADED is written while the score is not visible", (await prisma.notification.count({ where: { userId: writer.user.id, kind: "ASSESSMENT_GRADED" } })) === 0);
+
+  const closedView = await readStudentAssessment(prisma, writer.student, examId, afterClose);
+  check(
+    "AA11: after the close — the score in points mode (7 / 9, 78 %)",
+    closedView?.finished?.score?.score === 7 && closedView.finished.score.maxScore === 9 && closedView.finished.score.percentage === 78 && closedView.finished.score.mode === "POINTS",
+    JSON.stringify(closedView?.finished?.score),
+  );
+  const closedEssays = await readEssayAnswers(prisma, writer.student, attemptId, afterClose);
+  check("AA11: after the close — the essay's mark and feedback, never who marked it", closedEssays?.[0].mark?.points === 3 && closedEssays[0].mark.feedback === "Name the single path." && !keysDeep(closedEssays).has("gradedBy") && !JSON.stringify(closedEssays).includes(actor.userId));
+  const reveal = await readAttemptReveal(prisma, writer.student, attemptId, afterClose);
+  check("AA11: the multiple-choice reveal leaves the essay out (nothing to reveal)", reveal?.length === 2 && reveal.every((q) => q.id !== ids.essayId));
+  check("AA11: no student payload carries gradedBy", !keysDeep(closedView).has("gradedBy") && !keysDeep(await listStudentAssessments(prisma, writer.student, afterClose)).has("gradedBy"));
+
+  // The notice: computed on read once visible; ids only; once.
+  const rung = await syncAssessmentGradedNotices(prisma, writer.user.id, [centerA], afterClose);
+  const notice = await prisma.notification.findFirst({ where: { userId: writer.user.id, kind: "ASSESSMENT_GRADED" } });
+  check(
+    "AA11: once visible, ASSESSMENT_GRADED is rung on read — payload exactly {assessmentId}, one per assessment",
+    rung === 1 && notice !== null && JSON.stringify(notice.payload) === JSON.stringify({ assessmentId: examId }) && notice.dedupeKey === `assessment:${examId}:graded`,
+  );
+  check("AA11: a second read rings nothing", (await syncAssessmentGradedNotices(prisma, writer.user.id, [centerA], afterClose)) === 0);
+  check(
+    "AA11: CHECK — an ASSESSMENT_GRADED payload is exactly {assessmentId}",
+    await refusedByDb(() =>
+      prisma.notification.create({ data: { userId: writer.user.id, kind: "ASSESSMENT_GRADED", centerId: centerA, payload: { assessmentId: examId, attemptId }, dedupeKey: `${STEM}-bad-graded` } }),
+    ),
+  );
+
+  // showScore off: the essay is marked, the window closed — still nothing.
+  const hidden = await publishedExam(fx, now, { questions: essayExamQuestions(), showScore: false, showCorrectAnswers: false });
+  const hiddenIds = await essayFixtureIds(hidden);
+  const hiddenAttempt = await startedAttempt(intruder.student, hidden, minutesAgo(10));
+  await saveAnswer(prisma, intruder.student, hiddenAttempt, { questionId: hiddenIds.essayId, text: "short answer" }, minutesAgo(9));
+  await submitAttempt(prisma, intruder.student, hiddenAttempt, minutesAgo(8));
+  await gradeAttempt(prisma, actor, teacher, { assessmentId: hidden, attemptId: hiddenAttempt, marks: [{ questionId: hiddenIds.essayId, points: 5, feedback: "Hidden feedback" }], finish: true }, afterClose);
+  const hiddenView = await readStudentAssessment(prisma, intruder.student, hidden, afterClose);
+  check(
+    "AA11 (reveal): showScore off — no score, no mark, no feedback, no 'waiting', and no notice, even marked and closed",
+    hiddenView?.finished?.score === null &&
+      hiddenView.finished.awaitingMark === false &&
+      (await readEssayAnswers(prisma, intruder.student, hiddenAttempt, afterClose))?.[0].mark === null &&
+      !JSON.stringify(await readEssayAnswers(prisma, intruder.student, hiddenAttempt, afterClose)).includes("Hidden feedback") &&
+      (await prisma.notification.count({ where: { userId: intruder.user.id, kind: "ASSESSMENT_GRADED" } })) === 0,
+  );
+
+  // ── 38. Who may mark, and corrections ────────────────────────────────────
+  console.log("\n38. Marking: the teacher, an assistant with the review grant, corrections (AA11 — D-AA11-5)");
+  const open = await gradeAttempt(prisma, actor, teacher, { assessmentId: mcOnly, attemptId: mcAttempt, marks: [], finish: true }, now);
+  check("AA11: an attempt with no essay has nothing to mark (notNeeded)", !open.ok && open.error === "notNeeded");
+  const inProgressStudent = await makeStudent(centerA, "essay-working", classId);
+  const inProgress = await startedAttempt(inProgressStudent.student, examId, minutesAgo(2));
+  const tooEarly = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId: inProgress, marks: [{ questionId: ids.essayId, points: 1, feedback: null }], finish: true }, now);
+  check("AA11: an attempt still in progress cannot be marked (notFinal)", !tooEarly.ok && tooEarly.error === "notFinal");
+  const foreign = await gradeAttempt(prisma, { userId: other.user.id }, otherTeacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 1, feedback: null }], finish: true }, now);
+  check("AA11: another teacher of the branch cannot mark it", !foreign.ok && (foreign.error === "notFound" || foreign.error === "forbidden"));
+  const posing = await gradeAttempt(prisma, { userId: other.user.id }, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 1, feedback: null }], finish: true }, now);
+  check("AA11: another person acting as the teacher (no assistant link) is refused", !posing.ok && posing.error === "forbidden");
+
+  const unmarked = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: null, feedback: null }], finish: true }, now);
+  check("AA11: Finish grading with an essay unmarked is refused (unmarked)", !unmarked.ok && unmarked.error === "invalid" && unmarked.errors?.some((error) => error.code === "unmarked") === true);
+  const tooHigh = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 6, feedback: null }], finish: false }, now);
+  check("AA11: a mark above the question's points is refused (pointsRange)", !tooHigh.ok && tooHigh.error === "invalid" && tooHigh.errors?.[0].code === "pointsRange");
+
+  // An assistant: with the review grant — may; with only classes.view — refused; revoked — refused.
+  const grader = await makeAssistant(member.user.id, "essay-grader", ["assessments.review"]);
+  const viewer = await makeAssistant(member.user.id, "essay-viewer", ["classes.view"]);
+  const viewerTry = await gradeAttempt(prisma, viewer.actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 1, feedback: null }], finish: false }, now);
+  check("AA11: an assistant without the review grant is refused", !viewerTry.ok && viewerTry.error === "forbidden");
+  const saved = await gradeAttempt(prisma, grader.actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 0, feedback: "Write something next time." }], finish: false }, now);
+  const savedRow = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: blankAttempt } });
+  check("AA11: Save marks keeps it PENDING with no score", saved.ok && saved.status === "saved" && savedRow.gradingStatus === "PENDING" && savedRow.score === null);
+  const finished = await gradeAttempt(prisma, grader.actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 0, feedback: "Write something next time." }], finish: true }, now);
+  const byAssistant = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: blankAttempt } });
+  check("AA11: an assistant with the review grant finishes the marking (score 0 + 0)", finished.ok && finished.status === "graded" && byAssistant.gradingStatus === "GRADED" && byAssistant.score === 0 && byAssistant.gradedBy === grader.actor.userId);
+  const assistantRows = await prisma.auditLog.findMany({ where: { entityId: blankAttempt, action: "attempt.grade" } });
+  check(
+    "AA11 (rule 14): the assistant's marks are audited with the assistant as actor and the teacher on behalf",
+    assistantRows.length === 2 && assistantRows.every((row) => row.actorUserId === grader.actor.userId && row.onBehalfOfUserId === member.user.id && row.centerId === centerA),
+  );
+  await prisma.teacherAssistant.update({ where: { id: grader.linkId }, data: { revokedAt: new Date() } });
+  const revoked = await gradeAttempt(prisma, grader.actor, teacher, { assessmentId: examId, attemptId: blankAttempt, marks: [{ questionId: ids.essayId, points: 1, feedback: null }], finish: false }, now);
+  check("AA11: a removed assistant is refused", !revoked.ok && revoked.error === "forbidden");
+
+  // A correction: audited, numbers only, the score re-set; autoScore untouched.
+  const correction = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId, marks: [{ questionId: ids.essayId, points: 4, feedback: "Name the single path." }], finish: false }, now);
+  const corrected = await prisma.assessmentAttempt.findUniqueOrThrow({ where: { id: attemptId } });
+  const correctionRow = await prisma.auditLog.findFirst({ where: { entityId: attemptId, action: "attempt.grade" }, orderBy: { createdAt: "desc" } });
+  const before = correctionRow?.before as { points?: Record<string, number> } | null;
+  const after = correctionRow?.after as { points?: Record<string, number>; score?: number; correction?: boolean } | null;
+  check(
+    "AA11 (OLD -> NEW): a correction re-sets the score (autoScore + Σ) and stays GRADED; autoScore unchanged",
+    correction.ok && correction.status === "corrected" && corrected.score === 8 && corrected.autoScore === 4 && corrected.gradingStatus === "GRADED",
+  );
+  check(
+    "AA11: the correction is audited attempt.grade with the points before and after — numbers only, no feedback text",
+    before?.points?.[ids.essayId] === 3 && after?.points?.[ids.essayId] === 4 && after.score === 8 && after.correction === true &&
+      forbiddenAuditKey(correctionRow?.before) === null && forbiddenAuditKey(correctionRow?.after) === null && !JSON.stringify([correctionRow?.before, correctionRow?.after]).includes("single path"),
+  );
+  const rowsBefore = await prisma.auditLog.count({ where: { entityId: attemptId, action: "attempt.grade" } });
+  const same = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId, marks: [{ questionId: ids.essayId, points: 4, feedback: "Name the single path." }], finish: false }, now);
+  check("AA11: an unchanged post writes nothing (no audit row)", same.ok && same.status === "unchanged" && (await prisma.auditLog.count({ where: { entityId: attemptId, action: "attempt.grade" } })) === rowsBefore);
+  const blanked = await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId, marks: [{ questionId: ids.essayId, points: null, feedback: null }], finish: false }, now);
+  check("AA11: a marked essay cannot be un-marked (a correction needs every mark)", !blanked.ok && blanked.error === "invalid");
+
+  // Marked after the close: the notice is written in the marking's transaction.
+  const late = await makeStudent(centerA, "essay-late", classId);
+  const lateAttempt = await startedAttempt(late.student, examId, minutesAgo(10));
+  await submitAttempt(prisma, late.student, lateAttempt, minutesAgo(9));
+  await gradeAttempt(prisma, actor, teacher, { assessmentId: examId, attemptId: lateAttempt, marks: [{ questionId: ids.essayId, points: 2, feedback: null }], finish: true }, afterClose);
+  check("AA11: marked after the close — ASSESSMENT_GRADED is written with the marking", (await prisma.notification.count({ where: { userId: late.user.id, kind: "ASSESSMENT_GRADED", dedupeKey: `assessment:${examId}:graded` } })) === 1);
+
+  // ── 39. The teacher's results, Review and "To grade" ─────────────────────
+  console.log("\n39. Results, Review and To grade with essays (AA11 — D-AA11-8, D-AA11-10)");
+  const waiting = await makeStudent(centerA, "essay-waiting", classId);
+  const waitingAttempt = await startedAttempt(waiting.student, examId, minutesAgo(10));
+  await saveAnswer(prisma, waiting.student, waitingAttempt, { questionId: ids.essayId, text: "a b" }, minutesAgo(9));
+  await submitAttempt(prisma, waiting.student, waitingAttempt, minutesAgo(8));
+  const results = await readAssessmentResults(prisma, actor, teacher, examId, now);
+  if (!results.ok) return check("AA11: the essay exam's results read", false, JSON.stringify(results));
+  const { summary } = results.results;
+  check(
+    "AA11 (results): 'N waiting for marks'; the averages over marked attempts only",
+    summary.awaitingMarks === 1 && summary.scored === 3 && summary.submitted === 4 && results.results.hasEssay && results.results.scoreMode === "POINTS",
+    JSON.stringify(summary),
+  );
+  const essayAnalysis = results.results.questions.find((q) => q.id === ids.essayId);
+  check("AA11 (results): the essay's analysis is its average mark over marked attempts (4, 0, 2 → 2)", essayAnalysis?.kind === "ESSAY" && essayAnalysis.averageMark === 2 && essayAnalysis.marked === 3, JSON.stringify(essayAnalysis));
+  const answers = await readAttemptResult(prisma, actor, teacher, examId, attemptId, now);
+  const answerEssay = answers.ok ? answers.attempt.answers?.find((q) => q.id === ids.essayId) : undefined;
+  check("AA11: the teacher's attempt read carries the text, the mark and the feedback", answerEssay?.essay?.answer === "current flows one way" && answerEssay.essay.gradedPoints === 4 && answerEssay.essay.feedback === "Name the single path." && answers.ok && answers.attempt.gradingStatus === "GRADED");
+  const progress = await assessmentResultProgress(prisma, actor, teacher, [examId], now);
+  check("AA11: the list's progress counts 'to grade'", progress.get(examId)?.toGrade === 1);
+  const queue = await readGradingQueue(prisma, actor, teacher, examId, now);
+  check(
+    "AA11: Review lists the attempt waiting first and the marked ones after",
+    queue.ok && queue.queue.pending.map((entry) => entry.attemptId).join() === waitingAttempt && queue.queue.graded.length === 3 && queue.queue.essayCount === 1,
+  );
+  check("AA11: Review is refused to another teacher", !(await readGradingQueue(prisma, { userId: other.user.id }, otherTeacher, examId, now)).ok);
+  check("AA11: Review of an assessment with no essay has nothing (noEssay)", (await readGradingQueue(prisma, actor, teacher, mcOnly, now)).ok === false);
+  check("AA11: To grade counts the teacher's PENDING attempts at the branch", (await pendingGradingCount(prisma, member.user.id, { centerId: centerA, floor: null, zone: "Africa/Cairo" })) === 1);
+  check("AA11: …and nobody else's", (await pendingGradingCount(prisma, other.user.id, { centerId: centerA, floor: null, zone: "Africa/Cairo" })) === 0);
+  check("AA11: the next one waiting after a marked attempt", (await nextPendingAttempt(prisma, teacher, examId, attemptId)) === waitingAttempt);
+
+  // Locking (D-W08) still holds: the questions are fixed once an attempt exists.
+  const lockedSave = await saveAssessmentDraft(prisma, actor, teacher, examId, examDraft({ questions: essayExamQuestions() }));
+  check("AA11: an essay exam with attempts is still locked (D-W08)", !lockedSave.ok && (lockedSave.error === "notDraft" || lockedSave.error === "locked"));
+}
+
+function checkEssayStatics() {
+  console.log("\n40. Essay statics (AA11)");
+  const attempts = readSource(join(ROOT, "lib/db/assessment-attempts.ts"));
+  const attemptsCode = attempts.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  check("AA11 (rule 11): the student module never reads who marked an essay (gradedBy)", !/gradedBy/.test(attemptsCode));
+  const essayRead = functionBodies(attemptsCode).find((fn) => fn.name === "readEssayAnswers")?.body ?? "";
+  check(
+    "AA11 (rule 11): readEssayAnswers selects a mark only behind essayMarksVisible",
+    /const marksShown = essayMarksVisible\(/.test(essayRead) && /marksShown\s*\?\s*db\.assessmentAnswer\.findMany/.test(essayRead) && !/isCorrect/.test(essayRead),
+  );
+  // A mark's grader stamp, or GRADED set in a write's data — the grading module's two writes.
+  const markWrite = /gradedBy:\s*(?:newPoints|actor)|data:\s*\{[^}]*gradingStatus:\s*"GRADED"/;
+  const outside = [...walk(join(ROOT, "app")), ...walk(join(ROOT, "lib")), ...walk(join(ROOT, "components"))]
+    .filter((file) => !file.replace(/\\/g, "/").endsWith("lib/db/assessment-grading.ts"))
+    .filter((file) => markWrite.test(readSource(file)));
+  check(
+    "AA11: only lib/db/assessment-grading.ts writes a mark or sets GRADED",
+    markWrite.test(readSource(join(ROOT, "lib/db/assessment-grading.ts"))) && outside.length === 0,
+    outside.map((f) => relative(ROOT, f)).join(", "),
+  );
+  const groups = ["(center)", "(parent)", "(admin)", "(student)"];
+  const offenders = groups.flatMap((group) => walk(join(ROOT, "app", "[locale]", group)).filter((file) => /assessment-grading/.test(readSource(file))));
+  check("AA11: no centre, parent, admin or student file reaches the marking module", offenders.length === 0, offenders.map((f) => relative(ROOT, f)).join(", "));
+  const teacherAction = functionBodies(readSource(join(ROOT, "app/[locale]/(teacher)/teacher/assessments/grading-actions.ts"))).find((fn) => fn.name === "gradeAttemptAction")?.body ?? "";
+  check(
+    "AA11: the teacher's marking action re-resolves the branch, then the owning teacher",
+    teacherAction.indexOf("teacherBranchContext(") > -1 && teacherAction.indexOf("resolveAssessmentTeacher(") > teacherAction.indexOf("teacherBranchContext(") && /gradeAttempt\(/.test(teacherAction),
+  );
+  const assistantAction = functionBodies(readSource(join(ROOT, "app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions.ts"))).find((fn) => fn.name === "assistantGradeAttemptAction")?.body ?? "";
+  check(
+    "AA11: the assistant's marking action takes the teacher from the session's link and the review grant, never a posted centre",
+    /assistantActionScope\(teacherId\)/.test(assistantAction) && /"assessments\.review"/.test(assistantAction) && !/centerId/.test(assistantAction),
+  );
+  const grading = readSource(join(ROOT, "lib/db/assessment-grading.ts"));
+  check(
+    "AA11: the marker re-checks the results authority and the workspace gate inside its transaction, and audits attempt.grade on behalf",
+    /holdsResultsAuthority\(tx,/.test(grading) && /workspaceWriteGate\(tx,/.test(grading) && /action: "attempt\.grade"/.test(grading) && /onBehalfOfUserId: onBehalfOf\(/.test(grading),
+  );
+  const actions = readSource(join(ROOT, "app/[locale]/(student)/student/assessments/actions.ts"));
+  check("AA11: an essay is saved through the same student action (no new student action)", functionBodies(actions).filter((fn) => /Action$/.test(fn.name)).length === 4 && /text: answer\.text/.test(actions));
+}
+
 async function main() {
   await cleanup();
   checkDefaults();
@@ -2237,6 +2774,7 @@ async function main() {
   checkCloseRouteOrigin();
   checkCalendarRules();
   checkResultRules();
+  checkEssayRules();
 
   const centerA = await makeCenter(SLUG_A);
   const centerB = await makeCenter(SLUG_B);
@@ -2278,12 +2816,15 @@ async function main() {
       ownerUserId: owner.user.id,
       staffUserIds: { MANAGER: manager.user.id, RECEPTIONIST: receptionist.user.id, ACCOUNTANT: accountant.user.id },
     });
+    // AA11 (T46): essay questions, marking, corrections and their reveal.
+    await checkEssays(centerA.id);
   } else {
     check("Who-can fixtures resolved (later sections depend on them)", false);
   }
   await checkRlsAndGrants();
   checkStatics();
   await checkAttemptTablesAndStatics();
+  checkEssayStatics();
 }
 
 main()

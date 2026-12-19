@@ -252,6 +252,14 @@ export const NOTIFICATION_KINDS = {
     audience: "self",
     href: () => ROUTES.teacherWorkspaces,
   },
+  // AA11 (D-AA11-9): the student's essays are marked and their score is
+  // visible to them — written by "Finish grading" when it already is, else
+  // computed on read once it is. The re-check is `assessmentNoticeHidden`.
+  ASSESSMENT_GRADED: {
+    ids: ["assessmentId"],
+    audience: "relation",
+    href: (payload) => ROUTES.studentAssessment(payload.assessmentId),
+  },
 } as const satisfies Record<NotificationKind, KindSpec>;
 
 /** Y21 (D-Y21): every billing reminder — computed on read, re-checked on read. */
@@ -294,7 +302,15 @@ export const ASSESSMENT_NOTICE_KINDS = [
   "ASSESSMENT_EXTENDED",
   "ASSESSMENT_OPENS_SOON",
   "ASSESSMENT_DUE_SOON",
+  // AA11 (D-AA11-9).
+  "ASSESSMENT_GRADED",
 ] as const satisfies readonly NotificationKind[];
+
+/**
+ * AA11 (D-AA11-9): how far back a marked score that became visible at the
+ * close is still rung on read — the assessment closed at most this long ago.
+ */
+export const ASSESSMENT_GRADED_LOOKBACK_DAYS = 30;
 
 /** The two computed on read; hidden once the student has a final attempt. */
 export const ASSESSMENT_SOON_KINDS = [
@@ -422,4 +438,6 @@ export const dedupeKeys = {
   assessmentExtended: (assessmentId: string, newEnd: Date) => `assessment:${assessmentId}:extended:${newEnd.getTime()}`,
   assessmentSoon: (assessmentId: string, kind: AssessmentSoonKind, at: Date) =>
     `assessment:${assessmentId}:${kind}:${at.getTime()}`,
+  // AA11: one per student per assessment — a later correction rings nothing.
+  assessmentGraded: (assessmentId: string) => `assessment:${assessmentId}:graded`,
 };

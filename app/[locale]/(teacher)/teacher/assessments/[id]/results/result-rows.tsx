@@ -5,6 +5,7 @@ import { LinkButton } from "@/components/shared/link-button";
 import { ScoreDisplay } from "@/components/shared/score-display";
 import { Badge } from "@/components/ui/badge";
 import { RESULT_STATUS_BADGE, type ResultRow } from "@/lib/assessment-results";
+import type { ScoreMode } from "@/lib/assessments";
 import { formatDateTime } from "@/lib/format";
 import { TEACHER_SURFACE, assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
 
@@ -19,6 +20,7 @@ export async function ResultRows({
   branchName,
   zone,
   surface = TEACHER_SURFACE,
+  scoreMode = "PERCENT",
 }: {
   rows: ResultRow[];
   assessmentId: string;
@@ -26,8 +28,11 @@ export async function ResultRows({
   zone: string;
   /** W7b: the attempt links of the teacher's pages, or an assistant's. */
   surface?: AssessmentSurface;
+  /** AA11 (D-AA11-2): "78 %" or "39 / 50" first. */
+  scoreMode?: ScoreMode;
 }) {
   const t = await getTranslations("TeacherAssessments.results");
+  const g = await getTranslations("TeacherAssessments.grading");
   const locale = await getLocale();
   const elapsed = await elapsedFormatter();
   const none = t("none");
@@ -36,7 +41,9 @@ export async function ResultRows({
     row,
     // Z3 (D-Z03 item 7): the percentage first and large, the points under it.
     score:
-      row.score !== null && row.maxScore !== null ? <ScoreDisplay score={row.score} maxScore={row.maxScore} size="sm" align="end" /> : null,
+      row.score !== null && row.maxScore !== null ? (
+        <ScoreDisplay score={row.score} maxScore={row.maxScore} size="sm" align="end" mode={scoreMode} />
+      ) : null,
     time:
       row.timeTakenMs !== null
         ? elapsed(row.timeTakenMs)
@@ -49,7 +56,8 @@ export async function ResultRows({
     link: row.attemptId
       ? {
           href: assessmentRoutes(surface).attempt(assessmentId, row.attemptId),
-          label: row.status === "SUBMITTED" ? t("viewAnswers") : t("viewProgress"),
+          // AA11: an attempt waiting for its essay mark opens to be marked.
+          label: row.gradingStatus === "PENDING" ? g("mark") : row.status === "SUBMITTED" ? t("viewAnswers") : t("viewProgress"),
         }
       : null,
   }));
@@ -57,6 +65,7 @@ export async function ResultRows({
   const status = (row: ResultRow) => (
     <div className="flex flex-wrap items-center gap-1.5">
       <Badge variant={RESULT_STATUS_BADGE[row.status]}>{t(`status.${row.status}`)}</Badge>
+      {row.gradingStatus === "PENDING" ? <Badge variant="warning">{g("notMarked")}</Badge> : null}
       {row.left ? <Badge variant="neutral">{t("leftClass")}</Badge> : null}
     </div>
   );

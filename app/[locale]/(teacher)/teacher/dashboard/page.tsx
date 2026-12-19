@@ -1,6 +1,7 @@
-import { Building2, CalendarClock, CalendarDays, Coins, Star, Users } from "lucide-react";
+import { Building2, CalendarClock, CalendarDays, Coins, Hourglass, Star, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
+import { toGradePlaces } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
@@ -15,6 +16,7 @@ import {
 import { ctxCan } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
 import { branchName } from "@/lib/branch-name";
+import { teacherToGradeTotal } from "@/lib/db/assessment-results";
 import { prisma } from "@/lib/db/client";
 import { teacherRatingAverage } from "@/lib/db/ratings";
 import { ownedWorkspaceSources, workspacesCollectedThisMonth } from "@/lib/db/teacher-earnings";
@@ -111,6 +113,11 @@ export default async function TeacherDashboardPage() {
   // privileged rating query for this page to call.
   const rating = await teacherRatingAverage(prisma, user.id);
 
+  // AA11 (D-AA11-10): submissions waiting for an essay mark — the branches in
+  // view, and under All branches the teacher's workspaces too (each its own read).
+  const gradePlaces = await toGradePlaces(contexts, user, now, !scope.selected);
+  const toGrade = gradePlaces.length > 0 ? await teacherToGradeTotal(prisma, user.id, gradePlaces) : null;
+
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -163,6 +170,27 @@ export default async function TeacherDashboardPage() {
           icon={<Star className="size-4" />}
         />
       </StatGrid>
+
+      {toGrade !== null ? (
+        <Card data-to-grade={toGrade}>
+          <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 items-start gap-3">
+              <Hourglass className={toGrade > 0 ? "mt-0.5 size-4 shrink-0 text-warning-fg" : "mt-0.5 size-4 shrink-0 text-text-muted"} aria-hidden />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-text-primary">
+                  {toGrade > 0 ? t("toGrade.count", { count: toGrade, countText: formatNumber(toGrade, locale) }) : t("toGrade.none")}
+                </p>
+                <p className="mt-1 text-xs text-text-secondary">{t("toGrade.hint")}</p>
+              </div>
+            </div>
+            {toGrade > 0 ? (
+              <LinkButton variant="default" href={ROUTES.teacherAssessments} className="shrink-0">
+                {t("toGrade.open")}
+              </LinkButton>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {workspaceSources.length > 0 ? (
         <Card>

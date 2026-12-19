@@ -64,17 +64,18 @@ export async function startAttemptAction(_state: StartAttemptState, formData: Fo
   return { status: "started" };
 }
 
-/** Autosave of one answer. Answers only whether it was saved. */
+/** Autosave of one answer — a pick, or (AA11) an essay's text. Answers only whether it was saved. */
 export async function saveAnswerAction(...raw: unknown[]): Promise<{ ok: true } | Failure> {
   const parsed = saveAnswerArgs.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "notFound" };
-  const [attemptId, questionId, optionId] = parsed.data;
+  const [attemptId, questionId, answer] = parsed.data;
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "forbidden" };
   if (!(await withinLimit(user.id))) return { ok: false, error: "rateLimited" };
 
   const branches = await studentBranches(user.id);
-  return atOwnBranch(branches, ({ student }) => saveAnswer(prisma, student, attemptId, { questionId, optionId }, new Date()));
+  const input = answer !== null && typeof answer === "object" ? { questionId, text: answer.text } : { questionId, optionId: answer };
+  return atOwnBranch(branches, ({ student }) => saveAnswer(prisma, student, attemptId, input, new Date()));
 }
 
 /** "Still here" from an open exam: refreshes `lastSeenAt` and answers the server's clock. */

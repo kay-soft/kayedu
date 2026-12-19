@@ -19,10 +19,13 @@ import { assessmentRoutes } from "@/lib/routes";
  */
 export default async function AssistantAttemptResultPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ teacherId: string; id: string; attemptId: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const { teacherId, id, attemptId } = await params;
+  const query = await searchParams;
   const scope = await getAssistantScope(teacherId);
   if (!scope) notFound();
   const locale = await getLocale();
@@ -31,16 +34,20 @@ export default async function AssistantAttemptResultPage({
   const now = new Date();
   const branches = await assistantAssessmentBranches(scope, "assessments.review");
   const reads = await Promise.all(
-    branches.map((entry) => readAttemptResult(prisma, { userId: scope.user.id }, entry.teacher, id, attemptId, now, locale)),
+    branches.map(async (entry) => ({
+      entry,
+      read: await readAttemptResult(prisma, { userId: scope.user.id }, entry.teacher, id, attemptId, now, locale),
+    })),
   );
-  if (reads.some((read) => !read.ok && read.error === "draft")) {
+  if (reads.some(({ read }) => !read.ok && read.error === "draft")) {
     // A draft has no results: its builder, for an assistant who may manage it (D-W01).
     if (scopeBranches(scope, "assessments.manage").length === 0) notFound();
     return redirect({ href: routes.detail(id), locale });
   }
-  const hit = reads.find((read) => read.ok);
-  if (!hit?.ok) notFound();
-  const { attempt } = hit;
+  const hit = reads.find(({ read }) => read.ok);
+  if (!hit?.read.ok) notFound();
+  const { attempt } = hit.read;
+  const tErrors = await getTranslations("TeacherAssessments.errors");
 
   const r = await getTranslations("TeacherAssessments.results");
   const status = attempt.answers ? "SUBMITTED" : "IN_PROGRESS";
@@ -58,7 +65,13 @@ export default async function AssistantAttemptResultPage({
           </div>
         }
       />
-      <AttemptResultBody attempt={attempt} />
+      {/* AA11 (D-AA11-5): marking on the teacher's behalf, under the same review key. */}
+      <AttemptResultBody
+        attempt={attempt}
+        surface={{ kind: "assistant", teacherId }}
+        readOnly={hit.entry.readOnly ? tErrors(hit.entry.readOnly) : null}
+        graded={query.graded === "1"}
+      />
     </div>
   );
 }

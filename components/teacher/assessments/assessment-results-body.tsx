@@ -1,9 +1,10 @@
-import { SearchX, Users } from "lucide-react";
+import { Hourglass, PenLine, SearchX, Users } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { ResultRows } from "@/app/[locale]/(teacher)/teacher/assessments/[id]/results/result-rows";
 import { ResultsFilters } from "@/app/[locale]/(teacher)/teacher/assessments/[id]/results/results-filters";
 import { EmptyState } from "@/components/shared/empty-state";
+import { LinkButton } from "@/components/shared/link-button";
 import { ResultsRegion } from "@/components/shared/results-region";
 import { StatCard } from "@/components/shared/stat-card";
 import { StatGrid } from "@/components/shared/stat-grid";
@@ -12,13 +13,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import type { ResultRow, ResultSort, ResultStatus } from "@/lib/assessment-results";
 import type { AssessmentResults } from "@/lib/db/assessment-results";
 import { formatNumber } from "@/lib/format";
-import type { AssessmentSurface } from "@/lib/routes";
+import { assessmentRoutes, type AssessmentSurface } from "@/lib/routes";
 
 /**
  * One published assessment's results under its page header (W4, D-W33; docs/04
  * §11.35) — the summary, the students and the per-question analysis — shared by
  * the teacher's page and the assistant's (W7b, D-W37). The page read the results
  * (the authority and the window are the data layer's) and filtered the rows.
+ *
+ * AA11 (T46, D-AA11-8): with essays, the averages are over marked attempts
+ * only and a line says how many wait for marks, with **Review**; an essay's
+ * analysis is its average mark.
  */
 export async function AssessmentResultsBody({
   results,
@@ -41,7 +46,11 @@ export async function AssessmentResultsBody({
   const locale = await getLocale();
   const n = (value: number) => formatNumber(value, locale);
   const percent = (value: number | null) => (value === null ? r("none") : r("percent", { value: n(value) }));
+  const g = await getTranslations("TeacherAssessments.grading");
+  const routes = assessmentRoutes(surface);
   const { summary } = results;
+  // The average is already rounded to one decimal (`averageMark`).
+  const decimal = (value: number) => formatNumber(value, locale);
 
   const counts = (items: [string, number][]) => (
     <StatGrid count={items.length} dense>
@@ -64,15 +73,30 @@ export async function AssessmentResultsBody({
           [r("summary.notStarted"), summary.notStarted],
           [r("summary.missed"), summary.missed],
         ])}
-        {summary.submitted > 0 ? (
+        {results.hasEssay ? (
+          <div
+            data-awaiting-marks={summary.awaitingMarks}
+            className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="inline-flex items-center gap-2 text-sm font-medium text-text-primary">
+              {summary.awaitingMarks > 0 ? <Hourglass className="size-4 shrink-0 text-warning-fg" aria-hidden /> : null}
+              {summary.awaitingMarks > 0 ? r("awaitingMarks", { count: summary.awaitingMarks, countText: n(summary.awaitingMarks) }) : r("allMarked")}
+            </p>
+            <LinkButton variant={summary.awaitingMarks > 0 ? "default" : "outline"} href={routes.review(results.id)} className="w-full sm:w-fit">
+              <PenLine className="size-4" aria-hidden />
+              {g("reviewAction")}
+            </LinkButton>
+          </div>
+        ) : null}
+        {summary.scored > 0 ? (
           <StatGrid count={3} dense>
             <StatCard compact label={r("summary.average")} value={percent(summary.averagePercentage)} />
             <StatCard compact label={r("summary.highest")} value={percent(summary.highestPercentage)} />
             <StatCard compact label={r("summary.lowest")} value={percent(summary.lowestPercentage)} />
           </StatGrid>
-        ) : (
+        ) : summary.submitted === 0 ? (
           <p className="rounded-xl border border-border bg-surface p-4 text-sm text-text-secondary">{r("noSubmissions")}</p>
-        )}
+        ) : null}
       </section>
 
       <Card>
@@ -84,7 +108,14 @@ export async function AssessmentResultsBody({
           <ResultsFilters query={search} status={status ?? ""} sort={sort} />
           <ResultsRegion className="flex flex-col gap-4">
             {rows.length > 0 ? (
-              <ResultRows rows={rows} assessmentId={results.id} branchName={branchName} zone={results.zone} surface={surface} />
+              <ResultRows
+                rows={rows}
+                assessmentId={results.id}
+                branchName={branchName}
+                zone={results.zone}
+                surface={surface}
+                scoreMode={results.scoreMode}
+              />
             ) : results.students.length > 0 ? (
               <EmptyState icon={<SearchX />} tone="warning" title={r("emptyFiltered")} />
             ) : (
@@ -104,7 +135,23 @@ export async function AssessmentResultsBody({
             <p className="text-sm text-text-secondary">{r("noSubmissions")}</p>
           ) : (
             <ol className="flex flex-col gap-4">
-              {results.questions.map((question, index) => (
+              {results.questions.map((question, index) =>
+                question.kind === "ESSAY" ? (
+                  <li key={question.id} data-analysis-question={index + 1} data-analysis-essay className="flex flex-col gap-3 rounded-xl border border-border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+                      <span className="flex flex-wrap items-center gap-2">
+                        {r("analysis.question", { n: n(index + 1) })}
+                        <Badge variant="neutral">{g("essayTag")}</Badge>
+                      </span>
+                      <span className="font-medium tabular-nums text-text-primary">
+                        {question.averageMark === null
+                          ? r("analysis.noMarks")
+                          : r("analysis.averageMark", { average: decimal(question.averageMark), points: n(question.points), marked: n(question.marked) })}
+                      </span>
+                    </div>
+                    <p dir="auto" className="whitespace-pre-line break-words text-sm font-medium text-text-primary">{question.text}</p>
+                  </li>
+                ) : (
                 <li key={question.id} data-analysis-question={index + 1} className="flex flex-col gap-3 rounded-xl border border-border p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
                     <span>{r("analysis.question", { n: n(index + 1) })}</span>
@@ -133,7 +180,8 @@ export async function AssessmentResultsBody({
                     </li>
                   </ul>
                 </li>
-              ))}
+                ),
+              )}
             </ol>
           )}
         </CardContent>

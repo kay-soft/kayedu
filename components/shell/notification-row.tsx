@@ -40,6 +40,8 @@ const KIND_ICON: Record<NotificationKind, { icon: LucideIcon; tone: string }> = 
   ASSESSMENT_EXTENDED: { icon: CalendarClock, tone: "bg-info-bg text-info-fg" },
   ASSESSMENT_OPENS_SOON: { icon: Clock, tone: "bg-warning-bg text-warning-fg" },
   ASSESSMENT_DUE_SOON: { icon: Clock, tone: "bg-warning-bg text-warning-fg" },
+  // AA11: the essays are marked and the result is there to read.
+  ASSESSMENT_GRADED: { icon: CircleCheck, tone: "bg-success-bg text-success-fg" },
   // W8b: an invitation waits for the student's answer — pending, amber.
   WORKSPACE_INVITATION: { icon: UserPlus, tone: "bg-warning-bg text-warning-fg" },
   // Y2: a change to the reader's own access — information, blue.

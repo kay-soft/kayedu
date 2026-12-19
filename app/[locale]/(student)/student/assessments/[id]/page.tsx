@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { Check, TriangleAlert, X } from "lucide-react";
+import { Check, Hourglass, TriangleAlert, X } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { privateTeacherNames, studentBranches } from "@/app/[locale]/(student)/student/assessments/scope";
@@ -16,6 +16,7 @@ import {
   ONE_SITTING_HEARTBEAT_SECONDS,
   STUDENT_STATE_BADGE,
   readAttemptReveal,
+  readEssayAnswers,
   readStudentAssessment,
 } from "@/lib/db/assessment-attempts";
 import { prisma } from "@/lib/db/client";
@@ -28,7 +29,9 @@ import { cn } from "@/lib/utils";
 /**
  * One exam or homework, for the student (W3a, docs/04 §11.34). The server decides
  * which face it shows: details and Start; the taking screen; the result; and,
- * only once `readAttemptReveal` allows it, the correct answers (rule 11). Found at
+ * only once `readAttemptReveal` allows it, the correct answers (rule 11). AA11
+ * (D-AA11-7): the student's own essays, their mark and feedback only once
+ * `readEssayAnswers` shows them (marked, showScore on, closed). Found at
  * the branch whose profile can see it, otherwise a 404: a student who is not
  * enrolled, another centre's student, staff and parents all land there.
  *
@@ -78,7 +81,9 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
   }
 
   const reveal = view.finished ? await readAttemptReveal(prisma, branch.student, view.finished.attemptId, now) : null;
-  const revealLater = view.finished?.showCorrectAnswers && view.state === "SUBMITTED";
+  // MC correct answers wait for the close; with only essays there is nothing to reveal.
+  const revealLater = view.finished?.showCorrectAnswers && view.state === "SUBMITTED" && view.finished.hasChoice;
+  const essays = view.finished?.hasEssay ? await readEssayAnswers(prisma, branch.student, view.finished.attemptId, now) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -152,7 +157,14 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
             </CardHeader>
             <CardContent className="flex flex-col gap-3 text-sm">
               {view.finished.score ? (
-                <ScoreDisplay score={view.finished.score.score} maxScore={view.finished.score.maxScore} />
+                <ScoreDisplay score={view.finished.score.score} maxScore={view.finished.score.maxScore} mode={view.finished.score.mode} />
+              ) : view.finished.awaitingMark ? (
+                <p data-awaiting-mark className="inline-flex items-center gap-2 font-medium text-warning-fg">
+                  <Hourglass className="size-4 shrink-0" aria-hidden />
+                  {t("result.awaitingMark")}
+                </p>
+              ) : view.finished.markedShowsLater ? (
+                <p className="font-medium text-text-primary">{t("result.markedLater", { date: closesValue })}</p>
               ) : (
                 <p className="font-medium text-text-primary">{t("result.submitted")}</p>
               )}
@@ -162,6 +174,47 @@ export default async function StudentAssessmentPage({ params }: { params: Promis
               {revealLater ? <FormMessage tone="info">{t("result.revealLater", { date: closesValue })}</FormMessage> : null}
             </CardContent>
           </Card>
+        ) : null}
+
+        {essays && essays.length > 0 ? (
+          <section aria-labelledby="essays-heading" className="flex flex-col gap-3" data-student-essays>
+            <h2 id="essays-heading" className="text-base font-semibold text-text-primary">{t("essays.title")}</h2>
+            <ol className="flex flex-col gap-4">
+              {essays.map((essay, index) => (
+                <li key={essay.id}>
+                  <Card>
+                    <CardContent className="flex flex-col gap-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+                        <span>{t("essays.number", { n: index + 1 })}</span>
+                        {essay.mark ? (
+                          <Badge variant="neutral">
+                            {t("essays.mark", { points: formatNumber(essay.mark.points, locale), max: formatNumber(essay.points, locale) })}
+                          </Badge>
+                        ) : (
+                          <span>{t("essays.outOf", { max: formatNumber(essay.points, locale) })}</span>
+                        )}
+                      </div>
+                      <p dir="auto" className="whitespace-pre-line break-words font-medium text-text-primary">{essay.text}</p>
+                      <div className="rounded-xl border border-border bg-surface-subtle p-3">
+                        <p className="text-xs text-text-secondary">{t("essays.yourAnswer")}</p>
+                        {essay.answer ? (
+                          <p dir="auto" className="mt-1 whitespace-pre-line break-words text-sm text-text-primary">{essay.answer}</p>
+                        ) : (
+                          <p className="mt-1 text-sm text-text-muted">{t("essays.empty")}</p>
+                        )}
+                      </div>
+                      {essay.mark?.feedback ? (
+                        <div className="flex flex-col gap-1">
+                          <p className="text-xs text-text-secondary">{t("essays.feedback")}</p>
+                          <p dir="auto" className="whitespace-pre-line break-words text-sm text-text-primary">{essay.mark.feedback}</p>
+                        </div>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          </section>
         ) : null}
 
         {reveal ? (

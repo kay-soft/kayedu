@@ -56,9 +56,11 @@
 
 ## 5. Learning content: materials, question bank, richer assessments, grades, progress, teacher notes
 
-> **Narrowed by the W-batch (3 Nov 2026, W-C1).** Teacher-built **multiple-choice exams and homework** — one correct option, text only, one attempt, auto-graded, in centre classes and PERSONAL workspaces — moved into `03-build-order.md` W2–W4 and W9 (`00-master-product-spec.md` D-W01…D-W11, D-W26), so they are no longer listed here. What stays deferred is everything else below. That includes **images in questions** (wait for Cloudinary, M20 — at branches and in workspaces alike, D-W42), **any other question type** (multi-select, free text, file answers, manual marking), **more than one attempt**, **assessments seen by centre staff or parents** (D-W11), a **gradebook** across assessments, and a **reusable question bank**.
+> **Narrowed again at AA11 (19 Dec 2026, D-AA11-1):** **essay (free-text) questions with manual marking** by the teacher or an assistant are built (`03-build-order.md` AA-batch AA11), so they are no longer deferred here.
+>
+> **Narrowed by the W-batch (3 Nov 2026, W-C1).** Teacher-built **multiple-choice exams and homework** — one correct option, text only, one attempt, auto-graded, in centre classes and PERSONAL workspaces — moved into `03-build-order.md` W2–W4 and W9 (`00-master-product-spec.md` D-W01…D-W11, D-W26), so they are no longer listed here. What stays deferred is everything else below. That includes **images in questions** (wait for Cloudinary, M20 — at branches and in workspaces alike, D-W42), **any other question type** (multi-select, file answers), **more than one attempt**, **assessments seen by centre staff or parents** (D-W11), a **gradebook** across assessments, and a **reusable question bank**.
 
-**What it is.** The LMS half of an education platform — uploading materials, a reusable question bank, question types beyond single-answer multiple choice (and their manual marking), gradebooks, per-student progress tracking, and private teacher notes on a student.
+**What it is.** The LMS half of an education platform — uploading materials, a reusable question bank, question types beyond single-answer multiple choice and essays (multi-select, file answers), gradebooks, per-student progress tracking, and private teacher notes on a student.
 
 **Why deferred.** This is a second product, not a feature. KayEdu Phase 1 is an **operations** system: who came, who paid, who gets what share. Every item here is content and pedagogy, needs its own storage/permission/ownership model (who owns a question a teacher wrote at a center they later leave?), and none of it is what a center pays for on day one.
 
@@ -422,9 +424,11 @@
 
 ---
 
-## 41. Manual regrade and point overrides
+## 41. Manual regrade and point overrides *(the essay half delivered at AA11)*
 
-**What it is.** A teacher correcting a question's key or awarding points by hand after attempts are final.
+> **Narrowed at AA11 (D-AA11-5):** marking an **essay** by hand, and correcting that mark later, is built — the score is set when the marking finishes (`autoScore` + the marks) and every correction is audited `attempt.grade`. What stays here is the **multiple-choice** half: changing a question's correct option, or overriding a multiple-choice answer's points, after attempts are final.
+
+**What it is.** A teacher correcting a multiple-choice question's key or awarding points by hand to a multiple-choice answer after attempts are final.
 
 **Why deferred.** Scores are frozen at submit and never recomputed (D-W09), and that is what makes the results reconcile. A regrade needs a designed answer for how a corrected score sits beside the frozen one, what the student is told, and how it is audited.
 

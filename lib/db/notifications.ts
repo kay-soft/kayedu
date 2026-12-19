@@ -12,8 +12,9 @@ import type {
 // Relative imports on purpose — `npm run check:notifications` exercises this
 // module directly, outside the Next.js runtime (same reasoning as
 // lib/db/reservations.ts and lib/db/student-portal.ts).
-import { finalisationDue } from "../assessments.ts";
+import { finalisationDue, studentScoreVisible } from "../assessments.ts";
 import {
+  ASSESSMENT_GRADED_LOOKBACK_DAYS,
   ASSESSMENT_NOTICE_KINDS,
   ASSESSMENT_SOON_KINDS,
   HIDDEN_NOTICE_KINDS,
@@ -323,6 +324,43 @@ export async function notifyAssessmentExtended(
   );
 }
 
+/**
+ * AA11 (D-AA11-9): "Finish grading" tells the student — in its transaction — only
+ * when the score is already visible to them (`studentScoreVisible`: showScore on
+ * and the assessment closed). Otherwise `syncAssessmentGradedNotices` rings it
+ * on read once it is. In a PERSONAL workspace only a linked profile (its User
+ * holds a login) is told, the W9 rule; a branch is unchanged.
+ */
+export async function notifyAssessmentGraded(
+  tx: Prisma.TransactionClient,
+  input: {
+    assessment: { id: string; centerId: string; type: "EXAM" | "HOMEWORK"; windowEnd: Date | null; deadline: Date | null; showScore: boolean };
+    attempt: { studentProfileId: string; submittedAt: Date | null; score: number | null; maxScore: number | null };
+  },
+  now: Date,
+): Promise<number> {
+  const { assessment, attempt } = input;
+  if (!studentScoreVisible(assessment, { ...attempt, gradingStatus: "GRADED" }, now)) return 0;
+  const centre = await tx.center.findUnique({ where: { id: assessment.centerId }, select: { kind: true } });
+  const profile = await tx.studentProfile.findFirst({
+    where: scopedWhere(assessment.centerId, {
+      id: attempt.studentProfileId,
+      ...(centre?.kind === "PERSONAL" ? { user: { authId: { not: null } } } : {}),
+    }),
+    select: { userId: true },
+  });
+  if (!profile) return 0;
+  return notify(tx, [
+    {
+      userId: profile.userId,
+      kind: "ASSESSMENT_GRADED" as const,
+      centerId: assessment.centerId,
+      payload: { assessmentId: assessment.id },
+      dedupeKey: dedupeKeys.assessmentGraded(assessment.id),
+    },
+  ]);
+}
+
 /** Deleting an assessment deletes its notices, in the delete's transaction (every kind, every recipient). */
 export async function deleteAssessmentNotices(
   tx: Prisma.TransactionClient,
@@ -428,6 +466,67 @@ export async function syncAssessmentSoonNotices(
   return notify(db as Prisma.TransactionClient, wanted.filter((row) => !have.has(row.dedupeKey)));
 }
 
+/** The read stays bounded: at most this many marked attempts per branch per read. */
+const GRADED_ROWS_PER_BRANCH = 50;
+
+/**
+ * AA11 (D-AA11-9): the "marked" notice for a score that became visible after it
+ * was marked — the essays were marked before the close, so "Finish grading"
+ * could not ring it. Computed on read like the "soon" notices (rule 12): one
+ * bounded read per branch this person is a student at, for their GRADED
+ * attempts on a published assessment with showScore on that closed within the
+ * last `ASSESSMENT_GRADED_LOOKBACK_DAYS`, then an insert of the missing keys.
+ * One key per assessment, so a correction rings nothing.
+ */
+export async function syncAssessmentGradedNotices(
+  db: Db,
+  userId: string,
+  studentCenterIds: readonly string[],
+  now: Date,
+): Promise<number> {
+  const since = new Date(now.getTime() - ASSESSMENT_GRADED_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  const perBranch = await Promise.all(
+    studentCenterIds.map(async (centerId) => {
+      const rows = await db.assessmentAttempt.findMany({
+        where: scopedWhere(centerId, {
+          gradingStatus: "GRADED" as const,
+          // W9: in a PERSONAL workspace only a linked profile; a branch is unchanged.
+          studentProfile: { userId, active: true, OR: [{ center: BRANCH_ONLY }, { user: { authId: { not: null } } }] },
+          assessment: {
+            status: "PUBLISHED" as const,
+            showScore: true,
+            classGroup: { active: true },
+            OR: [
+              { type: "EXAM" as const, windowEnd: { gte: since, lte: now } },
+              { type: "HOMEWORK" as const, deadline: { gte: since, lte: now } },
+            ],
+          },
+        }),
+        select: { assessmentId: true },
+        orderBy: { id: "asc" },
+        take: GRADED_ROWS_PER_BRANCH,
+      });
+      return rows.map(
+        (row): NotificationInput => ({
+          userId,
+          kind: "ASSESSMENT_GRADED",
+          centerId,
+          payload: { assessmentId: row.assessmentId },
+          dedupeKey: dedupeKeys.assessmentGraded(row.assessmentId),
+        }),
+      );
+    }),
+  );
+  const wanted = perBranch.flat();
+  if (wanted.length === 0) return 0;
+  const existing = await db.notification.findMany({
+    where: { userId, dedupeKey: { in: wanted.map((row) => row.dedupeKey) } },
+    select: { dedupeKey: true },
+  });
+  const have = new Set(existing.map((row) => row.dedupeKey));
+  return notify(db as Prisma.TransactionClient, wanted.filter((row) => !have.has(row.dedupeKey)));
+}
+
 /** What the re-check needs to know about one assessment, for one student. */
 export type AssessmentNoticeSubject = Parameters<typeof finalisationDue>[0] & {
   id: string;
@@ -451,6 +550,11 @@ export function assessmentNoticeHidden(
   now: Date,
 ): boolean {
   if (!assessment) return true;
+  // AA11 (D-AA11-9): a "marked" notice follows the attempt, not the enrolment —
+  // a student who left after taking it still reads their own result.
+  if (notice.kind === "ASSESSMENT_GRADED") {
+    return assessment.status !== "PUBLISHED" || !assessment.classActive || assessment.attempt === null;
+  }
   if (assessment.status !== "PUBLISHED" || !assessment.classActive || !assessment.enrolled) return true;
   if (
     notice.kind === "ASSESSMENT_PUBLISHED" &&

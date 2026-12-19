@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, Circle, Eye, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, Circle, Eye, ListChecks, PenLine, Plus, Trash2, X } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { assistantSaveAssessmentAction } from "@/app/[locale]/(assistant)/assistant/[teacherId]/assessments/actions";
@@ -10,6 +10,7 @@ import { FormMessage } from "@/components/shared/form-message";
 import { LinkButton } from "@/components/shared/link-button";
 import { SubmitButton } from "@/components/shared/submit-button";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
@@ -17,7 +18,17 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { TimePicker } from "@/components/ui/time-picker";
-import { ASSESSMENT_LIMITS, isReady, newDraftQuestion, readiness, totalPoints, type DraftError } from "@/lib/assessments";
+import {
+  ASSESSMENT_LIMITS,
+  SCORE_MODES,
+  isReady,
+  newDraftQuestion,
+  readiness,
+  totalPoints,
+  type DraftError,
+  type QuestionKind,
+  type ScoreMode,
+} from "@/lib/assessments";
 import { TEACHER_SURFACE, assessmentRoutes, surfaceFields, type AssessmentSurface } from "@/lib/routes";
 import { formatNumber } from "@/lib/format";
 import { useGuardedActionState } from "@/lib/ui/action-feedback";
@@ -35,20 +46,27 @@ type Type = "EXAM" | "HOMEWORK";
 type DateField = "windowStart" | "windowEnd" | "deadline";
 type Toggle = "oneSitting" | "shuffle" | "showScore" | "showCorrectAnswers";
 
-/** A question as the builder holds it: a client key for React, points as typed. */
+/** A question as the builder holds it: a client key for React, points as typed. AA11: its kind. */
 type EditOption = { key: string; text: string; isCorrect: boolean };
-type EditQuestion = { key: string; text: string; points: string; options: EditOption[] };
+type EditQuestion = { key: string; kind: QuestionKind; text: string; points: string; options: EditOption[] };
 type EditState = Omit<AssessmentPayload, "questions"> & { questions: EditQuestion[] };
 
 let keySeed = 0;
 const nextKey = () => `k${(keySeed += 1)}`;
 
-/** AA3: a restored draft gets new React keys — after a reload the counter starts over and would repeat them. */
+/**
+ * AA3: a restored draft gets new React keys — after a reload the counter starts
+ * over and would repeat them. AA11: a draft kept from before essays existed has
+ * no kind, score mode or word limit — it gets the defaults.
+ */
 function withFreshKeys(stored: EditState): EditState {
   return {
     ...stored,
+    scoreMode: stored.scoreMode ?? "PERCENT",
+    essayWordLimit: stored.essayWordLimit ?? String(ASSESSMENT_LIMITS.defaultWordLimit),
     questions: stored.questions.map((question) => ({
       ...question,
+      kind: question.kind ?? "MULTIPLE_CHOICE",
       key: nextKey(),
       options: question.options.map((option) => ({ ...option, key: nextKey() })),
     })),
@@ -60,6 +78,7 @@ function toEdit(payload: AssessmentPayload): EditState {
     ...payload,
     questions: payload.questions.map((question) => ({
       key: nextKey(),
+      kind: question.kind,
       text: question.text,
       points: String(question.points),
       options: question.options.map((option) => ({ key: nextKey(), ...option })),
@@ -73,9 +92,11 @@ function toPayload(state: EditState): AssessmentPayload {
     questions: state.questions.map((question) => {
       const points = Number(question.points.trim());
       return {
+        kind: question.kind,
         text: question.text,
         points: Number.isFinite(points) ? points : 0,
-        options: question.options.map((option) => ({ text: option.text, isCorrect: option.isCorrect })),
+        // An essay has no options (D-AA11-1).
+        options: question.kind === "ESSAY" ? [] : question.options.map((option) => ({ text: option.text, isCorrect: option.isCorrect })),
       };
     }),
   };
@@ -223,15 +244,17 @@ function AssessmentBuilderFields({
       [questions[index], questions[target]] = [questions[target], questions[index]];
       return { ...current, questions };
     });
-  const addQuestion = () =>
+  // AA11 (T46): "Add question" (multiple choice) or "Add essay question".
+  const addQuestion = (kind: QuestionKind) =>
     setEdit((current) => {
-      const fresh = newDraftQuestion();
+      const fresh = newDraftQuestion(kind);
       return {
         ...current,
         questions: [
           ...current.questions,
           {
             key: nextKey(),
+            kind,
             text: fresh.text,
             points: String(fresh.points),
             options: fresh.options.map((option) => ({ key: nextKey(), ...option })),
@@ -239,6 +262,8 @@ function AssessmentBuilderFields({
         ],
       };
     });
+  const essays = edit.questions.filter((question) => question.kind === "ESSAY").length;
+  const wordLimitText = edit.essayWordLimit.trim() === "" ? String(L.defaultWordLimit) : edit.essayWordLimit.trim();
 
   const readyDone = items.filter((item) => item.ok).length;
   const total = totalPoints(toPayload(edit).questions.map((question) => ({ points: Math.max(0, question.points) })));
@@ -341,6 +366,53 @@ function AssessmentBuilderFields({
                 <p className="text-xs text-text-secondary">{t("instructionsHint")}</p>
                 {errorAt("instructions") ? <FormMessage className="text-xs">{errorAt("instructions")}</FormMessage> : null}
               </div>
+              {/* AA11 (T46, D-AA11-2, D-AA11-3): how the result is shown, and one word limit for every essay. */}
+              <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+                <fieldset className="flex min-w-0 flex-col gap-1.5">
+                  <legend className="mb-1.5 text-sm font-medium text-text-primary">{t("scoreMode")}</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {SCORE_MODES.map((mode: ScoreMode) => (
+                      <label key={mode} className="relative block cursor-pointer">
+                        <input
+                          type="radio"
+                          name="assessment-score-mode"
+                          value={mode}
+                          checked={edit.scoreMode === mode}
+                          onChange={() => set("scoreMode", mode)}
+                          className="peer sr-only"
+                        />
+                        <span
+                          className={cn(
+                            "flex min-h-11 flex-col justify-center rounded-xl border border-border bg-surface px-3 py-2 text-start transition-ui",
+                            "hover:border-border-strong hover:bg-surface-hover",
+                            "peer-checked:border-brand peer-checked:bg-brand/5 peer-checked:ring-2 peer-checked:ring-brand/20",
+                            "peer-focus-visible:ring-2 peer-focus-visible:ring-brand/40",
+                          )}
+                        >
+                          <span className="text-sm font-semibold text-text-primary">{t(`scoreModes.${mode}.label`)}</span>
+                          <span className="text-xs text-text-secondary">{t(`scoreModes.${mode}.hint`)}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  {errorAt("scoreMode") ? <FormMessage className="text-xs">{errorAt("scoreMode")}</FormMessage> : null}
+                </fieldset>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="assessment-word-limit">{t("wordLimit")}</Label>
+                  <Input
+                    id="assessment-word-limit"
+                    dir="ltr"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={edit.essayWordLimit}
+                    aria-describedby="assessment-word-limit-hint"
+                    aria-invalid={errorAt("essayWordLimit") ? true : undefined}
+                    onChange={(event) => set("essayWordLimit", event.target.value)}
+                  />
+                  <p id="assessment-word-limit-hint" className="text-xs text-text-secondary">{t("wordLimitHint")}</p>
+                  {errorAt("essayWordLimit") ? <FormMessage className="text-xs">{errorAt("essayWordLimit")}</FormMessage> : null}
+                </div>
+              </div>
             </CardContent>
           </Card>
 
@@ -415,8 +487,9 @@ function AssessmentBuilderFields({
                     <Card>
                       <CardContent className="flex flex-col gap-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold text-text-primary">
+                          <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
                             {t("questionNumber", { n })}
+                            <Badge variant="neutral">{t(question.kind === "ESSAY" ? "kindEssay" : "kindChoice")}</Badge>
                           </h3>
                           <div className="flex items-center gap-1">
                             <Button
@@ -486,6 +559,13 @@ function AssessmentBuilderFields({
                           </div>
                         </div>
 
+                        {question.kind === "ESSAY" ? (
+                          <div className="flex flex-col gap-1 rounded-xl border border-dashed border-border p-3 text-xs text-text-secondary">
+                            <p>{t("essayHint", { limit: formatNumber(Number(wordLimitText) || L.defaultWordLimit, locale) })}</p>
+                            <p>{t("essayNoCorrect")}</p>
+                            {errorAt(`${at}.options`) ? <FormMessage className="text-xs">{errorAt(`${at}.options`)}</FormMessage> : null}
+                          </div>
+                        ) : (
                         <fieldset className="flex flex-col gap-2">
                           <legend className="mb-1 text-sm font-medium text-text-primary">{t("options")}</legend>
                           <p className="text-xs text-text-secondary">{t("optionsHint")}</p>
@@ -568,6 +648,7 @@ function AssessmentBuilderFields({
                             </Button>
                           ) : null}
                         </fieldset>
+                        )}
                       </CardContent>
                     </Card>
                   </li>
@@ -575,10 +656,16 @@ function AssessmentBuilderFields({
               })}
             </ol>
             {edit.questions.length < L.maxQuestions ? (
-              <Button type="button" variant="outline" className="self-start" onClick={addQuestion}>
-                <Plus aria-hidden />
-                {t("addQuestion")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => addQuestion("MULTIPLE_CHOICE")}>
+                  <ListChecks aria-hidden />
+                  {t("addQuestion")}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => addQuestion("ESSAY")}>
+                  <PenLine aria-hidden />
+                  {t("addEssay")}
+                </Button>
+              </div>
             ) : (
               <p className="text-sm text-text-secondary">{t("maxQuestions")}</p>
             )}
@@ -594,8 +681,8 @@ function AssessmentBuilderFields({
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               {toggle("shuffle", t("shuffle"), t("shuffleHint"))}
-              {toggle("showScore", t("showScore"), t("showScoreHint"))}
-              {toggle("showCorrectAnswers", t("showCorrect"), t("showCorrectHint"))}
+              {toggle("showScore", t("showScore"), essays > 0 ? t("showScoreHintEssay") : t("showScoreHint"))}
+              {toggle("showCorrectAnswers", t("showCorrect"), essays > 0 ? t("showCorrectHintEssay") : t("showCorrectHint"))}
             </CardContent>
           </Card>
           {/* First in the column on a desk, last before the action bar on a phone. */}

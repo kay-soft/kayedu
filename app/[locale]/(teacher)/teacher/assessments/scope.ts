@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 
 import { getCurrentUser } from "@/lib/auth/session";
-import { requirePermission, type TenantContext } from "@/lib/auth/tenant";
+import { ctxCan, requirePermission, type TenantContext } from "@/lib/auth/tenant";
 import { firstGranting, type TeacherScope } from "@/lib/auth/teacher-scope";
 import { getWorkspaceContext, workspaceOffersWrites, type WorkspaceContext } from "@/lib/auth/workspace-context";
+import type { ToGradePlace } from "@/lib/db/assessment-results";
 import { resolveAssessmentTeacher, type AssessmentTeacher, type TeacherHistory } from "@/lib/db/assessments";
 import { prisma } from "@/lib/db/client";
+import { ownedWorkspaceSources } from "@/lib/db/teacher-earnings";
 import { teacherPortalHistoryFloor } from "@/lib/db/teacher-portal";
 import { listOwnedWorkspaces } from "@/lib/db/workspaces";
 import { centreTimeZone } from "@/lib/scheduling";
@@ -97,4 +99,32 @@ export async function requireAssessmentSources(scope: TeacherScope, sources: Ass
     return;
   }
   notFound();
+}
+
+/**
+ * AA11 (D-AA11-10): where the teacher's "To grade" is counted — each branch in
+ * view where they act as the teacher with `assessment.manage.own`, and every
+ * PERSONAL workspace they own (archived and lapsed ones too: reads never need
+ * premium), each with the teacher's own history window in its own calendar.
+ */
+export async function toGradePlaces(
+  contexts: TenantContext[],
+  user: { id: string; teacherHistoryDays: number },
+  now: Date = new Date(),
+  /** False when one branch is picked: that branch alone, like the dashboard's other figures. */
+  withWorkspaces: boolean = true,
+): Promise<ToGradePlace[]> {
+  const branches = contexts
+    .filter((ctx) => ctx.role === "TEACHER" && !ctx.experienceDenied && ctxCan(ctx, "assessment.manage.own"))
+    .map((ctx) => {
+      const zone = centreTimeZone(ctx.settings);
+      return { centerId: ctx.center.id, floor: teacherPortalHistoryFloor(ctx, now), zone };
+    });
+  if (!withWorkspaces) return branches;
+  const workspaces = (await ownedWorkspaceSources(prisma, user.id, user.teacherHistoryDays, now)).map((source) => ({
+    centerId: source.centerId,
+    floor: source.floor,
+    zone: source.timeZone,
+  }));
+  return [...branches, ...workspaces];
 }

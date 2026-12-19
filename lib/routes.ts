@@ -142,6 +142,8 @@ export const ROUTES = {
   teacherAssessmentPreview: (id: string) => `/teacher/assessments/${id}/preview`,
   teacherAssessmentResults: (id: string) => `/teacher/assessments/${id}/results`,
   teacherAssessmentAttempt: (id: string, attemptId: string) => `/teacher/assessments/${id}/results/${attemptId}`,
+  // AA11 (D-AA11-5): the essay-marking queue of one published assessment.
+  teacherAssessmentReview: (id: string) => `/teacher/assessments/${id}/review`,
   teacherApprovals: "/teacher/approvals",
   teacherCenters: "/teacher/centers",
   teacherSettlements: "/teacher/settlements",
@@ -272,6 +274,7 @@ export function assessmentRoutes(surface: AssessmentSurface) {
       preview: ROUTES.teacherAssessmentPreview,
       results: ROUTES.teacherAssessmentResults,
       attempt: ROUTES.teacherAssessmentAttempt,
+      review: ROUTES.teacherAssessmentReview,
       klass: ROUTES.teacherClass,
       session: ROUTES.teacherSession as ((id: string) => string) | null,
     };
@@ -284,6 +287,7 @@ export function assessmentRoutes(surface: AssessmentSurface) {
     preview: (id: string) => `${base}/${id}/preview`,
     results: (id: string) => `${base}/${id}/results`,
     attempt: (id: string, attemptId: string) => `${base}/${id}/results/${attemptId}`,
+    review: (id: string) => `${base}/${id}/review`,
     klass: (id: string) => ROUTES.assistantClass(surface.teacherId, id),
     // The assistant has no session page; a homework's back link goes to its class list.
     session: null,

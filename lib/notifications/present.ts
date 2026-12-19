@@ -115,7 +115,9 @@ export async function presentNotifications(
       case "ASSESSMENT_PUBLISHED":
       case "ASSESSMENT_EXTENDED":
       case "ASSESSMENT_OPENS_SOON":
-      case "ASSESSMENT_DUE_SOON": {
+      case "ASSESSMENT_DUE_SOON":
+      // AA11 (D-AA11-9): the essays are marked — the same title, class and branch.
+      case "ASSESSMENT_GRADED": {
         const assessment = subjects.assessments.get(payload.assessmentId ?? "");
         const zone = assessment?.session?.timezone ?? branchRow?.timeZone;
         const when = (at: Date | null | undefined) => (at && zone ? formatDateTime(at, locale, zone) : fallback);

@@ -75,7 +75,9 @@
       "noResults": "لا شيء يطابق هذه التصفية"
     },
     "score": {
-      "points": "{scoreText} / {maxText} {max, plural, one {درجة} two {درجتان} few {درجات} many {درجة} other {درجة}}"
+      "points": "{scoreText} / {maxText} {max, plural, one {درجة} two {درجتان} few {درجات} many {درجة} other {درجة}}",
+      "pointsHeadline": "{scoreText} / {maxText}",
+      "percentLine": "{percent}"
     },
     "timePicker": {
       "placeholder": "مثال: ٤:٣٠ م",
@@ -2995,7 +2997,13 @@
     "subtitleAll": "عملك في كل الفروع التي تُدرّس بها.",
     "withWorkspaces": "المُحصَّل هذا الشهر، بما فيه مساحات العمل: {amount}",
     "withWorkspacesHint": "أرباحك في الفروع أعلاه مع مساحات عملك الخاصة. التفاصيل في صفحة الأرباح.",
-    "openEarnings": "فتح الأرباح"
+    "openEarnings": "فتح الأرباح",
+    "toGrade": {
+      "count": "{count, plural, one {تسليم واحد ينتظر درجاتك} two {تسليمان ينتظران درجاتك} few {{countText} تسليمات تنتظر درجاتك} many {{countText} تسليمًا ينتظر درجاتك} other {{countText} تسليم ينتظر درجاتك}}",
+      "none": "لا شيء للتصحيح",
+      "hint": "إجابات مقالية في امتحاناتك وواجباتك ما زالت تحتاج إلى درجة.",
+      "open": "فتح الامتحانات والواجبات"
+    }
   },
   "Earnings": {
     "title": "الأرباح",
@@ -3273,7 +3281,7 @@
       "moveUp": "نقل السؤال {n, number, arab} لأعلى",
       "moveDown": "نقل السؤال {n, number, arab} لأسفل",
       "deleteQuestion": "حذف السؤال {n, number, arab}",
-      "addQuestion": "إضافة سؤال",
+      "addQuestion": "إضافة سؤال اختيار من متعدد",
       "noQuestions": "لا أسئلة بعد",
       "noQuestionsHint": "أضف سؤالك الأول بالأسفل.",
       "maxQuestions": "وصلت إلى الحد الأقصى وهو ٢٠٠ سؤال.",
@@ -3296,14 +3304,34 @@
         "body": "ستُحذف المسودة وكل أسئلتها. لا يمكن التراجع عن ذلك."
       },
       "viewExamTitle": "امتحان",
-      "viewHomeworkTitle": "واجب"
+      "viewHomeworkTitle": "واجب",
+      "scoreMode": "طريقة عرض الدرجة",
+      "scoreModes": {
+        "PERCENT": {
+          "label": "نسبة مئوية",
+          "hint": "يرى الطلاب مثلًا 78%"
+        },
+        "POINTS": {
+          "label": "نقاط",
+          "hint": "يرى الطلاب مثلًا 39 / 50"
+        }
+      },
+      "wordLimit": "الحد الأقصى لكلمات المقال",
+      "wordLimitHint": "لكل إجابة مقالية هنا، من 1 إلى 2000 كلمة.",
+      "kindChoice": "اختيار من متعدد",
+      "kindEssay": "مقالي",
+      "essayHint": "يكتب الطلاب إجابتهم — حتى {limit} كلمة.",
+      "essayNoCorrect": "لا توجد إجابة صحيحة لتحديدها: تضع أنت الدرجة بعد أن يسلّم الطلاب.",
+      "addEssay": "إضافة سؤال مقالي",
+      "showScoreHintEssay": "مع وجود سؤال مقالي، يرى الطلاب درجتهم بعد أن تضع الدرجة ويمرّ موعد الإغلاق.",
+      "showCorrectHintEssay": "لأسئلة الاختيار من متعدد فقط: تظهر إجاباتها الصحيحة بعد موعد الإغلاق أو التسليم. السؤال المقالي ليس له إجابة صحيحة."
     },
     "ready": {
       "title": "جاهز للنشر",
       "description": "ما يتطلبه النشر. يعتمد على آخر نسخة محفوظة.",
       "hasQuestions": "سؤال واحد على الأقل",
       "allTextFilled": "لكل سؤال واختيار نص",
-      "oneCorrectEach": "لكل سؤال إجابة صحيحة واحدة بالضبط",
+      "oneCorrectEach": "لكل سؤال اختيار من متعدد خيار صحيح واحد فقط",
       "windowSet": "تم تحديد موعدي البدء والانتهاء",
       "deadlineInFuture": "موعد التسليم في المستقبل",
       "done": "مكتمل",
@@ -3345,7 +3373,10 @@
       "windowOrder": "يجب أن يكون موعد الانتهاء بعد موعد البدء.",
       "durationLongerThanWindow": "لا يمكن أن تكون المدة أطول من الوقت بين البدء والانتهاء.",
       "deadlineRequired": "حدِّد موعد التسليم.",
-      "fieldsForType": "حقول التوقيت هذه لا تخص هذا النوع."
+      "fieldsForType": "حقول التوقيت هذه لا تخص هذا النوع.",
+      "essayOptions": "السؤال المقالي ليس له خيارات.",
+      "wordLimitRange": "يجب أن يكون الحد الأقصى لكلمات المقال عددًا صحيحًا من 1 إلى 2000.",
+      "scoreMode": "اختر نسبة مئوية أو نقاط."
     },
     "preview": {
       "title": "معاينة",
@@ -3365,7 +3396,9 @@
       "pointsLabel": "{count, plural, one {درجة واحدة} two {درجتان} few {{count, number, arab} درجات} many {{count, number, arab} درجة} other {{count, number, arab} درجة}}",
       "empty": "لا تحتوي هذه المسودة على أسئلة بعد.",
       "start": "ابدأ",
-      "startDisabled": "يمكن للطلاب البدء بعد النشر."
+      "startDisabled": "يمكن للطلاب البدء بعد النشر.",
+      "essayLabel": "الإجابة عن السؤال {n}",
+      "essayCount": "حتى {limit} كلمة"
     },
     "unpublish": {
       "label": "إرجاع إلى مسودة",
@@ -3478,7 +3511,9 @@
         "correctLine": "{percent}٪ صحيحة · {correct} من {submitted}",
         "correctAnswer": "الإجابة الصحيحة",
         "chosenBy": "اختارها {count}",
-        "unanswered": "بلا إجابة"
+        "unanswered": "بلا إجابة",
+        "averageMark": "متوسط الدرجة {average} / {points} ({marked} مصحّح)",
+        "noMarks": "لا درجات بعد"
       },
       "answers": {
         "back": "العودة إلى النتائج",
@@ -3492,6 +3527,62 @@
           "INCORRECT": "خاطئة",
           "UNANSWERED": "بلا إجابة"
         }
+      },
+      "awaitingMarks": "{count, plural, one {تسليم واحد ينتظر درجاتك} two {تسليمان ينتظران درجاتك} few {{countText} تسليمات تنتظر درجاتك} many {{countText} تسليمًا ينتظر درجاتك} other {{countText} تسليم ينتظر درجاتك}} — المتوسطات تحسب التسليمات المصحّحة فقط.",
+      "allMarked": "كل التسليمات مصحّحة."
+    },
+    "grading": {
+      "title": "التصحيح",
+      "backToResults": "النتائج",
+      "reviewAction": "التصحيح",
+      "toGradeBadge": "{countText} للتصحيح",
+      "toGradeLine": "{count, plural, one {تسليم واحد ينتظر درجاتك.} two {تسليمان ينتظران درجاتك.} few {{countText} تسليمات تنتظر درجاتك.} many {{countText} تسليمًا ينتظر درجاتك.} other {{countText} تسليم ينتظر درجاتك.}} افتح التصحيح في كل واحد أدناه.",
+      "pendingTitle": "بانتظار التصحيح ({count})",
+      "pendingHint": "{count, plural, one {سؤال مقالي واحد} two {سؤالان مقاليان} few {{countText} أسئلة مقالية} many {{countText} سؤالًا مقاليًا} other {{countText} سؤال مقالي}} للتصحيح في كل تسليم. الأقدم أولًا.",
+      "gradedTitle": "مصحّح ({count})",
+      "gradedHint": "افتح أحدها لتعديل درجة. كل تغيير يُسجَّل.",
+      "emptyPending": "لا شيء للتصحيح",
+      "emptyPendingHint": "كل التسليمات حتى الآن مصحّحة.",
+      "emptyGraded": "لم يُصحَّح شيء بعد",
+      "mark": "تصحيح",
+      "open": "فتح",
+      "submittedAt": "سُلِّم {date}",
+      "markedAt": "صُحِّح {date}",
+      "notMarked": "غير مصحّح",
+      "allDone": "تم — لا شيء آخر ينتظر التصحيح.",
+      "nextAfterGraded": "حُفظت الدرجات. هذا هو التسليم التالي المنتظر.",
+      "essayTag": "مقالي",
+      "studentAnswer": "إجابة الطالب",
+      "noAnswer": "بلا إجابة",
+      "waiting": "بانتظار درجاتك",
+      "autoScoreLine": "الاختيار من متعدد: {points} نقطة. تُحسب الدرجة عند إنهاء التصحيح.",
+      "barPending": "صحّح كل الأسئلة المقالية، ثم اضغط إنهاء التصحيح.",
+      "barGraded": "مصحّح. أي تغيير هنا يُحفظ كتعديل.",
+      "saving": "جارٍ الحفظ…",
+      "saveMarks": "حفظ الدرجات",
+      "finish": "إنهاء التصحيح",
+      "saveCorrection": "حفظ التعديل",
+      "points": "درجة السؤال {n}",
+      "outOf": "من {max}",
+      "feedback": "ملاحظات",
+      "optional": "(اختياري)",
+      "feedbackHint": "يقرؤها الطالب مع نتيجته.",
+      "saved": "حُفظت الدرجات.",
+      "corrected": "حُفظ التعديل.",
+      "unchanged": "لم يتغيّر شيء.",
+      "errors": {
+        "unmarked": "{count, plural, one {سؤال مقالي واحد ما زال يحتاج درجة.} two {سؤالان مقاليان ما زالا يحتاجان درجة.} few {{countText} أسئلة مقالية ما زالت تحتاج درجة.} many {{countText} سؤالًا مقاليًا ما زال يحتاج درجة.} other {{countText} سؤال مقالي ما زال يحتاج درجة.}}",
+        "markThis": "ضع درجة من 0 إلى {max}.",
+        "pointsRange": "عدد صحيح من 0 إلى {max}.",
+        "feedbackTooLong": "اجعل الملاحظات في حدود 1000 حرف.",
+        "forbidden": "لا يمكنك تصحيح هذا الامتحان أو الواجب.",
+        "notFound": "تعذّر العثور على هذا التسليم.",
+        "notFinal": "ما زالت هذه المحاولة جارية.",
+        "notNeeded": "لا يوجد سؤال مقالي لتصحيحه هنا.",
+        "invalid": "بعض الدرجات تحتاج إلى تصحيح. راجع الرسائل أدناه.",
+        "premiumRequired": "للقراءة فقط — جدّد البريميوم لإجراء تغييرات في مساحة العمل هذه.",
+        "workspaceArchived": "مساحة العمل هذه مؤرشفة. ألغِ الأرشفة لإجراء تغييرات.",
+        "network": "تعذّر الوصول إلى الخادم. حاول مرة أخرى."
       }
     }
   },
@@ -5534,7 +5625,8 @@
       "ACCOUNT_LINKED_BRANCH": "أنشأ {name} حسابًا وتم ربطه بسجله في {branch}.",
       "FAMILY_AUTO_LINKED": "تم ربطك بـ {name} كولي أمر — رقم ولي الأمر المسجّل لديه هو رقمك.",
       "FAMILY_AUTO_LINKED_STUDENT": "تم ربط {name} بحسابك كولي أمر.",
-      "WORKSPACE_JOINED": "انضم {name} إلى {workspace} من خلال رابط التسجيل الخاص بك."
+      "WORKSPACE_JOINED": "انضم {name} إلى {workspace} من خلال رابط التسجيل الخاص بك.",
+      "ASSESSMENT_GRADED": "{type, select, EXAM {صُحِّح امتحانك «{title}» لـ{className} في {branch} (أُغلق {end}) — اطّلع على نتيجتك.} other {صُحِّح واجبك «{title}» لـ{className} في {branch} (موعد تسليمه {end}) — اطّلع على نتيجتك.}}"
     },
     "rowActions": "خيارات الإشعار",
     "delete": "حذف",
@@ -5611,7 +5703,10 @@
       "confirmTitle": "هل تسلّم إجاباتك؟",
       "confirmUnanswered": "{count, plural, one {سؤال واحد بلا إجابة وتكون درجته 0.} two {سؤالان بلا إجابة ودرجتهما 0.} few {# أسئلة بلا إجابة ودرجتها 0.} many {# سؤالًا بلا إجابة ودرجتها 0.} other {# سؤال بلا إجابة ودرجتها 0.}}",
       "confirmAllAnswered": "أجبت عن كل الأسئلة.",
-      "confirmFinal": "لا يمكنك تغيير إجاباتك بعد ذلك."
+      "confirmFinal": "لا يمكنك تغيير إجاباتك بعد ذلك.",
+      "essayLabel": "إجابتك عن السؤال {n}",
+      "wordCount": "{count} / {limit} كلمة",
+      "overLimit": "تجاوزت حد {limit} كلمة — لن تُحفظ حتى تصبح أقصر."
     },
     "result": {
       "title": "نتيجتك",
@@ -5622,7 +5717,9 @@
         "DEADLINE": "انتهى الوقت، فسُلّم ما حفظته.",
         "ONE_SITTING_GAP": "غادرت امتحان الجلسة الواحدة، فسُلّم ما حفظته."
       },
-      "revealLater": "تظهر الإجابات الصحيحة بعد الإغلاق في {date}."
+      "revealLater": "تظهر الإجابات الصحيحة بعد الإغلاق في {date}.",
+      "awaitingMark": "بانتظار درجة المدرّس",
+      "markedLater": "صُحِّحت. تظهر نتيجتك بعد {date}."
     },
     "reveal": {
       "right": "صحيحة",
@@ -5641,6 +5738,15 @@
       "submitted": "تم تسليم هذا بالفعل.",
       "rateLimited": "طلبات كثيرة. انتظر لحظة ثم حاول مجددًا.",
       "network": "تعذر الوصول إلى الخادم. تحقق من اتصالك وحاول مجددًا."
+    },
+    "essays": {
+      "title": "إجاباتك المكتوبة",
+      "number": "الإجابة المكتوبة {n}",
+      "outOf": "من {max}",
+      "mark": "{points} / {max}",
+      "yourAnswer": "إجابتك",
+      "empty": "تركتها فارغة.",
+      "feedback": "ملاحظات المدرّس"
     }
   },
   "Premium": {

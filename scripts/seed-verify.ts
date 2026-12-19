@@ -2508,7 +2508,7 @@ async function verifyWWorld(input: {
         (await prisma.sessionAttendee.count({ where: { session: { classGroupId: downtownClass.id } } })) === 0 &&
         (await prisma.payment.count({ where: { session: { classGroupId: downtownClass.id } } })) === 0,
     );
-    const branchAssessments = await prisma.assessment.findMany({ where: { classGroupId: downtownClass.id }, select: { id: true, title: true, status: true, type: true, windowStart: true, windowEnd: true, showScore: true, showCorrectAnswers: true } });
+    const branchAssessments = await prisma.assessment.findMany({ where: { classGroupId: downtownClass.id }, select: { id: true, title: true, status: true, type: true, windowStart: true, windowEnd: true, showScore: true, showCorrectAnswers: true, scoreMode: true } });
     const t = (title: string) => branchAssessments.find((row) => row.title === title);
     const electricity = t("Electricity quiz");
     const waves = t("Waves exam");
@@ -2518,6 +2518,29 @@ async function verifyWWorld(input: {
     check("Downtown: a closed exam still hidden (no score, no answers)", optics?.status === "PUBLISHED" && optics.windowEnd !== null && optics.windowEnd < now && !optics.showCorrectAnswers && !optics.showScore);
     const youssefAttempts = await prisma.assessmentAttempt.count({ where: { assessmentId: { in: [waves?.id ?? "", optics?.id ?? ""] }, studentProfile: { userId: youssef.id }, submittedAt: { not: null } } });
     check("student.downtown submitted both closed Downtown exams", youssefAttempts === 2);
+    // AA11 (T46): the essay exam — 2 multiple-choice questions (2 points each) and an essay (5), shown in points.
+    const essayExam = t("Circuits essay exam");
+    const essayAttempts = essayExam
+      ? await prisma.assessmentAttempt.findMany({
+          where: { assessmentId: essayExam.id },
+          select: { gradingStatus: true, score: true, autoScore: true, maxScore: true, studentProfile: { select: { userId: true } } },
+        })
+      : [];
+    const youssefEssay = essayAttempts.find((attempt) => attempt.studentProfile.userId === youssef.id);
+    check(
+      "AA11: Downtown's essay exam (points) — student.downtown's essay marked 3 / 5, score 7 / 9; another waiting for a mark",
+      essayExam?.scoreMode === "POINTS" &&
+        youssefEssay?.gradingStatus === "GRADED" &&
+        youssefEssay.autoScore === 4 &&
+        youssefEssay.score === 7 &&
+        youssefEssay.maxScore === 9 &&
+        essayAttempts.some((attempt) => attempt.gradingStatus === "PENDING" && attempt.score === null),
+    );
+    check(
+      "AA11: student.downtown was told the essay exam is marked (ASSESSMENT_GRADED, {assessmentId})",
+      essayExam !== undefined &&
+        (await prisma.notification.count({ where: { userId: youssef.id, kind: "ASSESSMENT_GRADED", dedupeKey: `assessment:${essayExam.id}:graded` } })) === 1,
+    );
     check("student.downtown's bell has notices (published assessments)", (await prisma.notification.count({ where: { userId: youssef.id } })) > 0);
   }
   console.log("  INFO  teacher.premium's bell: no notification kind is addressed to a teacher (W1, D-W12), so it stays empty by design");

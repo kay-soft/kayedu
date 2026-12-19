@@ -1,6 +1,7 @@
 import { getLocale } from "next-intl/server";
 import { cookies } from "next/headers";
 
+import { toGradePlaces } from "@/app/[locale]/(teacher)/teacher/assessments/scope";
 import {
   PLATFORM_BRAND,
   brandFromContext,
@@ -18,6 +19,7 @@ import {
 import { getPendingTeacherApprovalCounts } from "@/lib/auth/approval-counts";
 import { ctxCan, requireTeacherUser } from "@/lib/auth/tenant";
 import { getTeacherScope } from "@/lib/auth/teacher-scope";
+import { teacherToGradeTotal } from "@/lib/db/assessment-results";
 import { prisma } from "@/lib/db/client";
 import { scoped } from "@/lib/db/scoped";
 import { ownsAnyWorkspace, ownsWorkspaceProducts } from "@/lib/db/workspaces";
@@ -50,6 +52,10 @@ import { SIDEBAR_COLLAPSED_COOKIE } from "@/lib/ui/sidebar-cookie";
  * badge sums the branches that let this teacher act, and the header switcher
  * offers All branches above each branch. Under All branches the shell carries
  * the platform brand — no one branch's name stands for all of them.
+ *
+ * AA11 (D-AA11-10): Exams & homework carries the "To grade" count — final
+ * attempts waiting for an essay mark at the branches in view and the teacher's
+ * own workspaces (`teacherToGradeTotal`, one scoped read per place).
  */
 export async function teacherShell(): Promise<ShellFrame> {
   const session = await requireTeacherUser();
@@ -63,7 +69,7 @@ export async function teacherShell(): Promise<ShellFrame> {
 
   const locale = await getLocale();
   if (!session.hasCenter) {
-    return {
+    const frame: ShellFrame = {
       props: {
         experience: "teacher",
         nav: session.workspaceOnly
@@ -76,6 +82,12 @@ export async function teacherShell(): Promise<ShellFrame> {
         unreadNotifications,
       },
     };
+    // AA11 (D-AA11-10): a workspace-only teacher marks essays in their workspaces too.
+    if (session.workspaceOnly) {
+      const toGrade = await teacherToGradeTotal(prisma, session.user.id, await toGradePlaces([], session.user));
+      frame.props.nav = withPendingCount(frame.props.nav, ROUTES.teacherAssessments, toGrade);
+    }
+    return frame;
   }
 
   const [scope, ownsWorkspace] = await Promise.all([getTeacherScope(), ownsAnyWorkspace(prisma, session.user.id)]);
@@ -98,15 +110,24 @@ export async function teacherShell(): Promise<ShellFrame> {
     ownsWorkspace ? ownsWorkspaceProducts(prisma, session.user.id) : Promise.resolve(false),
   ]);
   const hasWorkbooks = workbookCounts.some((count) => count > 0) || workspaceProducts;
+  const toGrade = await teacherToGradeTotal(
+    prisma,
+    session.user.id,
+    await toGradePlaces(scope.inView, scope.user),
+  );
   const teacherRelations = session.relations.filter((relation) => relation.roles.includes("TEACHER"));
   return {
     props: {
       experience: "teacher",
       nav: withoutEmptyWorkbooks(
         withPendingCount(
-          teacherNavAcross(scope.inView.map((ctx) => ({ role: ctx.role, grants: ctx.grants })), { ownsWorkspace }),
-          ROUTES.teacherApprovals,
-          pending,
+          withPendingCount(
+            teacherNavAcross(scope.inView.map((ctx) => ({ role: ctx.role, grants: ctx.grants })), { ownsWorkspace }),
+            ROUTES.teacherApprovals,
+            pending,
+          ),
+          ROUTES.teacherAssessments,
+          toGrade,
         ),
         hasWorkbooks,
       ),
